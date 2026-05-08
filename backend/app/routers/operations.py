@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.schemas.operations import (
+    AlertCard,
+    DepartmentLoadItem,
+    FacilityInfo,
+    MetricCard,
+    PlatformStats,
+)
+from app.services import operations_service
+
+router = APIRouter(prefix="/api/operations", tags=["operations"])
+
+
+@router.get("/metrics", response_model=list[MetricCard])
+async def get_metrics(
+    facility_id: UUID = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> list[MetricCard]:
+    rows = await operations_service.get_metrics(facility_id, db)
+    return [MetricCard.model_validate(r) for r in rows]
+
+
+@router.get("/alerts", response_model=list[AlertCard])
+async def get_alerts(
+    facility_id: UUID = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> list[AlertCard]:
+    rows = await operations_service.get_alerts(facility_id, db)
+    return [AlertCard.model_validate(r) for r in rows]
+
+
+@router.get("/department-load", response_model=list[DepartmentLoadItem])
+async def get_department_load(
+    facility_id: UUID = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> list[DepartmentLoadItem]:
+    rows = await operations_service.get_department_load(facility_id, db)
+    return [DepartmentLoadItem.model_validate(r) for r in rows]
+
+
+@router.get("/stats", response_model=PlatformStats)
+async def get_platform_stats(db: AsyncSession = Depends(get_db)) -> PlatformStats:
+    stats = await operations_service.get_platform_stats(db)
+    return PlatformStats(**stats)
+
+
+@router.get("/facilities", response_model=list[FacilityInfo])
+async def get_facilities(db: AsyncSession = Depends(get_db)) -> list[FacilityInfo]:
+    rows = await operations_service.get_facilities(db)
+    return [FacilityInfo.model_validate(r) for r in rows]

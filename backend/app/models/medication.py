@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import date
+from typing import TYPE_CHECKING, Optional
+
+from sqlalchemy import Boolean, Date, Enum as SAEnum, ForeignKey, String, text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.patient import Patient
+    from app.models.doctor import Doctor
+
+
+class MedicationStatus(str, enum.Enum):
+    active = "active"
+    stopped = "stopped"
+    completed = "completed"
+
+
+class Medication(Base, TimestampMixin):
+    __tablename__ = "medications"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
+    )
+    prescribed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("doctors.id"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    generic_name: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    dose: Mapped[str] = mapped_column(String, nullable=False)
+    frequency: Mapped[str] = mapped_column(String, nullable=False)
+    with_food: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[MedicationStatus] = mapped_column(
+        SAEnum(MedicationStatus, name="medicationstatus"), nullable=False
+    )
+    refill_due: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    prescribed_at: Mapped[date] = mapped_column(Date, nullable=False)
+    valid_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+
+    patient: Mapped[Patient] = relationship(
+        "Patient", back_populates="medications", lazy="noload"
+    )
+    prescribing_doctor: Mapped[Optional[Doctor]] = relationship(
+        "Doctor", foreign_keys=[prescribed_by], lazy="noload"
+    )

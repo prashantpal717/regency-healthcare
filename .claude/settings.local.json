@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find /mnt/c/Users/prashant.kumar.pal/regency_healthcare -type f | sort)",
+      "PowerShell(Get-ChildItem -Recurse \"C:\\\\Users\\\\prashant.kumar.pal\\\\regency_healthcare\" | Where-Object { !$_.PSIsContainer } | Select-Object FullName, Length | Format-Table -AutoSize)",
+      "PowerShell(New-Item -ItemType Directory -Path \"C:\\\\Users\\\\prashant.kumar.pal\\\\regency_healthcare\\\\backend\\\\app\\\\tasks\" -Force)"
+    ]
+  }
+}

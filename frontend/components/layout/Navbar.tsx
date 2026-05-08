@@ -1,0 +1,181 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Menu, X, Heart, LogOut, User } from "lucide-react";
+import { useI18n } from "@/lib/hooks/useI18n";
+import { useAppStore } from "@/lib/store";
+import { Button } from "@/components/ui/button";
+import { LanguageToggle } from "./LanguageToggle";
+import { cn } from "@/lib/utils";
+
+const NAV_LINKS = [
+  { href: "/home", key: "home" as const },
+  { href: "/specialties", key: "specialties" as const },
+  { href: "/hospitals", key: "hospitals" as const },
+  { href: "/doctors", key: "doctors" as const },
+  { href: "/appointments", key: "appointments" as const },
+];
+
+export function Navbar() {
+  const { t } = useI18n();
+  const pathname = usePathname();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  const token = useAppStore((s) => s.token);
+  const clearAuth = useAppStore((s) => s.clearAuth);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  return (
+    <header
+      className={cn(
+        "sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur transition-shadow",
+        scrolled && "shadow-sm"
+      )}
+    >
+      <nav
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between"
+        aria-label="Main navigation"
+      >
+        {/* Logo */}
+        <Link
+          href="/home"
+          className="flex items-center gap-2 font-bold text-primary text-lg shrink-0"
+          aria-label={t.common.appName}
+        >
+          <Heart className="h-6 w-6 text-primary fill-primary" aria-hidden />
+          <span className="hidden sm:inline">{t.common.appName}</span>
+          <span className="sm:hidden">Regency</span>
+        </Link>
+
+        {/* Desktop nav */}
+        <ul className="hidden md:flex items-center gap-1" role="list">
+          {NAV_LINKS.map(({ href, key }) => (
+            <li key={key}>
+              <Link
+                href={href}
+                className={cn(
+                  "px-3 py-2 rounded-md text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground",
+                  pathname === href || pathname.startsWith(href + "/")
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground"
+                )}
+                aria-current={pathname === href ? "page" : undefined}
+              >
+                {t.nav[key]}
+              </Link>
+            </li>
+          ))}
+        </ul>
+
+        {/* Right actions */}
+        <div className="flex items-center gap-2">
+          <LanguageToggle />
+
+          {token ? (
+            <>
+              <Button variant="ghost" size="sm" asChild className="hidden sm:flex">
+                <Link href="/portal" aria-label={t.nav.portal}>
+                  <User className="h-4 w-4 mr-1.5" aria-hidden />
+                  {t.nav.portal}
+                </Link>
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={clearAuth}
+                aria-label={t.nav.logout}
+                className="hidden sm:flex"
+              >
+                <LogOut className="h-4 w-4" aria-hidden />
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" asChild className="hidden sm:flex">
+              <Link href="/portal/login">{t.nav.login}</Link>
+            </Button>
+          )}
+
+          {/* Mobile menu toggle */}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="md:hidden"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-label={menuOpen ? t.a11y.closeMenu : t.a11y.openMenu}
+            aria-expanded={menuOpen}
+            aria-controls="mobile-menu"
+          >
+            {menuOpen ? (
+              <X className="h-5 w-5" aria-hidden />
+            ) : (
+              <Menu className="h-5 w-5" aria-hidden />
+            )}
+          </Button>
+        </div>
+      </nav>
+
+      {/* Mobile menu */}
+      {menuOpen && (
+        <div
+          id="mobile-menu"
+          className="md:hidden border-t bg-background px-4 pb-4 pt-2 space-y-1"
+        >
+          {NAV_LINKS.map(({ href, key }) => (
+            <Link
+              key={key}
+              href={href}
+              className={cn(
+                "block px-3 py-2 rounded-md text-sm font-medium transition-colors",
+                pathname === href
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+              )}
+              aria-current={pathname === href ? "page" : undefined}
+            >
+              {t.nav[key]}
+            </Link>
+          ))}
+          <div className="pt-2 border-t flex flex-col gap-2">
+            {token ? (
+              <>
+                <Link
+                  href="/portal"
+                  className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md hover:bg-accent"
+                >
+                  <User className="h-4 w-4" aria-hidden />
+                  {t.nav.portal}
+                </Link>
+                <button
+                  onClick={clearAuth}
+                  className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md text-destructive hover:bg-destructive/10 text-left"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden />
+                  {t.nav.logout}
+                </button>
+              </>
+            ) : (
+              <Link
+                href="/portal/login"
+                className="block px-3 py-2 text-sm font-medium rounded-md bg-primary text-primary-foreground text-center"
+              >
+                {t.nav.login}
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}

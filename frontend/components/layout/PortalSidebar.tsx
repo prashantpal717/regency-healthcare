@@ -1,0 +1,82 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  LayoutDashboard, Activity, Pill, FileText, Calendar,
+  User, LogOut, Heart,
+} from "lucide-react";
+import { useI18n } from "@/lib/hooks/useI18n";
+import { useAppStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+
+const PORTAL_LINKS = [
+  { href: "/portal", icon: LayoutDashboard, key: "dashboard" as const, exact: true },
+  { href: "/portal/vitals", icon: Activity, key: "vitals" as const },
+  { href: "/portal/medications", icon: Pill, key: "medications" as const },
+  { href: "/portal/records", icon: FileText, key: "records" as const },
+  { href: "/portal/appointments", icon: Calendar, key: "appointments" as const },
+  { href: "/portal/profile", icon: User, key: "profile" as const },
+];
+
+export function PortalSidebar() {
+  const { t } = useI18n();
+  const pathname = usePathname();
+  const clearAuth = useAppStore((s) => s.clearAuth);
+  const mobile = useAppStore((s) => s.mobile);
+
+  return (
+    <aside className="w-64 shrink-0 hidden lg:flex flex-col border-r bg-background h-[calc(100vh-4rem)] sticky top-16">
+      {/* Patient info */}
+      <div className="p-4 border-b">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center">
+            <Heart className="h-5 w-5 text-primary" aria-hidden />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-medium truncate">{t.portal.dashboard}</p>
+            {mobile && (
+              <p className="text-xs text-muted-foreground truncate">+91 {mobile}</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Nav */}
+      <nav className="flex-1 px-2 py-3 space-y-0.5" aria-label="Portal navigation">
+        {PORTAL_LINKS.map(({ href, icon: Icon, key, exact }) => {
+          const isActive = exact ? pathname === href : pathname.startsWith(href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={cn(
+                "flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+              )}
+              aria-current={isActive ? "page" : undefined}
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden />
+              {t.portal[key]}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* Logout */}
+      <div className="p-3 border-t">
+        <Button
+          variant="ghost"
+          className="w-full justify-start gap-3 text-muted-foreground hover:text-destructive"
+          onClick={clearAuth}
+        >
+          <LogOut className="h-4 w-4" aria-hidden />
+          {t.nav.logout}
+        </Button>
+      </div>
+    </aside>
+  );
+}

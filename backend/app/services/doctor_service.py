@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.doctor import Doctor
+from app.models.hospital import Hospital
+from app.models.slot import Slot
+from app.models.specialty import Specialty
+
+
+def _doctor_row_to_dict(doc: Doctor, spec: Specialty, hosp: Hospital) -> dict[str, Any]:
+    return {
+        "id": doc.id,
+        "full_name": doc.full_name,
+        "qualification": doc.qualification,
+        "experience_years": doc.experience_years,
+        "photo_initials": doc.photo_initials,
+        "consultation_fee_inr": doc.consultation_fee_inr,
+        "rating": doc.rating,
+        "total_reviews": doc.total_reviews,
+        "is_active": doc.is_active,
+        "specialty_id": doc.specialty_id,
+        "specialty_name_en": spec.name_en,
+        "specialty_name_hi": spec.name_hi,
+        "specialty_slug": spec.slug,
+        "hospital_id": doc.hospital_id,
+        "hospital_name_en": hosp.name_en,
+        "hospital_city": hosp.city,
+        "available_days": doc.available_days,
+        "languages": doc.languages,
+        "bio_en": doc.bio_en,
+        "bio_hi": doc.bio_hi,
+    }
+
+
+async def list_doctors(
+    db: AsyncSession,
+    specialty: str | None = None,
+    hospital: str | None = None,
+    city: str | None = None,
+    name: str | None = None,
+    page: int = 1,
+    size: int = 20,
+) -> list[dict[str, Any]]:
+    q = (
+        select(Doctor, Specialty, Hospital)
+        .join(Specialty, Doctor.specialty_id == Specialty.id)
+        .join(Hospital, Doctor.hospital_id == Hospital.id)
+        .where(Doctor.is_active.is_(True))
+    )
+    if specialty:
+        q = q.where(Specialty.slug == specialty)
+    if hospital:
+        q = q.where(Hospital.slug == hospital)
+    if city:
+        q = q.where(Hospital.city.ilike(f"%{city}%"))
+    if name:
+        q = q.where(Doctor.full_name.ilike(f"%{name}%"))
+    q = q.order_by(Doctor.rating.desc()).offset((page - 1) * size).limit(size)
+
+    rows = (await db.execute(q)).all()
+    return [_doctor_row_to_dict(r.Doctor, r.Specialty, r.Hospital) for r in rows]
+
+
+async def get_doctor(doctor_id: UUID, db: AsyncSession) -> dict[str, Any] | None:
+    row = (
+        await db.execute(
+            select(Doctor, Specialty, Hospital)
+            .join(Specialty, Doctor.specialty_id == Specialty.id)
+            .join(Hospital, Doctor.hospital_id == Hospital.id)
+            .where(Doctor.id == doctor_id)
+        )
+    ).one_or_none()
+    if not row:
+        return None
+    return _doctor_row_to_dict(row.Doctor, row.Specialty, row.Hospital)
+
+
+async def get_availability(doctor_id: UUID, db: AsyncSession) -> list[Slot]:
+    today = date.today()
+    end_date = today + timedelta(days=14)
+    return list(
+        (
+            await db.execute(
+                select(Slot)
+                .where(
+                    Slot.doctor_id == doctor_id,
+                    Slot.date >= today,
+                    Slot.date <= end_date,
+                    Slot.is_booked.is_(False),
+                )
+                .order_by(Slot.date, Slot.start_time)
+            )
+        ).scalars().all()
+    )
+
+
+async def get_slots_for_date(
+    doctor_id: UUID, slot_date: date, db: AsyncSession
+) -> list[Slot]:
+    return list(
+        (
+            await db.execute(
+                select(Slot)
+                .where(Slot.doctor_id == doctor_id, Slot.date == slot_date)
+                .order_by(Slot.start_time)
+            )
+        ).scalars().all()
+    )

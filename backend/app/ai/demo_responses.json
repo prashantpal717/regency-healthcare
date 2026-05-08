@@ -1,0 +1,105 @@
+{
+  "responses": [
+    {
+      "id": "emergency",
+      "keywords_en": ["can't breathe", "cannot breathe", "not breathing", "unconscious", "severe bleeding", "ambulance", "emergency", "heart attack", "stroke"],
+      "keywords_hi": ["सांस नहीं", "बेहोश", "खून बह रहा", "एम्बुलेंस", "आपात", "हार्ट अटैक", "दौरा"],
+      "text_en": "🚨 EMERGENCY ALERT\n\nThis sounds like a medical emergency. Please act immediately:\n\n📞 Call Regency Healthcare Emergency: 9228052805\n📞 Or call National Emergency: 112\n\nDo NOT wait — go to the nearest emergency room right away.\n\nRegency Healthcare Emergency departments in Kanpur, Lucknow, and Gorakhpur are open 24/7 with fully equipped trauma and critical care units.\n\n⚠️ If someone is unconscious or not breathing, begin CPR if you know how, and call emergency services immediately.",
+      "text_hi": "🚨 आपातकालीन सूचना\n\nयह एक गंभीर चिकित्सा आपातस्थिति लगती है। कृपया तुरंत कार्रवाई करें:\n\n📞 रीजेंसी हेल्थकेयर आपातकाल: 9228052805\n📞 या राष्ट्रीय आपातकाल: 112\n\nबिल्कुल देर न करें — तुरंत नजदीकी आपातकालीन कक्ष जाएं।\n\nकानपुर, लखनऊ और गोरखपुर में रीजेंसी हेल्थकेयर के आपातकालीन विभाग 24/7 खुले हैं।",
+      "is_emergency": true,
+      "specialty": "emergency"
+    },
+    {
+      "id": "chest_pain",
+      "keywords_en": ["chest pain", "chest tightness", "chest pressure", "chest discomfort", "palpitation", "heart flutter", "angina", "cardiac"],
+      "keywords_hi": ["सीने में दर्द", "सीने में जकड़न", "सीने में दबाव", "दिल का दर्द", "धड़कन", "हृदय"],
+      "text_en": "⚠️ Chest pain needs immediate attention.\n\nIf you have severe chest pain, pain spreading to your arm or jaw, difficulty breathing, sweating, or feel like you might faint — this could be a cardiac emergency.\n\n🚨 Call emergency immediately: 9228052805\n\nIf the pain is mild and has been present for a while, it may be caused by:\n• Muscle strain or costochondritis\n• Acid reflux or GERD\n• Anxiety or stress\n• A cardiac condition requiring evaluation\n\nOur Cardiology Department at Regency Healthcare has senior cardiologists with decades of experience. We recommend an urgent consultation.\n\n📅 Book a Cardiology appointment at any Regency facility in Kanpur, Lucknow, or Gorakhpur.\n\n⚕️ Please do not ignore chest pain — always consult a doctor.",
+      "text_hi": "⚠️ सीने के दर्द पर तुरंत ध्यान देना जरूरी है।\n\nअगर आपको तेज सीने का दर्द है, दर्द हाथ या जबड़े तक फैल रहा है, सांस लेने में तकलीफ है, पसीना आ रहा है — यह हृदय संबंधी आपातस्थिति हो सकती है।\n\n🚨 तुरंत कॉल करें: 9228052805\n\nअगर दर्द हल्का है, तो यह इन कारणों से हो सकता है:\n• मांसपेशियों में खिंचाव\n• एसिड रिफ्लक्स\n• तनाव या चिंता\n• हृदय संबंधी स्थिति\n\nरीजेंसी हेल्थकेयर के हृदयरोग विभाग में अनुभवी कार्डियोलॉजिस्ट उपलब्ध हैं।\n\n📅 कानपुर, लखनऊ या गोरखपुर में अपॉइंटमेंट बुक करें।\n\n⚕️ सीने के दर्द को नजरअंदाज न करें — डॉक्टर से जरूर मिलें।",
+      "is_emergency": true,
+      "specialty": "cardiology"
+    },
+    {
+      "id": "back_pain",
+      "keywords_en": ["back pain", "lower back", "backache", "spine", "lumbar", "sciatica", "कमर दर्द"],
+      "keywords_hi": ["कमर दर्द", "पीठ दर्द", "रीढ़ की हड्डी", "कमर में दर्द", "पीठ में"],
+      "text_en": "Back pain is one of the most common conditions we treat at Regency Healthcare.\n\n**Common causes:**\n• Muscle strain from lifting or poor posture\n• Disc herniation or bulge\n• Arthritis of the spine\n• Sciatica (nerve compression)\n\n**Immediate self-care tips:**\n• Rest, but avoid complete bed rest\n• Apply ice for the first 48 hours, then warm compress\n• Gentle stretching exercises\n• Avoid heavy lifting\n\n⚠️ See a doctor immediately if you have:\n• Numbness or weakness in legs\n• Bladder/bowel problems\n• Severe pain after an injury\n\n🏥 Our Orthopedics & Spine specialists at Regency Healthcare offer advanced diagnosis and treatment including physiotherapy, minimally invasive surgery, and pain management.\n\n📅 Book a consultation at Kanpur, Lucknow, or Gorakhpur.",
+      "text_hi": "कमर दर्द रीजेंसी हेल्थकेयर में सबसे अधिक इलाज की जाने वाली समस्याओं में से एक है।\n\n**सामान्य कारण:**\n• गलत तरीके से बैठना या भारी सामान उठाना\n• डिस्क की समस्या\n• रीढ़ की हड्डी का आर्थराइटिस\n• साइटिका (नस पर दबाव)\n\n**तत्काल राहत के उपाय:**\n• आराम करें, लेकिन पूरी तरह लेटे न रहें\n• पहले 48 घंटे बर्फ, फिर गर्म सेंक\n• हल्की स्ट्रेचिंग करें\n• भारी सामान न उठाएं\n\n⚠️ तुरंत डॉक्टर से मिलें यदि:\n• पैरों में सुन्नपन या कमजोरी हो\n• पेशाब-पाखाना में समस्या हो\n\n🏥 रीजेंसी हेल्थकेयर के हड्डी रोग विशेषज्ञ आपकी मदद के लिए तैयार हैं।\n\n📅 अपॉइंटमेंट बुक करें।",
+      "is_emergency": false,
+      "specialty": "orthopedics"
+    },
+    {
+      "id": "fever",
+      "keywords_en": ["fever", "temperature", "chills", "body temperature", "pyrexia"],
+      "keywords_hi": ["बुखार", "तेज बुखार", "ठंड लगना", "कंपकंपी", "तापमान"],
+      "text_en": "Fever is your body's way of fighting infection. Here's what you should know:\n\n**Normal temperature:** 36.1–37.2°C (97–99°F)\n**Low-grade fever:** 37.3–38°C\n**High fever:** above 38.5°C (101.3°F)\n\n**Common causes:**\n• Viral infections (flu, COVID-19, dengue)\n• Bacterial infections\n• Malaria (if you've been in endemic areas)\n• UTI or other infections\n\n**Home care for mild fever:**\n• Stay well hydrated — drink plenty of water\n• Rest\n• Paracetamol as directed\n• Cool compress on forehead\n\n⚠️ See a doctor immediately if:\n• Fever is above 39.5°C (103°F)\n• Fever lasts more than 3 days\n• You have a rash, severe headache, stiff neck, or difficulty breathing\n• A child under 3 months has any fever\n\n🏥 Walk in to any Regency Healthcare OPD or book an appointment with our General Medicine specialists.",
+      "text_hi": "बुखार शरीर का संक्रमण से लड़ने का तरीका है।\n\n**सामान्य तापमान:** 36.1–37.2°C\n**हल्का बुखार:** 37.3–38°C\n**तेज बुखार:** 38.5°C से ऊपर\n\n**घरेलू उपाय (हल्के बुखार में):**\n• खूब पानी पिएं\n• आराम करें\n• डॉक्टर की सलाह से पैरासिटामोल लें\n• माथे पर ठंडी पट्टी रखें\n\n⚠️ तुरंत डॉक्टर से मिलें यदि:\n• बुखार 39.5°C से ऊपर हो\n• 3 दिन से अधिक रहे\n• दाने, तेज सिरदर्द, गर्दन में अकड़न हो\n• 3 महीने से छोटे बच्चे को बुखार हो\n\n🏥 रीजेंसी हेल्थकेयर के जनरल मेडिसिन OPD में आएं।",
+      "is_emergency": false,
+      "specialty": "general-medicine"
+    },
+    {
+      "id": "headache",
+      "keywords_en": ["headache", "migraine", "head pain", "head ache", "throbbing head", "tension headache", "cluster headache"],
+      "keywords_hi": ["सिरदर्द", "माइग्रेन", "सर दर्द", "सिर में दर्द", "आधा सिर दर्द"],
+      "text_en": "Headaches are very common, but knowing the type helps with treatment.\n\n**Types of headaches:**\n\n🔸 **Tension headache** — Dull, band-like pressure around the head. Most common type.\n🔸 **Migraine** — Throbbing pain, often one-sided, with nausea, light sensitivity. Can last 4–72 hours.\n🔸 **Cluster headache** — Severe pain around one eye, occurs in clusters.\n\n**Self-care for mild headaches:**\n• Rest in a quiet, dark room\n• Stay hydrated\n• Apply cold/warm compress\n• Reduce screen time\n\n⚠️ See a neurologist urgently if:\n• Sudden, severe \"thunderclap\" headache\n• Headache with fever, stiff neck, or rash\n• Headache after head injury\n• New headache in someone over 50\n• Headache with vision changes or confusion\n\n🏥 Regency Healthcare's Neurology Department specialises in headache disorders including advanced migraine management.\n\n📅 Book with our neurologists in Kanpur, Lucknow, or Gorakhpur.",
+      "text_hi": "सिरदर्द बहुत सामान्य है, लेकिन इसका प्रकार जानना इलाज में मदद करता है।\n\n**सिरदर्द के प्रकार:**\n🔸 **तनाव सिरदर्द** — सिर के चारों ओर दबाव जैसा दर्द\n🔸 **माइग्रेन** — एक तरफ का धड़कता दर्द, मतली और रोशनी से परेशानी\n🔸 **क्लस्टर सिरदर्द** — आंख के पास तेज दर्द\n\n**घरेलू उपाय:**\n• शांत, अंधेरे कमरे में आराम करें\n• खूब पानी पिएं\n• स्क्रीन टाइम कम करें\n\n⚠️ तुरंत न्यूरोलॉजिस्ट से मिलें यदि:\n• अचानक बहुत तेज सिरदर्द हो\n• बुखार, गर्दन में अकड़न के साथ हो\n• सिर में चोट के बाद हो\n\n🏥 रीजेंसी हेल्थकेयर के न्यूरोलॉजी विभाग में विशेषज्ञ उपलब्ध हैं।",
+      "is_emergency": false,
+      "specialty": "neurology"
+    },
+    {
+      "id": "diabetes",
+      "keywords_en": ["diabetes", "sugar", "blood sugar", "blood glucose", "insulin", "diabetic", "hyperglycemia", "hypoglycemia"],
+      "keywords_hi": ["मधुमेह", "शुगर", "ब्लड शुगर", "डायबिटीज", "इंसुलिन"],
+      "text_en": "Managing diabetes well is key to a long, healthy life. Regency Healthcare provides comprehensive diabetes care.\n\n**Know your numbers:**\n• Fasting blood sugar: 70–100 mg/dL (normal)\n• Post-meal (2 hrs): below 140 mg/dL (normal)\n• HbA1c: below 7% (well-controlled)\n\n**Daily management tips:**\n• Take medications/insulin as prescribed — never skip\n• Check blood sugar regularly\n• Eat a balanced diet with low glycemic foods\n• Exercise for 30 minutes daily\n• Keep an emergency sugar source with you\n• Check your feet daily\n• Stay well hydrated\n\n⚠️ Signs of low blood sugar (hypoglycemia):\nSweating, shaking, confusion, dizziness — eat 15g of fast sugar (glucose tabs, juice) immediately\n\n⚠️ Signs of high blood sugar emergency:\nExtreme thirst, frequent urination, fruity breath, confusion — seek emergency care\n\n🏥 Regency Healthcare's Endocrinology & Diabetes Clinic offers:\n• HbA1c testing\n• Diabetes educator consultations\n• Continuous glucose monitoring guidance\n• Diet counselling\n\n📅 Book a diabetes consultation today.",
+      "text_hi": "मधुमेह को अच्छी तरह से नियंत्रित करना एक स्वस्थ जीवन की कुंजी है।\n\n**सामान्य रक्त शर्करा स्तर:**\n• खाली पेट: 70–100 mg/dL\n• खाने के 2 घंटे बाद: 140 mg/dL से कम\n• HbA1c: 7% से कम (अच्छा नियंत्रण)\n\n**दैनिक प्रबंधन:**\n• दवाएं/इंसुलिन नियमित रूप से लें\n• रक्त शर्करा नियमित जांचें\n• संतुलित आहार लें\n• रोज 30 मिनट व्यायाम करें\n• पैरों की रोज जांच करें\n\n⚠️ निम्न रक्त शर्करा के लक्षण:\nपसीना, कंपकंपी, चक्कर — तुरंत मीठा खाएं\n\n🏥 रीजेंसी हेल्थकेयर के मधुमेह क्लिनिक में विशेषज्ञ उपलब्ध हैं।\n\n📅 आज ही अपॉइंटमेंट बुक करें।",
+      "is_emergency": false,
+      "specialty": "endocrinology"
+    },
+    {
+      "id": "knee_pain",
+      "keywords_en": ["knee pain", "knee problem", "knee swelling", "knee replacement", "joint pain", "arthritis", "घुटने में दर्द"],
+      "keywords_hi": ["घुटने में दर्द", "घुटने की समस्या", "जोड़ों का दर्द", "घुटना", "आर्थराइटिस"],
+      "text_en": "Knee pain is very common, especially in adults over 40. Here's what you need to know:\n\n**Common causes:**\n• Osteoarthritis (wear and tear)\n• Ligament injury (ACL, MCL)\n• Meniscus tear\n• Bursitis (inflammation)\n• Gout\n• Rheumatoid arthritis\n\n**Self-care tips:**\n• RICE: Rest, Ice, Compression, Elevation\n• Avoid high-impact activities temporarily\n• Lose weight if overweight (every kg reduces 4kg of knee load)\n• Gentle strengthening exercises for quadriceps\n\n⚠️ See a doctor if:\n• Knee is severely swollen, red, or warm\n• You cannot put weight on it\n• Pain is severe or following an injury\n• You hear a \"pop\" at time of injury\n\n🏥 Regency Healthcare's Orthopedics Department offers:\n• Advanced joint imaging (MRI/X-ray)\n• Physiotherapy programmes\n• Knee injections (hyaluronic acid, PRP)\n• Arthroscopic surgery\n• Total and partial knee replacement\n\n📅 Consult our knee specialists in Kanpur, Lucknow, or Gorakhpur.",
+      "text_hi": "घुटने का दर्द 40 से अधिक उम्र में बहुत सामान्य है।\n\n**सामान्य कारण:**\n• ऑस्टियोआर्थराइटिस\n• लिगामेंट में चोट\n• मेनिस्कस टियर\n• सूजन\n• गठिया\n\n**स्व-देखभाल:**\n• RICE: आराम, बर्फ, पट्टी, ऊपर उठाना\n• उच्च प्रभाव वाली गतिविधियां बंद करें\n• वजन कम करें (हर 1 किलो कम होने से घुटने पर 4 किलो भार कम होता है)\n\n⚠️ तुरंत डॉक्टर से मिलें यदि:\n• घुटना बहुत सूजा हुआ, लाल या गर्म हो\n• वजन न डाल पाएं\n• चोट के समय \"पॉप\" की आवाज आई हो\n\n🏥 रीजेंसी हेल्थकेयर के हड्डी रोग विभाग में विशेषज्ञ मिलें।",
+      "is_emergency": false,
+      "specialty": "orthopedics"
+    },
+    {
+      "id": "kidney",
+      "keywords_en": ["kidney", "renal", "dialysis", "kidney stones", "kidney failure", "ckd", "proteinuria", "creatinine"],
+      "keywords_hi": ["किडनी", "गुर्दा", "डायलिसिस", "किडनी की पथरी", "क्रिएटिनिन", "किडनी फेल"],
+      "text_en": "Kidney health is vital — your kidneys filter about 200 litres of blood every day.\n\n**Warning signs of kidney problems:**\n• Swelling in feet, ankles, or face\n• Decreased or foamy urine\n• Blood in urine\n• Persistent fatigue\n• High blood pressure that's hard to control\n• Increased creatinine levels\n\n**Protect your kidneys:**\n• Drink 8–10 glasses of water daily\n• Control blood pressure and diabetes\n• Avoid NSAIDs (ibuprofen, diclofenac) without medical advice\n• Don't hold urine for long periods\n• Maintain a kidney-friendly diet (low sodium, moderate protein)\n\n⚠️ Seek emergency care if:\n• No urine output for 12+ hours\n• Severe flank pain (may be kidney stone)\n• Severe swelling with difficulty breathing\n\n🏥 Regency Healthcare's Nephrology Department offers:\n• Full kidney function evaluation\n• Dialysis services (haemodialysis & peritoneal)\n• Kidney stone management\n• CKD monitoring programmes\n\n📅 Consult our nephrologists today.",
+      "text_hi": "किडनी स्वास्थ्य बहुत महत्वपूर्ण है — यह रोज 200 लीटर खून साफ करती है।\n\n**किडनी समस्या के संकेत:**\n• पैरों, टखनों या चेहरे में सूजन\n• पेशाब में कमी या झाग\n• पेशाब में खून\n• लगातार थकान\n• क्रिएटिनिन बढ़ना\n\n**किडनी की देखभाल:**\n• रोज 8–10 गिलास पानी पिएं\n• रक्तचाप और शुगर नियंत्रित रखें\n• डॉक्टर की सलाह के बिना दर्दनिवारक दवाएं न लें\n\n⚠️ तुरंत डॉक्टर से मिलें यदि:\n• 12 घंटे से पेशाब न हो\n• कमर में बहुत तेज दर्द हो\n\n🏥 रीजेंसी हेल्थकेयर के नेफ्रोलॉजी विभाग में डायलिसिस और किडनी की पूरी जांच होती है।",
+      "is_emergency": false,
+      "specialty": "nephrology"
+    },
+    {
+      "id": "stomach",
+      "keywords_en": ["stomach", "stomach pain", "abdominal pain", "abdomen", "digestion", "acidity", "gas", "bloating", "constipation", "diarrhea", "nausea", "vomiting", "liver", "gastro"],
+      "keywords_hi": ["पेट दर्द", "पेट में दर्द", "पेट की समस्या", "अपच", "गैस", "कब्ज", "दस्त", "जिगर", "पेट"],
+      "text_en": "Stomach and digestive issues are very common. Here's a guide:\n\n**Common conditions:**\n• Acidity/GERD — Burning sensation, sour taste\n• IBS (Irritable Bowel Syndrome) — Cramping, bloating, irregular stools\n• Gastroenteritis — Nausea, vomiting, diarrhoea, usually viral\n• Peptic ulcer — Burning pain, worse when hungry\n• Constipation\n\n**General tips:**\n• Eat smaller, more frequent meals\n• Avoid spicy, oily, and processed foods\n• Stay hydrated\n• Don't lie down immediately after eating\n• Reduce stress\n• Limit tea/coffee on an empty stomach\n\n⚠️ See a gastroenterologist urgently if:\n• Blood in stool or vomit\n• Severe abdominal pain, especially right side\n• Unexplained weight loss\n• Yellowing of skin or eyes (jaundice)\n• Pain that wakes you at night\n\n🏥 Regency Healthcare's Gastroenterology Department offers endoscopy, colonoscopy, liver disease management, and more.\n\n📅 Book a consultation in Kanpur, Lucknow, or Gorakhpur.",
+      "text_hi": "पाचन संबंधी समस्याएं बहुत सामान्य हैं।\n\n**सामान्य समस्याएं:**\n• एसिडिटी/GERD — जलन, खट्टी डकार\n• IBS — पेट में मरोड़, गैस\n• गैस्ट्रोएंटेराइटिस — उल्टी, दस्त\n• पेप्टिक अल्सर — जलन, भूख लगने पर बढ़ना\n\n**सामान्य सुझाव:**\n• कम मात्रा में, अधिक बार खाएं\n• मसालेदार और तला हुआ खाना कम करें\n• खाने के बाद तुरंत न लेटें\n\n⚠️ तुरंत डॉक्टर से मिलें यदि:\n• मल या उल्टी में खून हो\n• पेट में बहुत तेज दर्द हो\n• त्वचा और आंखों में पीलापन हो\n\n🏥 रीजेंसी हेल्थकेयर के गैस्ट्रोएंटेरोलॉजी विभाग में एंडोस्कोपी और अन्य जांच होती है।",
+      "is_emergency": false,
+      "specialty": "gastroenterology"
+    },
+    {
+      "id": "appointment",
+      "keywords_en": ["book appointment", "appointment", "consult", "schedule", "see a doctor", "meet doctor", "book doctor"],
+      "keywords_hi": ["अपॉइंटमेंट बुक", "अपॉइंटमेंट", "डॉक्टर से मिलना", "परामर्श", "बुकिंग"],
+      "text_en": "📅 Booking an appointment at Regency Healthcare is easy!\n\n**How to book:**\n1. Click 'Book Appointment' on any doctor's profile\n2. Select your preferred specialty and doctor\n3. Choose a date and available time slot\n4. Confirm your booking\n\nYou'll receive a confirmation with your appointment details.\n\n**Regency Healthcare facilities:**\n🏥 Kanpur — Main Hospital & Specialty Centre\n🏥 Lucknow — Super Specialty Hospital\n🏥 Gorakhpur — Multi-Specialty Centre\n\n**Available consultations:**\n• OPD (in-person)\n• Teleconsultation (video call)\n\n**Consultation fees:** Vary by specialty. Check the doctor's profile for details.\n\nWould you like me to help you find the right specialist?",
+      "text_hi": "📅 रीजेंसी हेल्थकेयर में अपॉइंटमेंट बुक करना बहुत आसान है!\n\n**अपॉइंटमेंट कैसे बुक करें:**\n1. किसी भी डॉक्टर की प्रोफाइल पर 'अपॉइंटमेंट बुक करें' पर क्लिक करें\n2. अपनी पसंदीदा विशेषज्ञता और डॉक्टर चुनें\n3. तारीख और समय चुनें\n4. बुकिंग की पुष्टि करें\n\n**रीजेंसी हेल्थकेयर के अस्पताल:**\n🏥 कानपुर\n🏥 लखनऊ\n🏥 गोरखपुर\n\nक्या आप किसी विशेषज्ञ को खोजने में मदद चाहते हैं?",
+      "is_emergency": false,
+      "specialty": null
+    },
+    {
+      "id": "health_packages",
+      "keywords_en": ["health package", "health checkup", "full body checkup", "health check", "preventive care", "screening", "health test"],
+      "keywords_hi": ["स्वास्थ्य पैकेज", "हेल्थ पैकेज", "पूरे शरीर की जांच", "स्वास्थ्य जांच", "हेल्थ चेकअप"],
+      "text_en": "🏥 Regency Healthcare offers comprehensive health check packages for all ages.\n\n**Popular packages:**\n\n🔵 **Basic Health Check** — For young adults (20–35 years)\nCBC, Blood sugar, Lipid profile, Liver function, Kidney function, Urine analysis\n\n🟢 **Comprehensive Health Check** — For adults (35–55 years)\nAll basic tests + ECG, Echo, Thyroid, Vitamin D & B12, Chest X-ray\n\n🟡 **Executive Health Check** — Premium package\nAll comprehensive tests + Cancer markers, Bone density, Sleep study consultation\n\n🔴 **Senior Wellness Package** — For 55+ years\nAll tests + Eye check, Dental screening, Bone density, Specialist consultations\n\n**Women's packages** and **Cardiac packages** also available.\n\n✅ NABH accredited labs\n✅ Same-day reports for most tests\n✅ Free teleconsultation with results\n\n📅 Book a health package at any Regency Healthcare facility in Kanpur, Lucknow, or Gorakhpur.",
+      "text_hi": "🏥 रीजेंसी हेल्थकेयर सभी उम्र के लिए व्यापक स्वास्थ्य जांच पैकेज प्रदान करता है।\n\n**लोकप्रिय पैकेज:**\n\n🔵 **बेसिक हेल्थ चेक** — युवा वयस्कों के लिए (20–35 वर्ष)\n\n🟢 **कम्प्रीहेंसिव हेल्थ चेक** — वयस्कों के लिए (35–55 वर्ष)\n\n🟡 **एग्जीक्यूटिव हेल्थ चेक** — प्रीमियम पैकेज\n\n🔴 **सीनियर वेलनेस पैकेज** — 55+ वर्ष के लिए\n\n✅ NABH प्रमाणित लैब\n✅ अधिकांश टेस्ट के परिणाम उसी दिन\n✅ परिणामों के साथ निःशुल्क टेली-परामर्श\n\n📅 कानपुर, लखनऊ या गोरखपुर में अपना पैकेज बुक करें।",
+      "is_emergency": false,
+      "specialty": null
+    }
+  ],
+  "default_en": "Thank you for reaching out to Aria, your AI health companion from Regency Healthcare.\n\nI'm here to provide health guidance and help you connect with the right specialists across our facilities in Kanpur, Lucknow, and Gorakhpur.\n\nCould you tell me more about:\n• What symptoms or health concerns you have\n• How long you've been experiencing them\n• Whether you'd like to book an appointment\n\n🏥 We have 240+ specialist doctors across 7 facilities.\n📞 Emergency: 9228052805\n\n⚕️ Remember: Aria provides health guidance only — not a substitute for medical diagnosis. Always consult a qualified doctor.",
+  "default_hi": "रीजेंसी हेल्थकेयर की AI स्वास्थ्य सहायक Aria में आपका स्वागत है।\n\nमैं आपको सही विशेषज्ञ से जोड़ने और स्वास्थ्य मार्गदर्शन प्रदान करने के लिए यहाँ हूँ।\n\nकृपया बताएं:\n• आपको क्या तकलीफ है\n• यह कब से है\n• क्या आप अपॉइंटमेंट बुक करना चाहते हैं\n\n🏥 हमारे पास कानपुर, लखनऊ और गोरखपुर में 240+ विशेषज्ञ डॉक्टर हैं।\n📞 आपातकाल: 9228052805\n\n⚕️ Aria केवल मार्गदर्शन देती है — चिकित्सा निदान का विकल्प नहीं है।"
+}

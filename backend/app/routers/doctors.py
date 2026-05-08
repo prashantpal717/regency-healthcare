@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from datetime import date
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.schemas.appointment import SlotInfo
+from app.schemas.doctor import DoctorProfile, DoctorSearchResult, DoctorSummary
+from app.services import doctor_service, search_service
+
+router = APIRouter(prefix="/api/doctors", tags=["doctors"])
+
+
+@router.get("/search", response_model=list[DoctorSearchResult])
+async def search_doctors(q: str = Query(..., min_length=1)) -> list[DoctorSearchResult]:
+    hits = await search_service.search_doctors(q)
+    return [DoctorSearchResult.model_validate(h) for h in hits]
+
+
+@router.get("", response_model=list[DoctorSummary])
+async def list_doctors(
+    specialty: str | None = Query(None),
+    hospital: str | None = Query(None),
+    city: str | None = Query(None),
+    name: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[DoctorSummary]:
+    rows = await doctor_service.list_doctors(db, specialty, hospital, city, name, page, size)
+    return [DoctorSummary.model_validate(r) for r in rows]
+
+
+@router.get("/{doctor_id}", response_model=DoctorProfile)
+async def get_doctor(
+    doctor_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> DoctorProfile:
+    doc = await doctor_service.get_doctor(doctor_id, db)
+    if not doc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Doctor not found")
+    return DoctorProfile.model_validate(doc)
+
+
+@router.get("/{doctor_id}/availability", response_model=list[SlotInfo])
+async def get_availability(
+    doctor_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> list[SlotInfo]:
+    slots = await doctor_service.get_availability(doctor_id, db)
+    return [SlotInfo.model_validate(s) for s in slots]
+
+
+@router.get("/{doctor_id}/slots", response_model=list[SlotInfo])
+async def get_slots(
+    doctor_id: UUID,
+    slot_date: date = Query(..., alias="date"),
+    db: AsyncSession = Depends(get_db),
+) -> list[SlotInfo]:
+    slots = await doctor_service.get_slots_for_date(doctor_id, slot_date, db)
+    return [SlotInfo.model_validate(s) for s in slots]

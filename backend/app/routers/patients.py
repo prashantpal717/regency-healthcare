@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import CurrentUser, get_current_patient, get_current_user
+from app.schemas.appointment import AppointmentSummary
+from app.schemas.medication import MedicationSummary
+from app.schemas.patient import (
+    PatientDashboard,
+    PatientProfile,
+    PatientProfileUpdate,
+    RiskScore,
+    VitalRecord,
+    VitalsHistory,
+)
+from app.schemas.record import HealthRecordSummary, ReportSummary
+from app.services import aria_service, patient_service
+
+router = APIRouter(prefix="/api/patients", tags=["patients"])
+
+
+@router.get("/me", response_model=PatientProfile)
+async def get_me(
+    user: CurrentUser = Depends(get_current_patient),
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfile:
+    assert user.patient_id is not None
+    patient = await patient_service.get_patient(user.patient_id, db)
+    if not patient:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
+    return PatientProfile.model_validate(patient)
+
+
+@router.get("/{patient_id}/dashboard", response_model=PatientDashboard)
+async def get_dashboard(
+    patient_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> PatientDashboard:
+    data = await patient_service.get_dashboard(patient_id, db)
+    if not data:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
+    vitals = data["latest_vitals"]
+    return PatientDashboard(
+        patient=PatientProfile.model_validate(data["patient"]),
+        latest_vitals=VitalRecord.model_validate(vitals) if vitals else None,
+        upcoming_appointments=[AppointmentSummary.model_validate(a) for a in data["upcoming_appointments"]],
+        active_medications=[MedicationSummary.model_validate(m) for m in data["active_medications"]],
+        risk_scores=[RiskScore(**r) for r in data["risk_scores"]],
+    )
+
+
+@router.get("/{patient_id}/vitals", response_model=VitalsHistory)
+async def get_vitals(
+    patient_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> VitalsHistory:
+    data = await patient_service.get_vitals_history(patient_id, db)
+    latest = data["latest"]
+    return VitalsHistory(
+        latest=VitalRecord.model_validate(latest) if latest else None,
+        history=[VitalRecord.model_validate(v) for v in data["history"]],
+    )
+
+
+@router.get("/{patient_id}/appointments", response_model=list[AppointmentSummary])
+async def get_appointments(
+    patient_id: UUID,
+    appt_status: str | None = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[AppointmentSummary]:
+    rows = await patient_service.get_appointments(patient_id, db, appt_status, page, size)
+    return [AppointmentSummary.model_validate(r) for r in rows]
+
+
+@router.get("/{patient_id}/medications", response_model=list[MedicationSummary])
+async def get_medications(
+    patient_id: UUID,
+    med_status: str | None = Query(None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+) -> list[MedicationSummary]:
+    rows = await patient_service.get_medications(patient_id, db, med_status)
+    return [MedicationSummary.model_validate(r) for r in rows]
+
+
+@router.get("/{patient_id}/records", response_model=list[HealthRecordSummary])
+async def get_records(
+    patient_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> list[HealthRecordSummary]:
+    rows = await patient_service.get_records(patient_id, db)
+    return [HealthRecordSummary.model_validate(r) for r in rows]
+
+
+@router.get("/{patient_id}/reports", response_model=list[ReportSummary])
+async def get_reports(
+    patient_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> list[ReportSummary]:
+    rows = await patient_service.get_reports(patient_id, db)
+    return [ReportSummary.model_validate(r) for r in rows]
+
+
+@router.get("/{patient_id}/ai-summary")
+async def get_ai_summary(
+    patient_id: UUID,
+    language: str = Query("en"),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    return StreamingResponse(
+        aria_service.health_summary_stream(patient_id, language, db),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.patch("/{patient_id}/profile", response_model=PatientProfile)
+async def update_profile(
+    patient_id: UUID,
+    body: PatientProfileUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfile:
+    data = body.model_dump(exclude_none=True)
+    patient = await patient_service.update_profile(patient_id, data, db)
+    if not patient:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
+    return PatientProfile.model_validate(patient)
