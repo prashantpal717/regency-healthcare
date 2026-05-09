@@ -5,8 +5,7 @@ import uuid
 from datetime import date, time
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Date, Enum as SAEnum, ForeignKey, String, Text, Time, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Date, Enum as SAEnum, ForeignKey, Text, Time, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, TimestampMixin
@@ -37,25 +36,25 @@ class Appointment(Base, TimestampMixin):
     __tablename__ = "appointments"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     patient_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
     )
     doctor_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("doctors.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=False, index=True
     )
     slot_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("slots.id"), nullable=False
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("slots.id"), nullable=False
     )
     hospital_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("hospitals.id"), nullable=False
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False
     )
     type: Mapped[AppointmentType] = mapped_column(
-        SAEnum(AppointmentType, name="appointmenttype"), nullable=False
+        SAEnum(AppointmentType, name="appointmenttype", native_enum=False), nullable=False
     )
     status: Mapped[AppointmentStatus] = mapped_column(
-        SAEnum(AppointmentStatus, name="appointmentstatus"), nullable=False
+        SAEnum(AppointmentStatus, name="appointmentstatus", native_enum=False), nullable=False
     )
     chief_complaint: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

@@ -53,17 +53,22 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
         log.error("db_connection_failed", error=str(exc))
         raise
 
-    # Verify Redis
-    try:
-        import redis.asyncio as aioredis
+    # Verify Redis (optional — OTP caching and rate-limiting degrade gracefully
+    # when Redis is unavailable, but the server still starts)
+    if settings.redis_enabled:
+        try:
+            import redis.asyncio as aioredis
 
-        r = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
-        await r.ping()
-        await r.aclose()
-        log.info("redis_connected")
-    except Exception as exc:
-        log.error("redis_connection_failed", error=str(exc))
-        raise
+            r = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+            await r.ping()
+            await r.aclose()
+            log.info("redis_connected")
+        except Exception as exc:
+            log.warning("redis_unavailable", error=str(exc),
+                        note="Redis features (OTP cache, rate-limiting) are disabled")
+    else:
+        log.warning("redis_disabled",
+                    note="Set REDIS_URL in .env to enable Redis features")
 
     # Start APScheduler
     from app.tasks.metrics_jitter import start_scheduler, stop_scheduler
