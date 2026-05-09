@@ -5,8 +5,7 @@ import uuid
 from datetime import date
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Boolean, Date, Enum as SAEnum, ForeignKey, String, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Boolean, Date, Enum as SAEnum, ForeignKey, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, TimestampMixin
@@ -26,13 +25,13 @@ class Medication(Base, TimestampMixin):
     __tablename__ = "medications"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     patient_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
     )
     prescribed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("doctors.id"), nullable=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=True
     )
     name: Mapped[str] = mapped_column(String, nullable=False)
     generic_name: Mapped[Optional[str]] = mapped_column(String, nullable=True)
@@ -40,7 +39,7 @@ class Medication(Base, TimestampMixin):
     frequency: Mapped[str] = mapped_column(String, nullable=False)
     with_food: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[MedicationStatus] = mapped_column(
-        SAEnum(MedicationStatus, name="medicationstatus"), nullable=False
+        SAEnum(MedicationStatus, name="medicationstatus", native_enum=False), nullable=False
     )
     refill_due: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     prescribed_at: Mapped[date] = mapped_column(Date, nullable=False)

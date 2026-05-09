@@ -5,8 +5,7 @@ import uuid
 from datetime import date
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Date, Enum as SAEnum, ForeignKey, String, Text, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Date, Enum as SAEnum, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, TimestampMixin
@@ -28,18 +27,18 @@ class HealthRecord(Base, TimestampMixin):
     __tablename__ = "health_records"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     patient_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
     )
     record_type: Mapped[RecordType] = mapped_column(
-        SAEnum(RecordType, name="recordtype"), nullable=False
+        SAEnum(RecordType, name="recordtype", native_enum=False), nullable=False
     )
     title: Mapped[str] = mapped_column(String, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     recorded_by: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("doctors.id"), nullable=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=True
     )
     recorded_date: Mapped[date] = mapped_column(Date, nullable=False)
 

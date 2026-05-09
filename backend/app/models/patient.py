@@ -6,8 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import Date, DateTime, Enum as SAEnum, ForeignKey, Integer, String, text
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy import Date, DateTime, Enum as SAEnum, ForeignKey, Integer, JSON, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, TimestampMixin
@@ -31,26 +30,26 @@ class Patient(Base, TimestampMixin):
     __tablename__ = "patients"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=False, index=True
     )
     full_name: Mapped[str] = mapped_column(String, nullable=False)
     date_of_birth: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     gender: Mapped[Optional[Gender]] = mapped_column(
-        SAEnum(Gender, name="gendertype"), nullable=True
+        SAEnum(Gender, name="gendertype", native_enum=False), nullable=True
     )
     blood_group: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
     abha_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     conditions: Mapped[list[Any]] = mapped_column(
-        JSONB, server_default="[]", nullable=False
+        JSON, server_default="[]", nullable=False
     )
     allergies: Mapped[list[Any]] = mapped_column(
-        JSONB, server_default="[]", nullable=False
+        JSON, server_default="[]", nullable=False
     )
     emergency_contact: Mapped[Optional[dict[str, Any]]] = mapped_column(
-        JSONB, nullable=True
+        JSON, nullable=True
     )
     ai_health_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     ai_score_delta: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -89,10 +88,10 @@ class Vital(Base, TimestampMixin):
     __tablename__ = "vitals"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     patient_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
     )
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     bp_systolic: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -104,7 +103,7 @@ class Vital(Base, TimestampMixin):
         __import__("sqlalchemy").Numeric(5, 2), nullable=True
     )
     recorded_by: Mapped[Optional[RecordedBy]] = mapped_column(
-        SAEnum(RecordedBy, name="recordedbytype"), nullable=True
+        SAEnum(RecordedBy, name="recordedbytype", native_enum=False), nullable=True
     )
 
     patient: Mapped[Patient] = relationship(

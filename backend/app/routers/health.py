@@ -24,20 +24,21 @@ async def health() -> dict[str, Any]:
     except Exception:
         pass
 
-    try:
-        import redis.asyncio as aioredis
+    if settings.redis_enabled:
+        try:
+            import redis.asyncio as aioredis
 
-        r = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
-        await r.ping()
-        await r.aclose()
-        redis_ok = True
-    except Exception:
-        pass
+            r = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+            await r.ping()
+            await r.aclose()
+            redis_ok = True
+        except Exception:
+            pass
 
     return {
-        "status": "ok" if (db_ok and redis_ok) else "degraded",
+        "status": "ok" if db_ok else "degraded",
         "db": "ok" if db_ok else "error",
-        "redis": "ok" if redis_ok else "error",
+        "redis": "ok" if redis_ok else ("disabled" if not settings.redis_enabled else "error"),
         "ai_mode": settings.ai_mode,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }

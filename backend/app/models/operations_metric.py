@@ -16,10 +16,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
-    text,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, TimestampMixin
@@ -47,24 +46,24 @@ class OperationsMetric(Base, TimestampMixin):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     hospital_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
     )
     metric_type: Mapped[str] = mapped_column(String, nullable=False, index=True)
     value_current: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
     value_total: Mapped[Optional[Decimal]] = mapped_column(Numeric, nullable=True)
     unit: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     trend_direction: Mapped[TrendDirection] = mapped_column(
-        SAEnum(TrendDirection, name="trenddirection"),
+        SAEnum(TrendDirection, name="trenddirection", native_enum=False),
         server_default="stable",
         nullable=False,
     )
     trend_value: Mapped[Decimal] = mapped_column(Numeric, server_default="0", nullable=False)
     ai_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     alert_level: Mapped[AlertLevel] = mapped_column(
-        SAEnum(AlertLevel, name="alertlevel"),
+        SAEnum(AlertLevel, name="alertlevel", native_enum=False),
         server_default="ok",
         nullable=False,
     )
@@ -81,10 +80,10 @@ class DepartmentLoad(Base, TimestampMixin):
     __tablename__ = "department_loads"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     hospital_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
     )
     department_name: Mapped[str] = mapped_column(String, nullable=False)
     load_percent: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -101,13 +100,14 @@ class AIAlert(Base, TimestampMixin):
     __tablename__ = "ai_alerts"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     hospital_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
     )
     alert_level: Mapped[AlertLevel] = mapped_column(
-        SAEnum(AlertLevel, name="alertlevel", create_constraint=False), nullable=False
+        SAEnum(AlertLevel, name="alertlevel", native_enum=False, create_constraint=False),
+        nullable=False,
     )
     title: Mapped[str] = mapped_column(String, nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)

@@ -4,8 +4,7 @@ import uuid
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import Boolean, ForeignKey, Integer, Numeric, String, Text, text
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy import Boolean, ForeignKey, Integer, JSON, Numeric, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, TimestampMixin
@@ -25,16 +24,16 @@ class Doctor(Base, TimestampMixin):
     __tablename__ = "doctors"
 
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
     user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
     )
     specialty_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("specialties.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("specialties.id"), nullable=False, index=True
     )
     hospital_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
     )
     full_name: Mapped[str] = mapped_column(String, nullable=False)
     qualification: Mapped[str] = mapped_column(String, nullable=False)
@@ -44,10 +43,10 @@ class Doctor(Base, TimestampMixin):
     photo_initials: Mapped[Optional[str]] = mapped_column(String(3), nullable=True)
     consultation_fee_inr: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     available_days: Mapped[list[Any]] = mapped_column(
-        JSONB, server_default="[]", nullable=False
+        JSON, server_default="[]", nullable=False
     )
     languages: Mapped[list[Any]] = mapped_column(
-        JSONB, server_default='["English","Hindi"]', nullable=False
+        JSON, server_default='["English","Hindi"]', nullable=False
     )
     rating: Mapped[Decimal] = mapped_column(
         Numeric(2, 1), server_default="4.5", nullable=False

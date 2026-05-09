@@ -12,6 +12,12 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
+# ── Windows console UTF-8 fix ─────────────────────────────────────────────────
+if sys.platform == "win32":
+    import io
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+
 # ── Bootstrap path so app imports resolve ─────────────────────────────────────
 import os
 
