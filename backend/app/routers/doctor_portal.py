@@ -1,0 +1,1273 @@
+"""Doctor's Portal — Phase 1 (MVP scaffold).
+
+Endpoints exposed under /api/doctor/* for clinicians to manage their own OPD
+queue. The frontend resolves these via MSW in dev mode; this router is the
+real implementation backing those mocks once Postgres data lands.
+
+Phase 1 scope
+─────────────
+GET    /api/doctor/queue                      — today's OPD queue
+PATCH  /api/doctor/queue/{appointment_id}/status
+POST   /api/doctor/queue/emergency            — insert emergency at top
+
+The implementation reads/writes against an in-process queue (matching the MSW
+shape exactly) so the API contract is testable end-to-end without depending on
+the new clinical_notes / prescriptions tables that arrive in later phases.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Literal
+
+import structlog
+from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from app.ai import get_llm_client
+from app.ai.prompts import (
+    DOCTOR_DRUG_INTERACTION_SYSTEM,
+    DOCTOR_PATIENT_BRIEF_SYSTEM,
+    DOCTOR_SOAP_GENERATE_SYSTEM,
+)
+
+router = APIRouter(prefix="/api/doctor", tags=["doctor-portal"])
+log = structlog.get_logger()
+
+
+# ── Schemas ───────────────────────────────────────────────────────────────────
+QueueStatus = Literal["WAITING", "ARRIVED", "IN_CONSULT", "DONE", "NO_SHOW"]
+Gender = Literal["M", "F", "O"]
+
+
+class QueueAppointment(BaseModel):
+    id: str
+    token: int
+    patient_id: str
+    patient_name: str
+    patient_age: int
+    patient_gender: Gender
+    chief_complaint: str
+    status: QueueStatus
+    wait_minutes: int
+    scheduled_at: datetime
+    is_emergency: bool
+    emergency_reason: str | None = None
+
+
+class DoctorQueue(BaseModel):
+    doctor_id: str
+    doctor_name: str
+    date: str
+    appointments: list[QueueAppointment]
+
+
+class StatusUpdateRequest(BaseModel):
+    status: QueueStatus
+
+
+class StatusUpdateResponse(BaseModel):
+    id: str
+    status: QueueStatus
+
+
+class EmergencyInsertRequest(BaseModel):
+    patient_name: str = Field(min_length=1)
+    chief_complaint: str = Field(min_length=1)
+    reason: str = Field(min_length=1, description="Required clinical justification")
+
+
+# ── In-process seed (replace with DB query in Phase 2+) ──────────────────────
+def _today_at(hour: int, minute: int = 0) -> datetime:
+    now = datetime.now(timezone.utc)
+    return now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+_QUEUE: list[QueueAppointment] = [
+    QueueAppointment(
+        id="apt-1", token=1, patient_id="p-101", patient_name="Ramesh Kumar",
+        patient_age=52, patient_gender="M",
+        chief_complaint="Chest pain on exertion, x3 days",
+        status="DONE", wait_minutes=0,
+        scheduled_at=_today_at(9, 0),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-2", token=2, patient_id="p-102", patient_name="Sunita Devi",
+        patient_age=47, patient_gender="F",
+        chief_complaint="Bilateral knee pain, worse on stairs",
+        status="DONE", wait_minutes=0,
+        scheduled_at=_today_at(9, 15),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-3", token=3, patient_id="p-103", patient_name="Arun Sharma",
+        patient_age=34, patient_gender="M",
+        chief_complaint="Fever 3 days, body ache, mild cough",
+        status="IN_CONSULT", wait_minutes=8,
+        scheduled_at=_today_at(9, 30),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-4", token=4, patient_id="p-104", patient_name="Meera Patel",
+        patient_age=61, patient_gender="F",
+        chief_complaint="Follow-up: hypertension, refill needed",
+        status="ARRIVED", wait_minutes=12,
+        scheduled_at=_today_at(9, 45),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-5", token=5, patient_id="p-105", patient_name="Vikram Yadav",
+        patient_age=28, patient_gender="M",
+        chief_complaint="Palpitations on exertion, occasional dizziness",
+        status="ARRIVED", wait_minutes=20,
+        scheduled_at=_today_at(10, 0),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-6", token=6, patient_id="p-106", patient_name="Lakshmi Iyer",
+        patient_age=45, patient_gender="F",
+        chief_complaint="Acid reflux, epigastric discomfort post meals",
+        status="WAITING", wait_minutes=5,
+        scheduled_at=_today_at(10, 15),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-7", token=7, patient_id="p-107", patient_name="Rajesh Gupta",
+        patient_age=56, patient_gender="M",
+        chief_complaint="Diabetes review, sugar logs in",
+        status="WAITING", wait_minutes=0,
+        scheduled_at=_today_at(10, 30),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-8", token=8, patient_id="p-108", patient_name="Pooja Singh",
+        patient_age=31, patient_gender="F",
+        chief_complaint="Migraine, recurrent, photosensitive",
+        status="WAITING", wait_minutes=0,
+        scheduled_at=_today_at(10, 45),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-9", token=9, patient_id="p-109", patient_name="Anil Mehta",
+        patient_age=67, patient_gender="M",
+        chief_complaint="Shortness of breath, ankle swelling",
+        status="WAITING", wait_minutes=0,
+        scheduled_at=_today_at(11, 0),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-10", token=10, patient_id="p-110", patient_name="Kavita Reddy",
+        patient_age=39, patient_gender="F",
+        chief_complaint="Routine cardiac evaluation pre-surgery",
+        status="WAITING", wait_minutes=0,
+        scheduled_at=_today_at(11, 15),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-11", token=11, patient_id="p-111", patient_name="Suresh Nair",
+        patient_age=50, patient_gender="M",
+        chief_complaint="Lipid panel review + lifestyle counselling",
+        status="WAITING", wait_minutes=0,
+        scheduled_at=_today_at(11, 30),
+        is_emergency=False, emergency_reason=None,
+    ),
+    QueueAppointment(
+        id="apt-12", token=12, patient_id="p-112", patient_name="Neha Bansal",
+        patient_age=24, patient_gender="F",
+        chief_complaint="Persistent palpitations, anxiety component?",
+        status="NO_SHOW", wait_minutes=0,
+        scheduled_at=_today_at(8, 45),
+        is_emergency=False, emergency_reason=None,
+    ),
+]
+
+_EMERGENCY_COUNTER = 0
+
+
+def _sort_queue(items: list[QueueAppointment]) -> list[QueueAppointment]:
+    """Emergencies first, then by token number."""
+    return sorted(items, key=lambda a: (not a.is_emergency, a.token))
+
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+@router.get("/queue", response_model=DoctorQueue)
+async def get_queue() -> DoctorQueue:
+    """Today's OPD queue for the logged-in doctor.
+
+    Phase 1 returns a stable demo set. Phase 2 will replace this with
+    `select(Appointment).where(Appointment.doctor_id == current_user.doctor_id,
+    Appointment.appointment_date == today)`.
+    """
+    return DoctorQueue(
+        doctor_id="d-drsharma",
+        doctor_name="Dr. Priya Sharma",
+        date=datetime.now(timezone.utc).date().isoformat(),
+        appointments=_sort_queue(_QUEUE),
+    )
+
+
+@router.patch(
+    "/queue/{appointment_id}/status",
+    response_model=StatusUpdateResponse,
+)
+async def update_queue_status(
+    appointment_id: str,
+    body: StatusUpdateRequest,
+) -> StatusUpdateResponse:
+    """Update an appointment's queue status (Arrived / In Consult / Done / etc.)."""
+    apt = next((a for a in _QUEUE if a.id == appointment_id), None)
+    if apt is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Appointment {appointment_id} not found",
+        )
+    apt.status = body.status
+    if body.status == "IN_CONSULT" and apt.wait_minutes == 0:
+        apt.wait_minutes = 1
+    return StatusUpdateResponse(id=apt.id, status=apt.status)
+
+
+@router.post(
+    "/queue/emergency",
+    response_model=QueueAppointment,
+    status_code=status.HTTP_201_CREATED,
+)
+async def insert_emergency(body: EmergencyInsertRequest) -> QueueAppointment:
+    """Insert an emergency patient at the top of the queue with a required reason."""
+    global _EMERGENCY_COUNTER
+    _EMERGENCY_COUNTER += 1
+    new_apt = QueueAppointment(
+        id=f"apt-emg-{_EMERGENCY_COUNTER}-{uuid.uuid4().hex[:6]}",
+        token=0,                              # 0 = emergency, displayed as "EMG"
+        patient_id=f"p-emg-{_EMERGENCY_COUNTER}",
+        patient_name=body.patient_name,
+        patient_age=0,
+        patient_gender="O",
+        chief_complaint=body.chief_complaint,
+        status="ARRIVED",
+        wait_minutes=0,
+        scheduled_at=datetime.now(timezone.utc),
+        is_emergency=True,
+        emergency_reason=body.reason,
+    )
+    _QUEUE.insert(0, new_apt)
+    return new_apt
+
+
+# ── Patient canvas + clinical notes (Phase 2) ────────────────────────────────
+NoteType = Literal["SOAP", "PROGRESS", "DISCHARGE"]
+NoteStatus = Literal["DRAFT", "PENDING_COUNTERSIGNATURE", "FINALIZED"]
+
+
+class CanvasMedication(BaseModel):
+    id: str
+    name: str
+    dose: str
+    frequency: str
+    start_date: str
+    with_food: bool
+
+
+class CanvasVital(BaseModel):
+    id: str
+    recorded_at: datetime
+    bp_systolic: int
+    bp_diastolic: int
+    heart_rate: int
+    spo2: int
+    weight_kg: float | None = None
+    temp_c: float | None = None
+    blood_sugar: int | None = None
+
+
+class CanvasVisit(BaseModel):
+    id: str
+    date: datetime
+    encounter_type: Literal["OPD", "IPD", "EMERGENCY"]
+    doctor: str
+    chief_complaint: str
+    diagnosis: str
+    notes_count: int
+
+
+class PatientCanvas(BaseModel):
+    id: str
+    name: str
+    age: int
+    gender: Gender
+    dob: str
+    mrn: str
+    blood_group: str
+    phone: str
+    allergies: list[str]
+    active_medications: list[CanvasMedication]
+    recent_vitals: list[CanvasVital]
+    visit_history: list[CanvasVisit]
+
+
+class ClinicalNote(BaseModel):
+    id: str
+    patient_id: str
+    doctor_id: str
+    doctor_name: str
+    note_type: NoteType
+    status: NoteStatus
+    subjective: str
+    objective: str
+    assessment: str
+    plan: str
+    ai_generated: bool
+    parent_note_id: str | None
+    amendment_reason: str | None
+    version: int
+    countersigned_by: str | None
+    countersigned_by_name: str | None
+    countersigned_at: datetime | None
+    signed_at: datetime | None
+    created_at: datetime
+
+
+class CreateNoteRequest(BaseModel):
+    patient_id: str
+    note_type: NoteType = "SOAP"
+    subjective: str = ""
+    objective: str = ""
+    assessment: str = ""
+    plan: str = ""
+    ai_generated: bool = False
+
+
+class UpdateNoteDraftRequest(BaseModel):
+    subjective: str | None = None
+    objective: str | None = None
+    assessment: str | None = None
+    plan: str | None = None
+
+
+class AmendNoteRequest(BaseModel):
+    reason: str = Field(min_length=1)
+    subjective: str | None = None
+    objective: str | None = None
+    assessment: str | None = None
+    plan: str | None = None
+
+
+_DOCTOR_ID = "d-drsharma"
+_DOCTOR_NAME = "Dr. Priya Sharma"
+
+
+def _days_ago(n: int) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(days=n)
+
+
+_CANVAS: dict[str, PatientCanvas] = {
+    "p-101": PatientCanvas(
+        id="p-101", name="Ramesh Kumar", age=52, gender="M",
+        dob="1973-10-14", mrn="RH-2024-00101", blood_group="B+",
+        phone="+91 98765 43210", allergies=["Penicillin", "Sulpha drugs"],
+        active_medications=[
+            CanvasMedication(id="m-1", name="Amlodipine 5mg",   dose="5 mg",   frequency="Once daily",    start_date=_days_ago(120).isoformat(), with_food=False),
+            CanvasMedication(id="m-2", name="Metformin 500mg",  dose="500 mg", frequency="Twice daily",   start_date=_days_ago(365).isoformat(), with_food=True),
+            CanvasMedication(id="m-3", name="Atorvastatin 10mg",dose="10 mg",  frequency="Once at night", start_date=_days_ago(60).isoformat(),  with_food=False),
+        ],
+        recent_vitals=[
+            CanvasVital(id=f"v-{i}", recorded_at=_days_ago(d), bp_systolic=s, bp_diastolic=ds, heart_rate=hr, spo2=sp, weight_kg=w, temp_c=t, blood_sugar=sg)
+            for i, (d, s, ds, hr, sp, w, t, sg) in enumerate([
+                (0, 138, 88, 78, 98, 82, 36.8, 142),
+                (7, 142, 90, 80, 97, 82, None, 156),
+                (30, 146, 92, 82, 97, 83, None, 168),
+                (60, 148, 95, 84, 96, 83, None, 174),
+                (90, 152, 96, 86, 96, 84, None, 182),
+            ], start=1)
+        ],
+        visit_history=[
+            CanvasVisit(id="h-1", date=_days_ago(7),  encounter_type="OPD",       doctor=_DOCTOR_NAME,    chief_complaint="BP review + refills",  diagnosis="Hypertension, controlled",       notes_count=1),
+            CanvasVisit(id="h-2", date=_days_ago(30), encounter_type="OPD",       doctor=_DOCTOR_NAME,    chief_complaint="Elevated sugar logs",  diagnosis="Type 2 DM, suboptimal control",  notes_count=1),
+            CanvasVisit(id="h-3", date=_days_ago(95), encounter_type="EMERGENCY", doctor="Dr. R. Verma",  chief_complaint="Acute chest pain",     diagnosis="Atypical chest pain, ruled out ACS", notes_count=2),
+        ],
+    ),
+}
+
+
+def _fallback_canvas(pid: str) -> PatientCanvas:
+    return PatientCanvas(
+        id=pid, name="Demo Patient", age=40, gender="O",
+        dob="1985-01-01", mrn=f"RH-2024-{pid[-3:]:>05s}",
+        blood_group="—", phone="+91 90000 00000",
+        allergies=[], active_medications=[], recent_vitals=[], visit_history=[],
+    )
+
+
+def _get_canvas(pid: str) -> PatientCanvas:
+    return _CANVAS.get(pid) or _fallback_canvas(pid)
+
+
+_NOTES: list[ClinicalNote] = [
+    ClinicalNote(
+        id="note-1", patient_id="p-101",
+        doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
+        note_type="SOAP", status="FINALIZED",
+        subjective="55-yo M known HTN/DM. Reports occasional morning headache.",
+        objective="BP 142/90, HR 80, SpO2 97%. CVS normal.",
+        assessment="Hypertension — sub-optimal control. Type 2 DM — sub-optimal.",
+        plan="Up-titrate Amlodipine to 10mg OD. HbA1c, lipid panel. Review 4 weeks.",
+        ai_generated=False, parent_note_id=None, amendment_reason=None, version=1,
+        countersigned_by=None, countersigned_by_name=None, countersigned_at=None,
+        signed_at=_days_ago(7), created_at=_days_ago(7),
+    ),
+    ClinicalNote(
+        id="note-3", patient_id="p-101",
+        doctor_id="d-resident-1", doctor_name="Dr. K. Reddy (Resident)",
+        note_type="SOAP", status="PENDING_COUNTERSIGNATURE",
+        subjective="Phone follow-up. BP 130s/80s on new dose at home.",
+        objective="Self-reported only.",
+        assessment="Improving BP control on Amlodipine 10mg.",
+        plan="Continue current regimen. In-person review in 4 weeks.",
+        ai_generated=False, parent_note_id=None, amendment_reason=None, version=1,
+        countersigned_by=None, countersigned_by_name=None, countersigned_at=None,
+        signed_at=_days_ago(2), created_at=_days_ago(2),
+    ),
+]
+_NOTE_COUNTER = len(_NOTES)
+
+
+def _find_note(nid: str) -> ClinicalNote | None:
+    return next((n for n in _NOTES if n.id == nid), None)
+
+
+@router.get("/patients/{patient_id}", response_model=PatientCanvas)
+async def get_patient_canvas(patient_id: str) -> PatientCanvas:
+    return _get_canvas(patient_id)
+
+
+@router.get("/patients/{patient_id}/vitals", response_model=list[CanvasVital])
+async def get_patient_vitals(patient_id: str) -> list[CanvasVital]:
+    return _get_canvas(patient_id).recent_vitals
+
+
+@router.get("/patients/{patient_id}/medications", response_model=list[CanvasMedication])
+async def get_patient_medications(patient_id: str) -> list[CanvasMedication]:
+    return _get_canvas(patient_id).active_medications
+
+
+@router.get("/patients/{patient_id}/history", response_model=list[CanvasVisit])
+async def get_patient_history(patient_id: str) -> list[CanvasVisit]:
+    return _get_canvas(patient_id).visit_history
+
+
+@router.get("/notes/{patient_id}", response_model=list[ClinicalNote])
+async def list_notes(patient_id: str) -> list[ClinicalNote]:
+    return sorted(
+        [n for n in _NOTES if n.patient_id == patient_id],
+        key=lambda n: n.created_at,
+        reverse=True,
+    )
+
+
+@router.get("/notes/note/{note_id}", response_model=ClinicalNote)
+async def get_note(note_id: str) -> ClinicalNote:
+    n = _find_note(note_id)
+    if not n:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return n
+
+
+@router.post("/notes", response_model=ClinicalNote, status_code=201)
+async def create_note(body: CreateNoteRequest) -> ClinicalNote:
+    global _NOTE_COUNTER
+    _NOTE_COUNTER += 1
+    note = ClinicalNote(
+        id=f"note-{_NOTE_COUNTER}",
+        patient_id=body.patient_id,
+        doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
+        note_type=body.note_type, status="DRAFT",
+        subjective=body.subjective, objective=body.objective,
+        assessment=body.assessment, plan=body.plan,
+        ai_generated=body.ai_generated,
+        parent_note_id=None, amendment_reason=None, version=1,
+        countersigned_by=None, countersigned_by_name=None, countersigned_at=None,
+        signed_at=None, created_at=datetime.now(timezone.utc),
+    )
+    _NOTES.append(note)
+    return note
+
+
+@router.patch("/notes/note/{note_id}/draft", response_model=ClinicalNote)
+async def update_draft(note_id: str, body: UpdateNoteDraftRequest) -> ClinicalNote:
+    n = _find_note(note_id)
+    if not n:
+        raise HTTPException(status_code=404, detail="Note not found")
+    if n.status != "DRAFT":
+        raise HTTPException(status_code=409, detail="Only DRAFT notes can be edited.")
+    if body.subjective is not None: n.subjective = body.subjective
+    if body.objective  is not None: n.objective  = body.objective
+    if body.assessment is not None: n.assessment = body.assessment
+    if body.plan       is not None: n.plan       = body.plan
+    return n
+
+
+@router.patch("/notes/note/{note_id}/sign", response_model=ClinicalNote)
+async def sign_note(note_id: str) -> ClinicalNote:
+    n = _find_note(note_id)
+    if not n:
+        raise HTTPException(status_code=404, detail="Note not found")
+    if n.status != "DRAFT":
+        raise HTTPException(status_code=409, detail=f"Cannot sign note with status {n.status}")
+    n.status = "FINALIZED"
+    n.signed_at = datetime.now(timezone.utc)
+    return n
+
+
+@router.post("/notes/note/{note_id}/amend", response_model=ClinicalNote, status_code=201)
+async def amend_note(note_id: str, body: AmendNoteRequest) -> ClinicalNote:
+    global _NOTE_COUNTER
+    original = _find_note(note_id)
+    if not original:
+        raise HTTPException(status_code=404, detail="Note not found")
+    if original.status != "FINALIZED":
+        raise HTTPException(status_code=409, detail="Only FINALIZED notes can be amended.")
+    _NOTE_COUNTER += 1
+    amended = ClinicalNote(
+        id=f"note-{_NOTE_COUNTER}",
+        patient_id=original.patient_id,
+        doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
+        note_type=original.note_type, status="FINALIZED",
+        subjective=body.subjective if body.subjective is not None else original.subjective,
+        objective=body.objective if body.objective is not None else original.objective,
+        assessment=body.assessment if body.assessment is not None else original.assessment,
+        plan=body.plan if body.plan is not None else original.plan,
+        ai_generated=original.ai_generated,
+        parent_note_id=original.id,
+        amendment_reason=body.reason.strip(),
+        version=original.version + 1,
+        countersigned_by=None, countersigned_by_name=None, countersigned_at=None,
+        signed_at=datetime.now(timezone.utc),
+        created_at=datetime.now(timezone.utc),
+    )
+    _NOTES.append(amended)
+    return amended
+
+
+@router.post("/notes/note/{note_id}/countersign", response_model=ClinicalNote)
+async def countersign_note(note_id: str) -> ClinicalNote:
+    n = _find_note(note_id)
+    if not n:
+        raise HTTPException(status_code=404, detail="Note not found")
+    if n.status != "PENDING_COUNTERSIGNATURE":
+        raise HTTPException(status_code=409, detail="Note is not pending countersignature.")
+    n.status = "FINALIZED"
+    n.countersigned_by = _DOCTOR_ID
+    n.countersigned_by_name = _DOCTOR_NAME
+    n.countersigned_at = datetime.now(timezone.utc)
+    return n
+
+
+# ── AI features (Phase 3) ────────────────────────────────────────────────────
+DrugSeverity = Literal["MAJOR", "MODERATE", "MINOR"]
+OverallRisk = Literal["HIGH", "MEDIUM", "LOW", "NONE"]
+
+
+class PatientBriefRequest(BaseModel):
+    patient_id: str
+    chief_complaint: str | None = None
+
+
+class SOAPGenerateRequest(BaseModel):
+    patient_id: str
+    transcript: str = Field(min_length=1)
+    specialty: str | None = None
+
+
+class DrugInteractionItem(BaseModel):
+    drugs: list[str]
+    severity: DrugSeverity
+    description: str
+
+
+class AllergyConflictItem(BaseModel):
+    drug: str
+    allergy: str
+    severity: DrugSeverity
+
+
+class DrugInteractionRequest(BaseModel):
+    patient_id: str
+    new_drugs: list[str] = Field(min_length=1)
+    current_medications: list[str] | None = None
+    allergies: list[str] | None = None
+
+
+class DrugInteractionResult(BaseModel):
+    interactions: list[DrugInteractionItem]
+    allergy_conflicts: list[AllergyConflictItem]
+    overall_risk: OverallRisk
+    recommendation: str
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload, default=str)}\n\n"
+
+
+def _build_brief_prompt(canvas: PatientCanvas, chief_complaint: str | None) -> str:
+    meds = "\n".join(
+        f"- {m.name} {m.dose} {m.frequency}" for m in canvas.active_medications
+    ) or "- None"
+    allergies = ", ".join(canvas.allergies) or "None known"
+    last_visit = canvas.visit_history[0] if canvas.visit_history else None
+    last_visit_str = (
+        f"{last_visit.encounter_type} on {last_visit.date.date().isoformat()} — {last_visit.diagnosis}"
+        if last_visit else "No prior encounters on record."
+    )
+    parts = [
+        f"Patient: {canvas.name}, {canvas.age}y {canvas.gender}, MRN {canvas.mrn}",
+        f"Allergies: {allergies}",
+        "Active medications:\n" + meds,
+        f"Most recent encounter: {last_visit_str}",
+    ]
+    if chief_complaint:
+        parts.append(f"Today's chief complaint: {chief_complaint}")
+    return "\n\n".join(parts)
+
+
+def _build_soap_prompt(canvas: PatientCanvas, transcript: str, specialty: str | None) -> str:
+    allergies = ", ".join(canvas.allergies) or "None known"
+    parts = [
+        f"Patient: {canvas.name}, {canvas.age}y {canvas.gender}",
+        f"Allergies: {allergies}",
+        f"Consultation transcript / notes:\n{transcript}",
+    ]
+    if specialty:
+        parts.append(f"Specialty context: {specialty}")
+    return "\n\n".join(parts)
+
+
+def _parse_soap(text: str) -> dict[str, str]:
+    """Parse model output into S/O/A/P fields.
+
+    Handles two formats:
+      1. ``S:\n... O:\n... A:\n... P:\n...`` (new doctor-portal prompt)
+      2. ``{"subjective": "...", "objective": "...", ...}`` (DemoClient JSON)
+    """
+    out = {"subjective": "", "objective": "", "assessment": "", "plan": ""}
+    stripped = text.strip()
+
+    # Try JSON first (DemoClient + any model that returned JSON despite prompt)
+    if stripped.startswith("{"):
+        try:
+            data = json.loads(stripped)
+            for k in out:
+                if isinstance(data.get(k), str):
+                    out[k] = data[k].strip()
+            if any(out.values()):
+                return out
+        except json.JSONDecodeError:
+            pass
+
+    # Fall back to S:/O:/A:/P: section parsing
+    pattern = re.compile(r"^([SOAP]):\s*$", re.MULTILINE)
+    matches = list(pattern.finditer(text))
+    sections = ["subjective", "objective", "assessment", "plan"]
+    by_letter = dict(zip("SOAP", sections, strict=True))
+    for i, m in enumerate(matches):
+        key = by_letter.get(m.group(1))
+        if not key:
+            continue
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        out[key] = text[start:end].strip()
+    return out
+
+
+@router.post("/ai/patient-brief")
+async def stream_patient_brief(body: PatientBriefRequest) -> StreamingResponse:
+    canvas = _get_canvas(body.patient_id)
+    user_prompt = _build_brief_prompt(canvas, body.chief_complaint)
+
+    async def gen():
+        try:
+            client = get_llm_client()
+            async for chunk in client.stream(
+                system=DOCTOR_PATIENT_BRIEF_SYSTEM,
+                messages=[{"role": "user", "content": user_prompt}],
+                max_tokens=400,
+            ):
+                yield _sse({"type": "token", "content": chunk})
+            yield _sse({"type": "done"})
+        except Exception as exc:  # noqa: BLE001 — surface error to UI
+            log.warning("patient_brief_stream_failed", error=str(exc))
+            yield _sse({"type": "error", "message": "AI service unavailable"})
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/ai/soap-generate")
+async def stream_soap(body: SOAPGenerateRequest) -> StreamingResponse:
+    canvas = _get_canvas(body.patient_id)
+    user_prompt = _build_soap_prompt(canvas, body.transcript, body.specialty)
+
+    async def gen():
+        accumulated = ""
+        try:
+            client = get_llm_client()
+            async for chunk in client.stream(
+                system=DOCTOR_SOAP_GENERATE_SYSTEM,
+                messages=[{"role": "user", "content": user_prompt}],
+                max_tokens=1500,
+                intent="soap",
+            ):
+                accumulated += chunk
+                yield _sse({"type": "token", "content": chunk})
+            soap = _parse_soap(accumulated)
+            yield _sse({"type": "soap", **soap})
+            yield _sse({"type": "done"})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("soap_stream_failed", error=str(exc))
+            yield _sse({"type": "error", "message": "AI service unavailable"})
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/ai/drug-interaction", response_model=DrugInteractionResult)
+async def check_drug_interactions(body: DrugInteractionRequest) -> DrugInteractionResult:
+    canvas = _get_canvas(body.patient_id)
+    current = body.current_medications or [m.name for m in canvas.active_medications]
+    allergies = body.allergies or canvas.allergies
+
+    user_prompt = (
+        f"NEW drugs being added:\n- " + "\n- ".join(body.new_drugs) + "\n\n"
+        f"Existing medications:\n- " + ("\n- ".join(current) if current else "None") + "\n\n"
+        f"Known allergies: {', '.join(allergies) or 'None'}\n"
+    )
+
+    try:
+        client = get_llm_client()
+        raw = await client.complete(
+            system=DOCTOR_DRUG_INTERACTION_SYSTEM,
+            messages=[{"role": "user", "content": user_prompt}],
+            max_tokens=600,
+        )
+        cleaned = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.MULTILINE).strip()
+        data = json.loads(cleaned)
+        return DrugInteractionResult(**data)
+    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+        log.warning("drug_interaction_parse_failed", error=str(exc))
+        return DrugInteractionResult(
+            interactions=[],
+            allergy_conflicts=[],
+            overall_risk="NONE",
+            recommendation=(
+                "Unable to evaluate interactions automatically. "
+                "Please verify manually before prescribing."
+            ),
+        )
+
+
+# â”€â”€ Phase 4: Prescriptions, IPD, Discharge Summary â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+DrugRoute = Literal["ORAL", "IV", "IM", "SC", "TOPICAL", "INHALATION", "OTHER"]
+PrescriptionStatus = Literal["DRAFT", "SIGNED"]
+AdmissionStatus = Literal["ADMITTED", "DISCHARGED"]
+
+
+class PrescriptionDrug(BaseModel):
+    name: str = Field(min_length=1)
+    dose: str
+    frequency: str
+    route: DrugRoute = "ORAL"
+    duration: str
+    instructions: str = ""
+
+
+class Prescription(BaseModel):
+    id: str
+    patient_id: str
+    patient_name: str
+    patient_age: int
+    patient_gender: Gender
+    doctor_id: str
+    doctor_name: str
+    doctor_reg_no: str
+    drugs: list[PrescriptionDrug]
+    interaction_result: DrugInteractionResult | None = None
+    icd10_codes: list[str] = []
+    diagnosis: str = ""
+    status: PrescriptionStatus = "DRAFT"
+    signed_at: datetime | None = None
+    created_at: datetime
+
+
+class CreatePrescriptionRequest(BaseModel):
+    patient_id: str
+    drugs: list[PrescriptionDrug] = Field(min_length=1)
+    diagnosis: str = ""
+    icd10_codes: list[str] = []
+    interaction_result: DrugInteractionResult | None = None
+
+
+class IPDAdmission(BaseModel):
+    id: str
+    patient_id: str
+    patient_name: str
+    patient_age: int
+    patient_gender: Gender
+    primary_doctor_id: str
+    doctor_name: str
+    ward: str
+    bed_number: str
+    admission_diagnosis: str
+    status: AdmissionStatus
+    admitted_at: datetime
+    discharged_at: datetime | None = None
+    notes_count: int = 0
+
+
+class DischargeSummary(BaseModel):
+    admission_reason: str
+    hospital_course: str
+    procedures: str
+    medications_on_discharge: str
+    follow_up_plan: str
+
+
+class IPDAdmissionDetail(IPDAdmission):
+    progress_notes: list[ClinicalNote] = []
+    medications: list[CanvasMedication] = []
+    vitals: list[CanvasVital] = []
+    discharge_summary: DischargeSummary | None = None
+
+
+class DischargeRequest(BaseModel):
+    summary: DischargeSummary
+
+
+class DischargeSummaryRequest(BaseModel):
+    admission_id: str
+
+
+_DOCTOR_REG_NO = "UPMC-12345"
+
+_PRESCRIPTIONS: list[Prescription] = [
+    Prescription(
+        id="rx-1", patient_id="p-101",
+        patient_name="Ramesh Kumar", patient_age=52, patient_gender="M",
+        doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME, doctor_reg_no=_DOCTOR_REG_NO,
+        drugs=[
+            PrescriptionDrug(name="Amlodipine 10mg", dose="10 mg",
+                             frequency="Once daily", route="ORAL",
+                             duration="Continue", instructions="Take in the morning"),
+            PrescriptionDrug(name="Metformin 500mg", dose="500 mg",
+                             frequency="Twice daily", route="ORAL",
+                             duration="Continue", instructions="Take with meals"),
+        ],
+        icd10_codes=["I10", "E11.9"],
+        diagnosis="Hypertension; Type 2 Diabetes Mellitus",
+        status="SIGNED",
+        signed_at=_days_ago(7),
+        created_at=_days_ago(7),
+    ),
+]
+_RX_COUNTER = len(_PRESCRIPTIONS)
+
+
+def _find_rx(rid: str) -> Prescription | None:
+    return next((r for r in _PRESCRIPTIONS if r.id == rid), None)
+
+
+_IPD: list[IPDAdmission] = [
+    IPDAdmission(
+        id="adm-1", patient_id="p-200",
+        patient_name="Hari Prasad", patient_age=64, patient_gender="M",
+        primary_doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
+        ward="Cardiology", bed_number="C-204",
+        admission_diagnosis="Acute coronary syndrome - NSTEMI",
+        status="ADMITTED", admitted_at=_days_ago(2), notes_count=2,
+    ),
+    IPDAdmission(
+        id="adm-2", patient_id="p-201",
+        patient_name="Geeta Devi", patient_age=58, patient_gender="F",
+        primary_doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
+        ward="General", bed_number="G-118",
+        admission_diagnosis="Community-acquired pneumonia",
+        status="ADMITTED", admitted_at=_days_ago(1), notes_count=1,
+    ),
+    IPDAdmission(
+        id="adm-3", patient_id="p-202",
+        patient_name="Ravi Tewari", patient_age=71, patient_gender="M",
+        primary_doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
+        ward="ICU", bed_number="ICU-3",
+        admission_diagnosis="Septic shock, post-op",
+        status="ADMITTED", admitted_at=_days_ago(4), notes_count=5,
+    ),
+]
+
+
+def _find_admission(aid: str) -> IPDAdmission | None:
+    return next((a for a in _IPD if a.id == aid), None)
+
+
+def _build_admission_detail(adm: IPDAdmission) -> IPDAdmissionDetail:
+    canvas = _CANVAS.get(adm.patient_id)
+    return IPDAdmissionDetail(
+        **adm.model_dump(),
+        progress_notes=[],
+        medications=canvas.active_medications if canvas else [],
+        vitals=canvas.recent_vitals if canvas else [],
+        discharge_summary=None,
+    )
+
+
+@router.get("/prescriptions", response_model=list[Prescription])
+async def list_prescriptions() -> list[Prescription]:
+    return sorted(_PRESCRIPTIONS, key=lambda p: p.created_at, reverse=True)
+
+
+@router.get("/prescriptions/patient/{patient_id}", response_model=list[Prescription])
+async def list_prescriptions_for_patient(patient_id: str) -> list[Prescription]:
+    return sorted(
+        [p for p in _PRESCRIPTIONS if p.patient_id == patient_id],
+        key=lambda p: p.created_at,
+        reverse=True,
+    )
+
+
+@router.get("/prescriptions/{rx_id}", response_model=Prescription)
+async def get_prescription(rx_id: str) -> Prescription:
+    rx = _find_rx(rx_id)
+    if not rx:
+        raise HTTPException(404, "Prescription not found")
+    return rx
+
+
+@router.post("/prescriptions", response_model=Prescription, status_code=201)
+async def create_prescription(body: CreatePrescriptionRequest) -> Prescription:
+    global _RX_COUNTER
+    canvas = _get_canvas(body.patient_id)
+    _RX_COUNTER += 1
+    rx = Prescription(
+        id=f"rx-{_RX_COUNTER}",
+        patient_id=body.patient_id,
+        patient_name=canvas.name,
+        patient_age=canvas.age,
+        patient_gender=canvas.gender,
+        doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME, doctor_reg_no=_DOCTOR_REG_NO,
+        drugs=body.drugs,
+        interaction_result=body.interaction_result,
+        icd10_codes=body.icd10_codes,
+        diagnosis=body.diagnosis,
+        status="DRAFT",
+        signed_at=None,
+        created_at=datetime.now(timezone.utc),
+    )
+    _PRESCRIPTIONS.append(rx)
+    return rx
+
+
+@router.patch("/prescriptions/{rx_id}/sign", response_model=Prescription)
+async def sign_prescription(rx_id: str) -> Prescription:
+    rx = _find_rx(rx_id)
+    if not rx:
+        raise HTTPException(404, "Prescription not found")
+    if rx.status != "DRAFT":
+        raise HTTPException(409, f"Cannot sign prescription with status {rx.status}")
+    rx.status = "SIGNED"
+    rx.signed_at = datetime.now(timezone.utc)
+    return rx
+
+
+@router.get("/ipd", response_model=list[IPDAdmission])
+async def list_ipd_admissions() -> list[IPDAdmission]:
+    return sorted(_IPD, key=lambda a: a.admitted_at, reverse=True)
+
+
+@router.get("/ipd/{admission_id}", response_model=IPDAdmissionDetail)
+async def get_admission(admission_id: str) -> IPDAdmissionDetail:
+    adm = _find_admission(admission_id)
+    if not adm:
+        raise HTTPException(404, "Admission not found")
+    return _build_admission_detail(adm)
+
+
+@router.post("/ipd/{admission_id}/discharge", response_model=IPDAdmissionDetail)
+async def discharge_patient(
+    admission_id: str, body: DischargeRequest
+) -> IPDAdmissionDetail:
+    adm = _find_admission(admission_id)
+    if not adm:
+        raise HTTPException(404, "Admission not found")
+    if adm.status == "DISCHARGED":
+        raise HTTPException(409, "Already discharged")
+    adm.status = "DISCHARGED"
+    adm.discharged_at = datetime.now(timezone.utc)
+    detail = _build_admission_detail(adm)
+    detail.discharge_summary = body.summary
+    return detail
+
+
+@router.post("/ai/discharge-summary")
+async def stream_discharge(body: DischargeSummaryRequest) -> StreamingResponse:
+    adm = _find_admission(body.admission_id)
+    if not adm:
+        raise HTTPException(404, "Admission not found")
+
+    canvas = _CANVAS.get(adm.patient_id)
+    meds = (
+        ", ".join(f"{m.name} ({m.frequency})" for m in canvas.active_medications)
+        if canvas and canvas.active_medications
+        else "None"
+    )
+    prompt = (
+        f"Patient: {adm.patient_name}, {adm.patient_age}y {adm.patient_gender}\n"
+        f"Ward: {adm.ward} bed {adm.bed_number}\n"
+        f"Admission diagnosis: {adm.admission_diagnosis}\n"
+        f"Admitted on: {adm.admitted_at.date().isoformat()}\n"
+        f"Pre-admission medications: {meds}\n"
+    )
+
+    async def gen():
+        try:
+            from app.ai.prompts import DOCTOR_DISCHARGE_SUMMARY_SYSTEM
+            client = get_llm_client()
+            async for chunk in client.stream(
+                system=DOCTOR_DISCHARGE_SUMMARY_SYSTEM,
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=1200,
+            ):
+                yield _sse({"type": "token", "content": chunk})
+            yield _sse({"type": "done"})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("discharge_stream_failed", error=str(exc))
+            yield _sse({"type": "error", "message": "AI service unavailable"})
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# ── Phase 5: Doctor Schedule ─────────────────────────────────────────────────
+from datetime import date as _date, time as _time
+
+ScheduleSlotStatus = Literal["AVAILABLE", "BOOKED", "BLOCKED"]
+ScheduleSlotAction = Literal["AVAILABLE", "BLOCKED"]
+
+
+class ScheduleSlot(BaseModel):
+    id: str
+    date: str
+    start_time: str
+    end_time: str
+    status: ScheduleSlotStatus
+    appointment_id: str | None = None
+    patient_id: str | None = None
+    patient_name: str | None = None
+    chief_complaint: str | None = None
+    is_emergency: bool = False
+    block_reason: str | None = None
+
+
+class ScheduleDay(BaseModel):
+    date: str
+    weekday_short: str
+    is_today: bool
+    is_weekend: bool
+    slots: list[ScheduleSlot]
+    available_count: int
+    booked_count: int
+    blocked_count: int
+
+
+class ScheduleTotals(BaseModel):
+    total: int
+    available: int
+    booked: int
+    blocked: int
+
+
+class DoctorSchedule(BaseModel):
+    doctor_id: str
+    doctor_name: str
+    start_date: str
+    end_date: str
+    days: list[ScheduleDay]
+    totals: ScheduleTotals
+
+
+class ToggleSlotRequest(BaseModel):
+    status: ScheduleSlotAction
+    block_reason: str | None = None
+
+
+class BlockRangeRequest(BaseModel):
+    date: str
+    start_time: str
+    end_time: str
+    reason: str = ""
+
+
+_WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def _start_of_week_monday(d: _date) -> _date:
+    # Monday=0..Sunday=6
+    return d - timedelta(days=d.weekday())
+
+
+def _slot_template() -> list[tuple[str, str]]:
+    """9:00-17:00 in 30-min blocks → 16 slots."""
+    out: list[tuple[str, str]] = []
+    for h in range(9, 17):
+        out.append((f"{h:02d}:00", f"{h:02d}:30"))
+        out.append((f"{h:02d}:30", f"{h + 1:02d}:00"))
+    return out
+
+
+_SCHEDULE_SLOTS: dict[str, ScheduleSlot] = {}
+
+
+def _ensure_week_seeded(monday: _date) -> None:
+    template = _slot_template()
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        iso = d.isoformat()
+        is_weekend = d.weekday() >= 5
+        for idx, (start, end) in enumerate(template):
+            sid = f"slot-{iso}-{idx}"
+            if sid in _SCHEDULE_SLOTS:
+                continue
+            status: ScheduleSlotStatus = "BLOCKED" if is_weekend else "AVAILABLE"
+            reason: str | None = "Off — weekend" if is_weekend else None
+            if not is_weekend and start in ("13:00", "13:30"):
+                status = "BLOCKED"
+                reason = "Lunch break"
+            _SCHEDULE_SLOTS[sid] = ScheduleSlot(
+                id=sid, date=iso, start_time=start, end_time=end,
+                status=status, block_reason=reason,
+            )
+
+
+def _bind_today_bookings() -> None:
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    # Reset
+    for s in _SCHEDULE_SLOTS.values():
+        if s.date == today_iso and s.status == "BOOKED":
+            s.status = "AVAILABLE"
+            s.appointment_id = None
+            s.patient_id = None
+            s.patient_name = None
+            s.chief_complaint = None
+            s.is_emergency = False
+    # Bind
+    for apt in _QUEUE:
+        sched_iso = apt.scheduled_at.date().isoformat()
+        if sched_iso != today_iso:
+            continue
+        time_str = apt.scheduled_at.strftime("%H:%M")
+        for s in _SCHEDULE_SLOTS.values():
+            if s.date == sched_iso and s.start_time == time_str:
+                s.status = "BOOKED"
+                s.appointment_id = apt.id
+                s.patient_id = apt.patient_id
+                s.patient_name = apt.patient_name
+                s.chief_complaint = apt.chief_complaint
+                s.is_emergency = apt.is_emergency
+                s.block_reason = None
+                break
+
+
+@router.get("/schedule", response_model=DoctorSchedule)
+async def get_schedule(start: str | None = None) -> DoctorSchedule:
+    base = _date.fromisoformat(start) if start else datetime.now(timezone.utc).date()
+    monday = _start_of_week_monday(base)
+    _ensure_week_seeded(monday)
+    _bind_today_bookings()
+
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    days: list[ScheduleDay] = []
+    total = available = booked = blocked = 0
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        iso = d.isoformat()
+        slots = sorted(
+            (s for s in _SCHEDULE_SLOTS.values() if s.date == iso),
+            key=lambda s: s.start_time,
+        )
+        av = bk = bl = 0
+        for s in slots:
+            total += 1
+            if s.status == "AVAILABLE":
+                available += 1; av += 1
+            elif s.status == "BOOKED":
+                booked += 1; bk += 1
+            else:
+                blocked += 1; bl += 1
+        days.append(
+            ScheduleDay(
+                date=iso,
+                weekday_short=_WEEKDAY_SHORT[d.weekday()],
+                is_today=iso == today_iso,
+                is_weekend=d.weekday() >= 5,
+                slots=slots,
+                available_count=av, booked_count=bk, blocked_count=bl,
+            )
+        )
+
+    return DoctorSchedule(
+        doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
+        start_date=days[0].date, end_date=days[-1].date,
+        days=days,
+        totals=ScheduleTotals(
+            total=total, available=available, booked=booked, blocked=blocked,
+        ),
+    )
+
+
+@router.patch("/schedule/slots/{slot_id}", response_model=ScheduleSlot)
+async def toggle_slot(slot_id: str, body: ToggleSlotRequest) -> ScheduleSlot:
+    slot = _SCHEDULE_SLOTS.get(slot_id)
+    if not slot:
+        raise HTTPException(404, "Slot not found")
+    if slot.status == "BOOKED":
+        raise HTTPException(409, "Cannot edit a booked slot. Cancel the appointment first.")
+    if body.status == "BLOCKED":
+        slot.status = "BLOCKED"
+        slot.block_reason = (body.block_reason or "Blocked").strip() or "Blocked"
+    else:
+        slot.status = "AVAILABLE"
+        slot.block_reason = None
+    return slot
+
+
+class BlockResult(BaseModel):
+    blocked_slot_ids: list[str]
+
+
+@router.post("/schedule/block", response_model=BlockResult)
+async def block_range(body: BlockRangeRequest) -> BlockResult:
+    if body.end_time <= body.start_time:
+        raise HTTPException(400, "end_time must be after start_time")
+    reason = (body.reason or "Blocked").strip() or "Blocked"
+    blocked: list[str] = []
+    for slot in _SCHEDULE_SLOTS.values():
+        if (
+            slot.date == body.date
+            and slot.status != "BOOKED"
+            and slot.start_time >= body.start_time
+            and slot.start_time < body.end_time
+        ):
+            slot.status = "BLOCKED"
+            slot.block_reason = reason
+            blocked.append(slot.id)
+    return BlockResult(blocked_slot_ids=blocked)

@@ -14,6 +14,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/lib/hooks/useToast";
+import { AdminGuard } from "@/components/layout/AdminGuard";
+import { PortalHeader } from "@/components/layout/PortalHeader";
 import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -440,17 +442,22 @@ function SOAPNotePanel() {
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
-export default function CopilotPage() {
+function CopilotInner() {
   const { t, isHindi } = useI18n();
 
   return (
     <div className="space-y-6">
+      <PortalHeader portal="copilot" />
+
       {/* Header */}
       <div>
-        <h1 className={cn("text-2xl font-bold", isHindi && "font-hindi")}>
+        <p className="text-[11px] sm:text-xs font-bold tracking-[0.2em] text-primary mb-3">
+          CLINICAL CO-PILOT
+        </p>
+        <h1 className={cn("text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight", isHindi && "font-hindi")}>
           {t.copilot.title}
         </h1>
-        <p className={cn("text-muted-foreground text-sm mt-0.5", isHindi && "font-hindi")}>
+        <p className={cn("text-sm sm:text-base text-muted-foreground mt-3 leading-relaxed max-w-2xl", isHindi && "font-hindi")}>
           {t.copilot.subtitle}
         </p>
       </div>
@@ -461,5 +468,13 @@ export default function CopilotPage() {
         <SOAPNotePanel />
       </div>
     </div>
+  );
+}
+
+export default function CopilotPage() {
+  return (
+    <AdminGuard allow={["doctor", "admin"]} portal="copilot">
+      <CopilotInner />
+    </AdminGuard>
   );
 }

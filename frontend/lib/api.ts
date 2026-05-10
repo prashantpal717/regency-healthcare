@@ -50,6 +50,20 @@ export const authApi = {
     ),
 };
 
+// ── Staff auth (admin / doctor) ───────────────────────────────────────────────
+export interface StaffLoginResponse {
+  access_token: string;
+  token_type: string;
+  role: "admin" | "doctor";
+  display_name: string;
+  username: string;
+}
+
+export const staffAuthApi = {
+  login: (username: string, password: string) =>
+    post<StaffLoginResponse>("/auth/staff/login", { username, password }),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 export const hospitalsApi = {
   list: () => get<HospitalSummary[]>("/hospitals"),
@@ -122,6 +136,445 @@ export const ariaApi = {
 // ── Search ────────────────────────────────────────────────────────────────────
 export const searchApi = {
   query: (q: string) => get<SearchResult[]>(`/search?q=${encodeURIComponent(q)}`),
+};
+
+// ── Pharmacy ──────────────────────────────────────────────────────────────────
+export interface PharmacyInventoryItem {
+  id: string;
+  name: string;
+  category: string;
+  stock: number;
+  expires: string;
+  status: "ok" | "low" | "critical" | "expiring";
+}
+
+export interface PharmacyRefillRequest {
+  id: string;
+  patient: string;
+  medication: string;
+  requested_at: string;
+}
+
+export interface PharmacySummary {
+  sku_count: number;
+  pending_refills: number;
+  dispensed_today: number;
+  low_stock: number;
+  expiring_30d: number;
+  inventory: PharmacyInventoryItem[];
+  refill_queue: PharmacyRefillRequest[];
+}
+
+export const pharmacyApi = {
+  summary: () => get<PharmacySummary>("/pharmacy/summary"),
+  fulfillRefill: (id: string) =>
+    post<{ id: string; status: string }>(`/pharmacy/refills/${id}/fulfill`),
+};
+
+// ── Doctor's Portal ───────────────────────────────────────────────────────────
+export type QueueStatus =
+  | "WAITING"
+  | "ARRIVED"
+  | "IN_CONSULT"
+  | "DONE"
+  | "NO_SHOW";
+
+export interface QueueAppointment {
+  id: string;
+  token: number;
+  patient_id: string;
+  patient_name: string;
+  patient_age: number;
+  patient_gender: "M" | "F" | "O";
+  chief_complaint: string;
+  status: QueueStatus;
+  wait_minutes: number;
+  scheduled_at: string;       // ISO datetime
+  is_emergency: boolean;
+  emergency_reason: string | null;
+}
+
+export interface DoctorQueue {
+  doctor_id: string;
+  doctor_name: string;
+  date: string;
+  appointments: QueueAppointment[];
+}
+
+export interface EmergencyInsertRequest {
+  patient_name: string;
+  chief_complaint: string;
+  reason: string;
+}
+
+// ── Patient canvas ────────────────────────────────────────────────────────────
+export interface CanvasMedication {
+  id: string;
+  name: string;
+  dose: string;
+  frequency: string;
+  start_date: string;
+  with_food: boolean;
+}
+
+export interface CanvasVital {
+  id: string;
+  recorded_at: string;
+  bp_systolic: number;
+  bp_diastolic: number;
+  heart_rate: number;
+  spo2: number;
+  weight_kg: number | null;
+  temp_c: number | null;
+  blood_sugar: number | null;
+}
+
+export interface CanvasVisit {
+  id: string;
+  date: string;
+  encounter_type: "OPD" | "IPD" | "EMERGENCY";
+  doctor: string;
+  chief_complaint: string;
+  diagnosis: string;
+  notes_count: number;
+}
+
+export interface PatientCanvas {
+  id: string;
+  name: string;
+  age: number;
+  gender: "M" | "F" | "O";
+  dob: string;
+  mrn: string;
+  blood_group: string;
+  phone: string;
+  allergies: string[];
+  active_medications: CanvasMedication[];
+  recent_vitals: CanvasVital[];
+  visit_history: CanvasVisit[];
+}
+
+// ── Clinical notes ────────────────────────────────────────────────────────────
+export type NoteStatus = "DRAFT" | "PENDING_COUNTERSIGNATURE" | "FINALIZED";
+export type NoteType = "SOAP" | "PROGRESS" | "DISCHARGE";
+
+export interface ClinicalNote {
+  id: string;
+  patient_id: string;
+  doctor_id: string;
+  doctor_name: string;
+  note_type: NoteType;
+  status: NoteStatus;
+  subjective: string;
+  objective: string;
+  assessment: string;
+  plan: string;
+  ai_generated: boolean;
+  parent_note_id: string | null;
+  amendment_reason: string | null;
+  version: number;
+  countersigned_by: string | null;
+  countersigned_by_name: string | null;
+  countersigned_at: string | null;
+  signed_at: string | null;
+  created_at: string;
+}
+
+export interface CreateNoteRequest {
+  patient_id: string;
+  note_type?: NoteType;
+  subjective?: string;
+  objective?: string;
+  assessment?: string;
+  plan?: string;
+  ai_generated?: boolean;
+}
+
+export interface UpdateNoteDraftRequest {
+  subjective?: string;
+  objective?: string;
+  assessment?: string;
+  plan?: string;
+}
+
+export interface AmendNoteRequest {
+  reason: string;
+  subjective?: string;
+  objective?: string;
+  assessment?: string;
+  plan?: string;
+}
+
+// ── Doctor AI ─────────────────────────────────────────────────────────────────
+export interface AIBriefRequest {
+  patient_id: string;
+  chief_complaint?: string;
+}
+
+export type AIBriefEvent =
+  | { type: "token"; content: string }
+  | { type: "done" }
+  | { type: "error"; message: string };
+
+export interface AISoapRequest {
+  patient_id: string;
+  transcript: string;
+  specialty?: string;
+}
+
+export interface AISoapPayload {
+  subjective: string;
+  objective: string;
+  assessment: string;
+  plan: string;
+}
+
+export type AISoapEvent =
+  | { type: "token"; content: string }
+  | ({ type: "soap" } & AISoapPayload)
+  | { type: "done" }
+  | { type: "error"; message: string };
+
+export type DrugInteractionSeverity = "MAJOR" | "MODERATE" | "MINOR";
+export type DrugInteractionRisk = "HIGH" | "MEDIUM" | "LOW" | "NONE";
+
+export interface DrugInteractionItem {
+  drugs: string[];
+  severity: DrugInteractionSeverity;
+  description: string;
+}
+
+export interface AllergyConflictItem {
+  drug: string;
+  allergy: string;
+  severity: DrugInteractionSeverity;
+}
+
+export interface DrugInteractionRequest {
+  patient_id: string;
+  new_drugs: string[];
+  current_medications?: string[];
+  allergies?: string[];
+}
+
+export interface DrugInteractionResult {
+  interactions: DrugInteractionItem[];
+  allergy_conflicts: AllergyConflictItem[];
+  overall_risk: DrugInteractionRisk;
+  recommendation: string;
+}
+
+export const doctorAiApi = {
+  briefUrl:     "/api/doctor/ai/patient-brief",
+  soapUrl:      "/api/doctor/ai/soap-generate",
+  dischargeUrl: "/api/doctor/ai/discharge-summary",
+  checkDrugInteraction: (body: DrugInteractionRequest) =>
+    post<DrugInteractionResult>("/doctor/ai/drug-interaction", body),
+};
+
+// ── Prescriptions ────────────────────────────────────────────────────────────
+export type DrugRoute =
+  | "ORAL" | "IV" | "IM" | "SC" | "TOPICAL" | "INHALATION" | "OTHER";
+
+export interface PrescriptionDrug {
+  name: string;
+  dose: string;
+  frequency: string;
+  route: DrugRoute;
+  duration: string;
+  instructions: string;
+}
+
+export type PrescriptionStatus = "DRAFT" | "SIGNED";
+
+export interface Prescription {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  patient_age: number;
+  patient_gender: "M" | "F" | "O";
+  doctor_id: string;
+  doctor_name: string;
+  doctor_reg_no: string;
+  drugs: PrescriptionDrug[];
+  interaction_result: DrugInteractionResult | null;
+  icd10_codes: string[];
+  diagnosis: string;
+  status: PrescriptionStatus;
+  signed_at: string | null;
+  created_at: string;
+}
+
+export interface CreatePrescriptionRequest {
+  patient_id: string;
+  drugs: PrescriptionDrug[];
+  diagnosis?: string;
+  icd10_codes?: string[];
+  interaction_result?: DrugInteractionResult | null;
+}
+
+export const prescriptionsApi = {
+  listForPatient: (patientId: string) =>
+    get<Prescription[]>(`/doctor/prescriptions/patient/${patientId}`),
+  listForDoctor: () => get<Prescription[]>("/doctor/prescriptions"),
+  get: (id: string) => get<Prescription>(`/doctor/prescriptions/${id}`),
+  create: (body: CreatePrescriptionRequest) =>
+    post<Prescription>("/doctor/prescriptions", body),
+  sign: (id: string) =>
+    patch<Prescription>(`/doctor/prescriptions/${id}/sign`),
+};
+
+// ── IPD ───────────────────────────────────────────────────────────────────────
+export type AdmissionStatus = "ADMITTED" | "DISCHARGED";
+
+export interface IPDAdmission {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  patient_age: number;
+  patient_gender: "M" | "F" | "O";
+  primary_doctor_id: string;
+  doctor_name: string;
+  ward: string;
+  bed_number: string;
+  admission_diagnosis: string;
+  status: AdmissionStatus;
+  admitted_at: string;
+  discharged_at: string | null;
+  notes_count: number;
+}
+
+export interface DischargeSummary {
+  admission_reason: string;
+  hospital_course: string;
+  procedures: string;
+  medications_on_discharge: string;
+  follow_up_plan: string;
+}
+
+export interface IPDAdmissionDetail extends IPDAdmission {
+  progress_notes: ClinicalNote[];
+  medications: CanvasMedication[];
+  vitals: CanvasVital[];
+  discharge_summary: DischargeSummary | null;
+}
+
+export interface SignDischargeRequest {
+  admission_id: string;
+  summary: DischargeSummary;
+}
+
+export type AIDischargeEvent =
+  | { type: "token"; content: string }
+  | ({ type: "discharge" } & DischargeSummary)
+  | { type: "done" }
+  | { type: "error"; message: string };
+
+export const ipdApi = {
+  list: () => get<IPDAdmission[]>("/doctor/ipd"),
+  get: (id: string) => get<IPDAdmissionDetail>(`/doctor/ipd/${id}`),
+  signDischarge: (id: string, summary: DischargeSummary) =>
+    post<IPDAdmissionDetail>(`/doctor/ipd/${id}/discharge`, { summary }),
+};
+
+// ── Doctor schedule ───────────────────────────────────────────────────────────
+export type ScheduleSlotStatus = "AVAILABLE" | "BOOKED" | "BLOCKED";
+
+export interface ScheduleSlot {
+  id: string;
+  date: string;          // YYYY-MM-DD
+  start_time: string;    // HH:MM
+  end_time: string;      // HH:MM
+  status: ScheduleSlotStatus;
+  appointment_id: string | null;
+  patient_id: string | null;
+  patient_name: string | null;
+  chief_complaint: string | null;
+  is_emergency: boolean;
+  block_reason: string | null;
+}
+
+export interface ScheduleDay {
+  date: string;          // YYYY-MM-DD
+  weekday_short: string; // "Mon"
+  is_today: boolean;
+  is_weekend: boolean;
+  slots: ScheduleSlot[];
+  available_count: number;
+  booked_count: number;
+  blocked_count: number;
+}
+
+export interface DoctorSchedule {
+  doctor_id: string;
+  doctor_name: string;
+  start_date: string;
+  end_date: string;
+  days: ScheduleDay[];
+  totals: {
+    total: number;
+    available: number;
+    booked: number;
+    blocked: number;
+  };
+}
+
+export type ScheduleSlotAction = "AVAILABLE" | "BLOCKED";
+
+export interface ToggleSlotRequest {
+  status: ScheduleSlotAction;
+  block_reason?: string;
+}
+
+export interface BlockRangeRequest {
+  date: string;
+  start_time: string;
+  end_time: string;
+  reason: string;
+}
+
+export const scheduleApi = {
+  get: (startDate?: string) =>
+    get<DoctorSchedule>(
+      `/doctor/schedule${startDate ? `?start=${encodeURIComponent(startDate)}` : ""}`
+    ),
+  setSlot: (slotId: string, body: ToggleSlotRequest) =>
+    patch<ScheduleSlot>(`/doctor/schedule/slots/${slotId}`, body),
+  blockRange: (body: BlockRangeRequest) =>
+    post<{ blocked_slot_ids: string[] }>(`/doctor/schedule/block`, body),
+};
+
+export const doctorApi = {
+  // Queue
+  queue: () => get<DoctorQueue>("/doctor/queue"),
+  updateStatus: (id: string, status: QueueStatus) =>
+    patch<{ id: string; status: QueueStatus }>(
+      `/doctor/queue/${id}/status`,
+      { status }
+    ),
+  insertEmergency: (body: EmergencyInsertRequest) =>
+    post<QueueAppointment>("/doctor/queue/emergency", body),
+
+  // Patient canvas
+  patient: (id: string) => get<PatientCanvas>(`/doctor/patients/${id}`),
+  patientVitals: (id: string) => get<CanvasVital[]>(`/doctor/patients/${id}/vitals`),
+  patientMedications: (id: string) =>
+    get<CanvasMedication[]>(`/doctor/patients/${id}/medications`),
+  patientHistory: (id: string) => get<CanvasVisit[]>(`/doctor/patients/${id}/history`),
+
+  // Notes
+  listNotes: (patientId: string) =>
+    get<ClinicalNote[]>(`/doctor/notes/${patientId}`),
+  getNote: (noteId: string) => get<ClinicalNote>(`/doctor/notes/note/${noteId}`),
+  createNote: (body: CreateNoteRequest) => post<ClinicalNote>("/doctor/notes", body),
+  updateDraft: (noteId: string, body: UpdateNoteDraftRequest) =>
+    patch<ClinicalNote>(`/doctor/notes/note/${noteId}/draft`, body),
+  signNote: (noteId: string) =>
+    patch<ClinicalNote>(`/doctor/notes/note/${noteId}/sign`),
+  amendNote: (noteId: string, body: AmendNoteRequest) =>
+    post<ClinicalNote>(`/doctor/notes/note/${noteId}/amend`, body),
+  countersignNote: (noteId: string) =>
+    post<ClinicalNote>(`/doctor/notes/note/${noteId}/countersign`),
 };
 
 // ── Domain types ──────────────────────────────────────────────────────────────
@@ -282,10 +735,19 @@ export interface OperationsMetric {
   unit: string;
   trend: "up" | "down" | "stable";
   alert_level: "ok" | "warn" | "critical";
+  /** Optional rich-display fields used by the dashboard cards */
+  delta_label?: string;     // e.g. "↑ 3% from yesterday"
+  sub_label?: string;       // e.g. "Avg wait: 18 min"
+  status_label?: string;    // e.g. "AI: No bottleneck"
+  breakdown?: {             // e.g. surgeries done/pending split
+    done: number;
+    pending: number;
+  };
 }
 
 export interface OperationsAlert {
   id: string;
+  title?: string;
   message: string;
   severity: "ok" | "warn" | "critical";
   created_at: string;

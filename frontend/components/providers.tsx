@@ -38,7 +38,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!isMSWEnabled || mswStarted.current) return;
     mswStarted.current = true;
-    startMSW().then(() => setMswReady(true));
+    startMSW()
+      .then(() => setMswReady(true))
+      .catch((err) => {
+        // Don't hang the UI if MSW fails to register — render anyway and let
+        // requests fall through (rewrites will hit the real backend).
+        console.error("[MSW] Failed to start — falling back to live API.", err);
+        setMswReady(true);
+      });
   }, []);
 
   if (!mswReady) {

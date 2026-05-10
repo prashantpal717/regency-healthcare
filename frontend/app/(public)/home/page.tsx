@@ -203,11 +203,26 @@ function HospitalsSection() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {isLoading
             ? Array.from({ length: 3 }).map((_, i) => (
-                <Skeleton key={i} className="h-48 rounded-xl" />
+                <Skeleton key={i} className="h-80 rounded-xl" />
               ))
             : (data ?? []).map((hospital: HospitalSummary) => (
                 <Link key={hospital.id} href={`/hospitals/${hospital.id}`}>
-                  <Card className="h-full hover:shadow-md hover:border-primary/40 transition-all cursor-pointer">
+                  <Card className="h-full overflow-hidden hover:shadow-md hover:border-primary/40 transition-all cursor-pointer">
+                    {hospital.image_url ? (
+                      <div className="relative h-40 w-full overflow-hidden bg-muted">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={hospital.image_url}
+                          alt={hospital.name}
+                          className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                          loading="lazy"
+                        />
+                      </div>
+                    ) : (
+                      <div className="h-40 w-full bg-gradient-to-br from-primary/10 to-primary/5 flex items-center justify-center">
+                        <Building2 className="h-12 w-12 text-primary/40" aria-hidden />
+                      </div>
+                    )}
                     <CardContent className="p-6 space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div>

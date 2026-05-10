@@ -120,6 +120,7 @@ def _mount_routers(app: FastAPI) -> None:
         auth,
         patients,
         doctors,
+        doctor_portal,
         specialties,
         hospitals,
         appointments,
@@ -134,6 +135,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(auth.router)
     app.include_router(patients.router)
     app.include_router(doctors.router)
+    app.include_router(doctor_portal.router)
     app.include_router(specialties.router)
     app.include_router(hospitals.router)
     app.include_router(appointments.router)

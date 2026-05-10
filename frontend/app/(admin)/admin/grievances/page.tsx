@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/lib/hooks/useToast";
 import { formatDateTime } from "@/lib/utils/format";
+import { AdminGuard } from "@/components/layout/AdminGuard";
+import { PortalHeader } from "@/components/layout/PortalHeader";
 import { cn } from "@/lib/utils";
 
 const STATUS_VARIANT: Record<GrievanceStatus, "secondary" | "warning" | "success" | "outline"> = {
@@ -122,7 +124,7 @@ function GrievanceRow({ item }: { item: GrievanceItem }) {
 
 type FilterTab = "all" | GrievanceStatus;
 
-export default function AdminGrievancesPage() {
+function AdminGrievancesInner() {
   const { t } = useI18n();
   const [filter, setFilter] = useState<FilterTab>("all");
 
@@ -146,9 +148,14 @@ export default function AdminGrievancesPage() {
 
   return (
     <div className="space-y-6">
+      <PortalHeader portal="grievance" />
+
       <div>
-        <h1 className="text-2xl font-bold">{t.grievance.title}</h1>
-        <p className="text-muted-foreground text-sm mt-0.5">
+        <p className="text-[11px] sm:text-xs font-bold tracking-[0.2em] text-primary mb-3">
+          GRIEVANCE MANAGEMENT
+        </p>
+        <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight">{t.grievance.title}</h1>
+        <p className="text-sm sm:text-base text-muted-foreground mt-3">
           Manage patient grievances and update resolution status.
         </p>
       </div>
@@ -192,5 +199,13 @@ export default function AdminGrievancesPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function AdminGrievancesPage() {
+  return (
+    <AdminGuard allow={["admin"]} portal="grievance">
+      <AdminGrievancesInner />
+    </AdminGuard>
   );
 }

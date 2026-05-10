@@ -1,16 +1,17 @@
 import { Navbar } from "@/components/layout/Navbar";
-import { AdminSidebar } from "@/components/layout/AdminSidebar";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  // Each portal owns its own auth gate (via <AdminGuard portal="…">) so this
+  // layout stays a thin shell — no shared sidebar, no cross-portal navigation.
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
-      <div className="flex flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 gap-6">
-        <AdminSidebar />
-        <main id="main-content" className="flex-1 py-6 min-w-0">
-          {children}
-        </main>
-      </div>
+      <main
+        id="main-content"
+        className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8"
+      >
+        {children}
+      </main>
     </div>
   );
 }

@@ -1,10 +1,12 @@
 import { http, HttpResponse } from "msw";
 
+import { doctorHandlers } from "./handlers/doctor";
+
 // ── Seed-matching mock data ───────────────────────────────────────────────────
 const HOSPITALS = [
-  { id: "h1", name: "Regency Hospital Kanpur", city: "Kanpur", address: "Civil Lines, Kanpur — 208001", phone: "0512-1234567", nabh_accredited: true, image_url: null },
-  { id: "h2", name: "Regency Hospital Lucknow", city: "Lucknow", address: "Hazratganj, Lucknow — 226001", phone: "0522-7654321", nabh_accredited: true, image_url: null },
-  { id: "h3", name: "Regency Hospital Gorakhpur", city: "Gorakhpur", address: "Medical College Road, Gorakhpur — 273013", phone: "0551-9876543", nabh_accredited: false, image_url: null },
+  { id: "h1", name: "Regency Hospital Kanpur", city: "Kanpur", address: "Civil Lines, Kanpur — 208001", phone: "0512-1234567", nabh_accredited: true, image_url: "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?w=800&auto=format&fit=crop&q=70" },
+  { id: "h2", name: "Regency Hospital Lucknow", city: "Lucknow", address: "Hazratganj, Lucknow — 226001", phone: "0522-7654321", nabh_accredited: true, image_url: "https://images.unsplash.com/photo-1538108149393-fbbd81895907?w=800&auto=format&fit=crop&q=70" },
+  { id: "h3", name: "Regency Hospital Gorakhpur", city: "Gorakhpur", address: "Medical College Road, Gorakhpur — 273013", phone: "0551-9876543", nabh_accredited: false, image_url: "https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=800&auto=format&fit=crop&q=70" },
 ];
 
 const SPECIALTIES = [
@@ -24,7 +26,8 @@ const DOCTORS = [
     hospital: "Regency Hospital Kanpur", city: "Kanpur", experience_years: 15,
     rating: 4.9, review_count: 248, consultation_fee: 800,
     languages: ["Hindi", "English"], available_days: ["Mon", "Wed", "Fri"],
-    image_url: null, qualifications: ["MBBS", "MD", "DM (Cardiology)"],
+    image_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Priya&backgroundColor=b6e3f4",
+    qualifications: ["MBBS", "MD", "DM (Cardiology)"],
     bio: "Dr. Priya Sharma is a senior cardiologist with over 15 years of experience in interventional cardiology.",
     next_available: new Date(Date.now() + 86400000).toISOString(),
   },
@@ -33,7 +36,8 @@ const DOCTORS = [
     hospital: "Regency Hospital Lucknow", city: "Lucknow", experience_years: 12,
     rating: 4.7, review_count: 182, consultation_fee: 700,
     languages: ["Hindi", "English"], available_days: ["Tue", "Thu", "Sat"],
-    image_url: null, qualifications: ["MBBS", "MS (Ortho)"],
+    image_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Amit&backgroundColor=c0aede",
+    qualifications: ["MBBS", "MS (Ortho)"],
     bio: "Specialist in joint replacement and sports injuries.",
     next_available: null,
   },
@@ -42,7 +46,8 @@ const DOCTORS = [
     hospital: "Regency Hospital Gorakhpur", city: "Gorakhpur", experience_years: 10,
     rating: 4.8, review_count: 316, consultation_fee: 600,
     languages: ["Hindi"], available_days: ["Mon", "Tue", "Wed", "Thu", "Fri"],
-    image_url: null, qualifications: ["MBBS", "DCH", "MD (Pediatrics)"],
+    image_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Sunita&backgroundColor=ffd5dc",
+    qualifications: ["MBBS", "DCH", "MD (Pediatrics)"],
     bio: "Dedicated pediatrician focused on child health and development.",
     next_available: new Date(Date.now() + 172800000).toISOString(),
   },
@@ -86,27 +91,149 @@ const DASHBOARD = {
   ],
 };
 
-const OPERATIONS = {
-  facility_id: "h1",
-  metrics: [
-    { key: "bed_occupancy", value_current: 142, value_total: 200, unit: "%", trend: "up", alert_level: "warn" },
-    { key: "icu_occupancy", value_current: 18, value_total: 24, unit: "%", trend: "stable", alert_level: "warn" },
-    { key: "opd_today", value_current: 87, value_total: null, unit: "patients", trend: "up", alert_level: "ok" },
-    { key: "surgery_today", value_current: 6, value_total: null, unit: "cases", trend: "stable", alert_level: "ok" },
-    { key: "avg_wait_time", value_current: 24, value_total: null, unit: "min", trend: "up", alert_level: "warn" },
-    { key: "er_load", value_current: 78, value_total: 100, unit: "%", trend: "down", alert_level: "ok" },
-  ],
-  alerts: [
-    { id: "al1", message: "ICU at 75% capacity — consider early discharge planning", severity: "warn", created_at: new Date(Date.now() - 1800000).toISOString() },
-    { id: "al2", message: "OPD wait time exceeding 20 min target in Cardiology", severity: "warn", created_at: new Date(Date.now() - 3600000).toISOString() },
-  ],
-  department_loads: [
-    { department_name: "Cardiology", load_percent: 85, current_patients: 17, average_wait_minutes: 28 },
-    { department_name: "Orthopedics", load_percent: 60, current_patients: 12, average_wait_minutes: 15 },
-    { department_name: "Pediatrics", load_percent: 45, current_patients: 9, average_wait_minutes: 10 },
-    { department_name: "Emergency", load_percent: 78, current_patients: 23, average_wait_minutes: 8 },
-    { department_name: "General Medicine", load_percent: 70, current_patients: 21, average_wait_minutes: 22 },
-  ],
+// Per-facility operational data — picked by ?facility_id query string.
+const OPERATIONS_BY_FACILITY: Record<string, any> = {
+  h1: {
+    facility_id: "h1",
+    metrics: [
+      {
+        key: "bed_occupancy",
+        value_current: 186, value_total: 240, unit: "%",
+        trend: "up", alert_level: "warn",
+        delta_label: "↑ 3% from yesterday",
+        sub_label: "186 / 240 beds",
+      },
+      {
+        key: "opd_queue",
+        value_current: 142, value_total: null, unit: "patients",
+        trend: "up", alert_level: "ok",
+        sub_label: "Avg wait: 18 min",
+        status_label: "AI: No bottleneck",
+      },
+      {
+        key: "icu_availability",
+        value_current: 3, value_total: 24, unit: "beds",
+        trend: "down", alert_level: "critical",
+        sub_label: "of 24 ICU beds free",
+        status_label: "⚠ High occupancy alert",
+      },
+      {
+        key: "surgeries_today",
+        value_current: 11, value_total: null, unit: "cases",
+        trend: "stable", alert_level: "ok",
+        sub_label: "8 done · 3 pending",
+        status_label: "On schedule",
+        breakdown: { done: 8, pending: 3 },
+      },
+    ],
+    alerts: [
+      { id: "al1", title: "ICU Capacity Warning", message: "Predicted 2 new admissions in next 4 hours. Recommend activating step-down bed protocol immediately.", severity: "critical", created_at: new Date(Date.now() - 600000).toISOString() },
+      { id: "al2", title: "OPD Surge Predicted 2–4 PM", message: "AI forecasts 35% above-average OPD volume. Recommend deploying 1 additional resident physician.", severity: "warn", created_at: new Date(Date.now() - 1800000).toISOString() },
+      { id: "al3", title: "Blood Bank — Optimal Stock", message: "All blood types adequately stocked. O-negative has 14-day buffer. No procurement action needed.", severity: "ok", created_at: new Date(Date.now() - 3600000).toISOString() },
+    ],
+    department_loads: [
+      { department_name: "Cardiology", load_percent: 89, current_patients: 17, average_wait_minutes: 28 },
+      { department_name: "Orthopedics", load_percent: 62, current_patients: 12, average_wait_minutes: 15 },
+      { department_name: "Neurology", load_percent: 74, current_patients: 11, average_wait_minutes: 22 },
+      { department_name: "Emergency & ICU", load_percent: 87, current_patients: 23, average_wait_minutes: 8 },
+      { department_name: "Gastroenterology", load_percent: 70, current_patients: 14, average_wait_minutes: 18 },
+      { department_name: "Gynecology & Obs", load_percent: 55, current_patients: 9, average_wait_minutes: 12 },
+    ],
+  },
+  h2: {
+    facility_id: "h2",
+    metrics: [
+      {
+        key: "bed_occupancy",
+        value_current: 143, value_total: 220, unit: "%",
+        trend: "down", alert_level: "ok",
+        delta_label: "↓ 2% from yesterday",
+        sub_label: "143 / 220 beds",
+      },
+      {
+        key: "opd_queue",
+        value_current: 98, value_total: null, unit: "patients",
+        trend: "stable", alert_level: "ok",
+        sub_label: "Avg wait: 12 min",
+        status_label: "AI: Flow normal",
+      },
+      {
+        key: "icu_availability",
+        value_current: 7, value_total: 18, unit: "beds",
+        trend: "up", alert_level: "warn",
+        sub_label: "of 18 ICU beds free",
+        status_label: "Moderate availability",
+      },
+      {
+        key: "surgeries_today",
+        value_current: 14, value_total: null, unit: "cases",
+        trend: "up", alert_level: "ok",
+        sub_label: "10 done · 4 pending",
+        status_label: "Ahead of schedule",
+        breakdown: { done: 10, pending: 4 },
+      },
+    ],
+    alerts: [
+      { id: "al4", title: "Pharmacy Restock Due", message: "Cardiac medications below 7-day buffer. Recommend placing reorder by EOD today.", severity: "warn", created_at: new Date(Date.now() - 1200000).toISOString() },
+      { id: "al5", title: "OPD Throughput — Strong", message: "Wait times 22% below target. Patient satisfaction trending up week-over-week.", severity: "ok", created_at: new Date(Date.now() - 2400000).toISOString() },
+      { id: "al6", title: "Maintenance Window Tonight", message: "Cath-lab 2 scheduled offline 11 PM–2 AM for calibration. Reroute non-urgent cases to Cath-lab 1.", severity: "ok", created_at: new Date(Date.now() - 4500000).toISOString() },
+    ],
+    department_loads: [
+      { department_name: "Cardiology", load_percent: 72, current_patients: 14, average_wait_minutes: 18 },
+      { department_name: "Orthopedics", load_percent: 80, current_patients: 16, average_wait_minutes: 24 },
+      { department_name: "Neurology", load_percent: 55, current_patients: 8, average_wait_minutes: 14 },
+      { department_name: "Emergency & ICU", load_percent: 68, current_patients: 18, average_wait_minutes: 10 },
+      { department_name: "Gastroenterology", load_percent: 45, current_patients: 7, average_wait_minutes: 11 },
+      { department_name: "Gynecology & Obs", load_percent: 78, current_patients: 13, average_wait_minutes: 16 },
+    ],
+  },
+  h3: {
+    facility_id: "h3",
+    metrics: [
+      {
+        key: "bed_occupancy",
+        value_current: 94, value_total: 180, unit: "%",
+        trend: "stable", alert_level: "ok",
+        delta_label: "→ no change from yesterday",
+        sub_label: "94 / 180 beds",
+      },
+      {
+        key: "opd_queue",
+        value_current: 76, value_total: null, unit: "patients",
+        trend: "down", alert_level: "ok",
+        sub_label: "Avg wait: 9 min",
+        status_label: "AI: Light load",
+      },
+      {
+        key: "icu_availability",
+        value_current: 9, value_total: 16, unit: "beds",
+        trend: "stable", alert_level: "ok",
+        sub_label: "of 16 ICU beds free",
+        status_label: "Healthy availability",
+      },
+      {
+        key: "surgeries_today",
+        value_current: 6, value_total: null, unit: "cases",
+        trend: "stable", alert_level: "ok",
+        sub_label: "5 done · 1 pending",
+        status_label: "On schedule",
+        breakdown: { done: 5, pending: 1 },
+      },
+    ],
+    alerts: [
+      { id: "al7", title: "Telemedicine Slot Underutilised", message: "60% of teleconsult slots unfilled this week. Recommend opening to neighbouring districts.", severity: "warn", created_at: new Date(Date.now() - 900000).toISOString() },
+      { id: "al8", title: "All Departments Within Targets", message: "No department exceeding 70% load. Operations running at healthy steady-state.", severity: "ok", created_at: new Date(Date.now() - 3000000).toISOString() },
+      { id: "al9", title: "Vaccination Drive Reminder", message: "District health office requesting capacity for 200 doses tomorrow. OPD has bandwidth.", severity: "ok", created_at: new Date(Date.now() - 5400000).toISOString() },
+    ],
+    department_loads: [
+      { department_name: "Cardiology", load_percent: 45, current_patients: 6, average_wait_minutes: 11 },
+      { department_name: "Orthopedics", load_percent: 50, current_patients: 7, average_wait_minutes: 13 },
+      { department_name: "Neurology", load_percent: 38, current_patients: 4, average_wait_minutes: 9 },
+      { department_name: "Emergency & ICU", load_percent: 60, current_patients: 11, average_wait_minutes: 7 },
+      { department_name: "Gastroenterology", load_percent: 55, current_patients: 8, average_wait_minutes: 12 },
+      { department_name: "Gynecology & Obs", load_percent: 42, current_patients: 5, average_wait_minutes: 10 },
+    ],
+  },
 };
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
@@ -122,6 +249,46 @@ export const handlers = [
       token_type: "bearer",
     })
   ),
+
+  // Staff auth (admin / doctor)
+  http.post("/api/auth/staff/login", async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      username?: string;
+      password?: string;
+    };
+    const username = (body.username ?? "").trim().toLowerCase();
+    const password = body.password ?? "";
+
+    // Demo credentials
+    const STAFF_USERS: Record<
+      string,
+      { password: string; role: "admin" | "doctor" | "pharmacist"; displayName: string }
+    > = {
+      admin:      { password: "admin123",  role: "admin",      displayName: "Hospital Administrator" },
+      ops:        { password: "ops123",    role: "admin",      displayName: "Operations Lead" },
+      doctor:     { password: "doctor123", role: "doctor",     displayName: "Dr. Priya Sharma" },
+      drsharma:   { password: "doctor123", role: "doctor",     displayName: "Dr. Priya Sharma" },
+      pharmacist: { password: "pharma123", role: "pharmacist", displayName: "Pharmacy Lead" },
+      pharma:     { password: "pharma123", role: "pharmacist", displayName: "Pharmacy Lead" },
+    };
+
+    const user = STAFF_USERS[username];
+    if (!user || user.password !== password) {
+      return HttpResponse.json(
+        { detail: "Invalid username or password" },
+        { status: 401 }
+      );
+    }
+    return HttpResponse.json({
+      access_token: `eyJhbGciOiJIUzI1NiJ9.${btoa(
+        JSON.stringify({ sub: username, role: user.role })
+      )}.mock`,
+      token_type: "bearer",
+      role: user.role,
+      username,
+      display_name: user.displayName,
+    });
+  }),
 
   // Hospitals
   http.get("/api/hospitals", () => HttpResponse.json(HOSPITALS)),
@@ -180,7 +347,28 @@ export const handlers = [
   ),
 
   // Operations
-  http.get("/api/operations/metrics", () => HttpResponse.json(OPERATIONS)),
+  http.get("/api/operations/metrics", ({ request }) => {
+    const url = new URL(request.url);
+    const facilityId = url.searchParams.get("facility_id") ?? "h1";
+    const base = OPERATIONS_BY_FACILITY[facilityId] ?? OPERATIONS_BY_FACILITY.h1;
+
+    // Inject ±1 jitter on counts so the dashboard feels live across refreshes.
+    const jitter = (n: number, max = 1) =>
+      Math.max(0, Math.round(n + (Math.random() * 2 - 1) * max));
+
+    return HttpResponse.json({
+      ...base,
+      metrics: base.metrics.map((m: any) => {
+        if (m.key === "opd_queue") return { ...m, value_current: jitter(m.value_current, 3) };
+        if (m.key === "icu_availability") return { ...m, value_current: jitter(m.value_current, 1) };
+        return m;
+      }),
+      department_loads: base.department_loads.map((d: any) => ({
+        ...d,
+        load_percent: Math.min(100, Math.max(0, jitter(d.load_percent, 2))),
+      })),
+    });
+  }),
 
   // Grievance
   http.post("/api/grievance", () =>
@@ -248,4 +436,39 @@ export const handlers = [
 
   // Search
   http.get("/api/search", () => HttpResponse.json([])),
+
+  // ── Pharmacy ──────────────────────────────────────────────────────────────
+  http.get("/api/pharmacy/summary", () =>
+    HttpResponse.json({
+      sku_count: 482,
+      pending_refills: 17,
+      dispensed_today: 89,
+      low_stock: 6,
+      expiring_30d: 9,
+      inventory: [
+        { id: "rx1", name: "Metformin 500mg",      category: "Antidiabetic",      stock: 1240, expires: "2026-09-12", status: "ok" },
+        { id: "rx2", name: "Atorvastatin 10mg",    category: "Statin",            stock: 860,  expires: "2026-07-30", status: "ok" },
+        { id: "rx3", name: "Amoxicillin 500mg",    category: "Antibiotic",        stock: 64,   expires: "2026-06-04", status: "low" },
+        { id: "rx4", name: "Salbutamol Inhaler",   category: "Bronchodilator",    stock: 22,   expires: "2026-08-22", status: "low" },
+        { id: "rx5", name: "Insulin Glargine",     category: "Antidiabetic",      stock: 9,    expires: "2026-05-28", status: "critical" },
+        { id: "rx6", name: "Paracetamol 650mg",    category: "Analgesic",         stock: 3200, expires: "2027-01-15", status: "ok" },
+        { id: "rx7", name: "Amlodipine 5mg",       category: "Antihypertensive",  stock: 540,  expires: "2026-06-18", status: "expiring" },
+        { id: "rx8", name: "Ondansetron 4mg",      category: "Antiemetic",        stock: 110,  expires: "2026-10-02", status: "ok" },
+        { id: "rx9", name: "Cefixime 200mg",       category: "Antibiotic",        stock: 38,   expires: "2026-06-25", status: "low" },
+      ],
+      refill_queue: [
+        { id: "rq1", patient: "Ramesh Kumar",      medication: "Metformin 500mg",   requested_at: new Date(Date.now() - 1800000).toISOString() },
+        { id: "rq2", patient: "Sunita Devi",       medication: "Atorvastatin 10mg", requested_at: new Date(Date.now() - 3600000).toISOString() },
+        { id: "rq3", patient: "Arjun Singh",       medication: "Amlodipine 5mg",    requested_at: new Date(Date.now() - 5400000).toISOString() },
+        { id: "rq4", patient: "Priya Sharma",      medication: "Insulin Glargine",  requested_at: new Date(Date.now() - 7200000).toISOString() },
+        { id: "rq5", patient: "Vikram Yadav",      medication: "Salbutamol Inhaler",requested_at: new Date(Date.now() - 9000000).toISOString() },
+      ],
+    })
+  ),
+  http.post("/api/pharmacy/refills/:id/fulfill", ({ params }) =>
+    HttpResponse.json({ id: params.id as string, status: "dispensed" })
+  ),
+
+  // ── Doctor's portal ───────────────────────────────────────────────────────
+  ...doctorHandlers,
 ];
