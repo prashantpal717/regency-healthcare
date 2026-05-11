@@ -1,3 +1,30 @@
+"""ORM models for patients and their vital-sign readings.
+
+A :class:`Patient` is the clinical profile attached 1:1 to a :class:`User`
+(see :mod:`app.models.user`). The User row carries auth identity (mobile,
+role, last login); the Patient row carries clinical context (DOB, allergies,
+conditions, AI health score, related encounters).
+
+Why two tables?
+    Auth identity and clinical identity have different lifecycles. Staff
+    accounts share the same ``users`` table but have no Patient row. A
+    Patient may also exist without an active User in legacy migrations.
+
+Relationships
+-------------
+- ``Patient.user``         → 1:1 ``User`` (back_populates ``patient``).
+- ``Patient.appointments`` → 1:N ``Appointment``.
+- ``Patient.vitals``       → 1:N ``Vital`` (chronological readings).
+- ``Patient.medications``  → 1:N ``Medication``.
+- ``Patient.health_records``/``reports``/``consents`` — see respective modules.
+
+Portable types
+--------------
+This module sticks to ``sa.Uuid``, ``sa.JSON``, ``sa.String``, ``sa.Numeric``
+so the same models work on both SQLite (dev) and Postgres (prod). Avoid
+``sqlalchemy.dialects.postgresql.*`` here.
+"""
+
 from __future__ import annotations
 
 import enum
@@ -21,12 +48,37 @@ if TYPE_CHECKING:
 
 
 class Gender(str, enum.Enum):
+    """Patient-reported gender. ``other`` is a deliberate non-binary catch-all."""
+
     male = "male"
     female = "female"
     other = "other"
 
 
 class Patient(Base, TimestampMixin):
+    """Clinical profile for a patient.
+
+    One row per onboarded patient. Created automatically on first OTP
+    sign-in by :func:`app.services.auth_service._get_or_create_user`.
+
+    Attributes:
+        id: UUID primary key (Python-side default).
+        user_id: FK → ``users.id``. Unique 1:1 from the auth side.
+        full_name: Display name. Initially ``"Patient {last 4 of mobile}"``;
+            updated through the profile screen.
+        date_of_birth: Optional. Drives age computation and AI prompts.
+        gender: One of :class:`Gender`.
+        blood_group: Free-form short code (``A+``, ``O-``, etc.).
+        abha_id: Optional ABHA / ABDM health identifier (out of MVP scope
+            but kept on the model for forward compatibility).
+        conditions: JSON list of chronic-condition strings.
+        allergies: JSON list of allergen strings.
+        emergency_contact: JSON ``{name, relation, phone}`` (free-form).
+        ai_health_score: 0-100 score produced by the AI summary task.
+        ai_score_delta: Score change since the last update.
+        ai_score_updated_at: When the score was last recomputed.
+    """
+
     __tablename__ = "patients"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -79,12 +131,22 @@ class Patient(Base, TimestampMixin):
 
 
 class RecordedBy(str, enum.Enum):
-    patient = "patient"
-    doctor = "doctor"
-    nurse = "nurse"
+    """Who entered this vitals reading — drives audit / trust display."""
+
+    patient = "patient"   # self-recorded via the portal
+    doctor = "doctor"     # captured during consult
+    nurse = "nurse"       # taken at intake / ward
 
 
 class Vital(Base, TimestampMixin):
+    """Single point-in-time vital-signs reading for a patient.
+
+    Each numeric field is independently optional so partial readings (e.g.
+    a home BP cuff entry without SpO₂) can be stored without sentinel
+    values. Use :class:`RecordedBy` to differentiate self-reports from
+    clinical recordings.
+    """
+
     __tablename__ = "vitals"
 
     id: Mapped[uuid.UUID] = mapped_column(

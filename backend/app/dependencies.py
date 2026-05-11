@@ -1,3 +1,33 @@
+"""FastAPI dependency-injection helpers for authentication and authorisation.
+
+Every protected endpoint depends on one of:
+    - :func:`get_current_user`    — any authenticated user
+    - :func:`get_current_patient` — must be a patient with a linked profile
+    - :func:`get_current_doctor`  — must hold the ``doctor`` role
+    - :func:`get_current_admin`   — must hold ``admin`` or ``doctor``
+
+Auth model
+----------
+Tokens are HS256-signed JWTs issued by :mod:`app.routers.auth`. The payload
+shape is::
+
+    {
+        "sub":        "<user uuid>",
+        "role":       "patient" | "doctor" | "admin" | "pharmacist",
+        "patient_id": "<patient uuid>"   # only for role == "patient"
+    }
+
+Headers must include ``Authorization: Bearer <jwt>``. A missing or invalid
+token always produces ``401`` with the standard ``WWW-Authenticate``
+challenge so well-behaved clients can re-auth automatically.
+
+Why a CurrentUser DTO instead of the ORM model?
+    Decoding a JWT is cheap; loading the user row is not. Routes rarely
+    need the full row — they need the id + role + patient_id. Keep the
+    common case fast and let the few routes that need richer data load it
+    explicitly via :data:`AsyncSession`.
+"""
+
 from __future__ import annotations
 
 from uuid import UUID
@@ -11,10 +41,28 @@ from app.config import settings
 from app.database import AsyncSession, get_db  # noqa: F401 — re-exported for routers
 
 log = structlog.get_logger()
+
+# ``auto_error=False`` lets us raise our own 401 with a custom detail string
+# instead of FastAPI's default "Not authenticated".
 _bearer = HTTPBearer(auto_error=False)
 
 
 class CurrentUser:
+    """Lightweight bearer-token DTO injected into protected routes.
+
+    Args:
+        user_id:    Authenticated user's UUID (``sub`` claim).
+        role:       Application role (``patient`` / ``doctor`` / ``admin`` /
+                    ``pharmacist``).
+        patient_id: Linked patient profile UUID, populated only for
+                    ``role == "patient"``.
+
+    Notes:
+        Intentionally not a Pydantic model — this is internal plumbing, not
+        a request/response schema, and keeping it as a plain class avoids
+        per-request validation overhead.
+    """
+
     def __init__(self, user_id: UUID, role: str, patient_id: UUID | None = None) -> None:
         self.user_id = user_id
         self.role = role
@@ -24,6 +72,13 @@ class CurrentUser:
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> CurrentUser:
+    """Decode and validate the bearer token, returning a :class:`CurrentUser`.
+
+    Raises:
+        HTTPException 401: Missing token, malformed claims, expired signature,
+            or signature mismatch. Always sent with ``WWW-Authenticate:
+            Bearer`` so clients prompt for re-auth.
+    """
     if not credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -37,6 +92,8 @@ async def get_current_user(
             algorithms=[settings.JWT_ALGORITHM],
         )
     except JWTError as exc:
+        # Don't leak the underlying parser error to the client; structured
+        # logging captures it for debugging.
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
@@ -55,6 +112,12 @@ async def get_current_user(
 
 
 async def get_current_patient(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller is a patient with a linked profile.
+
+    Raises:
+        HTTPException 403: Caller is not a patient or has no ``patient_id``
+            in the token (a pre-onboarding edge case).
+    """
     if user.role != "patient":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Patients only")
     if not user.patient_id:
@@ -63,12 +126,26 @@ async def get_current_patient(user: CurrentUser = Depends(get_current_user)) -> 
 
 
 async def get_current_doctor(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller holds the ``doctor`` role.
+
+    Raises:
+        HTTPException 403: Caller is not a doctor.
+    """
     if user.role != "doctor":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Doctors only")
     return user
 
 
 async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller is an admin or doctor (admin-shared endpoints).
+
+    Used for routes that admins manage but doctors also need (e.g. the
+    grievance queue). Bare admin-only routes should write a stricter check
+    inline.
+
+    Raises:
+        HTTPException 403: Caller's role is not ``admin`` or ``doctor``.
+    """
     if user.role not in ("admin", "doctor"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin/Doctor only")
     return user

@@ -1,3 +1,52 @@
+"""Application configuration loaded from environment variables.
+
+This module defines the single source of truth for runtime configuration.
+Settings are read from a `.env` file at startup (or process environment) via
+`pydantic-settings`, validated, and exposed through the cached `settings`
+singleton.
+
+Why a single settings object?
+    Routers, services, and middleware import `settings` directly rather than
+    re-reading the environment, so a misconfigured deployment fails loudly at
+    startup instead of silently at request time.
+
+Environment variables
+---------------------
+DATABASE_URL
+    SQLAlchemy async URL. Defaults to a local SQLite file so the server can
+    start without an external Postgres. In production set
+    ``postgresql+asyncpg://...``.
+REDIS_URL
+    Optional Redis URL. When empty, OTP caching and rate limiting fall back
+    to in-process stubs (see :mod:`app.redis_client`). Empty in dev is fine.
+MEILISEARCH_URL / MEILISEARCH_KEY
+    Search backend used by `/api/search` and doctor/patient lookups.
+JWT_SECRET / JWT_ALGORITHM / ACCESS_TOKEN_EXPIRE_MINUTES / REFRESH_TOKEN_EXPIRE_DAYS
+    Auth signing parameters. ``JWT_SECRET`` is validated to be ≥ 32 chars to
+    prevent accidental use of trivial dev secrets in production.
+ANTHROPIC_API_KEY
+    When unset, the AI layer (:mod:`app.ai`) switches to ``DemoClient`` which
+    returns deterministic canned responses. This keeps the MVP runnable
+    without paid credentials.
+APP_ENV
+    "development" enables debug formatting, pretty logs, and CORS to
+    localhost:3000. Anything else is treated as production-ish.
+LOG_LEVEL
+    Standard Python log level name (``DEBUG`` / ``INFO`` / ``WARNING`` ...).
+CORS_ORIGINS
+    Comma-separated list of allowed browser origins.
+EMERGENCY_PHONE
+    Surfaced to the patient AI chatbot (Aria) for emergency triage prompts.
+
+Usage
+-----
+>>> from app.config import settings
+>>> settings.DATABASE_URL
+'sqlite+aiosqlite:///./regency.db'
+>>> settings.ai_mode
+'demo'
+"""
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -7,29 +56,43 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Strongly-typed runtime configuration.
+
+    Values are populated from (in order of precedence) actual environment
+    variables, then a `.env` file at the working directory. Unknown keys in
+    `.env` are ignored so adding new vars never breaks startup.
+    """
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # Database — defaults to local SQLite so the server starts without Postgres
+    # ── Database ──────────────────────────────────────────────────────────
+    # Defaults to a local SQLite file so `uvicorn app.main:app` works on a
+    # fresh checkout without spinning up Postgres.
     DATABASE_URL: str = "sqlite+aiosqlite:///./regency.db"
 
-    # Redis — optional; features that need it (OTP cache, rate limiting) degrade
-    # gracefully when not available.  Set to empty string to disable.
+    # ── Redis ─────────────────────────────────────────────────────────────
+    # Optional. Features that need it (OTP cache, rate limiting) degrade
+    # gracefully when not available. Set to empty string to disable entirely.
     REDIS_URL: str = ""
 
-    # Meilisearch
+    # ── Search ────────────────────────────────────────────────────────────
     MEILISEARCH_URL: str = "http://localhost:7700"
     MEILISEARCH_KEY: str = "regency_meili_dev"
 
-    # Auth — JWT_SECRET required and must be ≥ 32 chars
+    # ── Auth ──────────────────────────────────────────────────────────────
+    # JWT_SECRET is required and must be at least 32 characters; the
+    # validator below blocks startup if a weak secret slips into prod.
     JWT_SECRET: str = "dev_secret_change_this_in_production_abcdef1234567890"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440      # 24 hours
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
-    # AI — optional; absence activates demo mode
+    # ── AI ────────────────────────────────────────────────────────────────
+    # When empty, the AI client factory in app.ai returns DemoClient instead
+    # of AnthropicClient. See app/ai/__init__.py.
     ANTHROPIC_API_KEY: str = ""
 
-    # App
+    # ── App-wide ──────────────────────────────────────────────────────────
     APP_ENV: str = "development"
     LOG_LEVEL: str = "INFO"
     CORS_ORIGINS: str = "http://localhost:3000"
@@ -37,30 +100,45 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
+        """Reject weak JWT secrets at startup rather than at first sign-in."""
         if len(self.JWT_SECRET) < 32:
             raise ValueError("JWT_SECRET must be at least 32 characters")
         return self
 
+    # ── Derived properties ────────────────────────────────────────────────
+
     @property
     def ai_mode(self) -> str:
+        """``"live"`` when an Anthropic key is configured, otherwise ``"demo"``."""
         return "live" if self.ANTHROPIC_API_KEY else "demo"
 
     @property
     def cors_origins_list(self) -> list[str]:
+        """Parse the comma-separated CORS string into a list of origins."""
         return [o.strip() for o in self.CORS_ORIGINS.split(",")]
 
     @property
     def is_development(self) -> bool:
+        """True when ``APP_ENV == "development"`` — gates pretty logging etc."""
         return self.APP_ENV == "development"
 
     @property
     def redis_enabled(self) -> bool:
+        """True when a non-empty :attr:`REDIS_URL` is set."""
         return bool(self.REDIS_URL)
 
 
 @lru_cache
 def get_settings() -> Settings:
+    """Return the cached :class:`Settings` instance.
+
+    Cached for the lifetime of the process — re-reading env vars at runtime
+    is a footgun (drift between workers, surprise behaviour after a deploy).
+    Call this from FastAPI dependencies if you want explicit DI; most code
+    just imports the module-level ``settings`` below.
+    """
     return Settings()
 
 
+# Module-level singleton — preferred import path for routers/services.
 settings = get_settings()

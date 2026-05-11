@@ -1,3 +1,29 @@
+"""FastAPI application factory and lifespan management.
+
+This module is the *only* place that:
+    - Builds the FastAPI app instance.
+    - Registers middleware (request-id, audit, consent, CORS).
+    - Mounts every router under the ``/api`` prefix.
+    - Configures structured logging once per process.
+    - Verifies external dependencies (DB, Redis) on startup.
+    - Starts and stops the APScheduler used for background metric jitter.
+
+Lifespan order matters:
+    1. Configure logging (so subsequent log calls are formatted properly).
+    2. Verify the database is reachable (fail loudly if not — there is
+       nothing useful the app can do without a DB).
+    3. Try Redis — non-fatal; the app degrades gracefully via the
+       in-memory fallback in :mod:`app.redis_client`.
+    4. Start the APScheduler.
+    5. Yield → app accepts traffic.
+    6. On shutdown: stop scheduler, dispose engine, log clean exit.
+
+Why a factory?
+    `create_app()` makes it possible to spin up isolated app instances in
+    tests with overrides (different DB URL, fake Redis, monkeypatched
+    services) without touching module-level state.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -13,6 +39,11 @@ from app.database import AsyncSessionLocal, engine
 
 
 def _configure_logging() -> None:
+    """Wire up structlog with environment-appropriate rendering.
+
+    Dev → pretty console output (colour, key=value).
+    Anything else → JSON renderer suitable for log shippers.
+    """
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
@@ -35,6 +66,16 @@ log = structlog.get_logger()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[type-arg]
+    """Startup / shutdown coroutine attached to the FastAPI app.
+
+    Verifies infrastructure prerequisites and starts background workers,
+    yielding control to the framework once the app is ready to serve
+    traffic.
+
+    Failure modes:
+        - DB unreachable    → re-raises (app fails to start).
+        - Redis unreachable → warning log; features degrade.
+    """
     _configure_logging()
 
     log.info(
@@ -44,7 +85,7 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
         emergency_phone=settings.EMERGENCY_PHONE,
     )
 
-    # Verify DB
+    # ── Database — fatal if down ──────────────────────────────────────────
     try:
         async with AsyncSessionLocal() as session:
             await session.execute(text("SELECT 1"))
@@ -53,8 +94,10 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
         log.error("db_connection_failed", error=str(exc))
         raise
 
-    # Verify Redis (optional — OTP caching and rate-limiting degrade gracefully
-    # when Redis is unavailable, but the server still starts)
+    # ── Redis — optional ──────────────────────────────────────────────────
+    # OTP cache and rate-limiting fall back to in-process implementations
+    # when Redis is missing (see app.redis_client._MemoryRedis). Suitable
+    # for single-worker dev only.
     if settings.redis_enabled:
         try:
             import redis.asyncio as aioredis
@@ -64,26 +107,50 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
             await r.aclose()
             log.info("redis_connected")
         except Exception as exc:
-            log.warning("redis_unavailable", error=str(exc),
-                        note="Redis features (OTP cache, rate-limiting) are disabled")
+            log.warning(
+                "redis_unavailable",
+                error=str(exc),
+                note="Redis features (OTP cache, rate-limiting) are disabled",
+            )
     else:
-        log.warning("redis_disabled",
-                    note="Set REDIS_URL in .env to enable Redis features")
+        log.warning(
+            "redis_disabled",
+            note="Set REDIS_URL in .env to enable Redis features",
+        )
 
-    # Start APScheduler
+    # ── Background jobs ───────────────────────────────────────────────────
+    # Tiny APScheduler that jitters in-memory operations metrics so the
+    # ops dashboard "feels alive" between manual refreshes.
     from app.tasks.metrics_jitter import start_scheduler, stop_scheduler
 
-    scheduler = start_scheduler()
+    scheduler = start_scheduler()  # noqa: F841 — kept in scope for lifetime
 
-    yield
+    yield  # ── Server is now serving requests ─────────────────────────────
 
-    # Shutdown
+    # ── Shutdown ──────────────────────────────────────────────────────────
     stop_scheduler()
     await engine.dispose()
     log.info("shutdown")
 
 
 def create_app() -> FastAPI:
+    """Build and return a fully configured FastAPI app.
+
+    Middleware order (outermost → innermost):
+        1. CORSMiddleware      — must be first so preflight responses get
+                                 the right headers even when later layers
+                                 reject the request.
+        2. RequestIDMiddleware — stamps an X-Request-ID into the request
+                                 context and response.
+        3. AuditMiddleware     — writes structured audit logs of mutating
+                                 endpoints.
+        4. ConsentMiddleware   — enforces patient consent grants on
+                                 selected routes.
+
+    Note: Starlette applies middleware in *reverse* order of `add_middleware`
+    calls — the last `add_middleware` call ends up outermost. Read the
+    block below from bottom to top to match request order.
+    """
     app = FastAPI(
         title="Regency Healthcare API",
         description="AI-powered patient experience platform — Kanpur · Lucknow · Gorakhpur",
@@ -98,6 +165,7 @@ def create_app() -> FastAPI:
     from app.middleware.audit import AuditMiddleware
     from app.middleware.consent import ConsentMiddleware
 
+    # Read these bottom-up to follow request flow.
     app.add_middleware(ConsentMiddleware)
     app.add_middleware(AuditMiddleware)
     app.add_middleware(RequestIDMiddleware)
@@ -115,6 +183,12 @@ def create_app() -> FastAPI:
 
 
 def _mount_routers(app: FastAPI) -> None:
+    """Attach every domain router to the application.
+
+    Imports are local to keep startup fast and to avoid circular-import
+    surprises. Each router carries its own ``prefix`` (e.g. ``/api/auth``)
+    so this function never has to know route shapes.
+    """
     from app.routers import (
         health,
         auth,
@@ -146,4 +220,5 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(grievance.router)
 
 
+# Module-level app instance — `uvicorn app.main:app` finds this.
 app = create_app()
