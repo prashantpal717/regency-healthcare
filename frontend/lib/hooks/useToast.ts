@@ -1,3 +1,26 @@
+/**
+ * Toast notification system (shadcn/ui pattern).
+ *
+ * Implements a pub-sub store outside React so any module — components,
+ * event handlers, even non-React code — can fire a toast via the
+ * exported `toast()` function.
+ *
+ * Architecture
+ * ------------
+ * - Module-level `memoryState` + `listeners` array form a tiny external
+ *   store (similar to `useSyncExternalStore`).
+ * - `useToast()` subscribes a component to that store via `useEffect`.
+ * - `toast()` creates a new toast, returns `{ id, dismiss, update }`.
+ * - `TOAST_LIMIT` caps visible toasts; `TOAST_REMOVE_DELAY` controls
+ *   how long dismissed toasts linger before DOM removal (animation).
+ *
+ * @example
+ * ```tsx
+ * import { toast } from "@/lib/hooks/useToast";
+ * toast({ title: "Saved!", description: "Note signed successfully." });
+ * ```
+ */
+
 "use client";
 
 import * as React from "react";

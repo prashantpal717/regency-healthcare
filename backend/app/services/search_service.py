@@ -1,3 +1,14 @@
+"""Meilisearch integration for full-text doctor search.
+
+- ``sync_doctors_to_search()`` — bulk-index all active doctors. Called
+  during ``make seed`` to populate the search index.
+- ``search_doctors()`` — full-text query against the ``doctors`` index.
+  Returns a list of hit dicts matching the ``DoctorSearchResult`` schema.
+
+When ``MEILISEARCH_URL`` is not configured, both functions are no-ops so
+the app runs without Meilisearch in local dev.
+"""
+
 from __future__ import annotations
 
 from typing import Any

@@ -1,3 +1,16 @@
+"""Audit middleware — write-once compliance log for patient-data access.
+
+Intercepts every response to ``/api/patients/*`` and writes a structured
+log line **and** a database row to the ``audit_logs`` table.  The DB
+write is best-effort: if it fails (e.g. database is unreachable) the
+request is not blocked — the structured log line still captures the
+event, and a warning is emitted.
+
+The ``request_id`` written to the audit row comes from
+``RequestIDMiddleware``, so audit entries can be joined with application
+logs for incident investigation.
+"""
+
 from __future__ import annotations
 
 import structlog

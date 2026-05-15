@@ -1,3 +1,20 @@
+/**
+ * Internationalisation hook — the only i18n API components should use.
+ *
+ * Returns the full translation dictionary `t`, the active language code,
+ * a `setLang` callback, and an `isHindi` convenience boolean.
+ *
+ * Language is stored in Zustand (persisted to localStorage) so it
+ * survives page reloads. `setLang` also updates `document.documentElement.lang`
+ * for screen-reader accessibility.
+ *
+ * @example
+ * ```tsx
+ * const { t, setLang, isHindi } = useI18n();
+ * return <h1>{t.home.hero.title}</h1>;
+ * ```
+ */
+
 "use client";
 
 import { useCallback } from "react";

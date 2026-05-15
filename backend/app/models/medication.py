@@ -1,3 +1,17 @@
+"""Medication model — active and historical prescriptions for a patient.
+
+Each row tracks a single drug prescribed to a patient, including dosage,
+frequency, food requirement, validity window, and refill status.  The
+``status`` enum (active / stopped / completed) determines whether the
+drug appears in the patient's current medication list or visit history.
+
+``generic_name`` is optional — when populated, the drug interaction
+checker can match on generic names for more accurate results.
+
+The ``prescribed_by`` FK is nullable because legacy/seeded data may not
+have a linked doctor.
+"""
+
 from __future__ import annotations
 
 import enum

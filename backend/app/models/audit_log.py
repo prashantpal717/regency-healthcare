@@ -1,3 +1,19 @@
+"""Append-only audit trail for mutating API calls.
+
+The ``AuditMiddleware`` writes a row here for every POST / PATCH / PUT /
+DELETE that hits ``/api/patients/*``.  Rows are **never updated or
+deleted** — the table is a compliance-grade write-once log.
+
+Each entry captures the actor (``user_id``), the HTTP verb (``action``),
+the target resource (``resource_type`` + ``resource_id``), origin info
+(``ip_address``, ``user_agent``), and the ``request_id`` injected by
+``RequestIDMiddleware`` so logs and audit events can be correlated.
+
+``metadata_`` (column name ``metadata`` in the DB — the trailing
+underscore avoids shadowing Python's built-in) stores arbitrary
+key-value context that varies by endpoint.
+"""
+
 from __future__ import annotations
 
 import uuid

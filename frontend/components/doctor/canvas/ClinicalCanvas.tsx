@@ -1,3 +1,32 @@
+/**
+ * Clinical canvas — main two-column workspace for a single patient.
+ *
+ * Renders the full clinical context for the patient at `/doctor/patients/[id]`:
+ *
+ *   ┌──────────────────────────────────────────────────────────┐
+ *   │ PatientBanner — name, MRN, allergies, identifiers        │
+ *   ├──────────────────────────────────────────────────────┬───┤
+ *   │ CanvasTabs                                            │ A │
+ *   │   Summary / Notes / Prescriptions / Vitals / Meds /   │ I │
+ *   │   History                                              │   │
+ *   │                                                        │ S │
+ *   │                                                        │ i │
+ *   │                                                        │ d │
+ *   │                                                        │ e │
+ *   │                                                        │ b │
+ *   │                                                        │ a │
+ *   │                                                        │ r │
+ *   └──────────────────────────────────────────────────────┴───┘
+ *
+ * The AI Co-Pilot sidebar is `position: sticky` on lg+ screens so it stays
+ * visible while the doctor scrolls through tabs. On smaller screens the
+ * grid collapses to one column and the sidebar stacks below the tabs.
+ *
+ * Today's queue is fetched alongside the patient record so the patient's
+ * scheduled chief complaint can be injected into the AI brief prompt for
+ * better context.
+ */
+
 "use client";
 
 import { useQuery } from "@tanstack/react-query";

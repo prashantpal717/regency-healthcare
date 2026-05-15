@@ -1,3 +1,16 @@
+"""Time-slot model for doctor availability.
+
+Each slot represents a bookable time window (``start_time`` –
+``end_time``) on a specific ``date`` for a given doctor.  Booking an
+appointment flips ``is_booked`` to ``True`` and sets ``appointment_id``
+to the linked appointment.
+
+The ``appointment_id`` FK creates a circular reference with the
+``appointments`` table (which also has a ``slot_id`` FK).  Both FKs are
+nullable so rows can be inserted in either order; the migration handles
+this with deferred constraints where supported.
+"""
+
 from __future__ import annotations
 
 import uuid

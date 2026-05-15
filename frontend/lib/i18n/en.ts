@@ -337,6 +337,35 @@ export const en = {
     shell: {
       portal: "Doctor's Portal",
     },
+    notifications: {
+      ariaLabel: "Notifications",
+      panelLabel: "Notifications panel",
+      title: "Notifications",
+      unread: "new",
+      empty: "You're all caught up — no new notifications.",
+      markRead: "Mark as read",
+      markAllRead: "Mark all read",
+      dismiss: "Dismiss",
+      showingRecent: "Showing most recent 10 of {n} notifications.",
+      types: {
+        COUNTERSIGN_NEEDED: "Countersignature needed",
+        QUEUE_ARRIVAL: "Patient arrived",
+        DISCHARGE_PENDING: "Discharge pending",
+      },
+    },
+    templates: {
+      buttonLabel: "Templates",
+      panelTitle: "Clinical Templates",
+      searchPlaceholder: "Search templates…",
+      allSpecialties: "All specialties",
+      applyTemplate: "Use this template",
+      confirmTitle: "Apply template?",
+      confirmBody:
+        "This will overwrite your current SOAP draft with the template content. Unsaved text will be lost.",
+      confirm: "Apply",
+      cancel: "Cancel",
+      emptySearch: "No templates match your search.",
+    },
     dashboard: {
       title: "Welcome back",
       subtitle: "Your clinical day at a glance.",

@@ -1,3 +1,5 @@
+"""Pydantic schemas for the operations dashboard (metrics, alerts, loads)."""
+
 from __future__ import annotations
 
 from datetime import datetime

@@ -1,3 +1,23 @@
+"""Patient portal endpoints — data-access layer for signed-in patients.
+
+Provides the patient-facing dashboard and clinical data views:
+
+- ``GET   /api/patients/me``                    — authenticated patient profile.
+- ``GET   /api/patients/{id}/dashboard``        — composite dashboard (vitals,
+  appointments, medications, risk scores).
+- ``GET   /api/patients/{id}/vitals``           — vitals history.
+- ``GET   /api/patients/{id}/appointments``     — paginated appointment list.
+- ``GET   /api/patients/{id}/medications``      — active / historical meds.
+- ``GET   /api/patients/{id}/records``          — health records.
+- ``GET   /api/patients/{id}/reports``          — lab / imaging reports.
+- ``GET   /api/patients/{id}/ai-summary``       — streamed AI health summary.
+- ``PATCH /api/patients/{id}/profile``          — update demographics.
+
+All routes delegate to ``patient_service``.  The ``/me`` route requires
+``get_current_patient`` (patient-role JWT); other routes are ID-based
+and will be scoped to the correct patient by the consent middleware.
+"""
+
 from __future__ import annotations
 
 from uuid import UUID

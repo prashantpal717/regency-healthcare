@@ -1,3 +1,5 @@
+"""Pydantic schemas for the patient portal (profile, dashboard, vitals)."""
+
 from __future__ import annotations
 
 from datetime import date, datetime

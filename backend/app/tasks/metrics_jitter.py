@@ -1,3 +1,19 @@
+"""Background metric jitter — simulates real-time dashboard fluctuation.
+
+Runs an APScheduler ``AsyncIOScheduler`` that fires every 30 seconds to
+add ±5 % noise to ``OperationsMetric.value_current`` and ±10 % to
+``DepartmentLoad.load_percent``.  This makes the operations dashboard
+look "live" in demo / dev without requiring an external data feed.
+
+Lifecycle
+---------
+``start_scheduler()`` is called during the FastAPI lifespan (see
+``main.py``).  ``stop_scheduler()`` is called on shutdown.
+
+Production note: in a real deployment this job would be replaced by an
+ingestion pipeline or a CDC stream from the hospital information system.
+"""
+
 from __future__ import annotations
 
 import random

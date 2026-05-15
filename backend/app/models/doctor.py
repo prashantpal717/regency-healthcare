@@ -1,3 +1,18 @@
+"""Doctor profile model.
+
+Each row represents a doctor who can hold appointments, own time slots,
+and appear on the public doctor listing.  A doctor may optionally be
+linked to a ``User`` row (``user_id``) so staff sign-in produces a JWT
+with ``role=doctor``.
+
+Bilingual fields (``bio_en`` / ``bio_hi``) follow the same pattern as
+``Hospital`` and ``Specialty``.  ``photo_initials`` is a 1–3 character
+fallback rendered as an avatar when no image URL exists.
+
+Relationships are declared ``lazy="noload"`` — use ``joinedload()`` or
+``selectinload()`` explicitly in queries that need related objects.
+"""
+
 from __future__ import annotations
 
 import uuid

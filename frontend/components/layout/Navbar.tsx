@@ -1,3 +1,24 @@
+/**
+ * Public-facing top navigation bar.
+ *
+ * Rendered by the `(public)` and `(portal)` layouts. Hidden by `print:hidden`
+ * so prescription / record exports don't carry the marketing chrome.
+ *
+ * Sections (left → right):
+ *  - Brand logo → `/home`
+ *  - Primary nav links (Home, Specialties, Hospitals, Doctors, Appointments)
+ *  - Language toggle (EN / हिंदी)
+ *  - Doctor's Portal quick-link (green outline) — routes through
+ *    `/staff-login` so the role gate stays intact
+ *  - Patient action: "Login" when signed out, "Patient Portal" + logout
+ *    icon when signed in
+ *  - Mobile hamburger that mirrors the same links in a slide-down menu
+ *
+ * Auth state is read from the Zustand store (`useAppStore`); the navbar
+ * itself never decodes the JWT — it just shows different chrome based on
+ * the presence of a `token`.
+ */
+
 "use client";
 
 import { useState, useEffect } from "react";

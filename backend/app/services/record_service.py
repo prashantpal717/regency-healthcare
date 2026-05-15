@@ -1,3 +1,12 @@
+"""Health record and report retrieval service.
+
+Simple read-only lookups that join the recording / ordering doctor for
+display names:
+
+- ``get_record()`` — single ``HealthRecord`` with doctor info.
+- ``get_report()`` — single ``Report`` with doctor info and findings.
+"""
+
 from __future__ import annotations
 
 from uuid import UUID

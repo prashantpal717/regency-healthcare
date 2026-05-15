@@ -1,3 +1,16 @@
+"""Doctor co-pilot service — AI-assisted clinical workflows.
+
+Implements the two streaming endpoints and the SOAP approval flow:
+
+- ``brief_and_differentials_stream()`` — builds a patient context
+  (demographics, vitals, medications), streams a free-text brief via
+  the LLM, then appends a structured differentials JSON event.
+- ``soap_stream()`` — takes consultation notes, streams an LLM-generated
+  SOAP note, and persists the draft in the ``soap_notes`` table.
+- ``approve_soap()`` / ``reject_soap()`` — HITL status transitions on
+  a previously generated SOAP draft.
+"""
+
 from __future__ import annotations
 
 import json

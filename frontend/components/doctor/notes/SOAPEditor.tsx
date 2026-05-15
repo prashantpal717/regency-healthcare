@@ -1,3 +1,32 @@
+/**
+ * SOAP note editor — the authoring surface for Phase 2 clinical notes.
+ *
+ * Three input modes, switchable via top-of-card tabs:
+ *
+ *   - **Manual**  — type directly into the four SOAP textareas.
+ *   - **Voice**   — `VoiceDictation` uses the Web Speech API to append
+ *                   transcribed text into the active section.
+ *   - **AI**      — `AISOAPStream` calls `/api/doctor/ai/soap-generate`,
+ *                   streams a draft, and on Accept fills all four fields
+ *                   in one go. The HITL gate is enforced by
+ *                   `AIOutputReview` inside `AISOAPStream` — the doctor
+ *                   must explicitly accept before any field is touched.
+ *
+ * Lifecycle
+ * ---------
+ * - "Save Draft" → `POST /api/doctor/notes` (or PATCH on the existing
+ *   draft ID) — note stays editable.
+ * - "Sign & Finalise" → ensures the draft is persisted, then
+ *   `PATCH /notes/{id}/sign`. Finalised notes are immutable; further
+ *   edits go through the amendment flow.
+ *
+ * The `aiAccepted` flag is propagated to the backend as `ai_generated=true`
+ * so audit / search can identify AI-assisted notes.
+ *
+ * Exposes a `SOAPEditorHandle` ref API with a `reset()` method so parent
+ * orchestrators (e.g. `NotesTab`) can clear the editor between sessions.
+ */
+
 "use client";
 
 import { useState, forwardRef, useImperativeHandle } from "react";
@@ -12,8 +41,10 @@ import { doctorApi, type ClinicalNote } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { VoiceDictation } from "./VoiceDictation";
 import { AISOAPStream } from "./AISOAPStream";
+import { TemplateSelector } from "./TemplateSelector";
 import type { SoapField, SoapDraft } from "./types";
 import { EMPTY_SOAP } from "./types";
+import type { ClinicalTemplate } from "@/lib/api";
 
 type InputMode = "manual" | "voice" | "ai";
 
@@ -110,15 +141,30 @@ export const SOAPEditor = forwardRef<SOAPEditorHandle, SOAPEditorProps>(function
             <FileSignature className="h-4 w-4 text-emerald-700" aria-hidden />
             {t.doctor.notes.newNote}
           </p>
-          <Button
-            variant="ghost" size="icon"
-            onClick={onCancel}
-            disabled={isBusy}
-            aria-label={t.doctor.notes.cancel}
-            className="h-7 w-7"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </Button>
+          <div className="flex items-center gap-2">
+            <TemplateSelector
+              disabled={isBusy}
+              onApply={(tpl: ClinicalTemplate) => {
+                setDraft({
+                  subjective: tpl.subjective,
+                  objective:  tpl.objective,
+                  assessment: tpl.assessment,
+                  plan:       tpl.plan,
+                });
+                setAiAccepted(false);
+                setMode("manual");
+              }}
+            />
+            <Button
+              variant="ghost" size="icon"
+              onClick={onCancel}
+              disabled={isBusy}
+              aria-label={t.doctor.notes.cancel}
+              className="h-7 w-7"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </Button>
+          </div>
         </div>
 
         {/* Mode tabs */}

@@ -1,3 +1,18 @@
+"""Grievance ticket endpoints.
+
+- ``POST  /api/grievance``                — submit a new ticket (public, no auth).
+- ``GET   /api/grievance``                — list all tickets (admin only).
+- ``PATCH /api/grievance/{id}/status``    — update ticket status (admin only).
+
+The submit endpoint is intentionally unauthenticated so anyone
+(including non-registered users) can file a complaint.  The list and
+status-update endpoints require ``get_current_admin``.
+
+This router contains inline DB logic (no dedicated service) because the
+operations are simple CRUD with no business rules beyond status
+transitions.
+"""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone

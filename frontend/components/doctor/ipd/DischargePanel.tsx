@@ -1,3 +1,24 @@
+/**
+ * Discharge panel — AI-assisted discharge summary authoring for IPD.
+ *
+ * Workflow (Phase 4 PRD)
+ * ----------------------
+ * 1. Doctor clicks "Generate Discharge Summary" → SSE to
+ *    `/api/doctor/ai/discharge-summary` with the admission ID.
+ * 2. Tokens stream into a live preview wrapped in `AIOutputReview`.
+ * 3. On `done`, the parsed `discharge` event populates five editable
+ *    sections: admission_reason, hospital_course, procedures,
+ *    medications_on_discharge, follow_up_plan.
+ * 4. Doctor reviews / edits inline (the panel turns into an editable form).
+ * 5. "Sign & Discharge Patient" → `POST /api/doctor/ipd/{id}/discharge`
+ *    flips the admission to DISCHARGED and creates an immutable
+ *    DISCHARGE-type clinical note as audit trail.
+ *
+ * The HITL gate (`AIOutputReview`) ensures nothing is persisted until the
+ * doctor explicitly accepts. Rejecting clears the draft and returns to the
+ * "Generate" affordance.
+ */
+
 "use client";
 
 import { useCallback, useRef, useState } from "react";

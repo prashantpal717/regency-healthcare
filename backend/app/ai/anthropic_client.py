@@ -1,3 +1,15 @@
+"""Live Anthropic Claude implementation.
+
+Wraps the ``anthropic`` SDK's async client, targeting Claude Sonnet 4.
+Both ``complete()`` and ``stream()`` catch ``anthropic.APIError`` and
+silently fall back to ``DemoClient`` on transient failures.  This means
+the UI never sees an unrecoverable AI error — it just gets a demo
+response instead of a live one.
+
+The fallback is per-call: if the next request succeeds, it goes through
+the live path again.
+"""
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator

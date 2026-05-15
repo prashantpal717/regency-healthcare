@@ -1,3 +1,16 @@
+/**
+ * Patient-portal sidebar — rendered by `app/(portal)/layout.tsx`.
+ *
+ * Provides the left-rail navigation for every authenticated patient page:
+ *   - Dashboard / Vitals / Medications / Records / Appointments / Profile.
+ *
+ * The active link is detected from the current pathname (exact match for
+ * the dashboard root, prefix match for nested routes). A "Logout" button
+ * at the bottom clears the Zustand auth store; redirect to the public
+ * login page is handled by the parent layout's `useRequireAuth` hook
+ * reacting to the cleared token.
+ */
+
 "use client";
 
 import Link from "next/link";

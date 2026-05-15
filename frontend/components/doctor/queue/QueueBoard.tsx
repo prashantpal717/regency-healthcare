@@ -1,3 +1,22 @@
+/**
+ * OPD queue board — the Phase 1 orchestrator for `/doctor/queue`.
+ *
+ * Responsibilities
+ * ----------------
+ * - Fetches today's queue (`GET /api/doctor/queue`) and refreshes every 30s.
+ * - Renders a status-filter chip strip (ALL / WAITING / ARRIVED / IN_CONSULT
+ *   / DONE / NO_SHOW) with per-status counts.
+ * - Lays out patient cards in a responsive grid (1 col mobile → 3 col xl).
+ * - Owns the optimistic-update mutation for `PATCH /queue/{id}/status` so
+ *   status pills flip immediately while the request is in flight.
+ * - Hosts the "Emergency Patient" insertion modal at the top-right.
+ *
+ * The card itself (`QueuePatientCard`) handles per-patient rendering;
+ * `StatusDropdown` owns the inline status select; `EmergencyInsertModal`
+ * handles the priority-override dialog. This component is purely the
+ * filter + grid + mutation glue.
+ */
+
 "use client";
 
 import { useMemo, useState } from "react";

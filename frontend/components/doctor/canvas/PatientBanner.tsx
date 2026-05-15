@@ -24,7 +24,13 @@ export function PatientBanner({ patient }: PatientBannerProps) {
   const hasAllergies = patient.allergies.length > 0;
 
   return (
-    <div className="space-y-3 sticky top-16 z-20 bg-background/95 backdrop-blur pt-1">
+    // NOTE: This wrapper used to be `sticky top-16` so the patient identity
+    // (name/MRN/allergies) stayed visible while scrolling. It was removed
+    // because the banner is full-width and ~200 px tall — sticking it at
+    // `top-16` caused the right-column AI Co-Pilot sidebar (also pinned at
+    // `top-16`) to scroll BEHIND the banner, hiding the AI summary content.
+    // The doctor-header breadcrumb keeps "Patients" context visible.
+    <div className="space-y-3">
       <Link
         href="/doctor/queue"
         className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-emerald-700 transition-colors"

@@ -1,3 +1,16 @@
+"""AI client factory — the only import site for LLM access.
+
+Every module that needs to call an LLM imports ``get_llm_client()`` from
+here.  The factory inspects ``settings.ai_mode``:
+
+- ``"live"`` → ``AnthropicClient`` (requires ``ANTHROPIC_API_KEY``).
+- ``"demo"`` → ``DemoClient``  (keyword-matching, deterministic, free).
+
+The returned instance is cached (``lru_cache``) so the same client is
+reused for the lifetime of the process, avoiding repeated SDK
+initialisation.
+"""
+
 from __future__ import annotations
 
 from functools import lru_cache

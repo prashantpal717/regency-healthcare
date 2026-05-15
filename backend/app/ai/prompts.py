@@ -1,3 +1,25 @@
+"""System prompts for every AI-powered feature.
+
+Each constant is a system-message string injected into the LLM call via
+``client.stream(system=PROMPT, ...)``.  Prompts are kept in one file so
+clinical-safety reviewers can audit them without reading router code.
+
+Prompt catalogue
+----------------
++--------------------------------------+----------------------------------+
+| Constant                             | Feature                          |
++======================================+==================================+
+| ``ARIA_SYSTEM``                      | Patient-facing chatbot           |
+| ``COPILOT_DIFFERENTIALS_SYSTEM``     | Co-pilot differential diagnosis  |
+| ``COPILOT_SOAP_SYSTEM``             | Co-pilot SOAP note drafting      |
+| ``HEALTH_SUMMARY_SYSTEM``           | Patient AI health summary        |
+| ``DOCTOR_PATIENT_BRIEF_SYSTEM``     | Doctor pre-consultation brief    |
+| ``DOCTOR_SOAP_GENERATE_SYSTEM``     | Doctor portal SOAP generation    |
+| ``DOCTOR_DISCHARGE_SUMMARY_SYSTEM`` | IPD discharge summary            |
+| ``DOCTOR_DRUG_INTERACTION_SYSTEM``  | Drug interaction checker (JSON)  |
++--------------------------------------+----------------------------------+
+"""
+
 from __future__ import annotations
 
 from app.config import settings

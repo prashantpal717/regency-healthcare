@@ -1,3 +1,17 @@
+"""Patient consent tracking model.
+
+HIPAA-style consent management: each row records that a patient granted
+consent for a specific ``purpose`` (e.g. ``medical_care``,
+``data_sharing``) at a point in time.  Consent can later be withdrawn by
+setting ``withdrawn_at`` and flipping ``is_active`` to False.
+
+The ``ConsentMiddleware`` checks for an active ``medical_care`` consent
+before allowing access to ``/api/patients/*`` endpoints.
+
+``ip_address`` is stored as ``String(45)`` (not INET) so the column
+works on both PostgreSQL and SQLite.
+"""
+
 from __future__ import annotations
 
 import uuid

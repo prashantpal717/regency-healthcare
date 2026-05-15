@@ -1,3 +1,15 @@
+"""Health record model — discrete clinical events in a patient's history.
+
+Each row captures a single clinical fact (diagnosis, procedure, allergy,
+vaccination, or lab result) tied to a patient and optionally to the
+doctor who recorded it.  ``RecordType`` determines which section of the
+patient portal timeline the record appears in.
+
+This is a *summary* model — it stores titles and descriptions, not raw
+documents.  Attached files (PDFs, images) live in the ``Report`` model
+instead.
+"""
+
 from __future__ import annotations
 
 import enum

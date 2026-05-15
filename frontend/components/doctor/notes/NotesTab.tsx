@@ -1,3 +1,16 @@
+/**
+ * Notes tab — clinical-notes panel inside the patient canvas.
+ *
+ * Lists existing notes for the patient (newest first) and hosts the
+ * `SOAPEditor` inline when the doctor clicks "+ New SOAP Note". The
+ * `NoteAmendModal` is mounted at the bottom so any signed note can spawn
+ * an amendment dialog without losing scroll position.
+ *
+ * Per-note rendering is delegated to `NoteCard`, which owns its own
+ * countersign / amend mutations. This component is just orchestration:
+ * the editor open/close state and the currently-amending note pointer.
+ */
+
 "use client";
 
 import { useState, useRef } from "react";

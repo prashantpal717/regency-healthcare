@@ -1,3 +1,5 @@
+"""Pydantic schemas for the Aria chatbot and triage endpoints."""
+
 from __future__ import annotations
 
 from typing import Literal

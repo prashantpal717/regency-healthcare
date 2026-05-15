@@ -1,3 +1,5 @@
+"""Pydantic schemas for specialty endpoints (list and detail)."""
+
 from __future__ import annotations
 
 from uuid import UUID

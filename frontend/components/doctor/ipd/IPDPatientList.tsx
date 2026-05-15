@@ -1,3 +1,18 @@
+/**
+ * IPD patient list — Phase 4 inpatient overview at `/doctor/ipd`.
+ *
+ * Fetches every admission (`GET /api/doctor/ipd`) and renders them as a
+ * card grid filtered by status (ADMITTED by default; ALL or DISCHARGED
+ * via the chip strip).
+ *
+ * Each `IPDPatientCard` shows ward + bed + admission diagnosis + days-in
+ * count and links to the admission detail page where progress notes and
+ * the discharge flow live.
+ *
+ * Polls every 60 s so newly admitted patients appear without a manual
+ * refresh. The manual refresh button is exposed for impatient users.
+ */
+
 "use client";
 
 import { useMemo, useState } from "react";

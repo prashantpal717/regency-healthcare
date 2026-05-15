@@ -1,3 +1,15 @@
+/**
+ * Always-visible 24/7 emergency banner at the very top of public pages.
+ *
+ * Rendered above the Navbar by the `(public)` layout. Lists per-city
+ * emergency phone numbers as `tel:` links so a tap on mobile dials the
+ * nearest hospital immediately. The pulsing white dot is a deliberate
+ * visual signal that the line is live.
+ *
+ * Not shown inside any authenticated portal — patients and staff already
+ * have richer emergency UI within their respective workspaces.
+ */
+
 "use client";
 
 import { Phone } from "lucide-react";

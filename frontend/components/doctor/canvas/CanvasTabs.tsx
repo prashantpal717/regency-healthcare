@@ -1,3 +1,22 @@
+/**
+ * Patient-canvas tab strip + tab body.
+ *
+ * Six tabs in fixed order: **Summary / Notes / Prescriptions / Vitals /
+ * Medications / History**. The Summary tab is a composite home view
+ * showing latest vitals, active meds, and the most recent encounter as
+ * three side-by-side cards. The other tabs delegate to dedicated
+ * components:
+ *
+ *   - Notes         → `NotesTab` (Phase 2 SOAP authoring)
+ *   - Prescriptions → `PrescriptionsTab` (Phase 4 Rx history + builder)
+ *   - Vitals        → `VitalsTable` (last-5 trend table)
+ *   - Medications   → `MedicationsList` (active meds with "with food" flag)
+ *   - History       → `VisitHistory` (vertical timeline of past encounters)
+ *
+ * The strip uses a pill-style segmented control that scrolls horizontally
+ * on narrow viewports so all 6 tabs remain reachable on mobile.
+ */
+
 "use client";
 
 import { useState } from "react";

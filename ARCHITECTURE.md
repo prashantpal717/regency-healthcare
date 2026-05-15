@@ -41,6 +41,14 @@ regency_healthcare/
 │   ├── components/
 │   │   ├── layout/                  Navbar, Footer, AdminGuard, PortalHeader
 │   │   ├── doctor/                  All doctor-portal feature components
+│   │   │   ├── shell/               DoctorShell, DoctorSidebar, DoctorHeader, NotificationBell
+│   │   │   ├── queue/               QueueBoard, QueuePatientCard, StatusDropdown, EmergencyInsertModal
+│   │   │   ├── canvas/              ClinicalCanvas, PatientBanner, CanvasTabs, VitalsTable, MedicationsList, VisitHistory
+│   │   │   ├── notes/               SOAPEditor, NoteCard, NoteAmendModal, VoiceDictation, TemplateSelector, AISOAPStream, AIOutputReview
+│   │   │   ├── prescription/        PrescriptionBuilder, DrugSearchInput, DrugRow, InteractionResultCard, PrescriptionPDFButton
+│   │   │   ├── ai/                  AICopilotSidebar, PatientBriefStream, DrugInteractionPanel, AIStatusBadge
+│   │   │   ├── ipd/                 IPDPatientList, IPDPatientCard, IPDCanvas, DischargePanel
+│   │   │   └── schedule/            SlotGrid, WeekStrip, ScheduleStats, BlockTimeModal, BookedListPanel
 │   │   ├── aria/                    Patient-facing AI chatbot
 │   │   ├── doctors/                 Public doctor cards
 │   │   └── ui/                      Headless primitives (button, card, dialog…)
@@ -269,6 +277,11 @@ missing key surfaces as `undefined` in the UI — easy to spot in QA.
 | MSW not intercepting                 | `public/mockServiceWorker.js` exists; `NEXT_PUBLIC_USE_MSW=true`; service worker registered in DevTools → Application |
 | DB migration fails on SQLite         | Confirm models use portable types only (`sa.Uuid`, `sa.JSON`) |
 | Background job not running           | `app/tasks/metrics_jitter.py` — APScheduler logs at startup  |
+| Notification bell shows 0            | Check `["doctor", "notifications"]` query in React Query DevTools; verify MSW handler at `/api/doctor/notifications` |
+| Templates panel is empty             | Check `["doctor", "templates"]` query; verify `GET /api/doctor/templates` MSW handler returns 29 items |
+| Voice dictation button missing       | Browser doesn't support `webkitSpeechRecognition` — expected on Firefox; try Chrome/Edge |
+| Patient canvas shows "Unknown Patient" | `patient_id` isn't in `_CANVAS`, `_QUEUE`, or `_IPD` — add seed data to `mocks/handlers/doctor.ts` |
+| AI SOAP/discharge rejected by HITL   | Expected — doctor clicked Reject in `AIOutputReview`. No data was persisted. Re-generate. |
 
 ---
 
@@ -285,3 +298,212 @@ missing key surfaces as `undefined` in the UI — easy to spot in QA.
 
 The documentation pass is rolling — see open commits tagged
 `docs:` for the latest progress. New code should land already documented.
+
+---
+
+## 10. Doctor's Portal — feature architecture
+
+The doctor portal is the largest feature set in the codebase. It occupies the
+`(doctor)` route group and is entirely self-contained — no public Navbar or
+Footer, just `DoctorSidebar` + `DoctorHeader`.
+
+### 10.1 Shell (`components/doctor/shell/`)
+
+| Component          | Purpose                                                     |
+|--------------------|-------------------------------------------------------------|
+| `DoctorShell`      | Root layout wrapper — sidebar + header + scrollable main    |
+| `DoctorSidebar`    | Left-rail nav (Dashboard / Queue / Patients / Rx / IPD / Schedule) |
+| `DoctorHeader`     | Sticky breadcrumb + NotificationBell + user chip + Sign Out |
+| `NotificationBell` | Phase 5 — real-time unread count badge, popover dropdown with 10 most-recent notifications, mark-read actions. Polls via React Query `refetchInterval: 30_000` |
+
+### 10.2 OPD Queue (`/doctor/queue`)
+
+```
+QueueBoard
+├── StatusFilter chips
+├── QueuePatientCard × n
+│   └── StatusDropdown (WAITING → ARRIVED → IN_CONSULT → DONE / NO_SHOW)
+└── EmergencyInsertModal (adds emergency patient at top of queue)
+```
+
+Queue data: `GET /api/doctor/queue` → `QueueAppointment[]`.
+Status transitions: `PATCH /api/doctor/queue/{id}/status`.
+
+### 10.3 Patient Canvas (`/doctor/patients/[id]`)
+
+Two-column grid:
+
+```
+┌──────────────────────────────────────┬────────────────┐
+│ PatientBanner (name, MRN, allergies) │                │
+├──────────────────────────────────────┤ AICopilotSidebar│
+│ CanvasTabs                           │  (sticky)      │
+│   Summary / Notes / Prescriptions /  │  PatientBrief  │
+│   Vitals / Medications / History     │  DrugInteract  │
+└──────────────────────────────────────┴────────────────┘
+```
+
+The AI Co-Pilot sidebar is `position: sticky` on lg+ screens. The banner
+scrolls naturally to avoid occluding the sticky sidebar.
+
+### 10.4 Clinical Notes (`notes/`)
+
+Three authoring modes inside `SOAPEditor`:
+
+1. **Manual** — type directly into the four SOAP textareas (S/O/A/P).
+2. **Voice** — `VoiceDictation` uses the Web Speech API to transcribe
+   into the active section. Falls back gracefully when the browser
+   doesn't support `webkitSpeechRecognition`.
+3. **AI Generate** — `AISOAPStream` sends context to
+   `POST /api/doctor/ai/soap-generate` (SSE), tokens stream into a live
+   preview wrapped in `AIOutputReview`, doctor accepts or rejects.
+
+**TemplateSelector** (Phase 5) — floating panel with 29 specialty templates.
+Search + per-specialty filter chips. Selecting a template requires a
+confirmation dialog before overwriting the draft.
+
+Notes lifecycle: `DRAFT` → `SIGNED` (immutable). Amendments are separate
+append-only records (`NoteAmendModal`).
+
+### 10.5 Prescriptions (`prescription/`)
+
+```
+PrescriptionBuilder
+├── DrugSearchInput (fuzzy search via MSW/backend)
+├── DrugRow × n (dosage, frequency, duration, food instruction)
+├── InteractionResultCard (AI-powered interaction checks)
+└── PrescriptionPDFButton (client-side PDF generation)
+```
+
+Drug interaction checks: `POST /api/doctor/ai/drug-interactions` (SSE).
+Results wrapped in `AIOutputReview` HITL gate.
+
+### 10.6 IPD (`/doctor/ipd`)
+
+```
+IPDPatientList → IPDPatientCard × n → /doctor/ipd/[admissionId]
+                                         └── IPDCanvas
+                                               ├── Overview tab (vitals + meds)
+                                               ├── Notes tab (reuses NoteCard)
+                                               └── Discharge tab
+                                                     └── DischargePanel
+```
+
+**Discharge workflow** (AI-assisted):
+1. "Generate Discharge Summary" → SSE to `/api/doctor/ai/discharge-summary`.
+2. Tokens stream into `AIOutputReview` HITL gate.
+3. Accepted → editable form (5 sections).
+4. "Sign & Discharge Patient" → `POST /api/doctor/ipd/{id}/discharge`.
+5. Admission flips to `DISCHARGED`; immutable DISCHARGE note created.
+
+### 10.7 Schedule (`/doctor/schedule`)
+
+7-day calendar with:
+- `ScheduleStats` — total / available / booked / blocked KPI cards.
+- `WeekStrip` — day picker with per-day slot counts.
+- `SlotGrid` — AVAILABLE (click → block), BOOKED (read-only, links to canvas),
+  BLOCKED (click → free).
+- `BlockTimeModal` — date + time range + reason form.
+- `BookedListPanel` — right-rail booked slots with patient names.
+
+Endpoints: `GET /api/doctor/schedule?week_of=`, `POST /api/doctor/schedule/block`,
+`DELETE /api/doctor/schedule/block/{id}`.
+
+---
+
+## 11. AI features & streaming
+
+All AI-generated content follows the **Human-in-the-Loop (HITL)** pattern:
+stream → preview → accept/reject. Nothing is persisted until the doctor
+explicitly accepts.
+
+### Streaming protocol
+
+The backend sends Server-Sent Events over a POST request. The frontend
+consumes them via `streamSSE<T>(url, body, onEvent, signal)` in
+`lib/utils/sse.ts`. Event shapes:
+
+| Event type   | Payload                           | Used by                      |
+|--------------|-----------------------------------|------------------------------|
+| `token`      | `{ text: string }`                | All streaming features       |
+| `soap`       | `{ subjective, objective, … }`    | AI SOAP generation           |
+| `discharge`  | `{ admission_reason, … }`        | AI discharge summary         |
+| `interaction`| `{ interactions: InteractionResult[] }` | Drug interaction check |
+| `done`       | `{}`                              | End-of-stream sentinel       |
+| `error`      | `{ message: string }`            | Error during streaming       |
+
+### AI endpoints
+
+| Endpoint                                  | Feature                    | Gate component      |
+|-------------------------------------------|----------------------------|---------------------|
+| `POST /api/doctor/ai/patient-brief`       | Patient context brief      | `PatientBriefStream` |
+| `POST /api/doctor/ai/soap-generate`       | SOAP note generation       | `AISOAPStream`       |
+| `POST /api/doctor/ai/drug-interactions`   | Drug interaction checking   | `DrugInteractionPanel` |
+| `POST /api/doctor/ai/discharge-summary`   | Discharge summary          | `DischargePanel`     |
+
+### HITL gate: `AIOutputReview`
+
+Wraps any AI-streamed output. Shows a "AI-generated — review required"
+badge, a streaming text area, and Accept / Reject buttons. No downstream
+mutation fires until Accept is clicked. Used by SOAP generation, drug
+interactions, and discharge summaries.
+
+### Demo mode
+
+When `ANTHROPIC_API_KEY` is unset, `app.ai.demo_client.DemoClient` serves
+deterministic canned responses that mimic the real SSE event shapes. The
+frontend cannot tell the difference — all demos "just work" without an API
+key.
+
+---
+
+## 12. Notifications & clinical templates (Phase 5)
+
+### In-app notifications
+
+Polling-based (not WebSocket) for MVP simplicity:
+
+- `GET /api/doctor/notifications` — returns last 20, sorted by `created_at` desc.
+- `PATCH /api/doctor/notifications/{id}/read` — mark single notification read.
+- `POST /api/doctor/notifications/read-all` — mark all read.
+- React Query `refetchInterval: 30_000` on `["doctor", "notifications"]`.
+
+Notification types and their action URLs:
+
+| Type                   | Meaning                           | Links to                           |
+|------------------------|-----------------------------------|------------------------------------|
+| `COUNTERSIGN_NEEDED`   | A note requires senior sign-off   | `/doctor/patients/{pid}` (canvas)  |
+| `QUEUE_ARRIVAL`        | Patient arrived in waiting room   | `/doctor/queue`                    |
+| `DISCHARGE_PENDING`    | IPD patient ready for discharge   | `/doctor/ipd/{admissionId}`        |
+
+The `NotificationBell` component in `DoctorHeader` shows an unread-count
+badge (capped at 99+), a popover dropdown with the 10 most-recent items,
+and mark-read / mark-all-read actions.
+
+### Specialty clinical templates
+
+29 templates across 17 specialties (CARDIOLOGY, GENERAL_MEDICINE,
+ORTHOPAEDICS, PAEDIATRICS, PULMONOLOGY, GASTROENTEROLOGY, NEUROLOGY,
+ENDOCRINOLOGY, OBSTETRICS, NEPHROLOGY, PSYCHIATRY, EMERGENCY, GENERAL,
+etc.).
+
+- `GET /api/doctor/templates` — list all (optional `?specialty=` filter).
+- `GET /api/doctor/templates/{id}` — single template detail.
+
+Each template provides pre-filled `subjective`, `objective`, `assessment`,
+`plan` fields. The `TemplateSelector` in `SOAPEditor` shows a searchable,
+filterable floating panel. Selecting a template requires a confirmation
+dialog before overwriting the current SOAP draft.
+
+---
+
+## 13. Voice dictation
+
+`VoiceDictation` (`components/doctor/notes/VoiceDictation.tsx`) uses the
+Web Speech API (`webkitSpeechRecognition`) for real-time speech-to-text.
+
+- Activated per-section in the SOAP editor (S/O/A/P).
+- Transcribed text is **appended** to the active section (never replaces).
+- Falls back gracefully when the browser doesn't support the API — the
+  "Voice" mode button is hidden entirely.
+- Language: defaults to `en-IN` for Indian English medical terminology.

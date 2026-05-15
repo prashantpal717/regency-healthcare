@@ -1,3 +1,31 @@
+/**
+ * Slot grid — Phase 5 daily schedule viewer / editor.
+ *
+ * Renders all slots for the selected day as a responsive grid of cells.
+ * Each cell shows its time window plus state-specific content:
+ *
+ *   - **AVAILABLE** — green; click to flip to BLOCKED.
+ *   - **BOOKED**    — blue, read-only; shows patient name + chief complaint
+ *                      + emergency indicator if applicable; links to the
+ *                      patient canvas via the bottom "Open patient →" pill.
+ *   - **BLOCKED**   — rose; shows the block reason in italics; click to
+ *                      free up.
+ *
+ * Mutations
+ * ---------
+ * Toggling fires `PATCH /api/doctor/schedule/slots/{id}` with the next
+ * state. While in flight the cell shows a spinner and disables clicks.
+ * Booked slots cannot be edited inline — attempting to do so triggers a
+ * destructive toast directing the doctor to cancel the appointment first.
+ *
+ * Companion components
+ * --------------------
+ * `WeekStrip` picks the day, `ScheduleStats` shows totals,
+ * `BookedListPanel` is the right-side companion that lists only the
+ * booked slots for the same day, and `BlockTimeModal` covers
+ * range-blocking.
+ */
+
 "use client";
 
 import { useState } from "react";

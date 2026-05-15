@@ -1,3 +1,5 @@
+"""Pydantic schemas for appointment booking, cancellation, and slot queries."""
+
 from __future__ import annotations
 
 from datetime import date, time

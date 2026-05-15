@@ -1,3 +1,5 @@
+"""Pydantic schemas for hospital endpoints (list and detail)."""
+
 from __future__ import annotations
 
 from decimal import Decimal

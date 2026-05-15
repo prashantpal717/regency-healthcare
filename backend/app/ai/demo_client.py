@@ -1,3 +1,18 @@
+"""Deterministic LLM fallback — no API key required.
+
+Used when ``ANTHROPIC_API_KEY`` is unset or ``AI_MODE=demo``.  Loads
+canned responses from ``demo_responses.json`` on first instantiation,
+matches the user's last message against keyword lists, and streams the
+result character-by-character (30 ms delay) to simulate real latency.
+
+Structured-output intents (``"differentials"``, ``"soap"``) return
+hardcoded JSON stubs so callers that parse the response always get a
+valid shape even in demo mode.
+
+Language detection: if ``language="auto"`` is passed, the client checks
+for Devanagari characters and picks Hindi or English accordingly.
+"""
+
 from __future__ import annotations
 
 import asyncio

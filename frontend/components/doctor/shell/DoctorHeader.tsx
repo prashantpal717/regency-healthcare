@@ -2,18 +2,19 @@
 
 import { useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, ChevronRight, LogOut, Stethoscope } from "lucide-react";
+import { ChevronRight, LogOut, Stethoscope } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { NotificationBell } from "./NotificationBell";
 
 /**
  * Slim header above the doctor portal main area.
  *
- * Renders breadcrumb, a notification-bell stub (real bell lands in Phase 5),
- * a signed-in user chip, and a Sign Out action.
+ * Renders breadcrumb, the real-time `NotificationBell` (Phase 5, polls
+ * every 30 s), a signed-in user chip, and a Sign Out action.
  */
 export function DoctorHeader() {
   const { t } = useI18n();
@@ -67,16 +68,8 @@ export function DoctorHeader() {
 
       {/* Right actions */}
       <div className="flex items-center gap-2 shrink-0">
-        {/* Notification bell stub — real component arrives in Phase 5 */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative"
-          aria-label="Notifications"
-          disabled
-        >
-          <Bell className="h-4 w-4" aria-hidden />
-        </Button>
+        {/* Notification bell (Phase 5) */}
+        <NotificationBell />
 
         {/* User chip */}
         {(displayName || username) && (

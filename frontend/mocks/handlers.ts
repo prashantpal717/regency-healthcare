@@ -1,3 +1,18 @@
+/**
+ * MSW handler barrel — aggregates every domain handler into a single
+ * array consumed by `browser.ts` and `server.ts`.
+ *
+ * This file defines handlers for the public-facing API domains (auth,
+ * hospitals, specialties, doctors, appointments, patient portal,
+ * operations, pharmacy, grievance, copilot, Aria, search, staff auth).
+ *
+ * Doctor-portal handlers live in `handlers/doctor.ts` and are merged in
+ * via the `doctorHandlers` import at the bottom of the exported array.
+ *
+ * Seed data (HOSPITALS, SPECIALTIES, DOCTORS, etc.) is co-located here
+ * so mock responses always reflect the same shape as the real API.
+ */
+
 import { http, HttpResponse } from "msw";
 
 import { doctorHandlers } from "./handlers/doctor";

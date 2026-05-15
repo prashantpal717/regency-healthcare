@@ -1,3 +1,31 @@
+/**
+ * Typed HTTP client and domain type catalogue for the Regency Healthcare API.
+ *
+ * This file is the single source of truth for every request shape, response
+ * shape, and API function the frontend uses.  MSW handlers import the same
+ * interfaces, so a contract drift causes a TS error immediately.
+ *
+ * Architecture
+ * ------------
+ * A thin `request<T>()` wrapper sits on top of `fetch`.  It:
+ *   1. Reads the bearer token from the Zustand store on every call,
+ *   2. Prefixes all paths with `/api` (Next.js rewrites to the backend),
+ *   3. Throws `ApiError` (with HTTP status) for non-2xx responses,
+ *   4. Handles 204 No Content gracefully.
+ *
+ * Convenience helpers `get`, `post`, `patch` reduce boilerplate. SSE
+ * endpoints that stream AI output are exposed as plain URL constants
+ * (e.g. `doctorAiApi.briefUrl`) consumed by `streamSSE<T>()`.
+ *
+ * Organisation
+ * ------------
+ * - **API namespaces** (top half) — grouped by domain: auth, hospitals,
+ *   doctors, appointments, portal, operations, pharmacy, doctor portal,
+ *   schedule, etc.
+ * - **Domain interfaces** (bottom half) — all exported so components and
+ *   MSW handlers can import them by name.
+ */
+
 import { useAppStore } from "@/lib/store";
 
 const BASE = "/api";
@@ -575,6 +603,19 @@ export const doctorApi = {
     post<ClinicalNote>(`/doctor/notes/note/${noteId}/amend`, body),
   countersignNote: (noteId: string) =>
     post<ClinicalNote>(`/doctor/notes/note/${noteId}/countersign`),
+
+  // Notifications
+  listNotifications: () => get<DoctorNotification[]>("/doctor/notifications"),
+  markNotificationRead: (id: string) =>
+    patch<DoctorNotification>(`/doctor/notifications/${id}/read`),
+  markAllNotificationsRead: () =>
+    post<{ updated: number }>("/doctor/notifications/read-all"),
+
+  // Clinical templates
+  listTemplates: (specialty?: string) =>
+    get<ClinicalTemplate[]>(
+      `/doctor/templates${specialty ? `?specialty=${encodeURIComponent(specialty)}` : ""}`
+    ),
 };
 
 // ── Domain types ──────────────────────────────────────────────────────────────
@@ -786,6 +827,60 @@ export interface SearchResult {
   title: string;
   subtitle: string;
   url: string;
+}
+
+// ── Doctor notifications ──────────────────────────────────────────────────────
+
+export type DoctorNotificationType =
+  | "COUNTERSIGN_NEEDED"
+  | "QUEUE_ARRIVAL"
+  | "DISCHARGE_PENDING";
+
+export interface DoctorNotification {
+  id: string;
+  type: DoctorNotificationType;
+  title: string;
+  body: string;
+  is_read: boolean;
+  created_at: string;
+  /** Optional — links the notification to a patient/admission */
+  patient_id: string | null;
+  patient_name: string | null;
+  admission_id: string | null;
+  /** Deep-link the bell click routes to */
+  action_url: string | null;
+}
+
+// ── Clinical templates ────────────────────────────────────────────────────────
+
+export type TemplateSpecialty =
+  | "GENERAL"
+  | "CARDIOLOGY"
+  | "GENERAL_MEDICINE"
+  | "ORTHOPAEDICS"
+  | "PAEDIATRICS"
+  | "OBSTETRICS"
+  | "NEUROLOGY"
+  | "GASTROENTEROLOGY"
+  | "PULMONOLOGY"
+  | "ENDOCRINOLOGY"
+  | "NEPHROLOGY"
+  | "ONCOLOGY"
+  | "OPHTHALMOLOGY"
+  | "ENT"
+  | "DERMATOLOGY"
+  | "PSYCHIATRY"
+  | "EMERGENCY";
+
+export interface ClinicalTemplate {
+  id: string;
+  name: string;
+  specialty: TemplateSpecialty;
+  description: string;
+  subjective: string;
+  objective: string;
+  assessment: string;
+  plan: string;
 }
 
 export { ApiError };

@@ -1,3 +1,15 @@
+"""Doctor listing and availability service.
+
+Handles doctor directory queries (filter by specialty, hospital, city,
+name) and time-slot lookups for the appointment booking flow.
+
+- ``list_doctors()`` — paginated list with optional filters, joins
+  specialty + hospital for display data.
+- ``get_doctor()`` — single profile.
+- ``get_availability()`` — all future un-booked slots.
+- ``get_slots_for_date()`` — slots for a specific date.
+"""
+
 from __future__ import annotations
 
 from datetime import date, timedelta

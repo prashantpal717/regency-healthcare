@@ -1,3 +1,14 @@
+"""Medical specialty model.
+
+Each specialty (Cardiology, Orthopaedics, …) has bilingual name/description
+pairs and an optional Lucide icon name (``icon_name``) rendered on the
+public specialties page.  ``sort_order`` controls display ordering —
+lower values appear first.
+
+``slug`` is used in URL paths (``/doctors?specialty=cardiology``) and is
+guaranteed unique.
+"""
+
 from __future__ import annotations
 
 import uuid

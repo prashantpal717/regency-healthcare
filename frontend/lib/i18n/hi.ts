@@ -327,6 +327,35 @@ export const hi: Translations = {
     shell: {
       portal: "डॉक्टर पोर्टल",
     },
+    notifications: {
+      ariaLabel: "सूचनाएं",
+      panelLabel: "सूचना पैनल",
+      title: "सूचनाएं",
+      unread: "नई",
+      empty: "सब देख लिया — कोई नई सूचना नहीं।",
+      markRead: "पढ़ा हुआ चिह्नित करें",
+      markAllRead: "सभी पढ़ा हुआ चिह्नित करें",
+      dismiss: "हटाएं",
+      showingRecent: "{n} में से हालिया 10 दिखाई जा रही हैं।",
+      types: {
+        COUNTERSIGN_NEEDED: "प्रति-हस्ताक्षर आवश्यक",
+        QUEUE_ARRIVAL: "रोगी आ गया",
+        DISCHARGE_PENDING: "डिस्चार्ज बाकी",
+      },
+    },
+    templates: {
+      buttonLabel: "टेम्पलेट",
+      panelTitle: "क्लीनिकल टेम्पलेट",
+      searchPlaceholder: "टेम्पलेट खोजें…",
+      allSpecialties: "सभी विशेषताएं",
+      applyTemplate: "यह टेम्पलेट उपयोग करें",
+      confirmTitle: "टेम्पलेट लागू करें?",
+      confirmBody:
+        "यह आपके वर्तमान SOAP ड्राफ्ट को टेम्पलेट सामग्री से अधिलेखित कर देगा। असहेजा टेक्स्ट खो जाएगा।",
+      confirm: "लागू करें",
+      cancel: "रद्द करें",
+      emptySearch: "आपकी खोज से कोई टेम्पलेट मेल नहीं खाता।",
+    },
     dashboard: {
       title: "वापसी पर स्वागत है",
       subtitle: "आपके क्लीनिकल दिन की एक झलक।",

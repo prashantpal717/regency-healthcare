@@ -1,3 +1,25 @@
+"""Rule-based symptom triage engine.
+
+Routes patient symptom text to the most likely medical specialty using
+keyword matching (no LLM call required — instant, deterministic, free).
+
+Components
+----------
+``RULE_MAP``
+    Ordered list of (keywords, specialty_slug, confidence) tuples.
+    Keywords are checked in order; first match wins.  Both English and
+    Hindi keywords are supported.
+
+``EMERGENCY_KEYWORDS``
+    High-severity terms (chest pain, seizure, बेहोश, …).  If any match,
+    ``triage()`` sets ``severity="emergency"`` regardless of specialty.
+
+``triage()``
+    Full pipeline: keyword routing → DB specialty lookup → fetch up to 3
+    suggested doctors.  Returns a dict consumed by the Aria chatbot and
+    the copilot triage endpoint.
+"""
+
 from __future__ import annotations
 
 from typing import Any

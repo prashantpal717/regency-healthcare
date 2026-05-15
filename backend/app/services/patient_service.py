@@ -1,3 +1,24 @@
+"""Patient data service — core business logic for the patient portal.
+
+Pure data-access and transformation layer.  Every function takes a
+``patient_id`` (UUID) and an ``AsyncSession``, queries the ORM, and
+returns plain dicts that the router maps into Pydantic response models.
+
+Key operations:
+
+- ``get_dashboard()`` — composite payload: profile, latest vitals,
+  upcoming appointments, active medications, and AI-generated risk
+  scores.
+- ``get_vitals_history()`` — ordered vital records with latest
+  highlighted.
+- ``get_appointments()`` / ``get_medications()`` — paginated lists with
+  optional status filters.
+- ``get_records()`` / ``get_reports()`` — clinical records and lab
+  reports.
+- ``update_profile()`` — partial-update demographics.
+- Risk scoring is a simple heuristic, not a clinical model.
+"""
+
 from __future__ import annotations
 
 from datetime import date

@@ -1,3 +1,19 @@
+"""Lab / medical report model.
+
+A report is an investigation result (blood work, imaging, pathology)
+linked to a patient and optionally to the appointment that ordered it.
+``findings`` stores structured key-value results as JSON (portable
+across PostgreSQL and SQLite), while ``summary_en`` / ``summary_hi``
+hold human-readable prose.
+
+Status lifecycle::
+
+    pending → ready → reviewed
+
+``ordering_doctor`` FK is nullable because some reports (e.g. external
+lab uploads) may not have an in-system doctor.
+"""
+
 from __future__ import annotations
 
 import enum

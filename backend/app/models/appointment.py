@@ -1,3 +1,21 @@
+"""Appointment model — the core scheduling entity.
+
+An appointment ties a patient to a doctor at a specific slot, date, and
+time.  It carries a ``type`` (OPD / teleconsult / emergency) and a
+``status`` that advances through a simple state machine::
+
+    confirmed → completed
+    confirmed → cancelled
+    confirmed → no_show
+
+The ``chief_complaint`` is free-text entered by the patient at booking
+time and surfaced in the doctor's queue card.
+
+Relationships fan out to the slot that was reserved, the hospital where
+the visit takes place, any SOAP notes written during the encounter, and
+lab/medical reports attached afterwards.
+"""
+
 from __future__ import annotations
 
 import enum

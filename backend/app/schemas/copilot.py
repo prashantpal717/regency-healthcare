@@ -1,3 +1,5 @@
+"""Pydantic schemas for the doctor co-pilot (brief, SOAP, approve/reject)."""
+
 from __future__ import annotations
 
 from datetime import datetime

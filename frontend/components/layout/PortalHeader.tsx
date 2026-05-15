@@ -1,3 +1,19 @@
+/**
+ * Shared portal header for staff-facing pages (Operations, Co-Pilot,
+ * Pharmacy, Grievance, Staff Hub).
+ *
+ * Used by every page inside the `(admin)` route group to provide:
+ *   - A "← Staff Portal" back-link (hidden via `hideBackLink` when the
+ *     page IS the hub itself).
+ *   - A signed-in user chip (display name + @username + role label) with
+ *     a portal-specific icon (`PORTAL_ICONS`).
+ *   - A Sign Out button that clears the auth store and redirects to
+ *     `/staff-login`.
+ *
+ * Selecting the right icon is done via the `portal` prop key (one of
+ * `"operations" | "copilot" | "pharmacy" | "grievance" | "hub"`).
+ */
+
 "use client";
 
 import Link from "next/link";

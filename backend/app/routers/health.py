@@ -1,3 +1,15 @@
+"""Health-check and readiness probe endpoints.
+
+Three endpoints for infrastructure monitoring:
+
+- ``GET /health`` — deep check: DB connectivity, Redis connectivity,
+  current AI mode.  Returns ``"ok"`` or ``"degraded"``.
+- ``GET /live``   — liveness probe: always returns ``{"status": "ok"}``.
+  Used by container orchestrators to confirm the process is alive.
+- ``GET /ready``  — readiness probe: returns 200 if the database is
+  reachable, 503 otherwise.  Used to gate traffic during startup.
+"""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone

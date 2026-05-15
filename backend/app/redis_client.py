@@ -1,3 +1,29 @@
+"""Redis connection management with automatic in-memory fallback.
+
+Provides a single FastAPI dependency — ``get_redis()`` — that yields a
+Redis-compatible async client.  Two backends exist:
+
++---------------------+--------------------------------------------------+
+| Backend             | When selected                                    |
++=====================+==================================================+
+| ``redis.asyncio``   | ``REDIS_URL`` is set **and** the ``redis``       |
+|                     | package is installed.                             |
++---------------------+--------------------------------------------------+
+| ``_MemoryRedis``    | Either condition above is missing.               |
++---------------------+--------------------------------------------------+
+
+The fallback is intentionally limited (single-worker, non-persistent) so
+that local ``make dev`` works without Docker while production always uses
+real Redis.
+
+Connection pooling
+------------------
+Real Redis connections come from a module-level ``ConnectionPool`` (max 20
+connections, decode_responses on).  The pool is created lazily on first
+call and reused for the lifetime of the process — callers never manage
+connections directly.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -10,11 +36,6 @@ from app.config import settings
 
 log = structlog.get_logger()
 
-
-# ── In-memory fallback ────────────────────────────────────────────────────────
-# Used automatically when REDIS_URL is not set.  Suitable for single-worker
-# local development only — data is lost on server restart and is not shared
-# between multiple worker processes.
 
 class _MemoryRedis:
     """Minimal async Redis-compatible client backed by an in-process dict."""

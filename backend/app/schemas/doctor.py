@@ -1,3 +1,5 @@
+"""Pydantic schemas for doctor listing, search, and profile endpoints."""
+
 from __future__ import annotations
 
 from decimal import Decimal

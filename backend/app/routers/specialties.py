@@ -1,3 +1,14 @@
+"""Specialty listing endpoints.
+
+Public routes for the specialties page:
+
+- ``GET  /api/specialties``        — all specialties with live doctor counts.
+- ``GET  /api/specialties/{slug}`` — single specialty by URL slug.
+
+Doctor counts are computed with a group-by query rather than stored on
+the model, so they always reflect the current active-doctor state.
+"""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status

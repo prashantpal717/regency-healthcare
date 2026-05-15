@@ -1,3 +1,19 @@
+/**
+ * Site footer — rendered at the bottom of every public page.
+ *
+ * Four-column responsive layout:
+ *   1. **Brand**          — logo, tagline, NABH accreditation pill.
+ *   2. **Quick Links**    — navigation parity with the Navbar.
+ *   3 & 4. **Hospitals**  — three facility cards (Kanpur / Lucknow /
+ *      Gorakhpur) with address + clickable phone (`tel:` link) +
+ *      mailto contact.
+ *
+ * The hospital list is duplicated here (vs reading from the API) because
+ * the footer must render server-side without a DB round trip. Kept in
+ * sync with seed data by convention; revisit if the hospital count ever
+ * varies.
+ */
+
 "use client";
 
 import Link from "next/link";

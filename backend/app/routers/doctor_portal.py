@@ -1,18 +1,63 @@
-"""Doctor's Portal — Phase 1 (MVP scaffold).
+"""Doctor's portal — all 5 phases of the clinical MVP.
 
-Endpoints exposed under /api/doctor/* for clinicians to manage their own OPD
-queue. The frontend resolves these via MSW in dev mode; this router is the
-real implementation backing those mocks once Postgres data lands.
+Self-contained router exposing every doctor-facing endpoint under
+``/api/doctor/*``.  In development, the frontend resolves these via MSW;
+this router is the real backend implementation.
 
-Phase 1 scope
-─────────────
-GET    /api/doctor/queue                      — today's OPD queue
-PATCH  /api/doctor/queue/{appointment_id}/status
-POST   /api/doctor/queue/emergency            — insert emergency at top
+All data is backed by **in-memory seed stores** (dicts / lists defined
+at module level).  This keeps the router functional without Alembic
+migrations for the clinical tables.  A future migration will swap these
+stores for ORM queries against the real tables.
 
-The implementation reads/writes against an in-process queue (matching the MSW
-shape exactly) so the API contract is testable end-to-end without depending on
-the new clinical_notes / prescriptions tables that arrive in later phases.
+Endpoint catalogue
+------------------
+
+**Phase 1 — Queue**
+
+- ``GET    /queue``                        — today's OPD queue
+- ``PATCH  /queue/{id}/status``            — transition appointment status
+- ``POST   /queue/emergency``              — insert emergency at queue top
+
+**Phase 2 — Patient canvas + clinical notes**
+
+- ``GET    /patients/{id}``                — full patient canvas
+- ``GET    /patients/{id}/vitals``         — vitals list
+- ``GET    /patients/{id}/medications``    — medication list
+- ``GET    /patients/{id}/history``        — visit history
+- ``POST   /notes``                        — create note (draft)
+- ``PATCH  /notes/note/{id}/draft``        — update draft content
+- ``PATCH  /notes/note/{id}/sign``         — sign (finalise) a note
+- ``POST   /notes/note/{id}/amend``        — create amendment
+- ``POST   /notes/note/{id}/countersign``  — attending countersignature
+- ``GET    /notes/{patient_id}``           — notes for a patient
+
+**Phase 3 — AI features (streaming)**
+
+- ``POST   /ai/patient-brief``    — pre-consultation brief (SSE)
+- ``POST   /ai/soap-generate``    — SOAP note from transcript (SSE)
+- ``POST   /ai/drug-interaction`` — drug interaction check (JSON)
+
+**Phase 4 — Prescriptions + IPD**
+
+- ``POST   /prescriptions``                    — create prescription
+- ``PATCH  /prescriptions/{id}/sign``          — sign prescription
+- ``GET    /prescriptions/patient/{pid}``      — list for patient
+- ``GET    /prescriptions``                    — list for doctor
+- ``GET    /ipd``                              — IPD admission list
+- ``GET    /ipd/{id}``                         — admission detail
+- ``POST   /ipd/{id}/discharge``               — sign discharge
+- ``POST   /ai/discharge-summary``             — discharge summary (SSE)
+
+**Phase 5 — Schedule + Notifications + Templates**
+
+- ``GET    /schedule``                         — 7-day schedule view
+- ``PATCH  /schedule/slots/{id}``              — toggle slot status
+- ``POST   /schedule/block``                   — block a time range
+- ``GET    /notifications``                    — list notifications (last 20)
+- ``PATCH  /notifications/{id}/read``          — mark single notification read
+- ``POST   /notifications/read-all``           — mark all notifications read
+- ``GET    /templates``                        — list clinical templates (?specialty=)
+- ``GET    /templates/{id}``                   — single template
 """
 
 from __future__ import annotations
@@ -394,11 +439,86 @@ _CANVAS: dict[str, PatientCanvas] = {
 }
 
 
+def _approximate_dob(age: int) -> str:
+    """Synthesize 1-Jan-(currentYear − age) so DOB matches the patient's age."""
+    year = datetime.now(timezone.utc).year - age
+    return f"{year}-01-01"
+
+
+def _mrn_for(pid: str) -> str:
+    """Build a stable MRN from the patient id (strip ``p-`` prefix)."""
+    numeric = pid.removeprefix("p-")
+    return f"RH-2024-{numeric:>05s}"
+
+
 def _fallback_canvas(pid: str) -> PatientCanvas:
+    """Construct a canvas for any patient_id that isn't explicitly seeded.
+
+    Recovers the patient's real identity by looking them up in:
+
+      1. Today's OPD queue   — ``_QUEUE``
+      2. IPD admissions      — ``_IPD``
+
+    If found, we synthesize the canvas using the real name, age, gender,
+    and MRN. Vitals/meds/history start empty — which legitimately matches
+    how a fresh OPD patient with no prior records would look.
+
+    Only when neither source has the patient (truly unknown id) do we
+    return an "Unknown Patient" stub. This makes stale data easy to
+    spot during development.
+    """
+    # 1) OPD queue lookup
+    apt = next((a for a in _QUEUE if a.patient_id == pid), None)
+    if apt is not None:
+        return PatientCanvas(
+            id=pid,
+            name=apt.patient_name,
+            age=apt.patient_age,
+            gender=apt.patient_gender,
+            dob=_approximate_dob(apt.patient_age),
+            mrn=_mrn_for(pid),
+            blood_group="—",
+            phone="+91 90000 00000",
+            allergies=[],
+            active_medications=[],
+            recent_vitals=[],
+            visit_history=[],
+        )
+
+    # 2) IPD admission lookup
+    adm = next((a for a in _IPD if a.patient_id == pid), None)
+    if adm is not None:
+        return PatientCanvas(
+            id=pid,
+            name=adm.patient_name,
+            age=adm.patient_age,
+            gender=adm.patient_gender,
+            dob=_approximate_dob(adm.patient_age),
+            mrn=_mrn_for(pid),
+            blood_group="—",
+            phone="+91 90000 00000",
+            allergies=[],
+            active_medications=[],
+            recent_vitals=[],
+            visit_history=[
+                CanvasVisit(
+                    id=f"h-{pid}-adm",
+                    date=adm.admitted_at,
+                    encounter_type="IPD",
+                    doctor=adm.doctor_name,
+                    chief_complaint=adm.admission_diagnosis,
+                    diagnosis=adm.admission_diagnosis,
+                    notes_count=adm.notes_count,
+                )
+            ],
+        )
+
+    # 3) Truly unknown id — make this visible rather than masquerading as
+    #    a real patient.
     return PatientCanvas(
-        id=pid, name="Demo Patient", age=40, gender="O",
-        dob="1985-01-01", mrn=f"RH-2024-{pid[-3:]:>05s}",
-        blood_group="—", phone="+91 90000 00000",
+        id=pid, name="Unknown Patient", age=0, gender="O",
+        dob="1900-01-01", mrn=_mrn_for(pid),
+        blood_group="—", phone="—",
         allergies=[], active_medications=[], recent_vitals=[], visit_history=[],
     )
 
@@ -1271,3 +1391,214 @@ async def block_range(body: BlockRangeRequest) -> BlockResult:
             slot.block_reason = reason
             blocked.append(slot.id)
     return BlockResult(blocked_slot_ids=blocked)
+
+
+# ── Notifications ─────────────────────────────────────────────────────────────
+
+NotificationType = Literal["COUNTERSIGN_NEEDED", "QUEUE_ARRIVAL", "DISCHARGE_PENDING"]
+
+
+class DoctorNotification(BaseModel):
+    id: str
+    type: NotificationType
+    title: str
+    body: str
+    is_read: bool = False
+    created_at: datetime
+    patient_id: str | None = None
+    patient_name: str | None = None
+    admission_id: str | None = None
+    action_url: str | None = None
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _mins_ago(n: int) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(minutes=n)
+
+
+# Seed notifications
+_NOTIFICATIONS: list[DoctorNotification] = [
+    DoctorNotification(
+        id="notif-1", type="COUNTERSIGN_NEEDED",
+        title="Countersignature required",
+        body="Dr. K. Reddy (Resident) has submitted a SOAP note for Ramesh Kumar that needs your countersignature.",
+        is_read=False, created_at=_mins_ago(12),
+        patient_id="p-101", patient_name="Ramesh Kumar",
+        action_url="/doctor/patients/p-101",
+    ),
+    DoctorNotification(
+        id="notif-2", type="QUEUE_ARRIVAL",
+        title="Patient arrived: Meera Patel",
+        body="Token 4 — Meera Patel has checked in at the reception. Follow-up for hypertension.",
+        is_read=False, created_at=_mins_ago(20),
+        patient_id="p-104", patient_name="Meera Patel",
+        action_url="/doctor/queue",
+    ),
+    DoctorNotification(
+        id="notif-3", type="DISCHARGE_PENDING",
+        title="Discharge pending: Geeta Devi",
+        body="IPD admission adm-2 (CAP, Bed G-118) requires a discharge summary before the patient can be released.",
+        is_read=False, created_at=_mins_ago(90),
+        patient_id="p-201", patient_name="Geeta Devi",
+        admission_id="adm-2", action_url="/doctor/ipd/adm-2",
+    ),
+    DoctorNotification(
+        id="notif-4", type="QUEUE_ARRIVAL",
+        title="Patient arrived: Vikram Yadav",
+        body="Token 5 — Vikram Yadav has checked in. Palpitations on exertion.",
+        is_read=True, created_at=_mins_ago(25),
+        patient_id="p-105", patient_name="Vikram Yadav",
+        action_url="/doctor/queue",
+    ),
+]
+
+
+@router.get("/notifications", response_model=list[DoctorNotification])
+async def list_notifications() -> list[DoctorNotification]:
+    """Return last 20 notifications, newest first."""
+    sorted_notifs = sorted(_NOTIFICATIONS, key=lambda n: n.created_at, reverse=True)
+    return sorted_notifs[:20]
+
+
+@router.patch("/notifications/read-all")
+async def mark_all_notifications_read() -> dict:
+    """Mark every unread notification as read."""
+    updated = 0
+    for n in _NOTIFICATIONS:
+        if not n.is_read:
+            n.is_read = True
+            updated += 1
+    return {"updated": updated}
+
+
+@router.patch("/notifications/{notif_id}/read", response_model=DoctorNotification)
+async def mark_notification_read(notif_id: str) -> DoctorNotification:
+    notif = next((n for n in _NOTIFICATIONS if n.id == notif_id), None)
+    if not notif:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notification not found")
+    notif.is_read = True
+    return notif
+
+
+# ── Clinical Templates ────────────────────────────────────────────────────────
+
+TemplateSpecialty = Literal[
+    "GENERAL", "CARDIOLOGY", "GENERAL_MEDICINE", "ORTHOPAEDICS",
+    "PAEDIATRICS", "OBSTETRICS", "NEUROLOGY", "GASTROENTEROLOGY",
+    "PULMONOLOGY", "ENDOCRINOLOGY", "NEPHROLOGY", "ONCOLOGY",
+    "OPHTHALMOLOGY", "ENT", "DERMATOLOGY", "PSYCHIATRY", "EMERGENCY",
+]
+
+
+class ClinicalTemplate(BaseModel):
+    id: str
+    name: str
+    specialty: str
+    description: str
+    subjective: str
+    objective: str
+    assessment: str
+    plan: str
+
+
+_TEMPLATES: list[ClinicalTemplate] = [
+    ClinicalTemplate(
+        id="tpl-card-1", name="Hypertension Follow-up", specialty="CARDIOLOGY",
+        description="Routine hypertension review — BP targets, medication adherence, lifestyle.",
+        subjective="Patient presents for hypertension follow-up. Reports home BP readings. Enquire about headache, chest pain, dyspnoea, ankle swelling, and medication adherence.",
+        objective="BP (both arms), HR, weight. CVS: S1 S2, murmurs. Peripheral oedema. Recent labs (renal function, electrolytes, lipid profile).",
+        assessment="Hypertension — [controlled / suboptimal / uncontrolled]. Target organ damage assessment.",
+        plan="1. Adjust antihypertensives as indicated.\n2. Salt restriction (<5 g/day), regular aerobic exercise.\n3. Repeat BP check in [4/8] weeks.\n4. Annual renal function and electrolytes.",
+    ),
+    ClinicalTemplate(
+        id="tpl-card-2", name="Chest Pain Assessment", specialty="CARDIOLOGY",
+        description="Acute and stable chest pain history framework with cardiac risk stratification.",
+        subjective="Onset, duration, character, radiation (arm, jaw, back), precipitating/relieving factors, associated symptoms (diaphoresis, nausea, dyspnoea). Prior cardiac history, risk factors.",
+        objective="BP, HR, SpO₂, temp. CVS: JVP, apex, S1/S2/S3/S4, murmurs, rubs. Chest auscultation. ECG findings. Troponin, CK-MB if indicated.",
+        assessment="ACS (STEMI / NSTEMI / UA) vs. non-cardiac cause. TIMI/GRACE score if ACS suspected.",
+        plan="1. If ACS: aspirin 300 mg + P2Y12 + anticoagulation per protocol.\n2. Serial ECG and troponin at 0/3/6 h.\n3. Cardiology consult.\n4. Risk stratification and stress testing if stable.",
+    ),
+    ClinicalTemplate(
+        id="tpl-gm-1", name="Diabetes Type 2 Review", specialty="GENERAL_MEDICINE",
+        description="Quarterly diabetes review covering glycaemic control, complications screening, and medication.",
+        subjective="Symptoms of hypo/hyperglycaemia, polyuria, polydipsia. Home glucose log or CGM data. Medication adherence, diet, exercise.",
+        objective="Weight, BMI, BP. HbA1c, fasting glucose. Feet inspection. Fundoscopy or recent eye exam result. Urine ACR, eGFR.",
+        assessment="Type 2 DM — HbA1c [value] — [target met / above target]. Complications noted.",
+        plan="1. Optimise glycaemic agents per individual target.\n2. HbA1c target <7%.\n3. Annual dilated eye exam, urine ACR, lipid profile.\n4. Foot care education. Review in 3 months.",
+    ),
+    ClinicalTemplate(
+        id="tpl-gm-2", name="Fever — Acute Febrile Illness", specialty="GENERAL_MEDICINE",
+        description="History and examination framework for acute fever in adult patients.",
+        subjective="Fever duration, pattern, rigors. Associated: headache, myalgia, joint pain, rash, cough, diarrhoea, dysuria, travel history, contact history.",
+        objective="Temp, BP, HR, RR, SpO₂. General: pallor, icterus, lymphadenopathy. Throat, ENT. Chest. Abdomen: tenderness, organomegaly.",
+        assessment="Fever — likely [viral / bacterial / malarial / dengue / typhoid / UTI / other]. Severity assessment.",
+        plan="1. CBC, CRP, blood culture ×2 if indicated.\n2. Malaria antigen / dengue NS1 if endemic area.\n3. Paracetamol 500 mg–1 g 8-hourly PRN.\n4. Adequate oral hydration.\n5. Review in 48 h or earlier if deteriorating.",
+    ),
+    ClinicalTemplate(
+        id="tpl-ortho-1", name="Low Back Pain Assessment", specialty="ORTHOPAEDICS",
+        description="Structured assessment for acute and chronic low back pain with red-flag screening.",
+        subjective="Onset, duration, radiation, severity (VAS 0–10), aggravating/relieving factors, neurological symptoms. Red flags: weight loss, night pain, fever, trauma.",
+        objective="Posture, gait, lumbar ROM. Tenderness (midline, paraspinal). SLR test. Neurological: lower limb power, sensation, reflexes.",
+        assessment="Low back pain — [mechanical / radiculopathy / red flag suspected]. Neurological deficit: [Y/N].",
+        plan="1. Reassure about natural history of mechanical LBP.\n2. NSAIDs ± muscle relaxant short-course.\n3. Physiotherapy and core-strengthening exercise.\n4. Imaging only if red flags or neuro deficit.",
+    ),
+    ClinicalTemplate(
+        id="tpl-paed-1", name="Paediatric Fever — Under 5", specialty="PAEDIATRICS",
+        description="Acute febrile illness assessment for children under 5 years.",
+        subjective="Age, fever duration, temperature recorded at home. Feeding, activity, cry quality. Associated: rash, cough, rhinorrhoea, vomiting, diarrhoea. Immunisation history.",
+        objective="Temp, HR, RR, SpO₂, CRT. Activity/alertness. Throat, tympanic membranes. Chest auscultation. Skin: rash description.",
+        assessment="Febrile illness — [viral URTI / AOM / lower respiratory / UTI / other]. Severity: [traffic light — green / amber / red].",
+        plan="1. Paracetamol 15 mg/kg/dose PRN.\n2. Encourage oral fluids.\n3. Return if high fever >5 days, rash, drowsy, poor feeding.\n4. Antibiotics only if bacterial focus confirmed. Review in 48 h.",
+    ),
+    ClinicalTemplate(
+        id="tpl-pulm-1", name="Community-Acquired Pneumonia", specialty="PULMONOLOGY",
+        description="CAP severity scoring (CURB-65) and antibiotic selection framework.",
+        subjective="Cough (productive?), fever, pleuritic chest pain, dyspnoea. Duration. Immunosuppression, diabetes, smoking.",
+        objective="Temp, BP, HR, RR, SpO₂. Chest: dullness, ↓ air entry, bronchial breathing. CXR consolidation. CURB-65 score.",
+        assessment="Community-acquired pneumonia — CURB-65 score [0–5] — [low / moderate / high] severity.",
+        plan="1. CURB-65 0–1: oral amoxicillin × 5 days; outpatient.\n2. CURB-65 2: oral or IV antibiotics; consider admission.\n3. CURB-65 ≥3: IV co-amoxiclav + azithromycin.\n4. O2 to maintain SpO₂ ≥94%.\n5. Review CXR at 6 weeks.",
+    ),
+    ClinicalTemplate(
+        id="tpl-psych-1", name="Depression Screening", specialty="PSYCHIATRY",
+        description="PHQ-9 guided depression assessment and initial management plan.",
+        subjective="PHQ-9 score. Core symptoms: depressed mood, anhedonia. Neurovegetative symptoms. Precipitants, social support, substance use. Suicidal ideation.",
+        objective="Appearance, affect, behaviour. Cognitive screen if indicated. Exclude organic: TFT, FBC, B12, folate.",
+        assessment="Depression — PHQ-9 [score] — [minimal/mild/moderate/moderately severe/severe]. Suicidality: [Y/N].",
+        plan="1. Mild: watchful waiting, behavioural activation.\n2. Moderate–severe: SSRI (escitalopram 10 mg OD).\n3. Psychiatric referral if severe or suicidal ideation.\n4. Review in 2–4 weeks.",
+    ),
+    ClinicalTemplate(
+        id="tpl-emg-1", name="Acute Emergency Assessment", specialty="EMERGENCY",
+        description="ABCDE primary survey framework for any acute emergency presentation.",
+        subjective="Presenting complaint and onset. Mechanism of injury if trauma. Allergies, medications, past history, last meal (AMPLE).",
+        objective="A — Airway. B — Breathing: RR, SpO₂. C — Circulation: HR, BP, CRT. D — Disability: GCS, pupils, glucose. E — Exposure: temp, rash, injuries.",
+        assessment="Primary survey findings. Immediate life threats identified.",
+        plan="1. Address ABCDE threats in order.\n2. 2 large-bore IV access + bloods.\n3. ECG and 12-lead interpretation.\n4. Resuscitation per protocol.\n5. Secondary survey once stabilised.",
+    ),
+    ClinicalTemplate(
+        id="tpl-gen-1", name="Annual Health Review", specialty="GENERAL",
+        description="Comprehensive annual health check covering all systems with screening targets.",
+        subjective="General wellbeing, sleep, diet, exercise, alcohol, smoking, mental health screen (PHQ-2). Change in medications.",
+        objective="Weight, BMI, waist circumference, BP, HR. Focused examination per age and risk.",
+        assessment="Annual review — [BMI / BP / glycaemic / lipid / mental health] targets: [met / not met].",
+        plan="1. Address out-of-target parameters.\n2. Update vaccinations.\n3. Screening referrals as indicated.\n4. Lifestyle counselling.\n5. Next annual review in 12 months.",
+    ),
+]
+
+
+@router.get("/templates", response_model=list[ClinicalTemplate])
+async def list_templates(specialty: str | None = None) -> list[ClinicalTemplate]:
+    """Return all clinical templates, optionally filtered by specialty."""
+    if specialty:
+        return [t for t in _TEMPLATES if t.specialty == specialty]
+    return _TEMPLATES
+
+
+@router.get("/templates/{template_id}", response_model=ClinicalTemplate)
+async def get_template(template_id: str) -> ClinicalTemplate:
+    tpl = next((t for t in _TEMPLATES if t.id == template_id), None)
+    if not tpl:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Template not found")
+    return tpl

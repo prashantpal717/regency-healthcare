@@ -1,3 +1,15 @@
+"""Operations dashboard service.
+
+Data-access layer for the hospital admin portal:
+
+- ``get_metrics()`` — KPI metric rows for a facility.
+- ``get_alerts()`` — active AI-generated alerts for a facility.
+- ``get_department_load()`` — per-department patient load percentages.
+- ``get_platform_stats()`` — aggregate counts across all facilities
+  (total patients, doctors, hospitals, specialties).
+- ``get_facilities()`` — simple facility picker list.
+"""
+
 from __future__ import annotations
 
 from typing import Any

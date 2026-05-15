@@ -1,3 +1,17 @@
+"""Hospital model — physical facility within the Regency network.
+
+Stores both English and Hindi variants of name and address for i18n.
+``slug`` is the URL-safe identifier used in public routes.
+
+Bed counts (``total_beds``, ``icu_beds``) feed into the operations
+dashboard occupancy calculations.  ``nabh_accredited`` is rendered as a
+trust badge on the public hospital card.
+
+Relationships connect to doctors based at the hospital plus the
+operations-layer models (``OperationsMetric``, ``DepartmentLoad``,
+``AIAlert``) that power the admin dashboard.
+"""
+
 from __future__ import annotations
 
 import uuid

@@ -1,3 +1,19 @@
+/**
+ * IPD canvas — admission detail workspace at `/doctor/ipd/[admissionId]`.
+ *
+ * Reuses the patient-canvas vocabulary (vitals + medications + notes) but
+ * scoped to a single admission. Three tabs:
+ *
+ *   - **Overview**    — admission header, vitals table, current meds.
+ *   - **Notes**       — progress notes for this admission; the `NoteCard`
+ *                       component is reused from the OPD notes feature.
+ *   - **Discharge**   — `DischargePanel` (Phase 4 AI flow); only enabled
+ *                       while the admission status is ADMITTED.
+ *
+ * Once the patient is discharged, the panel transitions to a read-only
+ * summary card and the tab strip surfaces the discharge timestamp.
+ */
+
 "use client";
 
 import { useState } from "react";

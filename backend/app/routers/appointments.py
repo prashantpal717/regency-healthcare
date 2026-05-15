@@ -1,3 +1,15 @@
+"""Appointment booking and management endpoints.
+
+- ``GET   /api/appointments/slots``               — available slots (doctor + date).
+- ``POST  /api/appointments``                     — book an appointment.
+- ``GET   /api/appointments/{id}``                — single appointment detail.
+- ``PATCH /api/appointments/{id}/cancel``          — cancel with optional reason.
+- ``GET   /api/appointments/{id}/soap-note``       — fetch the copilot SOAP note.
+
+Business logic (slot validation, double-booking checks) lives in
+``appointment_service``.
+"""
+
 from __future__ import annotations
 
 from datetime import date

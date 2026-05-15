@@ -1,3 +1,29 @@
+/**
+ * Aria — patient-facing AI health chatbot.
+ *
+ * Streams a conversational reply from `/api/aria/chat` and renders it as
+ * a typing-style assistant message. Special events in the SSE stream:
+ *
+ *   - `token`     → append text to the current assistant bubble.
+ *   - `triage`    → attach a `<TriageCard>` (severity + specialty +
+ *                   doctor suggestions) underneath the bubble.
+ *   - `emergency` → open the `<EmergencyModal>` overlay with the
+ *                   hospital's emergency phone number.
+ *   - `done`      → mark the bubble as complete (stop the cursor blink).
+ *   - `error`     → replace the bubble's content with a localised
+ *                   network-error string.
+ *
+ * The component is intentionally chatty about state:
+ *   - `messages`      — the full transcript (user + assistant turns).
+ *   - `isTyping`      — gates the input + disables the send button.
+ *   - `showEmergency` — toggles the modal independently of the message
+ *                       stream so the user sees the emergency notice
+ *                       even if they scroll away.
+ *
+ * Cancellation is wired through an `AbortController` so a user starting
+ * a new message aborts the previous stream cleanly (no orphaned tokens).
+ */
+
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";

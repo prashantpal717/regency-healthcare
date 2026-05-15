@@ -1,3 +1,19 @@
+"""Aria chatbot service — streaming conversational AI for patients.
+
+Orchestrates the patient-facing chat experience:
+
+- ``chat_stream()`` — checks for emergency keywords first (returning a
+  canned emergency response with the hospital's phone number), then
+  streams the LLM response character-by-character via SSE.
+- ``run_triage()`` — runs the rule-based ``symptom_router.triage()``
+  pipeline and formats the result for the triage response schema.
+- ``health_summary_stream()`` — builds a patient data context (vitals,
+  meds, appointments) and streams an LLM-generated health summary.
+
+Emergency detection happens **before** the LLM call so life-threatening
+situations get an instant, deterministic response.
+"""
+
 from __future__ import annotations
 
 import json

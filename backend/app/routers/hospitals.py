@@ -1,3 +1,14 @@
+"""Hospital listing and detail endpoints.
+
+Public routes for the hospital directory:
+
+- ``GET  /api/hospitals``        — all hospitals, ordered by city then name.
+- ``GET  /api/hospitals/{slug}`` — single hospital by URL slug.
+
+These endpoints read directly from the ORM (no dedicated service layer)
+because the query logic is trivial.
+"""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status

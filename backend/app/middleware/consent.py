@@ -1,3 +1,24 @@
+"""Consent enforcement middleware.
+
+Before any ``/api/patients/{id}/...`` request reaches its route handler,
+this middleware verifies that the patient has an active ``medical_care``
+consent row in the database.  If no active consent exists, a 403 is
+returned immediately.
+
+Bypass paths
+------------
+Public and non-patient routes (auth, doctor listing, health probes) are
+exempted via ``_CONSENT_BYPASS`` so unauthenticated endpoints aren't
+blocked.
+
+Failure mode
+------------
+The middleware **fails open**: if the consent check itself errors (DB
+timeout, malformed UUID), the request proceeds and a warning is logged.
+This ensures a transient infrastructure issue doesn't lock patients out
+of their own data.
+"""
+
 from __future__ import annotations
 
 import structlog

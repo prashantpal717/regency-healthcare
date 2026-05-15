@@ -1,3 +1,14 @@
+"""Central re-export of every ORM model.
+
+Alembic's ``env.py`` imports ``Base.metadata`` to discover tables for
+``--autogenerate``.  Because SQLAlchemy only registers a model on
+``Base`` when Python actually evaluates the class body, every model
+module must be imported at least once before ``metadata.sorted_tables``
+is called.  This package-level ``__init__`` handles that by re-exporting
+every model and enum, so a single ``from app.models import ...`` is
+sufficient everywhere — routers, services, seed scripts, and tests.
+"""
+
 # Re-export all models so Alembic autogenerate discovers them via Base.metadata
 from app.models.user import User, UserRole
 from app.models.specialty import Specialty

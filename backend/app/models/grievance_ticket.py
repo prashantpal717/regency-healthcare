@@ -1,3 +1,17 @@
+"""Grievance ticket model — patient complaints and feedback.
+
+Tickets are submitted via the public grievance form (no login required)
+and managed in the admin grievance portal.  ``patient_id`` is nullable
+because the submitter may not be a registered patient.
+
+Status lifecycle::
+
+    open → in_progress → resolved → closed
+
+``assigned_to`` links to a staff ``User`` row for the admin handling the
+ticket.  ``resolved_at`` is set when status transitions to ``resolved``.
+"""
+
 from __future__ import annotations
 
 import enum

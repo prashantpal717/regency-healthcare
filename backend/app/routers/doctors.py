@@ -1,3 +1,17 @@
+"""Doctor listing and profile endpoints.
+
+Public routes (no auth required) that power the doctor directory page:
+
+- ``GET  /api/doctors/search``           — full-text search via Meilisearch.
+- ``GET  /api/doctors``                  — paginated list with specialty / city filters.
+- ``GET  /api/doctors/{id}``             — single doctor profile.
+- ``GET  /api/doctors/{id}/availability`` — all future open slots.
+- ``GET  /api/doctors/{id}/slots``       — slots for a specific date.
+
+All business logic is delegated to ``doctor_service`` and
+``search_service``.
+"""
+
 from __future__ import annotations
 
 from datetime import date

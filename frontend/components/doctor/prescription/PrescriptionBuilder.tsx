@@ -1,3 +1,34 @@
+/**
+ * Prescription builder — Phase 4 multi-drug prescription authoring.
+ *
+ * Renders a stack of `DrugRow` rows (drug name, dose, frequency, route,
+ * duration, instructions) with add / remove controls, plus an inline
+ * drug-interaction check that re-runs ~600 ms after the last drug-name
+ * change.
+ *
+ * Workflow
+ * --------
+ * 1. Doctor adds one or more drugs (autocomplete via `DrugSearchInput`).
+ * 2. As soon as any drug has a non-empty name, a debounced
+ *    `POST /api/doctor/ai/drug-interaction` runs against the patient's
+ *    current medications and allergies. Result renders in
+ *    `InteractionResultCard` (overall risk pill + allergy conflicts +
+ *    interactions list + AI recommendation).
+ * 3. Doctor enters diagnosis text and optional ICD-10 codes.
+ * 4. "Sign Prescription" calls `POST /api/doctor/prescriptions` then
+ *    `PATCH /api/doctor/prescriptions/{id}/sign` in sequence. The cached
+ *    interaction result is persisted on the prescription for audit.
+ *
+ * The print/PDF flow is handled by `PrescriptionPDFButton` after signing.
+ *
+ * Validation
+ * ----------
+ * - At least one drug is required.
+ * - Every drug must have name + dose + frequency + duration. Route and
+ *   instructions are optional.
+ * - End-of-form errors render inline above the action buttons.
+ */
+
 "use client";
 
 import { useCallback, useEffect, useState } from "react";

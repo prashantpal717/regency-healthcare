@@ -1,3 +1,16 @@
+"""Aria chatbot endpoints — patient-facing AI health companion.
+
+- ``POST /api/aria/chat``    — multi-turn conversational chat (SSE stream).
+- ``POST /api/aria/triage``  — symptom → specialty routing (JSON response).
+
+The chat endpoint accepts a full message history and returns a streaming
+response.  Emergency keywords in the user's message trigger an
+immediate warning with the hospital's emergency phone number.
+
+Triage uses the rule-based ``symptom_router`` (no LLM call) and returns
+severity, recommended specialty, and up to 3 suggested doctors.
+"""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends

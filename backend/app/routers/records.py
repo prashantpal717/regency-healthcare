@@ -1,3 +1,12 @@
+"""Health record and report detail endpoints.
+
+- ``GET /api/records/{id}``         — single health record by UUID.
+- ``GET /api/records/reports/{id}`` — single lab / imaging report by UUID.
+
+These are simple lookup routes.  Listing endpoints live in the patients
+router (``/api/patients/{id}/records`` and ``/api/patients/{id}/reports``).
+"""
+
 from __future__ import annotations
 
 from uuid import UUID

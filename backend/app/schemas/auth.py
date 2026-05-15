@@ -1,3 +1,15 @@
+"""Pydantic schemas for the OTP authentication flow.
+
+Request / response models used by ``routers/auth.py``:
+
+- ``OTPSendRequest`` / ``OTPSendResponse`` — initiate OTP.
+- ``OTPVerifyRequest`` / ``TokenResponse`` — verify OTP, get JWT pair.
+- ``RefreshRequest`` — exchange a refresh token.
+- ``LogoutRequest`` — invalidate a refresh token.
+- ``TokenPayload`` — internal representation of the JWT claims
+  (not exposed to clients).
+"""
+
 from __future__ import annotations
 
 from uuid import UUID

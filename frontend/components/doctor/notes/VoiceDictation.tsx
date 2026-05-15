@@ -1,3 +1,29 @@
+/**
+ * Voice dictation control for the SOAP editor (Web Speech API).
+ *
+ * Uses the browser-native `SpeechRecognition` interface (or its
+ * `webkitSpeechRecognition` vendor prefix on Chromium-derived browsers).
+ * No external service, no API key, no costs — but support is uneven, so
+ * the component renders a graceful "not supported" notice on browsers
+ * that lack the API (notably Firefox without the extension).
+ *
+ * UX
+ * --
+ * 1. Doctor picks a target SOAP section from the dropdown
+ *    (Subjective / Objective / Assessment / Plan).
+ * 2. Clicks the green "Start dictation" button → recognition begins
+ *    (`continuous=true`, `interimResults=false` so only finalised
+ *    chunks fire `onresult`).
+ * 3. Each final transcript chunk is appended to the chosen section via
+ *    the `onTranscript` callback. The parent (`SOAPEditor`) joins
+ *    chunks with a single space.
+ * 4. The red "Stop dictation" button (or natural end-of-stream) ends
+ *    recognition.
+ *
+ * Recognition language is fixed to `en-IN` — change here if the team
+ * wants to dictate in Hindi (`hi-IN`).
+ */
+
 "use client";
 
 import { useEffect, useRef, useState } from "react";

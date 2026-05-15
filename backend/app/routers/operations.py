@@ -1,3 +1,15 @@
+"""Operations dashboard endpoints for hospital administrators.
+
+- ``GET /api/operations/metrics``          — KPI cards for a facility.
+- ``GET /api/operations/alerts``           — active AI-generated alerts.
+- ``GET /api/operations/department-load``  — per-department patient load bars.
+- ``GET /api/operations/stats``            — platform-wide aggregate stats.
+- ``GET /api/operations/facilities``       — facility picker list.
+
+All endpoints require a ``facility_id`` query parameter (except
+``/stats`` and ``/facilities`` which are platform-scoped).
+"""
+
 from __future__ import annotations
 
 from uuid import UUID

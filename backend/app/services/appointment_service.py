@@ -1,3 +1,15 @@
+"""Appointment booking and lifecycle service.
+
+Owns the appointment state machine (``confirmed → completed / cancelled
+/ no_show``) and the slot-reservation logic.
+
+- ``get_available_slots()`` — unbooked slots for a doctor on a date.
+- ``book_appointment()`` — atomic: mark slot booked + create appointment row.
+- ``cancel_appointment()`` — release the slot and set status.
+- ``get_soap_note_for_appointment()`` — fetch the copilot SOAP note
+  linked to an encounter.
+"""
+
 from __future__ import annotations
 
 from datetime import date

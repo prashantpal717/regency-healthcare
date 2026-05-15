@@ -1,3 +1,18 @@
+/**
+ * Doctor-portal sidebar — rendered by `DoctorShell`.
+ *
+ * Left-rail navigation for the entire `(doctor)` route group:
+ * Dashboard / Today's Queue / Patients / IPD / Schedule.
+ *
+ * Active-route detection is prefix-based — `/doctor/queue` and
+ * `/doctor/queue/anything` both highlight the Queue link. The sidebar
+ * sticks to the viewport top (`sticky top-0`) and stays the full
+ * viewport height so it remains in place while the main column scrolls.
+ *
+ * Hidden when printing (via `print:hidden`) so saved-as-PDF
+ * prescriptions / discharge summaries don't carry the navigation chrome.
+ */
+
 "use client";
 
 import Link from "next/link";

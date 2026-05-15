@@ -1,3 +1,17 @@
+"""Doctor co-pilot endpoints — AI-assisted clinical workflow.
+
+- ``POST  /api/copilot/brief``            — streams a patient brief +
+  differential diagnoses (SSE).
+- ``POST  /api/copilot/soap``             — streams a SOAP note draft from
+  consultation notes (SSE).
+- ``PATCH /api/copilot/soap/{id}/approve`` — approve a SOAP draft (HITL).
+- ``PATCH /api/copilot/soap/{id}/reject``  — reject a SOAP draft (HITL).
+
+All streaming endpoints return ``text/event-stream`` responses.  The
+approve/reject flow enforces human-in-the-loop governance — no
+AI-generated note is persisted without explicit doctor action.
+"""
+
 from __future__ import annotations
 
 from uuid import UUID

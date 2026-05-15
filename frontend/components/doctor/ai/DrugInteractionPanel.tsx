@@ -1,3 +1,25 @@
+/**
+ * Drug-interaction panel — Phase 3 AI feature.
+ *
+ * Two surfaces use this component:
+ *   1. **AI Co-Pilot sidebar** (in the patient canvas) — exploratory
+ *      "what if I add Drug X?" checks before any prescription is drafted.
+ *   2. **Prescription builder** (Phase 4) — automatic check that re-runs
+ *      whenever drug names change, surfaced via `InteractionResultCard`.
+ *
+ * Behaviour
+ * ---------
+ * - User types comma-separated drug names.
+ * - "Run Check" POSTs `/api/doctor/ai/drug-interaction` with the new
+ *   drugs and the patient's active medications + known allergies.
+ * - Result renders in three sections: allergy conflicts (red, MAJOR-first),
+ *   interactions (severity-coloured), and an AI recommendation. An overall
+ *   risk pill (HIGH / MEDIUM / LOW / NONE) sits at the top.
+ *
+ * Returned data is the same `DrugInteractionResult` schema used by the
+ * prescription builder, so the two surfaces stay in sync.
+ */
+
 "use client";
 
 import { useState } from "react";

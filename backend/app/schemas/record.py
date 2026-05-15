@@ -1,3 +1,5 @@
+"""Pydantic schemas for health records and lab reports."""
+
 from __future__ import annotations
 
 from datetime import date

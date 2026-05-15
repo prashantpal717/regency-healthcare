@@ -1,3 +1,26 @@
+"""Operations dashboard data models.
+
+Three tables power the hospital operations portal:
+
+``OperationsMetric``
+    KPI cards — bed occupancy, surgeries, ER visits, etc. One row per
+    (hospital, metric_type) pair, unique-constrained.  A background task
+    (``app/tasks/metrics_jitter.py``) periodically jitters values to
+    simulate real-time fluctuation in dev/demo.
+
+``DepartmentLoad``
+    Per-department patient load as a percentage, rendered as horizontal
+    bars on the dashboard.
+
+``AIAlert``
+    Auto-generated or admin-created operational alerts (e.g. "ER
+    overcrowded — divert ambulances").  Has a lifecycle:
+    ``is_active=True`` → ``resolved_at`` set → ``is_active=False``.
+
+Shared enums ``TrendDirection`` and ``AlertLevel`` are used across the
+three models and re-exported from ``models/__init__.py``.
+"""
+
 from __future__ import annotations
 
 import enum

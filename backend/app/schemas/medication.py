@@ -1,3 +1,5 @@
+"""Pydantic schemas for medication list and summary responses."""
+
 from __future__ import annotations
 
 from datetime import date
