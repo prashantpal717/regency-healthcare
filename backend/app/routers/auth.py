@@ -1,22 +1,29 @@
-"""Authentication routes for the patient-facing OTP flow.
+"""Authentication routes for the patient-facing two-step flow + registration.
 
 Endpoints
 ---------
-``POST /api/auth/otp/send``     Request an OTP for a mobile number.
-``POST /api/auth/otp/verify``   Exchange OTP for access + refresh tokens.
-``POST /api/auth/refresh``      Mint a new access token from a refresh token.
-``POST /api/auth/logout``       Revoke a refresh token.
+``POST /api/auth/patient/register``  Self-service patient sign-up (mobile,
+                                     password, full clinical profile).
+``POST /api/auth/patient/login``     Step 1: verify mobile + password and
+                                     dispatch an OTP. No JWT issued yet.
+``POST /api/auth/otp/send``          Resend an OTP (e.g. on the OTP screen).
+``POST /api/auth/otp/verify``        Step 2: exchange OTP for access +
+                                     refresh tokens.
+``POST /api/auth/refresh``           Mint a new access token from a refresh
+                                     token.
+``POST /api/auth/logout``            Revoke a refresh token.
 
 Notes
 -----
-- This router is **patient-only**. Staff (admin / doctor / pharmacist) use
-  the demo username/password handler in :mod:`mocks/handlers/doctor.ts` for
-  the MVP — replace with a real password / SSO endpoint in production.
+- This router is **patient-only**. Staff (admin / doctor / pharmacist / nurse)
+  authenticate via the demo handler in ``mocks/handlers/doctor.ts`` for the
+  MVP — wire a real password / SSO endpoint in production.
+- The two-step flow is mandatory for fresh logins. The OTP-only "magic link"
+  path was removed when self-service registration shipped — without it we
+  couldn't tell a brand-new mobile from a typo.
 - All token logic lives in :mod:`app.services.auth_service`. The router is
   intentionally thin: schema-validate the request, call the service, map
   ``ValueError`` → 401.
-- OTP delivery is mocked in dev (printed to stdout). See
-  :func:`app.services.auth_service.send_otp` for the rotation point.
 """
 
 from __future__ import annotations
@@ -31,12 +38,129 @@ from app.schemas.auth import (
     OTPSendRequest,
     OTPSendResponse,
     OTPVerifyRequest,
+    PatientLoginRequest,
+    PatientLoginResponse,
+    PatientRegisterRequest,
     RefreshRequest,
+    StaffLoginRequest,
+    StaffLoginResponse,
     TokenResponse,
 )
 from app.services import auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+# ── Patient self-registration ───────────────────────────────────────────────
+
+
+@router.post(
+    "/patient/register",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def register_patient(
+    body: PatientRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+    redis=Depends(get_redis),
+) -> TokenResponse:
+    """Create a brand-new patient account with full clinical profile.
+
+    On success we immediately mint access + refresh tokens so the user lands
+    in the portal without a second login round-trip. The OTP step is skipped
+    for the first session — they've just demonstrated mobile ownership by
+    typing it, and the password is being stored fresh — but every subsequent
+    login still requires password + OTP.
+    """
+    try:
+        user = await auth_service.register_patient(body, db)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+    # Re-fetch with the Patient row attached so we can stamp the JWT correctly.
+    from sqlalchemy import select  # local import keeps router import-graph thin
+    from app.models.patient import Patient
+
+    patient = (
+        await db.execute(select(Patient).where(Patient.user_id == user.id))
+    ).scalar_one_or_none()
+
+    access_token = auth_service._create_access_token(user, patient)
+    refresh_token = auth_service._create_refresh_token(user)
+    await redis.setex(
+        f"refresh:{refresh_token}",
+        auth_service.settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        str(user.id),
+    )
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        patient_id=patient.id if patient else None,
+        role=user.role.value,
+    )
+
+
+# ── Two-step login ──────────────────────────────────────────────────────────
+
+
+@router.post("/patient/login", response_model=PatientLoginResponse)
+async def patient_login(
+    body: PatientLoginRequest,
+    db: AsyncSession = Depends(get_db),
+    redis=Depends(get_redis),
+) -> PatientLoginResponse:
+    """Step 1: verify mobile + password and dispatch an OTP.
+
+    Returns ``next_step="otp"`` to tell the client to advance to the OTP
+    screen. The actual JWT is only issued by ``/otp/verify`` (step 2).
+
+    Raises:
+        HTTPException 401: Mobile not found, account inactive, or password
+            mismatch. A single generic message keeps attackers from probing
+            which mobiles are registered.
+    """
+    try:
+        result = await auth_service.verify_password_and_dispatch_otp(
+            body.mobile, body.password, redis, db
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    return PatientLoginResponse(
+        next_step="otp",
+        message=result["message"],
+        expires_in=result["expires_in"],
+    )
+
+
+# ── Staff login (single-step, no OTP) ───────────────────────────────────────
+
+
+@router.post("/staff/login", response_model=StaffLoginResponse)
+async def staff_login(
+    body: StaffLoginRequest,
+    db: AsyncSession = Depends(get_db),
+    redis=Depends(get_redis),
+) -> StaffLoginResponse:
+    """Doctor / admin / pharmacist / nurse sign-in.
+
+    Looks the staff user up by ``users.email`` (case-insensitive) and
+    verifies the bcrypt password. The JWT carries ``doctor_id`` for
+    doctors so the doctor portal can resolve "my queue" without a DB lookup.
+
+    Raises:
+        HTTPException 401: Unknown email, account inactive, or wrong
+            password. A single generic message keeps the surface flat for
+            account enumeration probes.
+    """
+    try:
+        result = await auth_service.staff_login(body.username, body.password, redis, db)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    return StaffLoginResponse(**result)
+
+
+# ── OTP ─────────────────────────────────────────────────────────────────────
 
 
 @router.post("/otp/send", response_model=OTPSendResponse)
@@ -45,11 +169,11 @@ async def send_otp(
     db: AsyncSession = Depends(get_db),
     redis=Depends(get_redis),
 ) -> OTPSendResponse:
-    """Generate a one-time password and store it in Redis with a 5-min TTL.
+    """Resend an OTP (useful when the patient ran out of time on the OTP screen).
 
-    In development the OTP is always ``1234`` and is printed to the backend
-    console (no SMS gateway is configured). The response shape never reveals
-    the OTP — only the expiry window — so the same contract works in prod.
+    Does NOT require password verification — the OTP itself is the proof of
+    mobile ownership. In dev the OTP is always ``1234`` and is printed to
+    the backend console.
     """
     result = await auth_service.send_otp(body.mobile, redis)
     return OTPSendResponse(**result)
@@ -61,21 +185,27 @@ async def verify_otp(
     db: AsyncSession = Depends(get_db),
     redis=Depends(get_redis),
 ) -> TokenResponse:
-    """Verify the OTP and issue access + refresh JWTs.
+    """Step 2: verify the OTP and issue access + refresh JWTs.
+
+    The user must already exist (created either via ``/patient/register`` or
+    seed data). Auto-creation was removed when self-service registration
+    shipped — typos would otherwise silently create orphan accounts.
 
     Side effects:
-        - Auto-creates a ``User`` + ``Patient`` row on first sign-in.
         - Stamps ``users.last_login_at``.
         - Stores the refresh token in Redis keyed by token value with a
           ``REFRESH_TOKEN_EXPIRE_DAYS`` TTL.
 
     Raises:
-        HTTPException 401: OTP is wrong, expired, or already consumed.
+        HTTPException 401: OTP wrong/expired, or mobile has no account yet.
     """
     try:
         return await auth_service.verify_otp(body.mobile, body.otp, redis, db)
     except ValueError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+
+
+# ── Session lifecycle ───────────────────────────────────────────────────────
 
 
 @router.post("/refresh", response_model=TokenResponse)

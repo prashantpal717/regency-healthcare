@@ -2,7 +2,8 @@
  * Patient-portal sidebar — rendered by `app/(portal)/layout.tsx`.
  *
  * Provides the left-rail navigation for every authenticated patient page:
- *   - Dashboard / Vitals / Medications / Records / Appointments / Profile.
+ *   - Dashboard / Vitals / Medications / Prescriptions / Lab Reports /
+ *     Appointments / Billing / Notifications / Profile.
  *
  * The active link is detected from the current pathname (exact match for
  * the dashboard root, prefix match for nested routes). A "Logout" button
@@ -17,19 +18,23 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Activity, Pill, FileText, Calendar,
-  User, LogOut, Heart,
+  User, LogOut, TestTube2, Receipt, Bell,
 } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { LogoMark } from "@/components/ui/LogoMark";
 
 const PORTAL_LINKS = [
   { href: "/portal", icon: LayoutDashboard, key: "dashboard" as const, exact: true },
   { href: "/portal/vitals", icon: Activity, key: "vitals" as const },
   { href: "/portal/medications", icon: Pill, key: "medications" as const },
-  { href: "/portal/records", icon: FileText, key: "records" as const },
+  { href: "/portal/prescriptions", icon: FileText, key: "prescriptions" as const },
+  { href: "/portal/reports", icon: TestTube2, key: "labReports" as const },
   { href: "/portal/appointments", icon: Calendar, key: "appointments" as const },
+  { href: "/portal/billing", icon: Receipt, key: "billing" as const },
+  { href: "/portal/notifications", icon: Bell, key: "notifications" as const },
   { href: "/portal/profile", icon: User, key: "profile" as const },
 ];
 
@@ -44,9 +49,7 @@ export function PortalSidebar() {
       {/* Patient info */}
       <div className="p-4 border-b">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center">
-            <Heart className="h-5 w-5 text-primary" aria-hidden />
-          </div>
+          <LogoMark size="sm" />
           <div className="min-w-0">
             <p className="text-sm font-medium truncate">{t.portal.dashboard}</p>
             {mobile && (

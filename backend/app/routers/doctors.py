@@ -18,14 +18,37 @@ from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.schemas.appointment import SlotInfo
+from app.dependencies import CurrentUser, get_current_doctor
+from app.schemas.appointment import AppointmentSummary, SlotInfo
 from app.schemas.doctor import DoctorProfile, DoctorSearchResult, DoctorSummary
 from app.services import doctor_service, search_service
 
 router = APIRouter(prefix="/api/doctors", tags=["doctors"])
+
+
+@router.get("/me/queue", response_model=list[AppointmentSummary])
+async def get_my_queue(
+    target_date: date | None = Query(None, alias="date"),
+    user: CurrentUser = Depends(get_current_doctor),
+    db: AsyncSession = Depends(get_db),
+) -> list[AppointmentSummary]:
+    """Appointments assigned to the signed-in doctor for a given day.
+
+    Defaults to today. Used by the doctor portal home screen ("My Queue")
+    so each clinician sees only their own confirmed appointments without
+    having to pass their doctor_id back to the server (the JWT carries it).
+
+    Joins doctor / specialty / hospital so the response matches the same
+    :class:`AppointmentSummary` shape used by the patient-side endpoints.
+    """
+    assert user.doctor_id is not None
+    target = target_date or date.today()
+    rows = await doctor_service.get_doctor_queue(user.doctor_id, target, db)
+    return [AppointmentSummary.model_validate(r) for r in rows]
 
 
 @router.get("/search", response_model=list[DoctorSearchResult])

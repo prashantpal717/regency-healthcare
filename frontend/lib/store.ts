@@ -42,7 +42,7 @@ import { persist } from "zustand/middleware";
 import type { Language } from "@/lib/i18n";
 
 /** All staff-side roles. Extend here when adding a new staff portal. */
-export type StaffRole = "admin" | "doctor" | "pharmacist";
+export type StaffRole = "admin" | "doctor" | "pharmacist" | "nurse";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;
@@ -55,8 +55,12 @@ export type AppRole = "patient" | StaffRole;
 interface AuthState {
   /** Bearer JWT — sent on every authenticated fetch. `null` when signed out. */
   token: string | null;
+  /** Long-lived refresh token. Patient flow only; staff flow leaves it null. */
+  refreshToken: string | null;
   /** Patient profile UUID — only populated for `role === "patient"`. */
   patientId: string | null;
+  /** Doctor profile UUID — only populated for `role === "doctor"`. */
+  doctorId: string | null;
   /** Mobile used for OTP login — patient flow only. */
   mobile: string | null;
   /** Staff handle (e.g. `drsharma`) — staff flow only. */
@@ -87,7 +91,9 @@ interface AppState extends AuthState {
 /** Canonical empty-auth state used by both `setAuth` and `clearAuth`. */
 const EMPTY_AUTH: AuthState = {
   token: null,
+  refreshToken: null,
   patientId: null,
+  doctorId: null,
   mobile: null,
   username: null,
   displayName: null,
@@ -118,7 +124,9 @@ export const useAppStore = create<AppState>()(
       partialize: (s) => ({
         language: s.language,
         token: s.token,
+        refreshToken: s.refreshToken,
         patientId: s.patientId,
+        doctorId: s.doctorId,
         mobile: s.mobile,
         username: s.username,
         displayName: s.displayName,

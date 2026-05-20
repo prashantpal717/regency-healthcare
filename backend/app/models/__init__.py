@@ -31,6 +31,43 @@ from app.models.operations_metric import (
 )
 from app.models.soap_note import SOAPNote, GeneratedBy, SOAPStatus
 from app.models.grievance_ticket import GrievanceTicket, GrievanceStatus
+from app.models.encounter import (
+    Encounter,
+    EncounterStatus,
+    EncounterType,
+    ConsultationNote,
+    Diagnosis,
+)
+from app.models.lab_report import (
+    LabReport,
+    LabReportStatus,
+    LabResultItem,
+    LabResultStatus,
+    LabReportSummary,
+)
+from app.models.prescription import (
+    Prescription,
+    PrescriptionStatus,
+    PrescriptionItem,
+    PrescriptionFulfillment,
+    FulfillmentStatus,
+    RefillRequest,
+    RefillStatus,
+)
+from app.models.invoice import (
+    Invoice,
+    InvoiceStatus,
+    InvoiceLineItem,
+    LineItemCategory,
+    Payment,
+    PaymentMethod,
+)
+from app.models.notification import (
+    Notification,
+    NotificationEventType,
+    NotificationChannel,
+    NotificationStatus,
+)
 
 __all__ = [
     "User",
@@ -64,4 +101,31 @@ __all__ = [
     "SOAPStatus",
     "GrievanceTicket",
     "GrievanceStatus",
+    "Encounter",
+    "EncounterStatus",
+    "EncounterType",
+    "ConsultationNote",
+    "Diagnosis",
+    "LabReport",
+    "LabReportStatus",
+    "LabResultItem",
+    "LabResultStatus",
+    "LabReportSummary",
+    "Prescription",
+    "PrescriptionStatus",
+    "PrescriptionItem",
+    "PrescriptionFulfillment",
+    "FulfillmentStatus",
+    "RefillRequest",
+    "RefillStatus",
+    "Invoice",
+    "InvoiceStatus",
+    "InvoiceLineItem",
+    "LineItemCategory",
+    "Payment",
+    "PaymentMethod",
+    "Notification",
+    "NotificationEventType",
+    "NotificationChannel",
+    "NotificationStatus",
 ]

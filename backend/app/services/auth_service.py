@@ -25,20 +25,47 @@ from __future__ import annotations
 
 import random
 import string
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Optional
 from uuid import UUID
 
+import bcrypt
 import structlog
 from jose import JWTError, jwt  # noqa: F401  (kept for typing/import-graph stability)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models.patient import Patient
+from app.models.patient import Gender, Patient
 from app.models.user import User, UserRole
 from app.schemas.auth import TokenResponse
 
 log = structlog.get_logger()
+
+# Bcrypt has a hard 72-byte input limit. We truncate (a) for compatibility
+# with the underlying crypto routine and (b) because passwords longer than
+# 72 bytes provide no extra security beyond the truncated value. We use the
+# `bcrypt` package directly rather than passlib because passlib 1.7.x is
+# incompatible with bcrypt 4.x — the version pin would otherwise diverge
+# from `requirements.txt`.
+_BCRYPT_MAX = 72
+
+
+def hash_password(plain: str) -> str:
+    """Return a bcrypt hash of the given plaintext password (UTF-8)."""
+    raw = plain.encode("utf-8")[:_BCRYPT_MAX]
+    return bcrypt.hashpw(raw, bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(plain: str, hashed: str | None) -> bool:
+    """Constant-time bcrypt comparison. ``False`` when no hash is set."""
+    if not hashed:
+        return False
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8")[:_BCRYPT_MAX], hashed.encode("utf-8"))
+    except (ValueError, TypeError):
+        # Malformed hash (e.g. legacy migration). Treat as authentication failure.
+        return False
 
 
 def _make_otp() -> str:
@@ -103,7 +130,18 @@ async def verify_otp(
         raise ValueError("Invalid or expired OTP")
     await redis_client.delete(f"otp:{mobile}")  # type: ignore[attr-defined]
 
-    user, patient = await _get_or_create_user(mobile, db)
+    # The two-step flow (password → OTP) requires the user to already exist.
+    # Self-service registration happens via `register_patient`, not here.
+    user = (
+        await db.execute(select(User).where(User.mobile == mobile))
+    ).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise ValueError("No account found for this mobile. Please register first.")
+
+    patient = (
+        await db.execute(select(Patient).where(Patient.user_id == user.id))
+    ).scalar_one_or_none()
+
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
 
@@ -226,14 +264,18 @@ async def _get_or_create_user(
     return user, patient
 
 
-def _create_access_token(user: User, patient: Patient | None) -> str:
+def _create_access_token(
+    user: User,
+    patient: Patient | None,
+    doctor_id: UUID | None = None,
+) -> str:
     """Build a short-lived (default 24 h) access token.
 
     Payload claims:
         ``sub``        — User UUID.
         ``role``       — ``UserRole`` value as string.
-        ``patient_id`` — Patient UUID or ``None`` (omitted from the typed
-                         dependency when null).
+        ``patient_id`` — Patient UUID or ``None`` (set for role=patient only).
+        ``doctor_id``  — Doctor UUID or ``None`` (set for role=doctor only).
         ``iat`` / ``exp`` — epoch seconds.
     """
     now = datetime.now(timezone.utc)
@@ -241,6 +283,7 @@ def _create_access_token(user: User, patient: Patient | None) -> str:
         "sub": str(user.id),
         "role": user.role.value,
         "patient_id": str(patient.id) if patient else None,
+        "doctor_id": str(doctor_id) if doctor_id else None,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp()),
     }
@@ -262,3 +305,198 @@ def _create_refresh_token(user: User) -> str:
         "exp": int((now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)).timestamp()),
     }
     return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+
+
+# ── Two-step patient login (password + OTP) ─────────────────────────────────
+
+
+async def verify_password_and_dispatch_otp(
+    mobile: str,
+    password: str,
+    redis_client: object,
+    db: AsyncSession,
+) -> dict:
+    """Step 1 of the patient login flow.
+
+    Validates the mobile + password against the ``users`` table. On success,
+    dispatches a fresh OTP to the same mobile so the client can complete
+    step 2 via ``verify_otp``.
+
+    Why a single combined call?
+        Front-end UX: one click on "Continue" advances the user from the
+        password screen to the OTP screen — the server fires the OTP so the
+        client doesn't need a second round-trip.
+
+    Args:
+        mobile: 10-digit Indian mobile (already stripped of country code).
+        password: Plaintext password submitted by the client.
+        redis_client: Redis-compatible async client for OTP storage.
+        db: Active SQLAlchemy session.
+
+    Returns:
+        ``{"message": ..., "expires_in": 300}`` — same shape as :func:`send_otp`.
+
+    Raises:
+        ValueError: Mobile not found, account inactive, password mismatch.
+            The router translates this into HTTP 401. We deliberately use a
+            single generic message so attackers cannot enumerate registered
+            mobiles by probing error text.
+    """
+    user = (
+        await db.execute(select(User).where(User.mobile == mobile))
+    ).scalar_one_or_none()
+
+    if user is None or not user.is_active or not verify_password(password, user.password_hash):
+        raise ValueError("Invalid mobile or password")
+
+    # Password is good — fire the OTP. We do NOT mint a JWT here; the access
+    # token is only issued after the OTP step succeeds.
+    return await send_otp(mobile, redis_client)
+
+
+async def staff_login(
+    username: str,
+    password: str,
+    redis_client: object,
+    db: AsyncSession,
+) -> dict:
+    """Verify staff credentials and mint an access + refresh JWT pair.
+
+    Staff (doctors, admin, pharmacist, nurse) sign in with an email-style
+    username (e.g. ``ramesh.kumar@regencyhealth.co.in``) and password — no
+    OTP step. The email column is unique and indexed (migration 0004).
+
+    For doctors the resulting JWT carries a ``doctor_id`` claim looked up
+    from the linked :class:`Doctor` row, so the doctor portal can resolve
+    "my queue", "my prescriptions", etc. without a follow-up DB hit.
+
+    Args:
+        username: Email-style staff username.
+        password: Plaintext password from the login form.
+        redis_client: Redis client used for the refresh-token allow-list.
+        db: Active SQLAlchemy session.
+
+    Returns:
+        ``{access_token, refresh_token, role, display_name, username,
+        doctor_id}``. ``doctor_id`` is ``None`` for non-doctor staff.
+
+    Raises:
+        ValueError: Unknown email, inactive user, or password mismatch.
+            A single generic message is used so attackers cannot probe
+            which emails are registered.
+    """
+    from app.models.doctor import Doctor  # local — avoid auth_service ↔ doctor import cycle
+
+    email = username.strip().lower()
+    user = (
+        await db.execute(select(User).where(User.email == email))
+    ).scalar_one_or_none()
+
+    if (
+        user is None
+        or not user.is_active
+        or user.role == UserRole.patient
+        or not verify_password(password, user.password_hash)
+    ):
+        raise ValueError("Invalid username or password")
+
+    # Resolve doctor_id + display name for doctors. Admin / pharmacist /
+    # nurse fall back to a humanised role label.
+    doctor_id: UUID | None = None
+    display_name = user.role.value.capitalize()
+    if user.role == UserRole.doctor:
+        doctor = (
+            await db.execute(select(Doctor).where(Doctor.user_id == user.id))
+        ).scalar_one_or_none()
+        if doctor is None:
+            raise ValueError("Doctor profile missing for this account")
+        doctor_id = doctor.id
+        display_name = doctor.full_name
+
+    user.last_login_at = datetime.now(timezone.utc)
+    await db.commit()
+
+    access_token = _create_access_token(user, patient=None, doctor_id=doctor_id)
+    refresh_token = _create_refresh_token(user)
+    await redis_client.setex(  # type: ignore[attr-defined]
+        f"refresh:{refresh_token}",
+        settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        str(user.id),
+    )
+
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer",
+        "role": user.role.value,
+        "display_name": display_name,
+        "username": email,
+        "doctor_id": str(doctor_id) if doctor_id else None,
+    }
+
+
+async def register_patient(
+    payload: Any,  # PatientRegisterRequest — typed via schema, kept generic to avoid circular import
+    db: AsyncSession,
+) -> User:
+    """Create a brand-new User (role=patient) + Patient row in one transaction.
+
+    The mobile must be unique. Password is bcrypt-hashed before insert.
+    All optional clinical fields are pre-populated on the Patient row so the
+    dashboard renders the user's name, blood group, conditions, and
+    allergies immediately after first login.
+
+    Args:
+        payload: Validated ``PatientRegisterRequest``.
+        db: Active SQLAlchemy session (caller does NOT commit; we do).
+
+    Returns:
+        The freshly inserted :class:`User` row (with ``patient`` populated
+        via the same transaction).
+
+    Raises:
+        ValueError: Mobile already registered.
+    """
+    existing = (
+        await db.execute(select(User).where(User.mobile == payload.mobile))
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise ValueError("An account with this mobile number already exists")
+
+    user = User(
+        mobile=payload.mobile,
+        role=UserRole.patient,
+        is_active=True,
+        password_hash=hash_password(payload.password),
+        email=str(payload.email) if payload.email else None,
+    )
+    db.add(user)
+    await db.flush()  # need user.id for the Patient FK
+
+    # Normalize gender — accept any casing, fall back to None.
+    gender_val: Optional[Gender] = None
+    if payload.gender:
+        try:
+            gender_val = Gender(payload.gender.lower())
+        except ValueError:
+            gender_val = None
+
+    patient = Patient(
+        user_id=user.id,
+        full_name=payload.full_name.strip(),
+        date_of_birth=payload.date_of_birth,
+        gender=gender_val,
+        blood_group=payload.blood_group,
+        conditions=payload.conditions or [],
+        allergies=payload.allergies or [],
+        emergency_contact=payload.emergency_contact,
+        # Sensible starting score so the dashboard's risk widget has something
+        # to render before the AI summary task ever runs.
+        ai_health_score=75,
+        ai_score_delta=0,
+    )
+    db.add(patient)
+    await db.flush()
+    await db.commit()
+    log.info("patient_registered", mobile=payload.mobile[-4:].rjust(len(payload.mobile), "*"))
+    return user

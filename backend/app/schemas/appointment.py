@@ -20,8 +20,11 @@ class SlotInfo(BaseModel):
 
 
 class BookAppointmentRequest(BaseModel):
-    patient_id: UUID
-    doctor_id: UUID
+    # patient_id and doctor_id are derived server-side: the patient comes from
+    # the JWT, the doctor comes from the slot. Older clients may still send
+    # them — accept and ignore.
+    patient_id: UUID | None = None
+    doctor_id: UUID | None = None
     slot_id: UUID
     chief_complaint: str | None = None
     type: str = "opd"

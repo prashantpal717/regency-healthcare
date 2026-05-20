@@ -18,7 +18,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, LogOut, Shield, Stethoscope, Pill, MessageSquareWarning, BarChart3 } from "lucide-react";
+import { ArrowLeft, LogOut, Shield, Stethoscope, Pill, MessageSquareWarning, BarChart3, HeartPulse } from "lucide-react";
 
 import { useAppStore } from "@/lib/store";
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -30,6 +30,7 @@ const PORTAL_ICONS = {
   copilot: Stethoscope,
   pharmacy: Pill,
   grievance: MessageSquareWarning,
+  nurse: HeartPulse,
   hub: Shield,
 } as const;
 
@@ -68,7 +69,8 @@ export function PortalHeader({ portal, hideBackLink = false }: PortalHeaderProps
   const roleLabel =
     role === "admin"      ? "Administrator" :
     role === "doctor"     ? "Clinician"      :
-    role === "pharmacist" ? "Pharmacy Staff" : "";
+    role === "pharmacist" ? "Pharmacy Staff" :
+    role === "nurse"      ? "Nursing Staff"  : "";
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 pb-5 mb-6 border-b">

@@ -178,8 +178,19 @@ function BookingSection({ doctorId, doctorName, fee }: {
     onSuccess: () => {
       setBooked(true);
     },
-    onError: () =>
-      toast({ title: t.errors.generic, variant: "destructive" }),
+    onError: (err: unknown) => {
+      // Surface the backend's actual message so users (and we) can see
+      // what went wrong — "Slot already booked", "401 not authenticated",
+      // network failure, etc. — instead of a generic toast.
+      const message = err instanceof Error && err.message
+        ? err.message
+        : t.errors.generic;
+      toast({
+        title: "Could not book appointment",
+        description: message.length > 200 ? message.slice(0, 200) + "…" : message,
+        variant: "destructive",
+      });
+    },
   });
 
   if (booked) {

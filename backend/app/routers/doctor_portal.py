@@ -69,7 +69,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import structlog
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -240,19 +240,142 @@ def _sort_queue(items: list[QueueAppointment]) -> list[QueueAppointment]:
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
-@router.get("/queue", response_model=DoctorQueue)
-async def get_queue() -> DoctorQueue:
-    """Today's OPD queue for the logged-in doctor.
+# ── DB-backed queue (Phase 2) ────────────────────────────────────────────────
+#
+# The QueueBoard component carries 5 live states (WAITING / ARRIVED /
+# IN_CONSULT / DONE / NO_SHOW) but the persisted `AppointmentStatus` enum
+# only has 4 values (confirmed / completed / cancelled / no_show). Mapping:
+#
+#   live status      → persisted AppointmentStatus
+#   ----------------   --------------------------------
+#   WAITING          → confirmed
+#   ARRIVED          → confirmed   (transient — UI memory only)
+#   IN_CONSULT       → confirmed   (transient — UI memory only)
+#   DONE             → completed
+#   NO_SHOW          → no_show
+#
+# ARRIVED/IN_CONSULT therefore reset to WAITING on page refresh. That's
+# acceptable for the MVP — the clinically meaningful transitions
+# (completed / no_show) are persisted and surface in the patient portal.
 
-    Phase 1 returns a stable demo set. Phase 2 will replace this with
-    `select(Appointment).where(Appointment.doctor_id == current_user.doctor_id,
-    Appointment.appointment_date == today)`.
+from datetime import date as _date
+from sqlalchemy import select as _select
+from sqlalchemy.ext.asyncio import AsyncSession as _AsyncSession
+
+from app.database import get_db as _get_db
+from app.dependencies import CurrentUser as _CurrentUser, get_current_doctor as _get_current_doctor
+from app.models.appointment import Appointment as _Appointment, AppointmentStatus as _AppointmentStatus
+from app.models.doctor import Doctor as _Doctor
+from app.models.patient import Patient as _Patient
+
+
+def _persisted_to_live(s: _AppointmentStatus) -> QueueStatus:
+    """Project DB appointment status onto the QueueBoard's live status set."""
+    if s == _AppointmentStatus.completed:
+        return "DONE"
+    if s == _AppointmentStatus.no_show:
+        return "NO_SHOW"
+    if s == _AppointmentStatus.cancelled:
+        return "NO_SHOW"
+    return "WAITING"
+
+
+def _live_to_persisted(s: QueueStatus) -> _AppointmentStatus:
+    """Inverse of `_persisted_to_live` — only DONE/NO_SHOW change the DB."""
+    if s == "DONE":
+        return _AppointmentStatus.completed
+    if s == "NO_SHOW":
+        return _AppointmentStatus.no_show
+    return _AppointmentStatus.confirmed
+
+
+def _compute_age(dob: _date | None) -> int:
+    if dob is None:
+        return 0
+    today = _date.today()
+    years = today.year - dob.year
+    if (today.month, today.day) < (dob.month, dob.day):
+        years -= 1
+    return max(years, 0)
+
+
+def _gender_letter(gender: object) -> Gender:
+    """Project the patient.gender enum to the M / F / O alphabet the UI uses."""
+    if gender is None:
+        return "O"
+    val = getattr(gender, "value", str(gender)).lower()
+    if val == "male":
+        return "M"
+    if val == "female":
+        return "F"
+    return "O"
+
+
+@router.get("/queue", response_model=DoctorQueue)
+async def get_queue(
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> DoctorQueue:
+    """Today's OPD queue for the signed-in doctor.
+
+    Reads ``Appointment`` joined with ``Patient`` for the JWT's ``doctor_id``
+    and ``appointment_date == today``. Cancelled appointments are excluded
+    so the board shows only relevant entries. Tokens are assigned 1-based
+    by appointment time within the day.
     """
+    assert user.doctor_id is not None
+    today = _date.today()
+
+    doctor = (
+        await db.execute(_select(_Doctor).where(_Doctor.id == user.doctor_id))
+    ).scalar_one_or_none()
+    if doctor is None:
+        raise HTTPException(status_code=404, detail="Doctor not found")
+
+    rows = (
+        await db.execute(
+            _select(_Appointment, _Patient)
+            .join(_Patient, _Appointment.patient_id == _Patient.id)
+            .where(
+                _Appointment.doctor_id == user.doctor_id,
+                _Appointment.appointment_date == today,
+                _Appointment.status != _AppointmentStatus.cancelled,
+            )
+            .order_by(_Appointment.appointment_time)
+        )
+    ).all()
+
+    appointments: list[QueueAppointment] = []
+    for idx, r in enumerate(rows, start=1):
+        appt = r.Appointment
+        patient = r.Patient
+        scheduled_at = datetime.combine(
+            appt.appointment_date,
+            appt.appointment_time,
+            tzinfo=timezone.utc,
+        )
+        appointments.append(
+            QueueAppointment(
+                id=str(appt.id),
+                token=idx,
+                patient_id=str(patient.id),
+                patient_name=patient.full_name,
+                patient_age=_compute_age(patient.date_of_birth),
+                patient_gender=_gender_letter(patient.gender),
+                chief_complaint=appt.chief_complaint or "—",
+                status=_persisted_to_live(appt.status),
+                wait_minutes=0,
+                scheduled_at=scheduled_at,
+                is_emergency=False,
+                emergency_reason=None,
+            )
+        )
+
     return DoctorQueue(
-        doctor_id="d-drsharma",
-        doctor_name="Dr. Priya Sharma",
-        date=datetime.now(timezone.utc).date().isoformat(),
-        appointments=_sort_queue(_QUEUE),
+        doctor_id=str(doctor.id),
+        doctor_name=doctor.full_name,
+        date=today.isoformat(),
+        appointments=_sort_queue(appointments),
     )
 
 
@@ -263,18 +386,43 @@ async def get_queue() -> DoctorQueue:
 async def update_queue_status(
     appointment_id: str,
     body: StatusUpdateRequest,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
 ) -> StatusUpdateResponse:
-    """Update an appointment's queue status (Arrived / In Consult / Done / etc.)."""
-    apt = next((a for a in _QUEUE if a.id == appointment_id), None)
-    if apt is None:
+    """Update an appointment's queue status.
+
+    DONE and NO_SHOW are persisted to ``Appointment.status``; WAITING /
+    ARRIVED / IN_CONSULT are transient UI states that don't survive a
+    refresh (see the mapping table at the top of the file). The doctor can
+    only mutate appointments they own.
+    """
+    from uuid import UUID as _UUID
+
+    try:
+        appt_uuid = _UUID(appointment_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid appointment id") from exc
+
+    appt = (
+        await db.execute(_select(_Appointment).where(_Appointment.id == appt_uuid))
+    ).scalar_one_or_none()
+    if appt is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Appointment {appointment_id} not found",
         )
-    apt.status = body.status
-    if body.status == "IN_CONSULT" and apt.wait_minutes == 0:
-        apt.wait_minutes = 1
-    return StatusUpdateResponse(id=apt.id, status=apt.status)
+    if appt.doctor_id != user.doctor_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only update your own appointments",
+        )
+
+    new_persisted = _live_to_persisted(body.status)
+    if appt.status != new_persisted:
+        appt.status = new_persisted
+        await db.commit()
+
+    return StatusUpdateResponse(id=appointment_id, status=body.status)
 
 
 @router.post(

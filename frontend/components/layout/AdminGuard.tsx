@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAppStore } from "@/lib/store";
 import type { StaffRole } from "@/lib/store";
 
-const STAFF_ROLES: StaffRole[] = ["admin", "doctor", "pharmacist"];
+const STAFF_ROLES: StaffRole[] = ["admin", "doctor", "pharmacist", "nurse"];
 
 interface AdminGuardProps {
   children: React.ReactNode;

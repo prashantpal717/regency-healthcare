@@ -4,11 +4,11 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Pill, Package, AlertTriangle, ClipboardCheck, Clock,
-  CheckCircle, Loader2, RefreshCw,
+  CheckCircle, Loader2, RefreshCw, ChevronRight, User,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
-import { pharmacyApi, type PharmacyInventoryItem } from "@/lib/api";
+import { pharmacyApi, pharmacyPortalApi, type PharmacyInventoryItem, type PharmacyQueueItem } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -42,10 +42,145 @@ function relativeTime(iso: string): string {
   return `${Math.round(hr / 24)}d ago`;
 }
 
+const FULFILLMENT_TRANSITIONS: Record<string, { next: string; label: string; color: string }> = {
+  pending: { next: "dispensing", label: "Start Preparing", color: "bg-blue-600 hover:bg-blue-700" },
+  dispensing: { next: "ready", label: "Mark Ready", color: "bg-green-600 hover:bg-green-700" },
+  ready: { next: "collected", label: "Mark Collected", color: "bg-gray-600 hover:bg-gray-700" },
+};
+
+const FULFILLMENT_STATUS_CONFIG: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+  pending: { label: "Pending", variant: "secondary" },
+  dispensing: { label: "Preparing", variant: "outline" },
+  ready: { label: "Ready", variant: "default" },
+  collected: { label: "Collected", variant: "secondary" },
+};
+
+function DispensingQueue() {
+  const queryClient = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState<string>("pending");
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const { data: queue, isLoading } = useQuery({
+    queryKey: ["pharmacy-queue", statusFilter],
+    queryFn: () => pharmacyPortalApi.queue(undefined, statusFilter === "all" ? undefined : statusFilter),
+    refetchInterval: 15000,
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, newStatus }: { id: string; newStatus: string }) =>
+      pharmacyPortalApi.updateFulfillment(id, newStatus),
+    onMutate: ({ id }) => setUpdatingId(id),
+    onSettled: () => {
+      setUpdatingId(null);
+      queryClient.invalidateQueries({ queryKey: ["pharmacy-queue"] });
+    },
+  });
+
+  const filterTabs = [
+    { key: "pending", label: "Pending" },
+    { key: "dispensing", label: "Preparing" },
+    { key: "ready", label: "Ready" },
+    { key: "collected", label: "Collected" },
+    { key: "all", label: "All" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-1 p-1 rounded-lg bg-muted w-fit">
+        {filterTabs.map(({ key, label }) => (
+          <button
+            key={key}
+            onClick={() => setStatusFilter(key)}
+            className={cn(
+              "px-3 py-1.5 rounded-md text-xs font-medium transition-colors",
+              statusFilter === key
+                ? "bg-background shadow-sm text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => <Skeleton key={i} className="h-20 rounded-lg" />)}
+        </div>
+      ) : !queue?.length ? (
+        <Card>
+          <CardContent className="py-12 text-center">
+            <Package className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
+            <p className="text-muted-foreground">No prescriptions in this queue</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {queue.map((item: PharmacyQueueItem) => {
+            const sc = FULFILLMENT_STATUS_CONFIG[item.status] ?? { label: item.status, variant: "secondary" as const };
+            const transition = FULFILLMENT_TRANSITIONS[item.status];
+            return (
+              <Card key={item.id} className="hover:shadow-sm transition-shadow">
+                <CardContent className="py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="rounded-full bg-primary/10 p-2">
+                        <Pill className="h-4 w-4 text-primary" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium text-sm truncate">
+                            {item.patient_name ?? `Patient ${item.patient_id.slice(0, 8)}`}
+                          </p>
+                          <Badge variant={sc.variant} className="text-[10px] shrink-0">
+                            {sc.label}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5">
+                          {item.doctor_name && (
+                            <span className="flex items-center gap-1">
+                              <User className="h-3 w-3" />
+                              Dr. {item.doctor_name}
+                            </span>
+                          )}
+                          <span className="flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            {formatDate(item.prescribed_at)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    {transition && (
+                      <Button
+                        size="sm"
+                        className={cn("text-xs text-white shrink-0", transition.color)}
+                        onClick={() => updateMutation.mutate({ id: item.id, newStatus: transition.next })}
+                        disabled={updatingId === item.id}
+                      >
+                        {updatingId === item.id ? (
+                          <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3 mr-1" />
+                        )}
+                        {transition.label}
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PharmacyInner() {
   const { t, isHindi } = useI18n();
   const queryClient = useQueryClient();
   const [fulfillingId, setFulfillingId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"inventory" | "dispensing">("inventory");
 
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["pharmacy", "summary"],
@@ -130,7 +265,35 @@ function PharmacyInner() {
         ))}
       </div>
 
-      {/* Inventory + queue */}
+      {/* Tab switcher */}
+      <div className="flex gap-1 p-1 rounded-lg bg-muted w-fit">
+        <button
+          onClick={() => setActiveTab("inventory")}
+          className={cn(
+            "px-4 py-2 rounded-md text-sm font-medium transition-colors",
+            activeTab === "inventory"
+              ? "bg-background shadow-sm text-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          Inventory & Refills
+        </button>
+        <button
+          onClick={() => setActiveTab("dispensing")}
+          className={cn(
+            "px-4 py-2 rounded-md text-sm font-medium transition-colors",
+            activeTab === "dispensing"
+              ? "bg-background shadow-sm text-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          Prescription Queue
+        </button>
+      </div>
+
+      {activeTab === "dispensing" ? (
+        <DispensingQueue />
+      ) : (
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
         {/* Inventory table — 2 cols */}
         <Card className="lg:col-span-2">
@@ -240,6 +403,7 @@ function PharmacyInner() {
           </CardContent>
         </Card>
       </div>
+      )}
     </div>
   );
 }

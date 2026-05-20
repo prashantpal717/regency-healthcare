@@ -507,3 +507,181 @@ Web Speech API (`webkitSpeechRecognition`) for real-time speech-to-text.
 - Falls back gracefully when the browser doesn't support the API — the
   "Voice" mode button is hidden entirely.
 - Language: defaults to `en-IN` for Indian English medical terminology.
+
+---
+
+## 14. Patient Lifecycle Modules
+
+These modules complete the end-to-end hospital lifecycle for patients.
+All backend models use portable types (`sa.Uuid`, `sa.JSON`, `sa.String`,
+`sa.Float`) for SQLite/PostgreSQL compatibility.
+
+### 14.1 Data models (migration: `0002_patient_lifecycle_tables`)
+
+| Model                    | Table                    | Purpose                                      |
+|--------------------------|--------------------------|----------------------------------------------|
+| `Encounter`              | `encounters`             | Links patient, doctor, hospital for a visit   |
+| `ConsultationNote`       | `consultation_notes`     | SOAP notes with patient-visible summary       |
+| `Diagnosis`              | `diagnoses`              | ICD-10 coded diagnoses per encounter          |
+| `LabReport`              | `lab_reports`            | Panel-level lab reports (CBC, Lipid, etc.)    |
+| `LabResultItem`          | `lab_result_items`       | Per-test results with LOINC codes + ranges    |
+| `LabReportSummary`       | `lab_report_summaries`   | AI-generated bilingual summaries              |
+| `Prescription`           | `prescriptions`          | Digital prescriptions with refill tracking    |
+| `PrescriptionItem`       | `prescription_items`     | Individual drugs on a prescription            |
+| `PrescriptionFulfillment`| `prescription_fulfillments` | Pharmacy dispensing pipeline              |
+| `RefillRequest`          | `refill_requests`        | Patient-initiated refill requests             |
+| `Invoice`                | `invoices`               | Billing invoices per patient                  |
+| `InvoiceLineItem`        | `invoice_line_items`     | Itemized charges (consultation, lab, etc.)    |
+| `Payment`                | `payments`               | Payment events (cash, card, UPI, insurance)   |
+| `Notification`           | `notifications`          | Multi-channel notifications (in-app + SMS)    |
+
+### 14.2 Lab Reports
+
+**Status lifecycle**: `processing` → `results_entered` → `released` → `viewed`.
+
+Backend:
+- Service: `app/services/lab_report_service.py`
+- Router: `GET /api/lab-reports/patient/{id}`, `GET /api/lab-reports/{id}`,
+  `POST /api/lab-reports/{id}/viewed`, `GET /api/lab-reports/patient/{id}/trending`
+
+Frontend: `app/(portal)/portal/reports/page.tsx`
+- List view: report cards with status badges, critical value indicators.
+- Detail view: result items table with reference ranges, color-coded status
+  (normal/low/high/critical), AI summary card.
+- Auto-marks `released` reports as `viewed` on click.
+
+### 14.3 Prescriptions & Pharmacy
+
+**Prescription lifecycle**: `draft` → `active` → `expired` | `cancelled`.
+**Fulfillment pipeline**: `pending` → `dispensing` → `ready` → `collected`.
+**Refill lifecycle**: `pending` → `approved` | `rejected`.
+
+Backend:
+- Service: `app/services/prescription_service.py`
+- Patient routes: `GET /api/prescriptions/patient/{id}`,
+  `GET /api/prescriptions/{id}`, `POST /api/prescriptions/{id}/refill-request`
+- Pharmacy routes: `GET /api/pharmacy/queue`,
+  `PATCH /api/pharmacy/fulfillments/{id}/status`
+
+Frontend:
+- Patient page: `app/(portal)/portal/prescriptions/page.tsx` — list/detail
+  with refill request button, fulfillment status tracking, refill history.
+- Pharmacy portal: `app/(admin)/pharmacy/page.tsx` — enhanced with
+  "Prescription Queue" tab for the fulfillment pipeline (pending → dispensing
+  → ready → collected state machine).
+
+### 14.4 Billing & Payments
+
+**Invoice lifecycle**: `unpaid` → `partial` → `paid`.
+
+Backend:
+- Service: `app/services/billing_service.py`
+- Router: `GET /api/billing/patient/{id}`, `GET /api/billing/{id}`,
+  `GET /api/billing/patient/{id}/summary`
+
+Frontend: `app/(portal)/portal/billing/page.tsx`
+- Summary cards: total billed, total paid, outstanding, unpaid count.
+- Invoice list with status badges (paid/partial/unpaid).
+- Invoice detail: line items table, financial breakdown (subtotal, discount,
+  tax, total, paid, outstanding), payment history.
+
+### 14.5 Notifications
+
+**Event types**: `appointment_confirmed`, `appointment_reminder`,
+`appointment_cancelled`, `lab_report_released`, `critical_lab_value`,
+`prescription_ready`, `refill_approved`, `refill_rejected`,
+`invoice_generated`, `payment_recorded`, `discharge_summary_ready`,
+`general_message`.
+
+Backend:
+- Service: `app/services/notification_service.py`
+- Router: `GET /api/notifications/{user_id}`,
+  `GET /api/notifications/{user_id}/unread-count`,
+  `POST /api/notifications/{id}/read`,
+  `POST /api/notifications/{user_id}/read-all`
+
+Frontend: `app/(portal)/portal/notifications/page.tsx`
+- Event-type icons and color coding.
+- Mark read / mark all read actions.
+- Unread indicator dot + count.
+- 30-second polling refetch.
+- Notification badge on patient dashboard header (links to full page).
+
+### 14.6 Patient Dashboard Enhancements
+
+`app/(portal)/portal/page.tsx` now includes:
+- Health Score ring + AI summary (existing).
+- Vitals snapshot (existing).
+- Upcoming appointments (existing).
+- Active medications (existing).
+- **Pending bills widget** — billing summary with outstanding alert.
+- **Recent lab reports widget** — latest 3 reports with critical indicators.
+- **Active prescriptions widget** — active Rx with refill count + fulfillment status.
+- **Notification badge** — unread count in header with link to notifications.
+- **Quick access grid** — 8-item grid linking to all portal sections.
+
+### 14.7 Portal Navigation
+
+`PortalSidebar` links: Dashboard / Vitals / Medications / Prescriptions /
+Lab Reports / Appointments / Billing / Notifications / Profile.
+
+---
+
+## 15. Nurse Station
+
+### 15.1 Auth & Guard
+
+- Role `"nurse"` in `StaffRole` type, `AdminGuard` STAFF_ROLES, `StaffLoginResponse`.
+- Demo credential: `nurse / nurse123` → MSW handler returns `role: "nurse"`, `displayName: "Head Nurse Anjali"`.
+- `AdminGuard allow={["nurse"]}` on `/nurse` page — same redirect-to-login pattern as all staff portals.
+- Staff-login page: `PORTAL_ROLES.nurse`, `PORTAL_ICON.nurse` (HeartPulse), `inferPortalFromNext("/nurse")`.
+- Staff-portal hub: nurse card between pharmacy and grievance.
+- `PortalHeader` extended: `PORTAL_ICONS.nurse`, role label `"Nursing Staff"`.
+
+### 15.2 Page: `(admin)/nurse/page.tsx`
+
+Ward-centric dashboard with three tabs:
+
+| Tab | Content |
+|---|---|
+| Ward Overview | Table of assigned patients — bed, name, ward, diagnosis, doctor, last vitals + overdue flag |
+| My Tasks | Priority-sorted nursing task list with complete-task mutation |
+| Vitals Log | Recent vitals timeline sorted by recording time, BP/HR/SpO₂/Temp per patient |
+
+Top: four metric cards — Patients Assigned, Vitals Overdue, Tasks Pending, Discharges Ready.
+Auto-refetches every 30 s (same cadence as operations dashboard).
+
+### 15.3 API & MSW
+
+- `nurseApi.dashboard()` → `GET /api/nurse/dashboard` → `NurseDashboardData`
+- `nurseApi.recordVitals(admissionId, vitals)` → `POST /api/nurse/admissions/:id/vitals`
+- `nurseApi.updateTask(taskId, status)` → `PATCH /api/nurse/tasks/:id`
+- MSW handler returns 8 mock patients across 3 wards + 8 tasks at mixed priorities/statuses.
+- Backend nurse router does not exist yet — MSW mocks only.
+
+### 15.4 i18n
+
+Full `nurse` section in `en.ts` and `hi.ts`: eyebrow, title, subtitle, ward labels, task
+status/priority, metric labels, vitals form fields, tab names.
+
+---
+
+## 16. Logo System
+
+### 16.1 `LogoMark` Component (`components/ui/LogoMark.tsx`)
+
+Reusable SVG logo replacing the Heart icon previously used as a brand placeholder.
+
+- **`LogoMark`** — icon-only variant with `size` prop (`sm | md | lg | xl`).
+  Dark circle, red medical cross, white "R" and "H" letterforms.
+- **`LogoFull`** — icon + "REGENCY HEALTH" text + "BHAROSE KA SPECIALIST" tagline.
+
+### 16.2 Locations Updated
+
+| File | What changed |
+|---|---|
+| `Navbar.tsx` | Desktop: `LogoMark` + styled brand text; mobile: "RH" |
+| `loading.tsx` | Animated `LogoMark` replaces Heart spinner |
+| `PortalSidebar.tsx` | Patient info section uses `LogoMark` |
+| `portal/login/page.tsx` | Login card header uses `LogoMark` + brand text |
+| `doctor/prescriptions/[id]/print/page.tsx` | Prescription letterhead uses `LogoMark` |

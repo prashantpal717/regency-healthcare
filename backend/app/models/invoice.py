@@ -1,0 +1,150 @@
+"""Invoice and payment models — billing lifecycle.
+
+An :class:`Invoice` is created by billing staff and linked to a patient
+encounter.  Each invoice contains :class:`InvoiceLineItem` rows (consultation
+fees, lab charges, pharmacy, procedures, room charges) and tracks
+:class:`Payment` events (cash, card, UPI).
+
+Invoice status is derived from total vs paid::
+
+    unpaid → partial → paid
+
+Phase 1 records manual payments made at the billing desk.  Phase 2 adds
+an online payment gateway.
+"""
+
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Optional
+
+from sqlalchemy import (
+    Date,
+    DateTime,
+    Enum as SAEnum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    Uuid,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.patient import Patient
+    from app.models.encounter import Encounter
+
+
+class InvoiceStatus(str, enum.Enum):
+    unpaid = "unpaid"
+    partial = "partial"
+    paid = "paid"
+
+
+class PaymentMethod(str, enum.Enum):
+    cash = "cash"
+    card = "card"
+    upi = "upi"
+    insurance = "insurance"
+
+
+class LineItemCategory(str, enum.Enum):
+    consultation = "consultation"
+    lab = "lab"
+    pharmacy = "pharmacy"
+    procedure = "procedure"
+    room = "room"
+    other = "other"
+
+
+class Invoice(Base, TimestampMixin):
+    __tablename__ = "invoices"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
+    )
+    encounter_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("encounters.id"), nullable=True
+    )
+    hospital_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=True
+    )
+    status: Mapped[InvoiceStatus] = mapped_column(
+        SAEnum(InvoiceStatus, name="invoicestatus", native_enum=False), nullable=False
+    )
+    subtotal: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    discount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    tax: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    total: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    amount_paid: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    invoice_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    invoice_number: Mapped[Optional[str]] = mapped_column(String(30), nullable=True, unique=True)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
+    line_items: Mapped[list[InvoiceLineItem]] = relationship(
+        "InvoiceLineItem", back_populates="invoice", lazy="noload"
+    )
+    payments: Mapped[list[Payment]] = relationship(
+        "Payment", back_populates="invoice", lazy="noload"
+    )
+
+    patient: Mapped[Patient] = relationship("Patient", lazy="noload")
+
+
+class InvoiceLineItem(Base, TimestampMixin):
+    __tablename__ = "invoice_line_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("invoices.id"), nullable=False, index=True
+    )
+    description: Mapped[str] = mapped_column(String, nullable=False)
+    description_hi: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    category: Mapped[LineItemCategory] = mapped_column(
+        SAEnum(LineItemCategory, name="lineitemcategory", native_enum=False), nullable=False
+    )
+    quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+    total: Mapped[float] = mapped_column(Float, nullable=False)
+
+    invoice: Mapped[Invoice] = relationship(
+        "Invoice", back_populates="line_items", lazy="noload"
+    )
+
+
+class Payment(Base, TimestampMixin):
+    __tablename__ = "payments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    invoice_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("invoices.id"), nullable=False, index=True
+    )
+    amount: Mapped[float] = mapped_column(Float, nullable=False)
+    method: Mapped[PaymentMethod] = mapped_column(
+        SAEnum(PaymentMethod, name="paymentmethod", native_enum=False), nullable=False
+    )
+    reference_no: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    receipt_no: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    recorded_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    invoice: Mapped[Invoice] = relationship(
+        "Invoice", back_populates="payments", lazy="noload"
+    )

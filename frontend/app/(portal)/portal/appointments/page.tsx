@@ -141,7 +141,23 @@ export default function PortalAppointmentsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">{t.appointments.title}</h1>
+      {/* Page header */}
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
+            PATIENT PORTAL
+          </p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t.appointments.title}</h1>
+          <p className="text-sm text-muted-foreground mt-1">{t.portal.appointmentsSubtitle}</p>
+        </div>
+        <a
+          href="/appointments"
+          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors shrink-0"
+        >
+          <Calendar className="h-4 w-4" aria-hidden />
+          {t.portal.bookAppointment}
+        </a>
+      </div>
 
       {/* Tabs */}
       <div className="flex gap-1 p-1 rounded-lg bg-muted w-fit">

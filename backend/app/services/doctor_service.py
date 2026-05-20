@@ -124,3 +124,50 @@ async def get_slots_for_date(
             )
         ).scalars().all()
     )
+
+
+async def get_doctor_queue(
+    doctor_id: UUID, target_date: date, db: AsyncSession
+) -> list[dict[str, Any]]:
+    """Return the doctor's appointments for a single day as dicts.
+
+    Shape matches :class:`AppointmentSummary` (denormalised joins to
+    Doctor / Specialty / Hospital) so the router can ``model_validate``
+    each row without a second query pass. Cancelled appointments are
+    excluded; both ``confirmed`` and ``completed`` rows are included so
+    the morning queue and the day's history live in one list.
+    """
+    from app.models.appointment import Appointment, AppointmentStatus
+    from app.models.hospital import Hospital
+    from app.models.specialty import Specialty
+
+    rows = (
+        await db.execute(
+            select(Appointment, Doctor, Specialty, Hospital)
+            .join(Doctor, Appointment.doctor_id == Doctor.id)
+            .join(Specialty, Doctor.specialty_id == Specialty.id)
+            .join(Hospital, Appointment.hospital_id == Hospital.id)
+            .where(
+                Appointment.doctor_id == doctor_id,
+                Appointment.appointment_date == target_date,
+                Appointment.status != AppointmentStatus.cancelled,
+            )
+            .order_by(Appointment.appointment_time)
+        )
+    ).all()
+
+    return [
+        {
+            "id": r.Appointment.id,
+            "doctor_id": r.Appointment.doctor_id,
+            "doctor_name": r.Doctor.full_name,
+            "specialty_name_en": r.Specialty.name_en,
+            "hospital_name_en": r.Hospital.name_en,
+            "type": r.Appointment.type.value,
+            "status": r.Appointment.status.value,
+            "appointment_date": r.Appointment.appointment_date,
+            "appointment_time": r.Appointment.appointment_time,
+            "chief_complaint": r.Appointment.chief_complaint,
+        }
+        for r in rows
+    ]

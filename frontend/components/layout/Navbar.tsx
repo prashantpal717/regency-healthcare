@@ -24,7 +24,8 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, Heart, LogOut, User, Stethoscope } from "lucide-react";
+import { Menu, X, LogOut, User, Stethoscope } from "lucide-react";
+import { LogoMark } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -75,9 +76,19 @@ export function Navbar() {
           className="flex items-center gap-2 font-bold text-primary text-lg shrink-0"
           aria-label={t.common.appName}
         >
-          <Heart className="h-6 w-6 text-primary fill-primary" aria-hidden />
-          <span className="hidden sm:inline">{t.common.appName}</span>
-          <span className="sm:hidden">Regency</span>
+          <LogoMark size="sm" />
+          <div className="hidden sm:flex flex-col leading-none">
+            <span className="text-sm font-bold tracking-tight">
+              <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
+              <span className="text-blue-600">HEALTH</span>
+            </span>
+            <span className="text-[7px] font-semibold tracking-[0.12em] text-muted-foreground">
+              BHAROSE KA SPECIALIST
+            </span>
+          </div>
+          <span className="sm:hidden text-sm font-bold">
+            <span className="text-foreground">RH</span>
+          </span>
         </Link>
 
         {/* Desktop nav */}

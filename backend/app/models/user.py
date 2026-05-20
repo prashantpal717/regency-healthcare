@@ -43,6 +43,7 @@ class UserRole(str, enum.Enum):
     doctor = "doctor"
     admin = "admin"
     nurse = "nurse"
+    pharmacist = "pharmacist"
 
 
 class User(Base, TimestampMixin):
@@ -71,7 +72,10 @@ class User(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    mobile: Mapped[str] = mapped_column(String(15), unique=True, nullable=False)
+    # Nullable so staff rows (doctors, admin, pharmacist, nurse) don't have
+    # to carry a placeholder phone number. Patient registration still
+    # demands a real mobile at the schema layer.
+    mobile: Mapped[Optional[str]] = mapped_column(String(15), unique=True, nullable=True)
     role: Mapped[UserRole] = mapped_column(
         SAEnum(UserRole, name="userrole", native_enum=False), nullable=False
     )
@@ -79,6 +83,15 @@ class User(Base, TimestampMixin):
     last_login_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Bcrypt hash of the patient's password. Optional because staff accounts
+    # seeded before this column existed may still rely on the legacy
+    # username/password flow in `mocks/handlers/doctor.ts`. Patient accounts
+    # created from 0003 onwards always carry a hash (default seed value: "1234").
+    password_hash: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    # Optional patient e-mail captured at registration. Not used for login
+    # (mobile is the identifier) but useful for receipts, lab report alerts,
+    # and ABDM linkage later.
+    email: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 
     patient: Mapped[Optional[Patient]] = relationship(
         "Patient", back_populates="user", uselist=False, lazy="noload"

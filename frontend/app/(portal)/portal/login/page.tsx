@@ -1,39 +1,69 @@
 "use client";
 
+/**
+ * Patient login screen — two-step flow.
+ *
+ * Step 1 ("password"):
+ *   - Patient enters mobile + password.
+ *   - We POST /api/auth/patient/login. On success the backend dispatches an
+ *     OTP to the same mobile and returns {next_step: "otp"}.
+ * Step 2 ("otp"):
+ *   - Patient enters the 4-digit OTP printed in the backend console (dev) or
+ *     received by SMS (prod). We POST /api/auth/otp/verify, which returns
+ *     access + refresh tokens. We persist them via the Zustand store and
+ *     redirect to /portal.
+ *
+ * The page is rendered WITHOUT the PatientShell — see the conditional in
+ * `app/(portal)/layout.tsx`. New patients can jump to /portal/register from
+ * the footer link.
+ */
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Heart, Smartphone, KeyRound, Loader2, Info } from "lucide-react";
+import Link from "next/link";
+import { Smartphone, Lock, KeyRound, Loader2, Info, UserPlus } from "lucide-react";
+
+import { LogoMark } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
-import { authApi } from "@/lib/api";
+import { authApi, patientAuthApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+
+type Step = "password" | "otp";
 
 export default function PortalLoginPage() {
   const { t } = useI18n();
   const router = useRouter();
   const setAuth = useAppStore((s) => s.setAuth);
 
-  const [step, setStep] = useState<"mobile" | "otp">("mobile");
+  const [step, setStep] = useState<Step>("password");
   const [mobile, setMobile] = useState("");
+  const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function handleSendOtp(e: React.FormEvent) {
+  async function handleVerifyPassword(e: React.FormEvent) {
     e.preventDefault();
     if (!/^\d{10}$/.test(mobile)) {
       setError("Please enter a valid 10-digit mobile number.");
       return;
     }
+    if (password.length < 4) {
+      setError("Please enter your password.");
+      return;
+    }
     setLoading(true);
     setError("");
     try {
-      await authApi.sendOtp(mobile);
+      await patientAuthApi.login(mobile, password);
       setStep("otp");
-    } catch {
-      setError(t.errors.network);
+    } catch (err) {
+      // Backend returns a single generic 401 message so we don't leak which
+      // mobiles are registered.
+      setError("Invalid mobile or password. If you don't have an account yet, create one below.");
     } finally {
       setLoading(false);
     }
@@ -48,17 +78,12 @@ export default function PortalLoginPage() {
     setLoading(true);
     setError("");
     try {
-      const { access_token } = await authApi.verifyOtp(mobile, otp);
-      // Decode patient_id from JWT payload (base64 middle segment)
-      let patientId: string | null = null;
-      try {
-        const payload = JSON.parse(atob(access_token.split(".")[1]));
-        patientId = payload.patient_id ?? null;
-      } catch {}
+      const { access_token, refresh_token, patient_id } = await authApi.verifyOtp(mobile, otp);
       setAuth({
         token: access_token,
+        refreshToken: refresh_token,
         mobile,
-        patientId,
+        patientId: patient_id ?? null,
         role: "patient",
       });
       router.replace("/portal");
@@ -69,35 +94,51 @@ export default function PortalLoginPage() {
     }
   }
 
+  async function handleResendOtp() {
+    setLoading(true);
+    setError("");
+    try {
+      await patientAuthApi.resendOtp(mobile);
+    } catch {
+      setError("Could not resend OTP. Please try again in a moment.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
-    <div className="min-h-[calc(100vh-12rem)] flex items-center justify-center px-4 py-12">
+    <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-blue-50/40 via-background to-background">
       <div className="w-full max-w-sm space-y-4">
-        {/* Logo */}
+        {/* Brand */}
         <div className="flex flex-col items-center gap-2 mb-6">
-          <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center">
-            <Heart className="h-6 w-6 text-primary fill-primary" aria-hidden />
-          </div>
-          <h1 className="text-xl font-bold">{t.common.appName}</h1>
+          <LogoMark size="lg" />
+          <h1 className="text-xl font-bold">
+            <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
+            <span className="text-blue-600">HEALTH</span>
+          </h1>
+          <p className="text-[10px] tracking-[0.2em] uppercase text-muted-foreground">
+            Patient Portal
+          </p>
         </div>
 
         <Card>
           <CardHeader className="pb-4">
-            <CardTitle className="text-lg">{t.portal.login.title}</CardTitle>
+            <CardTitle className="text-lg">
+              {step === "password" ? t.portal.login.title : "Verify OTP"}
+            </CardTitle>
             <CardDescription>
-              {step === "mobile"
-                ? t.portal.login.subtitle
-                : t.portal.login.otpSent}
+              {step === "password"
+                ? "Enter your mobile number and password to continue."
+                : `We just sent a 4-digit code to +91 ${mobile}.`}
             </CardDescription>
           </CardHeader>
 
           <CardContent className="space-y-4">
-            {step === "mobile" ? (
-              <form onSubmit={handleSendOtp} className="space-y-4">
+            {step === "password" ? (
+              <form onSubmit={handleVerifyPassword} className="space-y-4">
+                {/* Mobile */}
                 <div className="space-y-2">
-                  <label
-                    htmlFor="mobile"
-                    className="text-sm font-medium"
-                  >
+                  <label htmlFor="mobile" className="text-sm font-medium">
                     {t.portal.login.mobileLabel}
                   </label>
                   <div className="flex items-center gap-2">
@@ -121,6 +162,26 @@ export default function PortalLoginPage() {
                   </div>
                 </div>
 
+                {/* Password */}
+                <div className="space-y-2">
+                  <label htmlFor="password" className="text-sm font-medium">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+                    <Input
+                      id="password"
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      required
+                      autoComplete="current-password"
+                      className="pl-9"
+                    />
+                  </div>
+                </div>
+
                 {error && (
                   <p className="text-sm text-destructive" role="alert">
                     {error}
@@ -129,7 +190,7 @@ export default function PortalLoginPage() {
 
                 <Button type="submit" className="w-full" disabled={loading}>
                   {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />}
-                  {t.portal.login.sendOtp}
+                  Continue
                 </Button>
               </form>
             ) : (
@@ -166,28 +227,63 @@ export default function PortalLoginPage() {
                   {t.portal.login.verify}
                 </Button>
 
-                <button
-                  type="button"
-                  className="text-sm text-muted-foreground hover:text-foreground w-full text-center"
-                  onClick={() => { setStep("mobile"); setOtp(""); setError(""); }}
-                >
-                  ← Change number
-                </button>
+                <div className="flex items-center justify-between text-sm">
+                  <button
+                    type="button"
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => { setStep("password"); setOtp(""); setError(""); }}
+                  >
+                    ← Back
+                  </button>
+                  <button
+                    type="button"
+                    className="text-blue-600 hover:text-blue-700 disabled:opacity-50"
+                    onClick={handleResendOtp}
+                    disabled={loading}
+                  >
+                    Resend OTP
+                  </button>
+                </div>
               </form>
             )}
 
-            {/* Dev note */}
+            {/* Dev hint — OTP is always 1234 in development. */}
             <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
               <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden />
-              <span>{t.portal.login.devNote}</span>
+              <span>
+                Default password for seeded patients is <strong>1234</strong>.
+                In dev the OTP is always <strong>1234</strong> (also printed in the backend console).
+              </span>
             </div>
-
-            {/* Demo numbers */}
-            <p className="text-xs text-muted-foreground text-center">
-              Demo patients: 9876543210 – 9876543214
-            </p>
           </CardContent>
         </Card>
+
+        {/* Register CTA */}
+        <Card className="border-dashed">
+          <CardContent className="py-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">New to Regency Health?</p>
+                <p className="text-xs text-muted-foreground">
+                  Create your patient account in under a minute.
+                </p>
+              </div>
+              <Link
+                href="/portal/register"
+                className="inline-flex items-center gap-1.5 rounded-md border border-blue-500/30 bg-blue-500/5 px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-500/10 transition-colors shrink-0"
+              >
+                <UserPlus className="h-3.5 w-3.5" aria-hidden />
+                Create account
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+
+        <p className="text-center">
+          <Link href="/" className="text-xs text-muted-foreground hover:text-foreground">
+            ← Back to home
+          </Link>
+        </p>
       </div>
     </div>
   );

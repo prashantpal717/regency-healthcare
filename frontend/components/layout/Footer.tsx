@@ -17,7 +17,8 @@
 "use client";
 
 import Link from "next/link";
-import { Heart, Phone, Mail, MapPin } from "lucide-react";
+import { Phone, Mail, MapPin } from "lucide-react";
+import { LogoMark } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
 
 const HOSPITALS = [
@@ -59,9 +60,12 @@ export function Footer() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           {/* Brand */}
           <div className="sm:col-span-2 lg:col-span-1">
-            <Link href="/home" className="inline-flex items-center gap-2 font-bold text-primary text-lg mb-3">
-              <Heart className="h-5 w-5 fill-primary" aria-hidden />
-              {t.common.appName}
+            <Link href="/home" className="inline-flex items-center gap-2 font-bold text-lg mb-3">
+              <LogoMark size="sm" />
+              <span className="text-sm font-bold tracking-tight">
+                <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
+                <span className="text-blue-600">HEALTH</span>
+              </span>
             </Link>
             <p className="text-sm text-muted-foreground mb-4">{t.common.tagline}</p>
             <span className="inline-flex items-center rounded-full bg-green-100 text-green-800 text-xs font-semibold px-2.5 py-0.5">

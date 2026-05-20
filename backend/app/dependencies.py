@@ -53,9 +53,13 @@ class CurrentUser:
     Args:
         user_id:    Authenticated user's UUID (``sub`` claim).
         role:       Application role (``patient`` / ``doctor`` / ``admin`` /
-                    ``pharmacist``).
+                    ``pharmacist`` / ``nurse``).
         patient_id: Linked patient profile UUID, populated only for
                     ``role == "patient"``.
+        doctor_id:  Linked doctor profile UUID, populated only for
+                    ``role == "doctor"``. Mirrors ``patient_id`` so the
+                    doctor portal can resolve "my queue", "my prescriptions",
+                    etc. without a follow-up DB lookup.
 
     Notes:
         Intentionally not a Pydantic model — this is internal plumbing, not
@@ -63,10 +67,17 @@ class CurrentUser:
         per-request validation overhead.
     """
 
-    def __init__(self, user_id: UUID, role: str, patient_id: UUID | None = None) -> None:
+    def __init__(
+        self,
+        user_id: UUID,
+        role: str,
+        patient_id: UUID | None = None,
+        doctor_id: UUID | None = None,
+    ) -> None:
         self.user_id = user_id
         self.role = role
         self.patient_id = patient_id
+        self.doctor_id = doctor_id
 
 
 async def get_current_user(
@@ -107,8 +118,15 @@ async def get_current_user(
 
     patient_id_raw = payload.get("patient_id")
     patient_id = UUID(patient_id_raw) if patient_id_raw else None
+    doctor_id_raw = payload.get("doctor_id")
+    doctor_id = UUID(doctor_id_raw) if doctor_id_raw else None
 
-    return CurrentUser(user_id=UUID(sub), role=role, patient_id=patient_id)
+    return CurrentUser(
+        user_id=UUID(sub),
+        role=role,
+        patient_id=patient_id,
+        doctor_id=doctor_id,
+    )
 
 
 async def get_current_patient(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
@@ -126,13 +144,16 @@ async def get_current_patient(user: CurrentUser = Depends(get_current_user)) -> 
 
 
 async def get_current_doctor(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-    """Ensure the caller holds the ``doctor`` role.
+    """Ensure the caller holds the ``doctor`` role and has a linked profile.
 
     Raises:
-        HTTPException 403: Caller is not a doctor.
+        HTTPException 403: Caller is not a doctor or has no ``doctor_id``
+            in the token (a pre-onboarding edge case).
     """
     if user.role != "doctor":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Doctors only")
+    if not user.doctor_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No doctor profile")
     return user
 
 

@@ -69,27 +69,89 @@ const patch = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
+//
+// Patient auth is a two-step flow:
+//   1. `patientAuthApi.login(mobile, password)` — verifies credentials and
+//      asks the backend to dispatch an OTP. No JWT is returned yet.
+//   2. `authApi.verifyOtp(mobile, otp)` — consumes the OTP and returns the
+//      access + refresh tokens.
+//
+// `patientAuthApi.register` is the self-service sign-up path; it skips the
+// OTP step on first session because the user just typed both their mobile
+// and password (mobile ownership is implicitly verified by clicking through
+// the confirmation screen the next time they sign in).
+
+export interface PatientTokenResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  patient_id: string | null;
+  role: "patient";
+}
+
+export interface PatientLoginResponse {
+  next_step: "otp";
+  message: string;
+  expires_in: number;
+}
+
+export interface PatientRegisterRequest {
+  mobile: string;
+  password: string;
+  full_name: string;
+  date_of_birth?: string | null;          // YYYY-MM-DD
+  gender?: "male" | "female" | "other" | null;
+  blood_group?: string | null;
+  email?: string | null;
+  conditions?: string[];
+  allergies?: string[];
+  emergency_contact?: { name?: string; relation?: string; phone?: string } | null;
+}
+
 export const authApi = {
   sendOtp: (mobile: string) => post<{ message: string }>("/auth/otp/send", { mobile }),
   verifyOtp: (mobile: string, otp: string) =>
-    post<{ access_token: string; token_type: string }>(
-      "/auth/otp/verify",
-      { mobile, otp }
-    ),
+    post<PatientTokenResponse>("/auth/otp/verify", { mobile, otp }),
 };
 
-// ── Staff auth (admin / doctor) ───────────────────────────────────────────────
+export const patientAuthApi = {
+  login: (mobile: string, password: string) =>
+    post<PatientLoginResponse>("/auth/patient/login", { mobile, password }),
+  register: (body: PatientRegisterRequest) =>
+    post<PatientTokenResponse>("/auth/patient/register", body),
+  resendOtp: (mobile: string) =>
+    post<{ message: string; expires_in: number }>("/auth/otp/send", { mobile }),
+};
+
+// ── Staff auth ───────────────────────────────────────────────────────────────
+//
+// All staff roles (doctor / admin / pharmacist / nurse) sign in through a
+// single email-style endpoint. The backend response includes a `doctor_id`
+// when the role is `doctor`, so the doctor portal can resolve "my queue"
+// without a follow-up DB lookup.
+
 export interface StaffLoginResponse {
   access_token: string;
+  refresh_token: string;
   token_type: string;
-  role: "admin" | "doctor";
+  role: "admin" | "doctor" | "pharmacist" | "nurse";
   display_name: string;
   username: string;
+  doctor_id: string | null;
 }
 
 export const staffAuthApi = {
   login: (username: string, password: string) =>
     post<StaffLoginResponse>("/auth/staff/login", { username, password }),
+};
+
+export const doctorPortalApi = {
+  /**
+   * Today's queue for the signed-in doctor. Optional `date` lets the
+   * weekly schedule view show any other day.
+   */
+  myQueue: (target?: string) =>
+    get<AppointmentSummary[]>(`/doctors/me/queue${target ? `?date=${target}` : ""}`),
 };
 
 // ── Hospitals ─────────────────────────────────────────────────────────────────
@@ -104,16 +166,102 @@ export const specialtiesApi = {
 };
 
 // ── Doctors ───────────────────────────────────────────────────────────────────
+//
+// The FastAPI doctor schemas use canonical column names (full_name,
+// specialty_name_en, consultation_fee_inr…) that don't match the friendlier
+// names the UI was written against (name, specialty, consultation_fee…).
+// Rather than rename the UI everywhere we transform the response here, so
+// the rest of the app keeps using DoctorCard / DoctorDetail unchanged.
+
+interface BackendDoctor {
+  id: string;
+  full_name: string;
+  qualification: string;
+  experience_years: number;
+  photo_initials: string | null;
+  consultation_fee_inr: number | null;
+  rating: number | string;
+  total_reviews: number;
+  specialty_name_en: string;
+  specialty_name_hi: string;
+  hospital_name_en: string;
+  hospital_city: string;
+  available_days: string[];
+  languages: string[];
+  bio_en?: string | null;
+  bio_hi?: string | null;
+}
+
+function toDoctorCard(d: BackendDoctor): DoctorCard {
+  return {
+    id: d.id,
+    name: d.full_name,
+    specialty: d.specialty_name_en,
+    specialty_hi: d.specialty_name_hi || d.specialty_name_en,
+    hospital: d.hospital_name_en,
+    city: d.hospital_city,
+    experience_years: d.experience_years,
+    rating: Number(d.rating),
+    review_count: d.total_reviews,
+    consultation_fee: d.consultation_fee_inr ?? 0,
+    languages: d.languages ?? [],
+    available_days: d.available_days ?? [],
+    image_url: null,
+  };
+}
+
+function toDoctorDetail(d: BackendDoctor): DoctorDetail {
+  return {
+    ...toDoctorCard(d),
+    // Backend stores qualification as a single string ("MBBS, MD"); split
+    // on commas so the UI can render each as its own chip.
+    qualifications: (d.qualification || "")
+      .split(",")
+      .map((q) => q.trim())
+      .filter(Boolean),
+    bio: d.bio_en ?? "",
+    next_available: null,
+  };
+}
+
+interface BackendSlot {
+  id: string;
+  doctor_id: string;
+  date: string;
+  start_time: string;
+  end_time: string;
+  is_booked: boolean;
+}
+
 export const doctorsApi = {
-  list: (params?: { specialty?: string; city?: string; search?: string }) => {
+  list: async (params?: { specialty?: string; city?: string; search?: string }) => {
     const qs = new URLSearchParams(
       Object.entries(params ?? {}).filter(([, v]) => v) as [string, string][]
     ).toString();
-    return get<DoctorCard[]>(`/doctors${qs ? `?${qs}` : ""}`);
+    const raw = await get<BackendDoctor[]>(`/doctors${qs ? `?${qs}` : ""}`);
+    return raw.map(toDoctorCard);
   },
-  get: (id: string) => get<DoctorDetail>(`/doctors/${id}`),
-  slots: (id: string, date: string) =>
-    get<SlotGroup[]>(`/doctors/${id}/slots?date=${date}`),
+  get: async (id: string) => {
+    const raw = await get<BackendDoctor>(`/doctors/${id}`);
+    return toDoctorDetail(raw);
+  },
+  /**
+   * Wraps the flat `SlotInfo[]` returned by `/api/doctors/{id}/slots?date=…`
+   * into the single-group `SlotGroup[]` shape the slot picker expects, and
+   * flips `is_booked` → `is_available` so disabled-state checks read naturally.
+   */
+  slots: async (id: string, date: string): Promise<SlotGroup[]> => {
+    const raw = await get<BackendSlot[]>(`/doctors/${id}/slots?date=${date}`);
+    return [{
+      date,
+      slots: raw.map((s) => ({
+        id: s.id,
+        start_time: s.start_time,
+        end_time: s.end_time,
+        is_available: !s.is_booked,
+      })),
+    }];
+  },
 };
 
 // ── Appointments ──────────────────────────────────────────────────────────────
@@ -682,14 +830,24 @@ export interface Slot {
 
 export interface AppointmentSummary {
   id: string;
+  doctor_id: string;
   doctor_name: string;
-  specialty: string;
-  hospital: string;
+  /**
+   * Backend canonical specialty name (English). Older code in the codebase
+   * may still reference `specialty` — kept as an alias getter on the API
+   * response when needed.
+   */
+  specialty_name_en: string;
+  hospital_name_en: string;
   appointment_date: string;
-  start_time: string;
+  appointment_time: string;
   status: "confirmed" | "completed" | "cancelled" | "no_show";
   type: "opd" | "teleconsult" | "emergency";
   chief_complaint: string | null;
+  /** Aliases — populated by `withAppointmentAliases()` for legacy components. */
+  specialty?: string;
+  hospital?: string;
+  start_time?: string;
 }
 
 export interface BookAppointmentRequest {
@@ -882,5 +1040,315 @@ export interface ClinicalTemplate {
   assessment: string;
   plan: string;
 }
+
+// ── Lab Reports (Patient Portal) ─────────────────────────────────────────────
+
+export interface LabResultItem {
+  id: string;
+  loinc_code: string | null;
+  test_name_en: string;
+  test_name_hi: string | null;
+  value: number;
+  unit: string;
+  reference_min: number | null;
+  reference_max: number | null;
+  status: "normal" | "low" | "high" | "critical";
+  method: string | null;
+}
+
+export interface LabReportSummaryData {
+  id: string;
+  summary_en: string;
+  summary_hi: string | null;
+  generated_at: string;
+}
+
+export interface LabReportListItem {
+  id: string;
+  panel_name: string;
+  panel_name_hi: string | null;
+  status: "processing" | "results_entered" | "released" | "viewed";
+  report_date: string;
+  has_critical: boolean;
+  released_at: string | null;
+  ordered_by_name: string | null;
+  hospital_name: string | null;
+}
+
+export interface LabReportDetail extends LabReportListItem {
+  patient_id: string;
+  result_items: LabResultItem[];
+  summary: LabReportSummaryData | null;
+}
+
+export interface LabTrendingPoint {
+  date: string;
+  value: number;
+  status: string;
+}
+
+export interface LabTrendingResponse {
+  test_name_en: string;
+  test_name_hi: string | null;
+  loinc_code: string;
+  unit: string;
+  reference_min: number | null;
+  reference_max: number | null;
+  data_points: LabTrendingPoint[];
+}
+
+export const labReportsApi = {
+  list: (patientId: string, status?: string) =>
+    get<LabReportListItem[]>(
+      `/lab-reports/patient/${patientId}${status ? `?status=${status}` : ""}`
+    ),
+  detail: (reportId: string) => get<LabReportDetail>(`/lab-reports/${reportId}`),
+  markViewed: (reportId: string) =>
+    post<void>(`/lab-reports/${reportId}/viewed`, {}),
+  trending: (patientId: string, loincCode: string) =>
+    get<LabTrendingResponse>(
+      `/lab-reports/patient/${patientId}/trending?loinc_code=${encodeURIComponent(loincCode)}`
+    ),
+};
+
+// ── Prescriptions (Patient Portal) ──────────────────────────────────────────
+
+export interface PrescriptionItemDetail {
+  id: string;
+  drug_name: string;
+  generic_name: string | null;
+  dosage: string;
+  frequency: string;
+  duration_days: number | null;
+  route: string | null;
+  with_food: boolean;
+  instructions_en: string | null;
+  instructions_hi: string | null;
+}
+
+export interface FulfillmentSummary {
+  id: string;
+  status: "pending" | "dispensing" | "ready" | "collected";
+  dispensed_at: string | null;
+  collected_at: string | null;
+}
+
+export interface RefillRequestSummary {
+  id: string;
+  status: "pending" | "approved" | "rejected";
+  requested_at: string;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+}
+
+export interface PrescriptionListItem {
+  id: string;
+  status: "draft" | "active" | "expired" | "cancelled";
+  prescribed_at: string;
+  valid_until: string | null;
+  refills_remaining: number;
+  doctor_name: string | null;
+  hospital_name: string | null;
+  item_count: number;
+  fulfillment_status: string | null;
+  notes: string | null;
+}
+
+export interface PrescriptionDetail extends PrescriptionListItem {
+  patient_id: string;
+  items: PrescriptionItemDetail[];
+  fulfillments: FulfillmentSummary[];
+  refill_requests: RefillRequestSummary[];
+}
+
+export const patientPrescriptionsApi = {
+  list: (patientId: string, status?: string) =>
+    get<PrescriptionListItem[]>(
+      `/prescriptions/patient/${patientId}${status ? `?status=${status}` : ""}`
+    ),
+  detail: (prescriptionId: string) =>
+    get<PrescriptionDetail>(`/prescriptions/${prescriptionId}`),
+  requestRefill: (prescriptionId: string, patientId: string) =>
+    post<RefillRequestSummary>(
+      `/prescriptions/${prescriptionId}/refill-request?patient_id=${patientId}`,
+      {}
+    ),
+};
+
+// ── Billing (Patient Portal) ────────────────────────────────────────────────
+
+export interface InvoiceLineItemData {
+  id: string;
+  description: string;
+  description_hi: string | null;
+  category: "consultation" | "lab" | "pharmacy" | "procedure" | "room" | "other";
+  quantity: number;
+  unit_price: number;
+  total: number;
+}
+
+export interface PaymentData {
+  id: string;
+  amount: number;
+  method: "cash" | "card" | "upi" | "insurance";
+  reference_no: string | null;
+  receipt_no: string | null;
+  paid_at: string;
+}
+
+export interface InvoiceListItem {
+  id: string;
+  status: "unpaid" | "partial" | "paid";
+  invoice_date: string;
+  invoice_number: string | null;
+  total: number;
+  amount_paid: number;
+  due_date: string | null;
+  hospital_name: string | null;
+}
+
+export interface InvoiceDetail extends InvoiceListItem {
+  patient_id: string;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  line_items: InvoiceLineItemData[];
+  payments: PaymentData[];
+}
+
+export interface BillingSummary {
+  total_billed: number;
+  total_paid: number;
+  outstanding: number;
+  unpaid_count: number;
+  invoice_count: number;
+}
+
+export const billingApi = {
+  list: (patientId: string, status?: string) =>
+    get<InvoiceListItem[]>(
+      `/billing/patient/${patientId}${status ? `?status=${status}` : ""}`
+    ),
+  detail: (invoiceId: string) => get<InvoiceDetail>(`/billing/${invoiceId}`),
+  summary: (patientId: string) =>
+    get<BillingSummary>(`/billing/patient/${patientId}/summary`),
+};
+
+// ── Notifications (Patient Portal) ──────────────────────────────────────────
+
+export interface NotificationItem {
+  id: string;
+  event_type: string;
+  channel: string;
+  title_en: string;
+  title_hi: string | null;
+  message_en: string;
+  message_hi: string | null;
+  status: string;
+  sent_at: string | null;
+  read_at: string | null;
+  action_url: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface NotificationListResponse {
+  notifications: NotificationItem[];
+  unread_count: number;
+  total: number;
+}
+
+export const notificationsApi = {
+  list: (userId: string, read?: boolean) =>
+    get<NotificationListResponse>(
+      `/notifications/${userId}${read !== undefined ? `?read=${read}` : ""}`
+    ),
+  unreadCount: (userId: string) =>
+    get<{ unread_count: number }>(`/notifications/${userId}/unread-count`),
+  markRead: (notificationId: string, userId: string) =>
+    post<void>(`/notifications/${notificationId}/read?user_id=${userId}`, {}),
+  markAllRead: (userId: string) =>
+    post<void>(`/notifications/${userId}/read-all`, {}),
+};
+
+// ── Pharmacy Portal ─────────────────────────────────────────────────────────
+
+export interface PharmacyQueueItem {
+  id: string;
+  prescription_id: string;
+  patient_id: string;
+  patient_name: string | null;
+  status: string;
+  dispensed_at: string | null;
+  collected_at: string | null;
+  doctor_name: string | null;
+  prescribed_at: string;
+}
+
+export const pharmacyPortalApi = {
+  queue: (hospitalId?: string, status?: string) => {
+    const params = new URLSearchParams();
+    if (hospitalId) params.set("hospital_id", hospitalId);
+    if (status) params.set("status", status);
+    const qs = params.toString();
+    return get<PharmacyQueueItem[]>(`/pharmacy/queue${qs ? `?${qs}` : ""}`);
+  },
+  updateFulfillment: (fulfillmentId: string, newStatus: string) =>
+    patch<void>(`/pharmacy/fulfillments/${fulfillmentId}/status`, {
+      new_status: newStatus,
+    }),
+};
+
+// ── Nurse Portal ───────────────────────────────────────────────────────────
+
+export interface NurseWardPatient {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  age: number;
+  gender: string;
+  bed: string;
+  ward: string;
+  admitted_at: string;
+  diagnosis: string;
+  doctor_name: string;
+  last_vitals: {
+    bp: string | null;
+    hr: number | null;
+    spo2: number | null;
+    temp: number | null;
+    recorded_at: string | null;
+  } | null;
+  vitals_overdue: boolean;
+}
+
+export interface NurseTask {
+  id: string;
+  patient_name: string;
+  bed: string;
+  ward: string;
+  description: string;
+  priority: "high" | "medium" | "low";
+  status: "pending" | "in_progress" | "completed";
+  due_at: string;
+  completed_at: string | null;
+}
+
+export interface NurseDashboardData {
+  patients_assigned: number;
+  vitals_overdue: number;
+  tasks_pending: number;
+  discharges_ready: number;
+  ward_patients: NurseWardPatient[];
+  tasks: NurseTask[];
+}
+
+export const nurseApi = {
+  dashboard: () => get<NurseDashboardData>("/nurse/dashboard"),
+  recordVitals: (admissionId: string, vitals: Record<string, unknown>) =>
+    post<void>(`/nurse/admissions/${admissionId}/vitals`, vitals),
+  updateTask: (taskId: string, status: string) =>
+    patch<void>(`/nurse/tasks/${taskId}`, { status }),
+};
 
 export { ApiError };

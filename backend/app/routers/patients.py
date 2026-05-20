@@ -56,6 +56,82 @@ async def get_me(
     return PatientProfile.model_validate(patient)
 
 
+# ── `/me/*` convenience routes ─────────────────────────────────────────────
+#
+# The patient portal reads dashboard widgets via `/api/patients/me/...` so it
+# never has to pass its own patient_id back to the server (the JWT already
+# carries it). Each handler simply resolves `patient_id` from the JWT and
+# delegates to the same service used by the `/{patient_id}/...` admin paths.
+
+
+@router.get("/me/dashboard", response_model=PatientDashboard)
+async def get_my_dashboard(
+    user: CurrentUser = Depends(get_current_patient),
+    db: AsyncSession = Depends(get_db),
+) -> PatientDashboard:
+    assert user.patient_id is not None
+    data = await patient_service.get_dashboard(user.patient_id, db)
+    if not data:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
+    vitals = data["latest_vitals"]
+    return PatientDashboard(
+        patient=PatientProfile.model_validate(data["patient"]),
+        latest_vitals=VitalRecord.model_validate(vitals) if vitals else None,
+        upcoming_appointments=[AppointmentSummary.model_validate(a) for a in data["upcoming_appointments"]],
+        active_medications=[MedicationSummary.model_validate(m) for m in data["active_medications"]],
+        risk_scores=[RiskScore(**r) for r in data["risk_scores"]],
+    )
+
+
+@router.get("/me/vitals", response_model=list[VitalRecord])
+async def get_my_vitals(
+    user: CurrentUser = Depends(get_current_patient),
+    db: AsyncSession = Depends(get_db),
+) -> list[VitalRecord]:
+    """Vitals history for the signed-in patient, newest-first."""
+    assert user.patient_id is not None
+    data = await patient_service.get_vitals_history(user.patient_id, db)
+    rows = []
+    if data["latest"]:
+        rows.append(VitalRecord.model_validate(data["latest"]))
+    rows.extend(VitalRecord.model_validate(v) for v in data["history"])
+    return rows
+
+
+@router.get("/me/medications", response_model=list[MedicationSummary])
+async def get_my_medications(
+    med_status: str | None = Query(None, alias="status"),
+    user: CurrentUser = Depends(get_current_patient),
+    db: AsyncSession = Depends(get_db),
+) -> list[MedicationSummary]:
+    assert user.patient_id is not None
+    rows = await patient_service.get_medications(user.patient_id, db, med_status)
+    return [MedicationSummary.model_validate(r) for r in rows]
+
+
+@router.get("/me/records", response_model=list[HealthRecordSummary])
+async def get_my_records(
+    user: CurrentUser = Depends(get_current_patient),
+    db: AsyncSession = Depends(get_db),
+) -> list[HealthRecordSummary]:
+    assert user.patient_id is not None
+    rows = await patient_service.get_records(user.patient_id, db)
+    return [HealthRecordSummary.model_validate(r) for r in rows]
+
+
+@router.get("/me/appointments", response_model=list[AppointmentSummary])
+async def get_my_appointments(
+    appt_status: str | None = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=100),
+    user: CurrentUser = Depends(get_current_patient),
+    db: AsyncSession = Depends(get_db),
+) -> list[AppointmentSummary]:
+    assert user.patient_id is not None
+    rows = await patient_service.get_appointments(user.patient_id, db, appt_status, page, size)
+    return [AppointmentSummary.model_validate(r) for r in rows]
+
+
 @router.get("/{patient_id}/dashboard", response_model=PatientDashboard)
 async def get_dashboard(
     patient_id: UUID,

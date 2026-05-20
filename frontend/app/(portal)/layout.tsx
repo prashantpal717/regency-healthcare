@@ -1,16 +1,23 @@
-import { Navbar } from "@/components/layout/Navbar";
-import { PortalSidebar } from "@/components/layout/PortalSidebar";
+"use client";
+
+import { usePathname } from "next/navigation";
+
+import { PatientShell } from "@/components/patient/shell/PatientShell";
+
+/**
+ * Layout for the (portal) route group.
+ *
+ * The PatientShell (left sidebar + top header) frames every *authenticated*
+ * portal page. Login and registration are intentional exceptions — they
+ * render without chrome so newcomers see a focused, full-screen auth flow
+ * instead of an empty sidebar full of routes they can't reach yet.
+ */
+const SHELL_LESS_PATHS = new Set<string>(["/portal/login", "/portal/register"]);
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="min-h-screen flex flex-col">
-      <Navbar />
-      <div className="flex flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 gap-6">
-        <PortalSidebar />
-        <main id="main-content" className="flex-1 py-6 min-w-0">
-          {children}
-        </main>
-      </div>
-    </div>
-  );
+  const pathname = usePathname();
+  if (SHELL_LESS_PATHS.has(pathname)) {
+    return <>{children}</>;
+  }
+  return <PatientShell>{children}</PatientShell>;
 }

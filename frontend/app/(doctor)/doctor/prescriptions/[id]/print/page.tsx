@@ -3,7 +3,8 @@
 import { useEffect } from "react";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Heart, Printer } from "lucide-react";
+import { Printer } from "lucide-react";
+import { LogoMark } from "@/components/ui/LogoMark";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { prescriptionsApi } from "@/lib/api";
@@ -65,12 +66,11 @@ export default function PrescriptionPrintPage() {
         {/* Letterhead */}
         <header className="border-b-2 border-primary/30 pb-5 mb-6 flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="h-12 w-12 rounded-xl bg-primary/10 flex items-center justify-center">
-              <Heart className="h-6 w-6 text-primary fill-primary" aria-hidden />
-            </div>
+            <LogoMark size="lg" />
             <div>
-              <p className="text-xl font-bold tracking-tight text-primary">
-                Regency Healthcare
+              <p className="text-xl font-bold tracking-tight">
+                <span className="text-gray-700">REGENCY</span>{" "}
+                <span className="text-blue-600">HEALTH</span>
               </p>
               <p className="text-[11px] text-muted-foreground">
                 Kanpur · Lucknow · Gorakhpur

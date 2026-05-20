@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Shield, Loader2, Eye, EyeOff, AlertCircle, ArrowRight,
-  BarChart3, Stethoscope, Pill, MessageSquareWarning,
+  BarChart3, Stethoscope, Pill, MessageSquareWarning, HeartPulse,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-type PortalKey = "operations" | "copilot" | "pharmacy" | "grievance" | "doctor" | "hub";
+type PortalKey = "operations" | "copilot" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub";
 
 const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   operations: BarChart3,
@@ -25,17 +25,18 @@ const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   pharmacy: Pill,
   grievance: MessageSquareWarning,
   doctor: Stethoscope,
+  nurse: HeartPulse,
   hub: Shield,
 };
 
-// Roles permitted for each portal — kept in sync with the per-page guards.
 const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
   operations: ["admin"],
   copilot:    ["doctor"],
   pharmacy:   ["pharmacist"],
   grievance:  ["admin"],
   doctor:     ["doctor"],
-  hub:        ["admin", "doctor", "pharmacist"],
+  nurse:      ["nurse"],
+  hub:        ["admin", "doctor", "pharmacist", "nurse"],
 };
 
 function inferPortalFromNext(next: string): PortalKey {
@@ -45,6 +46,7 @@ function inferPortalFromNext(next: string): PortalKey {
   if (next.startsWith("/admin/grievance")) return "grievance";
   if (next.startsWith("/grievance"))       return "grievance";
   if (next.startsWith("/doctor"))          return "doctor";
+  if (next.startsWith("/nurse"))           return "nurse";
   return "hub";
 }
 
@@ -59,7 +61,7 @@ function StaffLoginInner() {
   const next = params.get("next") || "/staff-portal";
   const portalParam = (params.get("portal") || inferPortalFromNext(next)) as PortalKey;
   const portal: PortalKey =
-    (["operations", "copilot", "pharmacy", "grievance", "doctor", "hub"] as PortalKey[]).includes(portalParam)
+    (["operations", "copilot", "pharmacy", "grievance", "doctor", "nurse", "hub"] as PortalKey[]).includes(portalParam)
       ? portalParam
       : "hub";
   const reason = params.get("reason");
@@ -89,6 +91,7 @@ function StaffLoginInner() {
     if (allowed.includes("admin"))      out.push(t.staffLogin.demoAdmin);
     if (allowed.includes("doctor"))     out.push(t.staffLogin.demoDoctor);
     if (allowed.includes("pharmacist")) out.push(t.staffLogin.demoPharmacist);
+    if (allowed.includes("nurse"))      out.push(t.staffLogin.demoNurse);
     return out;
   }, [portal, t]);
 
@@ -113,13 +116,20 @@ function StaffLoginInner() {
 
       setAuth({
         token: res.access_token,
+        refreshToken: res.refresh_token,
         username: res.username,
         displayName: res.display_name,
         role: res.role,
+        // Doctors carry their doctor_id in the JWT; surface it on the store
+        // so doctor-portal pages can use it without decoding the token again.
+        doctorId: res.doctor_id ?? null,
       });
       router.replace(next);
-    } catch {
-      setError(t.staffLogin.invalid);
+    } catch (err) {
+      // Surface the backend's actual 401 detail when present (e.g. "Invalid
+      // username or password") so the user understands the failure.
+      const msg = err instanceof Error && err.message ? err.message : "";
+      setError(msg && msg.length < 120 ? msg : t.staffLogin.invalid);
     } finally {
       setLoading(false);
     }

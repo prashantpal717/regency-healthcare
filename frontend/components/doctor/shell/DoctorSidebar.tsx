@@ -19,10 +19,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Users, ClipboardList, BedDouble, CalendarClock,
-  Stethoscope, ChevronRight, FileSignature,
+  ChevronRight, FileSignature,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
+import { LogoMark } from "@/components/ui/LogoMark";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -46,14 +47,13 @@ export function DoctorSidebar() {
       {/* Brand chip */}
       <div className="p-4 border-b">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 rounded-xl bg-emerald-500/10 ring-1 ring-emerald-500/20 flex items-center justify-center">
-            <Stethoscope className="h-5 w-5 text-emerald-600" aria-hidden />
-          </div>
+          <LogoMark size="sm" />
           <div className="min-w-0">
-            <p className="text-sm font-semibold leading-tight">
-              {t.doctor.shell.portal}
+            <p className="text-sm font-bold tracking-tight leading-tight">
+              <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
+              <span className="text-blue-600">HEALTH</span>
             </p>
-            <p className="text-[11px] text-muted-foreground tracking-wider uppercase">
+            <p className="text-[9px] text-muted-foreground tracking-wider uppercase">
               {t.doctor.eyebrow}
             </p>
           </div>

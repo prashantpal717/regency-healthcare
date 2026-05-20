@@ -277,7 +277,7 @@ export const handlers = [
     // Demo credentials
     const STAFF_USERS: Record<
       string,
-      { password: string; role: "admin" | "doctor" | "pharmacist"; displayName: string }
+      { password: string; role: "admin" | "doctor" | "pharmacist" | "nurse"; displayName: string }
     > = {
       admin:      { password: "admin123",  role: "admin",      displayName: "Hospital Administrator" },
       ops:        { password: "ops123",    role: "admin",      displayName: "Operations Lead" },
@@ -285,6 +285,7 @@ export const handlers = [
       drsharma:   { password: "doctor123", role: "doctor",     displayName: "Dr. Priya Sharma" },
       pharmacist: { password: "pharma123", role: "pharmacist", displayName: "Pharmacy Lead" },
       pharma:     { password: "pharma123", role: "pharmacist", displayName: "Pharmacy Lead" },
+      nurse:      { password: "nurse123",  role: "nurse",      displayName: "Head Nurse Anjali" },
     };
 
     const user = STAFF_USERS[username];
@@ -482,6 +483,43 @@ export const handlers = [
   ),
   http.post("/api/pharmacy/refills/:id/fulfill", ({ params }) =>
     HttpResponse.json({ id: params.id as string, status: "dispensed" })
+  ),
+
+  // ── Nurse portal ──────────────────────────────────────────────────────────
+  http.get("/api/nurse/dashboard", () => {
+    const now = Date.now();
+    return HttpResponse.json({
+      patients_assigned: 8,
+      vitals_overdue: 2,
+      tasks_pending: 5,
+      discharges_ready: 1,
+      ward_patients: [
+        { id: "adm1", patient_id: "p10", patient_name: "Ramesh Kumar", age: 62, gender: "M", bed: "W2-B04", ward: "General Ward 2", admitted_at: new Date(now - 3 * 86400000).toISOString(), diagnosis: "Pneumonia", doctor_name: "Dr. Priya Sharma", last_vitals: { bp: "130/85", hr: 88, spo2: 94, temp: 100.2, recorded_at: new Date(now - 7200000).toISOString() }, vitals_overdue: false },
+        { id: "adm2", patient_id: "p11", patient_name: "Sunita Devi", age: 45, gender: "F", bed: "W2-B07", ward: "General Ward 2", admitted_at: new Date(now - 1 * 86400000).toISOString(), diagnosis: "Post-op cholecystectomy", doctor_name: "Dr. Amit Verma", last_vitals: { bp: "118/76", hr: 72, spo2: 98, temp: 98.6, recorded_at: new Date(now - 3600000).toISOString() }, vitals_overdue: false },
+        { id: "adm3", patient_id: "p12", patient_name: "Arjun Singh", age: 28, gender: "M", bed: "W1-B02", ward: "General Ward 1", admitted_at: new Date(now - 5 * 86400000).toISOString(), diagnosis: "Dengue fever", doctor_name: "Dr. Sunita Gupta", last_vitals: { bp: "110/70", hr: 96, spo2: 97, temp: 101.4, recorded_at: new Date(now - 14400000).toISOString() }, vitals_overdue: true },
+        { id: "adm4", patient_id: "p13", patient_name: "Priya Yadav", age: 34, gender: "F", bed: "W1-B05", ward: "General Ward 1", admitted_at: new Date(now - 2 * 86400000).toISOString(), diagnosis: "Acute gastroenteritis", doctor_name: "Dr. Priya Sharma", last_vitals: null, vitals_overdue: true },
+        { id: "adm5", patient_id: "p14", patient_name: "Vikram Tiwari", age: 71, gender: "M", bed: "ICU-B03", ward: "ICU", admitted_at: new Date(now - 4 * 86400000).toISOString(), diagnosis: "Acute MI — post-stent", doctor_name: "Dr. Priya Sharma", last_vitals: { bp: "142/92", hr: 68, spo2: 96, temp: 98.2, recorded_at: new Date(now - 1800000).toISOString() }, vitals_overdue: false },
+        { id: "adm6", patient_id: "p15", patient_name: "Meera Joshi", age: 56, gender: "F", bed: "W2-B01", ward: "General Ward 2", admitted_at: new Date(now - 6 * 86400000).toISOString(), diagnosis: "Diabetic foot ulcer", doctor_name: "Dr. Amit Verma", last_vitals: { bp: "126/80", hr: 76, spo2: 99, temp: 98.8, recorded_at: new Date(now - 5400000).toISOString() }, vitals_overdue: false },
+        { id: "adm7", patient_id: "p16", patient_name: "Rajesh Pandey", age: 48, gender: "M", bed: "W1-B08", ward: "General Ward 1", admitted_at: new Date(now - 1 * 86400000).toISOString(), diagnosis: "Cellulitis — IV antibiotics", doctor_name: "Dr. Sunita Gupta", last_vitals: { bp: "134/88", hr: 82, spo2: 97, temp: 99.8, recorded_at: new Date(now - 2700000).toISOString() }, vitals_overdue: false },
+        { id: "adm8", patient_id: "p17", patient_name: "Kavita Mishra", age: 39, gender: "F", bed: "W2-B09", ward: "General Ward 2", admitted_at: new Date(now - 7 * 86400000).toISOString(), diagnosis: "COPD exacerbation — discharge ready", doctor_name: "Dr. Priya Sharma", last_vitals: { bp: "120/78", hr: 74, spo2: 97, temp: 98.4, recorded_at: new Date(now - 900000).toISOString() }, vitals_overdue: false },
+      ],
+      tasks: [
+        { id: "nt1", patient_name: "Ramesh Kumar", bed: "W2-B04", ward: "General Ward 2", description: "Administer IV antibiotics — Ceftriaxone 1g", priority: "high", status: "pending", due_at: new Date(now + 1800000).toISOString(), completed_at: null },
+        { id: "nt2", patient_name: "Arjun Singh", bed: "W1-B02", ward: "General Ward 1", description: "Record vitals — 4-hourly monitoring", priority: "high", status: "pending", due_at: new Date(now - 600000).toISOString(), completed_at: null },
+        { id: "nt3", patient_name: "Vikram Tiwari", bed: "ICU-B03", ward: "ICU", description: "Post-stent vitals check and ECG lead inspection", priority: "high", status: "in_progress", due_at: new Date(now + 900000).toISOString(), completed_at: null },
+        { id: "nt4", patient_name: "Meera Joshi", bed: "W2-B01", ward: "General Ward 2", description: "Wound dressing change — diabetic foot", priority: "medium", status: "pending", due_at: new Date(now + 3600000).toISOString(), completed_at: null },
+        { id: "nt5", patient_name: "Sunita Devi", bed: "W2-B07", ward: "General Ward 2", description: "Post-op ambulation assist", priority: "medium", status: "pending", due_at: new Date(now + 5400000).toISOString(), completed_at: null },
+        { id: "nt6", patient_name: "Priya Yadav", bed: "W1-B05", ward: "General Ward 1", description: "Start oral rehydration — assess intake output", priority: "medium", status: "pending", due_at: new Date(now + 7200000).toISOString(), completed_at: null },
+        { id: "nt7", patient_name: "Kavita Mishra", bed: "W2-B09", ward: "General Ward 2", description: "Discharge vitals and paperwork", priority: "low", status: "pending", due_at: new Date(now + 10800000).toISOString(), completed_at: null },
+        { id: "nt8", patient_name: "Rajesh Pandey", bed: "W1-B08", ward: "General Ward 1", description: "Blood draw for CBC follow-up", priority: "medium", status: "completed", due_at: new Date(now - 3600000).toISOString(), completed_at: new Date(now - 3000000).toISOString() },
+      ],
+    });
+  }),
+  http.post("/api/nurse/admissions/:id/vitals", () =>
+    HttpResponse.json({ message: "Vitals recorded" })
+  ),
+  http.patch("/api/nurse/tasks/:id", ({ params }) =>
+    HttpResponse.json({ id: params.id as string, status: "completed" })
   ),
 
   // ── Doctor's portal ───────────────────────────────────────────────────────

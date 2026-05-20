@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, BarChart3, Stethoscope, Pill, MessageSquareWarning, Lock, ClipboardList } from "lucide-react";
+import { ArrowRight, BarChart3, Stethoscope, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 interface PortalCardConfig {
   href: string;
-  key: "doctor" | "operations" | "copilot" | "pharmacy" | "grievance";
+  key: "doctor" | "operations" | "copilot" | "pharmacy" | "grievance" | "nurse";
   icon: typeof BarChart3;
   allow: StaffRole[];
   accent: string;
@@ -47,6 +47,13 @@ const PORTALS: PortalCardConfig[] = [
     icon: Pill,
     allow: ["pharmacist"],
     accent: "from-amber-500/15 to-amber-500/5 ring-amber-500/20",
+  },
+  {
+    href: "/nurse",
+    key: "nurse",
+    icon: HeartPulse,
+    allow: ["nurse"],
+    accent: "from-pink-500/15 to-pink-500/5 ring-pink-500/20",
   },
   {
     href: "/admin/grievances",

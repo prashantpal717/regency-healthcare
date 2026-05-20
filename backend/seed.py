@@ -39,6 +39,20 @@ from app.models.report import Report, ReportStatus
 from app.models.slot import Slot
 from app.models.specialty import Specialty
 from app.models.user import User, UserRole
+from app.services.auth_service import hash_password
+
+# Default password baked into every seeded patient. Documented to the user
+# on the login screen; safe because seed data is never used in production.
+DEFAULT_PATIENT_PASSWORD = "1234"
+_DEFAULT_PASSWORD_HASH = hash_password(DEFAULT_PATIENT_PASSWORD)
+from app.models.encounter import Encounter, EncounterStatus, EncounterType, ConsultationNote, Diagnosis
+from app.models.lab_report import LabReport, LabReportStatus, LabResultItem, LabResultStatus, LabReportSummary
+from app.models.prescription import (
+    Prescription, PrescriptionStatus, PrescriptionItem,
+    PrescriptionFulfillment, FulfillmentStatus,
+)
+from app.models.invoice import Invoice, InvoiceStatus, InvoiceLineItem, LineItemCategory, Payment, PaymentMethod
+from app.models.notification import Notification, NotificationEventType, NotificationChannel, NotificationStatus
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -279,8 +293,17 @@ PATIENTS_DATA = [
 
 
 async def clear_tables(db: AsyncSession) -> None:
-    # Delete in reverse dependency order
+    # Delete in reverse dependency order. Lifecycle tables (0002 migration)
+    # have to be wiped before patients/users or the FKs fail.
     tables = [
+        # Patient lifecycle leafs (0002)
+        "notifications",
+        "payments", "invoice_line_items", "invoices",
+        "refill_requests", "prescription_fulfillments",
+        "prescription_items", "prescriptions",
+        "lab_report_summaries", "lab_result_items", "lab_reports",
+        "diagnoses", "consultation_notes", "encounters",
+        # Original schema (0001)
         "ai_alerts", "department_loads", "operations_metrics",
         "soap_notes", "reports", "health_records",
         "medications", "appointments", "slots",
@@ -289,7 +312,11 @@ async def clear_tables(db: AsyncSession) -> None:
         "specialties", "hospitals", "users",
     ]
     for t in tables:
-        await db.execute(text(f"DELETE FROM {t}"))
+        # IF EXISTS — fresh DB on first run won't have lifecycle tables yet.
+        try:
+            await db.execute(text(f"DELETE FROM {t}"))
+        except Exception:
+            pass
     await db.commit()
     print("✓ Cleared existing data")
 
@@ -316,15 +343,58 @@ async def seed_specialties(db: AsyncSession) -> dict[str, Specialty]:
     return specs
 
 
+def _doctor_credentials(full_name: str) -> tuple[str, str]:
+    """Generate the (email, plaintext password) for a doctor by name.
+
+    Strips the ``Dr.`` honorific, lowercases all remaining name parts and
+    joins them with dots for the email; the first non-honorific word is
+    used (capitalised) as the password prefix:
+
+        "Dr. Ramesh Kumar"        → ramesh.kumar@regencyhealth.co.in / Ramesh@4321
+        "Dr. Anil Kumar Tiwari"   → anil.kumar.tiwari@regencyhealth.co.in / Anil@4321
+    """
+    parts = [p for p in full_name.replace(".", "").split() if p.lower() != "dr"]
+    if not parts:
+        # Defensive fallback — should never trigger with seeded names.
+        return ("doctor@regencyhealth.co.in", "Doctor@4321")
+    email = ".".join(p.lower() for p in parts) + "@regencyhealth.co.in"
+    password = parts[0].capitalize() + "@4321"
+    return email, password
+
+
 async def seed_doctors(
     db: AsyncSession,
     specs: dict[str, Specialty],
     hospitals: dict[str, Hospital],
 ) -> list[Doctor]:
+    """Seed the 21 demo doctors AND a matching User row for each so the
+    doctor portal sign-in works against the real backend.
+
+    Username/password pattern:
+        ``firstname.middlename.lastname@regencyhealth.co.in`` / ``Firstname@4321``
+
+    The full credential list is printed at the end of the seed script run
+    so QA can copy-paste accounts without going back into the DB.
+    """
     doctors = []
+    credentials: list[tuple[str, str, str]] = []  # (full_name, email, password)
     for row in DOCTORS_DATA:
         name, qual, exp, bio, initials, fee, days, langs, rating, reviews, spec_slug, hosp_slug = row
+
+        # Create the auth identity first so we can link the Doctor row to it.
+        email, plaintext = _doctor_credentials(name)
+        user = User(
+            mobile=None,
+            email=email,
+            role=UserRole.doctor,
+            is_active=True,
+            password_hash=hash_password(plaintext),
+        )
+        db.add(user)
+        await db.flush()
+
         doc = Doctor(
+            user_id=user.id,
             specialty_id=specs[spec_slug].id,
             hospital_id=hospitals[hosp_slug].id,
             full_name=name,
@@ -343,8 +413,42 @@ async def seed_doctors(
         db.add(doc)
         await db.flush()
         doctors.append(doc)
-    print(f"✓ Seeded {len(doctors)} doctors")
+        credentials.append((name, email, plaintext))
+
+    # Stash credentials on the module so the runner can print them once seed
+    # is complete — avoids cluttering the per-loop output.
+    global SEEDED_DOCTOR_CREDENTIALS
+    SEEDED_DOCTOR_CREDENTIALS = credentials
+    print(f"✓ Seeded {len(doctors)} doctors (with sign-in credentials)")
     return doctors
+
+
+# Captured by ``seed_doctors`` so the final summary can list every account.
+SEEDED_DOCTOR_CREDENTIALS: list[tuple[str, str, str]] = []
+
+
+# Non-doctor staff accounts — shared logins for admin / pharmacist / nurse.
+# Mirrors the per-doctor pattern but keeps a single account per role.
+STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
+    (UserRole.admin,      "admin@regencyhealth.co.in",      "Admin@4321"),
+    (UserRole.nurse,      "nurse@regencyhealth.co.in",      "Nurse@4321"),
+    (UserRole.pharmacist, "pharmacist@regencyhealth.co.in", "Pharmacist@4321"),
+]
+
+
+async def seed_staff_accounts(db: AsyncSession) -> None:
+    """Insert shared admin / nurse / pharmacist demo accounts."""
+    for role, email, plaintext in STAFF_ACCOUNTS:
+        user = User(
+            mobile=None,
+            email=email,
+            role=role,
+            is_active=True,
+            password_hash=hash_password(plaintext),
+        )
+        db.add(user)
+    await db.flush()
+    print(f"✓ Seeded {len(STAFF_ACCOUNTS)} shared staff accounts")
 
 
 async def seed_slots(db: AsyncSession, doctors: list[Doctor]) -> list[Slot]:
@@ -387,7 +491,15 @@ async def seed_slots(db: AsyncSession, doctors: list[Doctor]) -> list[Slot]:
 async def seed_patients(db: AsyncSession) -> list[Patient]:
     patients = []
     for pd in PATIENTS_DATA:
-        user = User(mobile=pd["mobile"], role=UserRole.patient, is_active=True)
+        # Every seeded patient logs in with mobile + "1234" (see login screen
+        # helper text). Hash is computed once at module load and reused —
+        # bcrypt's per-call cost is non-trivial at 12 rounds.
+        user = User(
+            mobile=pd["mobile"],
+            role=UserRole.patient,
+            is_active=True,
+            password_hash=_DEFAULT_PASSWORD_HASH,
+        )
         db.add(user)
         await db.flush()
 
@@ -732,6 +844,211 @@ async def seed_operations(
     print(f"✓ Seeded operations metrics, department loads, and alerts for {len(hospitals)} hospitals")
 
 
+async def seed_patient_lifecycle(
+    db: AsyncSession, patients: list[Patient], doctors: list[Doctor], hospitals: dict[str, Hospital]
+) -> None:
+    """Seed encounters, lab reports, prescriptions, invoices, and notifications."""
+    hosp = list(hospitals.values())[0]
+
+    for i, patient in enumerate(patients[:3]):
+        doctor = doctors[i % len(doctors)]
+        user_id = patient.user_id
+
+        # --- Encounter ---
+        encounter = Encounter(
+            patient_id=patient.id,
+            doctor_id=doctor.id,
+            hospital_id=hosp.id,
+            encounter_type=EncounterType.opd,
+            status=EncounterStatus.completed,
+            started_at=dt(14 + i * 5),
+            ended_at=dt(14 + i * 5),
+        )
+        db.add(encounter)
+        await db.flush()
+
+        note = ConsultationNote(
+            encounter_id=encounter.id,
+            doctor_id=doctor.id,
+            full_note=f"Patient presented with routine follow-up for {', '.join(str(c) for c in patient.conditions[:2]) or 'general wellness'}.",
+            patient_visible_summary=f"Routine follow-up. Continue current medications. Next review in 3 months.",
+            chief_complaint="Follow-up",
+        )
+        db.add(note)
+
+        dx = Diagnosis(
+            encounter_id=encounter.id,
+            icd10_code="Z09" if i == 0 else ("E11.9" if i == 1 else "I10"),
+            description_en="Encounter for follow-up" if i == 0 else ("Type 2 diabetes mellitus" if i == 1 else "Essential hypertension"),
+            description_hi="अनुवर्ती परीक्षण" if i == 0 else ("टाइप 2 मधुमेह" if i == 1 else "आवश्यक उच्च रक्तचाप"),
+            is_primary=True,
+        )
+        db.add(dx)
+
+        # --- Lab Reports ---
+        panels = [
+            ("Complete Blood Count", "पूर्ण रक्त गणना", [
+                ("718-7", "Hemoglobin", "हीमोग्लोबिन", 13.5 + i * 0.2, "g/dL", 12.0, 17.5, "normal"),
+                ("6690-2", "WBC Count", "श्वेत रक्त कणिका", 7200 + i * 300, "/µL", 4000, 11000, "normal"),
+                ("26515-7", "Platelet Count", "प्लेटलेट", 250000 - i * 10000, "/µL", 150000, 400000, "normal"),
+            ]),
+            ("Lipid Profile", "लिपिड प्रोफ़ाइल", [
+                ("2093-3", "Total Cholesterol", "कुल कोलेस्ट्रॉल", 195 + i * 15, "mg/dL", 0, 200, "normal" if i == 0 else "high"),
+                ("2571-8", "Triglycerides", "ट्राइग्लिसराइड्स", 140 + i * 20, "mg/dL", 0, 150, "normal" if i == 0 else "high"),
+                ("2085-9", "HDL Cholesterol", "HDL कोलेस्ट्रॉल", 52 - i * 3, "mg/dL", 40, 999, "normal"),
+                ("13457-7", "LDL Cholesterol", "LDL कोलेस्ट्रॉल", 118 + i * 12, "mg/dL", 0, 130, "normal" if i < 2 else "high"),
+            ]),
+        ]
+
+        for pi, (panel_en, panel_hi, items) in enumerate(panels):
+            has_crit = any(s == "critical" for *_, s in items)
+            lab = LabReport(
+                patient_id=patient.id,
+                encounter_id=encounter.id,
+                ordered_by=doctor.id,
+                hospital_id=hosp.id,
+                panel_name=panel_en,
+                panel_name_hi=panel_hi,
+                status=LabReportStatus.released,
+                report_date=d(-10 - pi * 7),
+                released_at=dt(9 + pi * 7),
+                released_by=doctor.id,
+                has_critical=has_crit,
+            )
+            db.add(lab)
+            await db.flush()
+
+            for loinc, name_en, name_hi, val, unit, ref_min, ref_max, st in items:
+                db.add(LabResultItem(
+                    lab_report_id=lab.id,
+                    loinc_code=loinc,
+                    test_name_en=name_en,
+                    test_name_hi=name_hi,
+                    value=val,
+                    unit=unit,
+                    reference_min=ref_min,
+                    reference_max=ref_max,
+                    status=LabResultStatus(st),
+                ))
+
+            db.add(LabReportSummary(
+                lab_report_id=lab.id,
+                summary_en=f"Your {panel_en} results are mostly within normal range. {'Some values are slightly elevated — consult your doctor.' if has_crit or any(s in ('high', 'low') for *_, s in items) else 'No immediate concerns.'}",
+                summary_hi=f"आपकी {panel_hi} रिपोर्ट सामान्य सीमा में है। {'कुछ मान थोड़े ऊपर हैं — अपने डॉक्टर से संपर्क करें।' if has_crit or any(s in ('high', 'low') for *_, s in items) else 'कोई तत्काल चिंता नहीं है।'}",
+                generated_at=dt(9 + pi * 7),
+                source_hash=f"seed_{patient.id}_{pi}",
+            ))
+
+        # --- Prescriptions ---
+        rx = Prescription(
+            patient_id=patient.id,
+            doctor_id=doctor.id,
+            encounter_id=encounter.id,
+            hospital_id=hosp.id,
+            status=PrescriptionStatus.active,
+            refills_remaining=2,
+            valid_until=d(60),
+            prescribed_at=d(-14),
+            notes="Continue for 3 months, review HbA1c",
+        )
+        db.add(rx)
+        await db.flush()
+
+        rx_items = [
+            ("Metformin 500mg", "Metformin", "500mg", "Twice daily", 90, "oral", True, "Take with meals", "भोजन के साथ लें"),
+            ("Amlodipine 5mg", "Amlodipine", "5mg", "Once daily", 30, "oral", False, "Take in the morning", "सुबह लें"),
+        ]
+        for drug, generic, dose, freq, dur, route, food, inst_en, inst_hi in rx_items:
+            db.add(PrescriptionItem(
+                prescription_id=rx.id,
+                drug_name=drug,
+                generic_name=generic,
+                dosage=dose,
+                frequency=freq,
+                duration_days=dur,
+                route=route,
+                with_food=food,
+                instructions_en=inst_en,
+                instructions_hi=inst_hi,
+            ))
+
+        fulfillment = PrescriptionFulfillment(
+            prescription_id=rx.id,
+            hospital_id=hosp.id,
+            status=FulfillmentStatus.ready if i == 0 else FulfillmentStatus.pending,
+        )
+        db.add(fulfillment)
+
+        # --- Invoices ---
+        inv = Invoice(
+            patient_id=patient.id,
+            encounter_id=encounter.id,
+            hospital_id=hosp.id,
+            status=InvoiceStatus.paid if i == 0 else InvoiceStatus.unpaid,
+            subtotal=1500 + i * 500,
+            discount=100 if i == 0 else 0,
+            tax=round((1500 + i * 500 - (100 if i == 0 else 0)) * 0.05, 2),
+            total=round((1500 + i * 500 - (100 if i == 0 else 0)) * 1.05, 2),
+            amount_paid=round((1500 + i * 500 - (100 if i == 0 else 0)) * 1.05, 2) if i == 0 else 0,
+            invoice_date=d(-14),
+            due_date=d(-7 + i * 7),
+            invoice_number=f"INV-2026-{1001 + i}",
+        )
+        db.add(inv)
+        await db.flush()
+
+        line_items_data = [
+            ("OPD Consultation", "ओपीडी परामर्श", "consultation", 800 + i * 200),
+            ("Blood Tests", "रक्त जांच", "lab", 500 + i * 200),
+            ("Medicines", "दवाइयां", "pharmacy", 200 + i * 100),
+        ]
+        for desc_en, desc_hi, cat, price in line_items_data:
+            db.add(InvoiceLineItem(
+                invoice_id=inv.id,
+                description=desc_en,
+                description_hi=desc_hi,
+                category=LineItemCategory(cat),
+                quantity=1,
+                unit_price=price,
+                total=price,
+            ))
+
+        if i == 0:
+            db.add(Payment(
+                invoice_id=inv.id,
+                amount=inv.total,
+                method=PaymentMethod.card,
+                reference_no="TXN-98765",
+                receipt_no=f"RCP-{1001}",
+                paid_at=dt(13),
+            ))
+
+        # --- Notifications ---
+        notif_data = [
+            (NotificationEventType.appointment_confirmed, "Appointment Confirmed", "अपॉइंटमेंट कन्फ़र्म", f"Your appointment with Dr. {doctor.full_name} is confirmed.", f"डॉ. {doctor.full_name} के साथ आपकी अपॉइंटमेंट कन्फ़र्म है।", "/portal/appointments"),
+            (NotificationEventType.lab_report_released, "Lab Report Ready", "लैब रिपोर्ट तैयार", "Your Complete Blood Count report is now available.", "आपकी पूर्ण रक्त गणना रिपोर्ट अब उपलब्ध है।", "/portal/reports"),
+            (NotificationEventType.prescription_ready, "Prescription Ready", "दवाइयां तैयार", "Your medications are ready for collection at the pharmacy.", "आपकी दवाइयां फार्मेसी से लेने के लिए तैयार हैं।", "/portal/prescriptions"),
+        ]
+
+        for evt, title_en, title_hi, msg_en, msg_hi, url in notif_data:
+            db.add(Notification(
+                user_id=user_id,
+                event_type=evt,
+                channel=NotificationChannel.in_app,
+                title_en=title_en,
+                title_hi=title_hi,
+                message_en=msg_en,
+                message_hi=msg_hi,
+                status=NotificationStatus.sent,
+                sent_at=dt(10 - i),
+                read_at=dt(9 - i) if i == 0 else None,
+                action_url=url,
+            ))
+
+    await db.flush()
+    print(f"✓ Seeded encounters, lab reports, prescriptions, invoices, and notifications for {min(3, len(patients))} patients")
+
+
 async def main() -> None:
     print("\n" + "=" * 60)
     print("  Regency Healthcare — Seed Script")
@@ -749,11 +1066,17 @@ async def main() -> None:
         doctors = await seed_doctors(db, specs, hospitals)
         slots = await seed_slots(db, doctors)
 
+        print("\nSeeding staff accounts...")
+        await seed_staff_accounts(db)
+
         print("\nSeeding patients...")
         patients = await seed_patients(db)
 
         print("\nSeeding appointments and clinical data...")
         await seed_appointments_and_medications(db, patients, doctors, slots)
+
+        print("\nSeeding patient lifecycle data...")
+        await seed_patient_lifecycle(db, patients, doctors, hospitals)
 
         print("\nSeeding operations data...")
         await seed_operations(db, hospitals)
@@ -771,10 +1094,16 @@ async def main() -> None:
 
     print("\n" + "=" * 60)
     print("  Seed complete!")
-    print("  Demo OTP for any mobile: 1234")
-    print("  Demo patients:")
+    print("=" * 60)
+    print("  Patient login (mobile + password 1234 + OTP 1234):")
     for pd in PATIENTS_DATA:
         print(f"    {pd['mobile']}  →  {pd['full_name']}")
+    print("\n  Doctor portal sign-in (email + password):")
+    for full_name, email, plaintext in SEEDED_DOCTOR_CREDENTIALS:
+        print(f"    {email:<48}  {plaintext:<14}  →  {full_name}")
+    print("\n  Shared staff accounts:")
+    for role, email, plaintext in STAFF_ACCOUNTS:
+        print(f"    {email:<48}  {plaintext:<14}  →  {role.value}")
     print("=" * 60 + "\n")
 
 
