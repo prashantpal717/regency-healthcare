@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, formatTime } from "@/lib/utils/format";
 import { useToast } from "@/lib/hooks/useToast";
 import { cn } from "@/lib/utils";
+import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
 
 type Tab = "upcoming" | "past" | "cancelled";
 
@@ -193,7 +194,16 @@ export default function PortalAppointmentsPage() {
           {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
         </div>
       ) : filtered.length === 0 ? (
-        <p className="text-muted-foreground">{t.appointments.noAppointments}</p>
+        <PortalEmptyState
+          icon={Calendar}
+          title={t.appointments.noAppointments}
+          description={tab === "upcoming"
+            ? "Book a consultation with one of our specialists to get started."
+            : "Nothing to show here yet."}
+          action={tab === "upcoming"
+            ? { label: t.portal.bookAppointment, href: "/portal/appointments/new", icon: Calendar }
+            : undefined}
+        />
       ) : (
         <div className="space-y-3">
           {filtered.map((apt) => (

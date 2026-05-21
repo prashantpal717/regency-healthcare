@@ -24,8 +24,8 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, LogOut, User, Stethoscope } from "lucide-react";
-import { LogoMark } from "@/components/ui/LogoMark";
+import { Menu, X, LogOut, User } from "lucide-react";
+import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -73,21 +73,15 @@ export function Navbar() {
         {/* Logo */}
         <Link
           href="/home"
-          className="flex items-center gap-2 font-bold text-primary text-lg shrink-0"
+          className="group flex items-center gap-2 shrink-0"
           aria-label={t.common.appName}
         >
           <LogoMark size="sm" />
-          <div className="hidden sm:flex flex-col leading-none">
-            <span className="text-sm font-bold tracking-tight">
-              <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
-              <span className="text-blue-600">HEALTH</span>
+          <LogoText size="md" className="hidden sm:flex" />
+          <span className="sm:hidden text-sm font-bold tracking-tight">
+            <span className="bg-clip-text text-transparent bg-gradient-to-br from-slate-700 to-blue-600 dark:from-slate-200 dark:to-cyan-400">
+              RH
             </span>
-            <span className="text-[7px] font-semibold tracking-[0.12em] text-muted-foreground">
-              BHAROSE KA SPECIALIST
-            </span>
-          </div>
-          <span className="sm:hidden text-sm font-bold">
-            <span className="text-foreground">RH</span>
           </span>
         </Link>
 
@@ -114,23 +108,6 @@ export function Navbar() {
         {/* Right actions */}
         <div className="flex items-center gap-2">
           <LanguageToggle />
-
-          {/* Quick link: Doctor's Portal — visible on sm+ only.
-              Goes through staff-login so the role gate stays intact. */}
-          <Button
-            variant="outline"
-            size="sm"
-            asChild
-            className="hidden sm:inline-flex border-emerald-500/30 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
-          >
-            <Link
-              href="/staff-login?portal=doctor&next=/doctor/dashboard"
-              aria-label={t.doctor.shell.portal}
-            >
-              <Stethoscope className="h-4 w-4 mr-1.5" aria-hidden />
-              {t.doctor.shell.portal}
-            </Link>
-          </Button>
 
           {token ? (
             <>
@@ -196,13 +173,6 @@ export function Navbar() {
               {t.nav[key]}
             </Link>
           ))}
-          <Link
-            href="/staff-login?portal=doctor&next=/doctor/dashboard"
-            className="flex items-center gap-2 px-3 py-2 mt-1 text-sm font-medium rounded-md border border-emerald-500/30 text-emerald-700 hover:bg-emerald-50"
-          >
-            <Stethoscope className="h-4 w-4" aria-hidden />
-            {t.doctor.shell.portal}
-          </Link>
 
           <div className="pt-2 border-t flex flex-col gap-2">
             {token ? (

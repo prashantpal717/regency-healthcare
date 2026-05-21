@@ -132,6 +132,26 @@ async def get_my_appointments(
     return [AppointmentSummary.model_validate(r) for r in rows]
 
 
+@router.patch("/me/profile", response_model=PatientProfile)
+async def update_my_profile(
+    body: PatientProfileUpdate,
+    user: CurrentUser = Depends(get_current_patient),
+    db: AsyncSession = Depends(get_db),
+) -> PatientProfile:
+    """Partial update on the signed-in patient's own profile.
+
+    Matches `/me/dashboard`, `/me/vitals` etc. — derives patient_id from
+    the JWT so the client never has to pass it back. Empty-field-skip is
+    handled by `exclude_none=True`.
+    """
+    assert user.patient_id is not None
+    data = body.model_dump(exclude_none=True)
+    patient = await patient_service.update_profile(user.patient_id, data, db)
+    if not patient:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
+    return PatientProfile.model_validate(patient)
+
+
 @router.get("/{patient_id}/dashboard", response_model=PatientDashboard)
 async def get_dashboard(
     patient_id: UUID,

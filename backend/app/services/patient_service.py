@@ -249,6 +249,25 @@ async def update_profile(
     patient = await get_patient(patient_id, db)
     if not patient:
         return None
+
+    # Gender comes off the wire as a free-form string ("Male", "female", …).
+    # Coerce to the canonical Gender enum so the column constraint holds.
+    if "gender" in data and isinstance(data["gender"], str):
+        from app.models.patient import Gender
+        try:
+            data["gender"] = Gender(data["gender"].lower())
+        except ValueError:
+            data.pop("gender")  # drop invalid value rather than 500
+
+    # Strip empty strings on the trimmable text fields so the UI's "clear and
+    # save" gesture actually nulls the column.
+    for key in ("full_name", "blood_group"):
+        if key in data and isinstance(data[key], str):
+            data[key] = data[key].strip() or None
+            if data[key] is None and key == "full_name":
+                # full_name is NOT NULL — refuse to blank it
+                data.pop(key)
+
     for key, val in data.items():
         if val is not None:
             setattr(patient, key, val)

@@ -86,12 +86,63 @@ const config: Config = {
           "0%, 80%, 100%": { opacity: "0.3", transform: "scale(0.8)" },
           "40%": { opacity: "1", transform: "scale(1)" },
         },
+        // Ambient motion for the marketing surfaces. Pure CSS — no JS deps.
+        // ----------------------------------------------------------------
+        // `blob`:    slow, organic translation of a coloured blur — used for
+        //            the hero's mesh-gradient background and the Aria card
+        //            glow. Three offset instances feel organic rather than
+        //            mechanical.
+        // `float`:   tiny vertical bob for cards / chips on hover-idle.
+        // `shimmer`: diagonal sweep used on the "Why Regency" feature cards.
+        // `gradient-shift`: animates the position of a multi-stop gradient
+        //            so brand bands feel alive without aggressive motion.
+        blob: {
+          "0%, 100%": { transform: "translate(0px, 0px) scale(1)" },
+          "33%":      { transform: "translate(30px, -50px) scale(1.1)" },
+          "66%":      { transform: "translate(-20px, 20px) scale(0.9)" },
+        },
+        float: {
+          "0%, 100%": { transform: "translateY(0px)" },
+          "50%":      { transform: "translateY(-8px)" },
+        },
+        shimmer: {
+          "0%":   { backgroundPosition: "-200% 0" },
+          "100%": { backgroundPosition: "200% 0" },
+        },
+        "gradient-shift": {
+          "0%, 100%": { backgroundPosition: "0% 50%" },
+          "50%":      { backgroundPosition: "100% 50%" },
+        },
+        // Logo lifeline — a short bright "pulse" segment sweeps across the
+        // ECG polyline left-to-right, just like a hospital cardiac monitor.
+        // The polyline uses `pathLength="100"` so dash math is in % units;
+        // segment is 14 long and the offset goes 100 → -14 to enter from
+        // the left edge and exit cleanly off the right.
+        "ecg-sweep": {
+          "0%":   { strokeDashoffset: "100" },
+          "100%": { strokeDashoffset: "-14" },
+        },
+        // Logo centerpiece — gentle scale on the medical cross synced to the
+        // ECG cycle so the whole mark reads as one beating heart. Peak is
+        // timed (around 50% of the 3 s cycle) to roughly coincide with the
+        // sweep crossing the badge centre.
+        "heart-beat": {
+          "0%, 30%, 100%": { transform: "scale(1)" },
+          "45%":           { transform: "scale(1.14)" },
+          "60%":           { transform: "scale(1.04)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
-        "accordion-up": "accordion-up 0.2s ease-out",
-        "fade-in": "fade-in 0.3s ease-out",
-        "pulse-dot": "pulse-dot 1.4s infinite ease-in-out",
+        "accordion-up":   "accordion-up 0.2s ease-out",
+        "fade-in":        "fade-in 0.3s ease-out",
+        "pulse-dot":      "pulse-dot 1.4s infinite ease-in-out",
+        blob:             "blob 18s infinite ease-in-out",
+        float:            "float 5s infinite ease-in-out",
+        shimmer:          "shimmer 2.4s infinite linear",
+        "gradient-shift": "gradient-shift 12s infinite ease-in-out",
+        "ecg-sweep":      "ecg-sweep 3s infinite linear",
+        "heart-beat":     "heart-beat 3s infinite ease-in-out",
       },
       fontFamily: {
         sans: ["Inter", "system-ui", "sans-serif"],

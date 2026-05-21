@@ -339,9 +339,9 @@ function RefreshCountdown({ refetchedAt }: { refetchedAt: number }) {
 // Static fallback so the dashboard always renders the city tabs even if the
 // /api/hospitals request is slow or unreachable.
 const FALLBACK_HOSPITALS: HospitalSummary[] = [
-  { id: "h1", name: "Regency Hospital Kanpur",    city: "Kanpur",    address: "", phone: "", nabh_accredited: true,  image_url: null },
-  { id: "h2", name: "Regency Hospital Lucknow",   city: "Lucknow",   address: "", phone: "", nabh_accredited: true,  image_url: null },
-  { id: "h3", name: "Regency Hospital Gorakhpur", city: "Gorakhpur", address: "", phone: "", nabh_accredited: false, image_url: null },
+  { id: "h1", name: "Regency Hospital Kanpur",    city: "Kanpur",    address: "", phone: "", emergency_phone: "", total_beds: 0, icu_beds: 0, established_year: null, nabh_accredited: true,  image_url: null },
+  { id: "h2", name: "Regency Hospital Lucknow",   city: "Lucknow",   address: "", phone: "", emergency_phone: "", total_beds: 0, icu_beds: 0, established_year: null, nabh_accredited: true,  image_url: null },
+  { id: "h3", name: "Regency Hospital Gorakhpur", city: "Gorakhpur", address: "", phone: "", emergency_phone: "", total_beds: 0, icu_beds: 0, established_year: null, nabh_accredited: false, image_url: null },
 ];
 
 // ── Page ──────────────────────────────────────────────────────────────────────

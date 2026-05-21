@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Home, Search } from "lucide-react";
-import { LogoMark } from "@/components/ui/LogoMark";
+import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { Button } from "@/components/ui/button";
 
 export default function NotFoundPage() {
@@ -8,12 +8,9 @@ export default function NotFoundPage() {
     <div className="min-h-screen flex flex-col">
       {/* Minimal header */}
       <header className="border-b px-6 py-4">
-        <Link href="/home" className="inline-flex items-center gap-2 font-bold">
+        <Link href="/home" className="group inline-flex items-center gap-2">
           <LogoMark size="sm" />
-          <span className="text-sm font-bold tracking-tight">
-            <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
-            <span className="text-blue-600">HEALTH</span>
-          </span>
+          <LogoText size="md" tagline={false} />
         </Link>
       </header>
 

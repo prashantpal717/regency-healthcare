@@ -104,6 +104,25 @@ class StaffLoginResponse(BaseModel):
     doctor_id: str | None = None
 
 
+# ── Patient: change password from within the portal ─────────────────────────
+
+
+class ChangePasswordRequest(BaseModel):
+    """Patient changes their own password after authenticating with the old one.
+
+    Both old and new are required so a compromised access token can't
+    silently rotate the password — the attacker would still need to know
+    the current password.
+    """
+
+    old_password: str = Field(..., min_length=4, max_length=128)
+    new_password: str = Field(..., min_length=4, max_length=128)
+
+
+class ChangePasswordResponse(BaseModel):
+    message: str = "Password updated"
+
+
 # ── Patient self-registration ───────────────────────────────────────────────
 
 

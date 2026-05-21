@@ -435,6 +435,37 @@ async def staff_login(
     }
 
 
+async def change_password(
+    user_id: UUID,
+    old_password: str,
+    new_password: str,
+    db: AsyncSession,
+) -> None:
+    """Rotate the patient's own password.
+
+    Requires the **current** password as proof that the JWT-bearer also
+    knows the credential — defends against a stolen access token silently
+    changing the lock. Hashes the new password with bcrypt and persists
+    it. The patient stays signed in; existing refresh tokens are NOT
+    invalidated (a follow-up "log out other sessions" flow can add that).
+
+    Raises:
+        ValueError: User not found, account inactive, or old password
+            mismatch. Router translates to HTTP 401.
+    """
+    user = (
+        await db.execute(select(User).where(User.id == user_id))
+    ).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise ValueError("Account not found")
+    if not verify_password(old_password, user.password_hash):
+        raise ValueError("Current password is incorrect")
+
+    user.password_hash = hash_password(new_password)
+    await db.commit()
+    log.info("password_changed", user_id=str(user.id))
+
+
 async def register_patient(
     payload: Any,  # PatientRegisterRequest — typed via schema, kept generic to avoid circular import
     db: AsyncSession,

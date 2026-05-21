@@ -33,7 +33,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.redis_client import get_redis
+from app.dependencies import CurrentUser, get_current_user
 from app.schemas.auth import (
+    ChangePasswordRequest,
+    ChangePasswordResponse,
     LogoutRequest,
     OTPSendRequest,
     OTPSendResponse,
@@ -227,6 +230,25 @@ async def refresh_token(
         return await auth_service.refresh_access_token(body.refresh_token, redis, db)
     except ValueError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+
+
+@router.post("/patient/change-password", response_model=ChangePasswordResponse)
+async def change_password(
+    body: ChangePasswordRequest,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ChangePasswordResponse:
+    """Patient rotates their own password.
+
+    Requires the access token (proves session) AND the current password
+    (proves the human, not just the device). New password is bcrypt-hashed
+    server-side.
+    """
+    try:
+        await auth_service.change_password(user.user_id, body.old_password, body.new_password, db)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    return ChangePasswordResponse()
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

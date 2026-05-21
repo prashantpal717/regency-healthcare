@@ -25,7 +25,7 @@ import {
   AlertTriangle, Phone, Loader2, ArrowLeft,
 } from "lucide-react";
 
-import { LogoMark } from "@/components/ui/LogoMark";
+import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { useAppStore } from "@/lib/store";
 import { patientAuthApi, type PatientRegisterRequest } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -150,12 +150,9 @@ export default function PatientRegisterPage() {
     <div className="min-h-screen px-4 py-10 bg-gradient-to-br from-blue-50/40 via-background to-background">
       <div className="max-w-xl mx-auto space-y-4">
         {/* Brand */}
-        <div className="flex flex-col items-center gap-2 mb-2">
+        <div className="group flex flex-col items-center gap-2 mb-2">
           <LogoMark size="lg" />
-          <h1 className="text-xl font-bold">
-            <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
-            <span className="text-blue-600">HEALTH</span>
-          </h1>
+          <LogoText size="xl" tagline={false} className="items-center" />
           <p className="text-[10px] tracking-[0.2em] uppercase text-muted-foreground">
             Patient Portal
           </p>

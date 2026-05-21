@@ -8,8 +8,9 @@ import {
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
+import { useSignOut } from "@/lib/hooks/useSignOut";
 import { useAppStore } from "@/lib/store";
-import { LogoMark } from "@/components/ui/LogoMark";
+import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +31,7 @@ type NavKey = typeof NAV[number]["key"];
 export function PatientSidebar() {
   const { t } = useI18n();
   const pathname  = usePathname();
-  const clearAuth = useAppStore((s) => s.clearAuth);
+  const signOut = useSignOut();
   const displayName = useAppStore((s) => s.displayName);
   const mobile      = useAppStore((s) => s.mobile);
 
@@ -41,14 +42,11 @@ export function PatientSidebar() {
     >
       {/* Brand */}
       <div className="p-4 border-b">
-        <div className="flex items-center gap-3">
+        <div className="group flex items-center gap-3">
           <LogoMark size="sm" />
           <div className="min-w-0">
-            <p className="text-sm font-bold tracking-tight leading-tight">
-              <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
-              <span className="text-blue-600">HEALTH</span>
-            </p>
-            <p className="text-[9px] text-muted-foreground tracking-wider uppercase">
+            <LogoText size="md" tagline={false} />
+            <p className="text-[9px] text-muted-foreground tracking-wider uppercase mt-1">
               Patient Portal
             </p>
           </div>
@@ -93,7 +91,7 @@ export function PatientSidebar() {
         <Button
           variant="ghost"
           className="w-full justify-start gap-3 text-muted-foreground hover:text-destructive text-sm h-9"
-          onClick={clearAuth}
+          onClick={() => void signOut()}
         >
           <LogOut className="h-4 w-4" aria-hidden />
           {t.nav.logout}

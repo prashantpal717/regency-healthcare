@@ -1,133 +1,317 @@
 /**
  * Site footer — rendered at the bottom of every public page.
  *
- * Four-column responsive layout:
- *   1. **Brand**          — logo, tagline, NABH accreditation pill.
- *   2. **Quick Links**    — navigation parity with the Navbar.
- *   3 & 4. **Hospitals**  — three facility cards (Kanpur / Lucknow /
- *      Gorakhpur) with address + clickable phone (`tel:` link) +
- *      mailto contact.
+ * Composition (top → bottom):
  *
- * The hospital list is duplicated here (vs reading from the API) because
- * the footer must render server-side without a DB round trip. Kept in
- * sync with seed data by convention; revisit if the hospital count ever
- * varies.
+ *   ┌──────────────────────────────────────────────────────────┐
+ *   │ Decorative band     ECG sweep + drifting blob            │
+ *   ├──────────────────────────────────────────────────────────┤
+ *   │ 4-col link grid     Brand · Quick · Patients · Follow    │
+ *   ├──────────────────────────────────────────────────────────┤
+ *   │ 3 hospital cards    City-themed (blue / fuchsia / emerald)│
+ *   ├──────────────────────────────────────────────────────────┤
+ *   │ Bottom bar          © · Legal links · Powered by Aria    │
+ *   └──────────────────────────────────────────────────────────┘
+ *
+ * Visual language matches the rest of the 2026 home page surfaces:
+ *   - Mesh-gradient backdrop with `motion-safe:animate-blob` orbs
+ *   - Per-city colour themes mirroring the /hospitals page
+ *   - Soft `animate-in fade-in slide-in-from-bottom-*` reveals
+ *   - All decorative motion respects `prefers-reduced-motion`
+ *
+ * Hospital list is duplicated here (vs reading from the API) so the
+ * footer can render server-side without a DB round trip. Kept in sync
+ * with seed data by convention.
  */
 
 "use client";
 
 import Link from "next/link";
-import { Phone, Mail, MapPin } from "lucide-react";
-import { LogoMark } from "@/components/ui/LogoMark";
-import { useI18n } from "@/lib/hooks/useI18n";
+import {
+  Phone, Mail, MapPin, Building2, Shield, Sparkles, ArrowUpRight,
+  Facebook, Instagram, Twitter, Youtube, Linkedin, Heart, Siren,
+} from "lucide-react";
 
-const HOSPITALS = [
+import { LogoMark, LogoText } from "@/components/ui/LogoMark";
+import { useI18n } from "@/lib/hooks/useI18n";
+import { cn } from "@/lib/utils";
+
+interface HospitalEntry {
+  city: string;
+  address: string;
+  phone: string;
+  emergency: string;
+  email: string;
+  theme: {
+    banner:  string;  // gradient classes for the banner strip
+    pillBg:  string;  // tinted background for the icon chip
+    accent:  string;  // accent text colour
+    ring:    string;  // hover ring colour
+  };
+}
+
+const HOSPITALS: HospitalEntry[] = [
   {
     city: "Kanpur",
     address: "Civil Lines, Kanpur — 208001",
     phone: "0512-1234567",
+    emergency: "0512-1110000",
     email: "kanpur@regencyhealthcare.in",
+    theme: {
+      banner: "from-blue-500 via-blue-600 to-indigo-600",
+      pillBg: "bg-blue-500/10",
+      accent: "text-blue-700",
+      ring:   "hover:ring-blue-500/40",
+    },
   },
   {
     city: "Lucknow",
     address: "Hazratganj, Lucknow — 226001",
     phone: "0522-7654321",
+    emergency: "0522-2220000",
     email: "lucknow@regencyhealthcare.in",
+    theme: {
+      banner: "from-purple-500 via-fuchsia-500 to-pink-500",
+      pillBg: "bg-fuchsia-500/10",
+      accent: "text-fuchsia-700",
+      ring:   "hover:ring-fuchsia-500/40",
+    },
   },
   {
     city: "Gorakhpur",
     address: "Medical College Road, Gorakhpur — 273013",
     phone: "0551-9876543",
+    emergency: "0551-3330000",
     email: "gorakhpur@regencyhealthcare.in",
+    theme: {
+      banner: "from-emerald-500 via-teal-500 to-cyan-500",
+      pillBg: "bg-emerald-500/10",
+      accent: "text-emerald-700",
+      ring:   "hover:ring-emerald-500/40",
+    },
   },
 ];
 
 const QUICK_LINKS = [
-  { href: "/home", labelKey: "home" as const },
-  { href: "/specialties", labelKey: "specialties" as const },
-  { href: "/hospitals", labelKey: "hospitals" as const },
-  { href: "/doctors", labelKey: "doctors" as const },
+  { href: "/home",         labelKey: "home"         as const },
+  { href: "/specialties",  labelKey: "specialties"  as const },
+  { href: "/hospitals",    labelKey: "hospitals"    as const },
+  { href: "/doctors",      labelKey: "doctors"      as const },
   { href: "/appointments", labelKey: "appointments" as const },
-  { href: "/grievance", labelKey: "grievance" as const },
+];
+
+const SOCIALS: { icon: React.ElementType; href: string; label: string }[] = [
+  { icon: Facebook,  href: "#", label: "Facebook"  },
+  { icon: Instagram, href: "#", label: "Instagram" },
+  { icon: Twitter,   href: "#", label: "Twitter"   },
+  { icon: Youtube,   href: "#", label: "YouTube"   },
+  { icon: Linkedin,  href: "#", label: "LinkedIn"  },
 ];
 
 export function Footer() {
   const { t } = useI18n();
 
   return (
-    <footer className="border-t bg-muted/40 mt-auto">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-          {/* Brand */}
-          <div className="sm:col-span-2 lg:col-span-1">
-            <Link href="/home" className="inline-flex items-center gap-2 font-bold text-lg mb-3">
+    <footer className="relative overflow-hidden border-t mt-auto print:hidden">
+      {/* ─── Decorative background ──────────────────────────────────── */}
+      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-blue-50/30 via-muted/40 to-background dark:from-blue-950/20 dark:via-muted/40" />
+      <div aria-hidden className="absolute -top-24 -left-20 h-72 w-72 rounded-full bg-blue-500/10 blur-3xl motion-safe:animate-blob" />
+      <div aria-hidden className="absolute -bottom-24 -right-16 h-80 w-80 rounded-full bg-cyan-400/10 blur-3xl motion-safe:animate-blob" style={{ animationDelay: "-10s" }} />
+
+      {/* Thin gradient hairline at the very top */}
+      <div aria-hidden className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-blue-500/40 to-transparent" />
+
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-8">
+        {/* ─── Top link grid ───────────────────────────────────────── */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10">
+          {/* Brand block */}
+          <div className="lg:col-span-5">
+            <Link href="/home" className="group inline-flex items-center gap-2.5 mb-4">
               <LogoMark size="sm" />
-              <span className="text-sm font-bold tracking-tight">
-                <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
-                <span className="text-blue-600">HEALTH</span>
-              </span>
+              <LogoText size="md" tagline={false} />
             </Link>
-            <p className="text-sm text-muted-foreground mb-4">{t.common.tagline}</p>
-            <span className="inline-flex items-center rounded-full bg-green-100 text-green-800 text-xs font-semibold px-2.5 py-0.5">
+
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-sm mb-5">
+              {t.home.footer.tagline}
+            </p>
+
+            {/* NABH accreditation chip */}
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 text-emerald-700 text-xs font-semibold px-3 py-1 ring-1 ring-emerald-500/20 mb-5">
+              <Shield className="h-3 w-3" aria-hidden />
               {t.common.nabh}
             </span>
+
+            {/* Social icons */}
+            <div>
+              <p className="text-[11px] font-semibold tracking-[0.18em] uppercase text-muted-foreground mb-2.5">
+                {t.home.footer.followUs}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {SOCIALS.map(({ icon: Icon, href, label }) => (
+                  <a
+                    key={label}
+                    href={href}
+                    aria-label={label}
+                    className="group/soc h-9 w-9 rounded-xl border border-border bg-background flex items-center justify-center hover:border-blue-500/40 hover:bg-blue-500/5 hover:-translate-y-0.5 transition-all duration-300"
+                  >
+                    <Icon className="h-4 w-4 text-muted-foreground group-hover/soc:text-blue-600 transition-colors" aria-hidden />
+                  </a>
+                ))}
+              </div>
+            </div>
           </div>
 
-          {/* Quick links */}
-          <div>
-            <h3 className="font-semibold text-sm mb-3 uppercase tracking-wide text-muted-foreground">
-              Quick Links
+          {/* Quick Links */}
+          <div className="lg:col-span-3">
+            <h3 className="text-[11px] font-semibold tracking-[0.18em] uppercase text-muted-foreground mb-4">
+              {t.home.footer.sectionLinks}
             </h3>
-            <ul className="space-y-2">
+            <ul className="space-y-2.5">
               {QUICK_LINKS.map(({ href, labelKey }) => (
                 <li key={href}>
                   <Link
                     href={href}
-                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    className="group/link inline-flex items-center gap-1 text-sm text-foreground/80 hover:text-blue-700 transition-colors"
                   >
-                    {t.nav[labelKey]}
+                    <span className="relative">
+                      {t.nav[labelKey]}
+                      {/* Animated underline that grows from the left on hover */}
+                      <span
+                        aria-hidden
+                        className="absolute left-0 -bottom-0.5 h-px w-full origin-left scale-x-0 group-hover/link:scale-x-100 bg-blue-500 transition-transform duration-300 ease-out"
+                      />
+                    </span>
                   </Link>
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* Hospitals */}
-          <div className="sm:col-span-2">
-            <h3 className="font-semibold text-sm mb-3 uppercase tracking-wide text-muted-foreground">
-              {t.nav.hospitals}
+          {/* For Patients */}
+          <div className="lg:col-span-4">
+            <h3 className="text-[11px] font-semibold tracking-[0.18em] uppercase text-muted-foreground mb-4">
+              {t.home.footer.sectionPatients}
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {HOSPITALS.map(({ city, address, phone, email }) => (
-                <div key={city} className="space-y-1.5">
-                  <p className="font-semibold text-sm">{city}</p>
-                  <p className="text-xs text-muted-foreground flex gap-1.5">
-                    <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary" aria-hidden />
-                    {address}
-                  </p>
-                  <a
-                    href={`tel:${phone.replace(/-/g, "")}`}
-                    className="text-xs text-muted-foreground flex gap-1.5 hover:text-foreground transition-colors"
+            <ul className="space-y-2.5">
+              {[
+                { href: "/portal/login", icon: Heart,    label: t.home.footer.patientPortal },
+                { href: "/appointments", icon: Sparkles, label: t.home.footer.bookAppt      },
+                { href: "/grievance",    icon: Siren,    label: t.home.footer.grievance     },
+              ].map(({ href, icon: Icon, label }) => (
+                <li key={href}>
+                  <Link
+                    href={href}
+                    className="group/p inline-flex items-center gap-2 text-sm text-foreground/80 hover:text-blue-700 transition-colors"
                   >
-                    <Phone className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
-                    {phone}
-                  </a>
-                  <a
-                    href={`mailto:${email}`}
-                    className="text-xs text-muted-foreground flex gap-1.5 hover:text-foreground transition-colors"
-                  >
-                    <Mail className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
-                    {email}
-                  </a>
-                </div>
+                    <span className="h-7 w-7 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0 group-hover/p:bg-blue-500/15 transition-colors">
+                      <Icon className="h-3.5 w-3.5 text-blue-600" aria-hidden />
+                    </span>
+                    {label}
+                    <ArrowUpRight className="h-3 w-3 opacity-0 -translate-x-1 group-hover/p:opacity-100 group-hover/p:translate-x-0 transition-all" aria-hidden />
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         </div>
 
-        <div className="mt-10 pt-6 border-t flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
-          <p>© {new Date().getFullYear()} {t.common.appName}. All rights reserved.</p>
-          <p>Powered by Aria AI · Built with ♥ for better healthcare</p>
+        {/* ─── Hospital cards row ──────────────────────────────────── */}
+        <div className="mt-14">
+          <div className="flex items-center gap-2 mb-5">
+            <Building2 className="h-3.5 w-3.5 text-blue-600" aria-hidden />
+            <h3 className="text-[11px] font-semibold tracking-[0.18em] uppercase text-muted-foreground">
+              {t.home.footer.sectionHospitals}
+            </h3>
+            <span aria-hidden className="flex-1 h-px bg-gradient-to-r from-blue-500/30 via-blue-500/10 to-transparent ml-2" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {HOSPITALS.map(({ city, address, phone, emergency, email, theme }, i) => (
+              <div
+                key={city}
+                className={cn(
+                  "group/h relative overflow-hidden rounded-2xl border border-border bg-background/70 backdrop-blur-sm",
+                  "transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/5",
+                  "hover:ring-2", theme.ring,
+                  "animate-in fade-in slide-in-from-bottom-3 duration-700",
+                )}
+                style={{ animationDelay: `${i * 80}ms` }}
+              >
+                {/* City-themed accent strip + label */}
+                <div className={cn("relative h-1.5 w-full bg-gradient-to-r", theme.banner)}>
+                  <div
+                    aria-hidden
+                    className="absolute inset-0 -translate-x-full group-hover/h:translate-x-full transition-transform duration-1000 bg-gradient-to-r from-transparent via-white/40 to-transparent"
+                  />
+                </div>
+
+                <div className="p-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <div className={cn("h-8 w-8 rounded-lg flex items-center justify-center", theme.pillBg)}>
+                        <Building2 className={cn("h-4 w-4", theme.accent)} aria-hidden />
+                      </div>
+                      <p className={cn("font-bold text-sm tracking-tight", theme.accent)}>{city}</p>
+                    </div>
+                    <span className="text-[9px] font-semibold tracking-wider uppercase text-emerald-700 bg-emerald-500/10 rounded-full px-2 py-0.5 ring-1 ring-emerald-500/20">
+                      24/7
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-muted-foreground flex items-start gap-1.5 mb-2.5 leading-relaxed">
+                    <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0 text-blue-500/70" aria-hidden />
+                    <span className="line-clamp-2">{address}</span>
+                  </p>
+
+                  <div className="space-y-1.5">
+                    <a
+                      href={`tel:${phone.replace(/-/g, "")}`}
+                      className="flex items-center gap-1.5 text-xs text-foreground/80 hover:text-blue-700 transition-colors"
+                    >
+                      <Phone className="h-3.5 w-3.5 text-blue-600 shrink-0" aria-hidden />
+                      <span className="tabular-nums">{phone}</span>
+                    </a>
+                    <a
+                      href={`tel:${emergency.replace(/-/g, "")}`}
+                      className="flex items-center gap-1.5 text-xs text-rose-700 hover:text-rose-800 font-medium transition-colors"
+                    >
+                      <Siren className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                      <span className="tabular-nums">{emergency}</span>
+                    </a>
+                    <a
+                      href={`mailto:${email}`}
+                      className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      <Mail className="h-3.5 w-3.5 text-blue-500/70 shrink-0" aria-hidden />
+                      <span className="truncate">{email}</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* ─── Bottom bar ──────────────────────────────────────────── */}
+        <div className="mt-12 pt-6 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
+          <p className="flex items-center gap-2 text-center sm:text-left">
+            © {new Date().getFullYear()} {t.common.appName}. All rights reserved.
+          </p>
+
+          <div className="flex items-center gap-4">
+            <Link href="#" className="hover:text-foreground transition-colors">{t.home.footer.legalPrivacy}</Link>
+            <span aria-hidden className="h-3 w-px bg-border" />
+            <Link href="#" className="hover:text-foreground transition-colors">{t.home.footer.legalTerms}</Link>
+            <span aria-hidden className="h-3 w-px bg-border" />
+            <Link href="#" className="hover:text-foreground transition-colors">{t.home.footer.legalCookies}</Link>
+          </div>
+
+          <p className="flex items-center gap-1.5">
+            <Sparkles className="h-3 w-3 text-blue-600 motion-safe:animate-float" aria-hidden />
+            <span className="font-medium text-foreground/80">{t.home.footer.poweredBy}</span>
+            <span aria-hidden>·</span>
+            <span>{t.home.footer.builtWith}</span>
+          </p>
         </div>
       </div>
     </footer>

@@ -53,8 +53,19 @@ class PatientProfile(BaseModel):
 
 
 class PatientProfileUpdate(BaseModel):
-    emergency_contact: dict[str, Any] | None = None
+    """Partial update for the patient profile editor in the portal.
+
+    Every field is optional — the service applies `exclude_none=True` so
+    only the fields the client actually sent are written to the DB.
+    """
+
+    full_name: str | None = None
+    date_of_birth: date | None = None
+    gender: str | None = None  # accepted values: male / female / other (case-insensitive)
     blood_group: str | None = None
+    conditions: list[str] | None = None
+    allergies: list[str] | None = None
+    emergency_contact: dict[str, Any] | None = None
 
 
 class PatientDashboard(BaseModel):

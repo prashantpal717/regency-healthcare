@@ -114,6 +114,16 @@ export const authApi = {
     post<PatientTokenResponse>("/auth/otp/verify", { mobile, otp }),
 };
 
+export interface PatientProfileUpdate {
+  full_name?: string;
+  date_of_birth?: string | null;          // YYYY-MM-DD
+  gender?: "male" | "female" | "other" | null;
+  blood_group?: string | null;
+  conditions?: string[];
+  allergies?: string[];
+  emergency_contact?: { name?: string; relation?: string; phone?: string } | null;
+}
+
 export const patientAuthApi = {
   login: (mobile: string, password: string) =>
     post<PatientLoginResponse>("/auth/patient/login", { mobile, password }),
@@ -121,6 +131,23 @@ export const patientAuthApi = {
     post<PatientTokenResponse>("/auth/patient/register", body),
   resendOtp: (mobile: string) =>
     post<{ message: string; expires_in: number }>("/auth/otp/send", { mobile }),
+  changePassword: (oldPassword: string, newPassword: string) =>
+    post<{ message: string }>("/auth/patient/change-password", {
+      old_password: oldPassword,
+      new_password: newPassword,
+    }),
+  /**
+   * Server-side logout — revokes the refresh token. Caller should also
+   * clear local auth state via `useAppStore.getState().clearAuth()`.
+   * Network failure is silent (logout proceeds locally either way).
+   */
+  logout: async (refreshToken: string) => {
+    try {
+      await post<void>("/auth/logout", { refresh_token: refreshToken });
+    } catch {
+      /* swallow — local clear still runs */
+    }
+  },
 };
 
 // ── Staff auth ───────────────────────────────────────────────────────────────
@@ -155,14 +182,120 @@ export const doctorPortalApi = {
 };
 
 // ── Hospitals ─────────────────────────────────────────────────────────────────
+//
+// Same canonical-vs-friendly-name story as doctors: the backend serialises
+// `name_en` / `address_en`, the UI was written against `name` / `address`.
+// Transform once here so the home page and detail views stay simple.
+//
+// `image_url` doesn't exist as a backend column yet — we always emit `null`
+// and the UI renders a gradient placeholder for that case.
+
+interface BackendHospital {
+  id: string;
+  name_en: string;
+  name_hi: string;
+  slug: string;
+  city: string;
+  address_en: string | null;
+  address_hi?: string | null;
+  phone: string;
+  emergency_phone: string;
+  total_beds: number;
+  icu_beds: number;
+  nabh_accredited: boolean;
+  established_year: number | null;
+  // Detail-only — present when the source response came from /hospitals/{id}
+  lat?: number | string | null;
+  lng?: number | string | null;
+}
+
+function toHospitalSummary(h: BackendHospital): HospitalSummary {
+  return {
+    id: h.id,
+    name: h.name_en,
+    city: h.city,
+    // Fall back to the city when we don't have a full address row — keeps
+    // the address line on the card from being awkwardly empty.
+    address: h.address_en?.trim() || h.city,
+    phone: h.phone,
+    emergency_phone: h.emergency_phone,
+    total_beds: h.total_beds,
+    icu_beds: h.icu_beds,
+    established_year: h.established_year,
+    nabh_accredited: h.nabh_accredited,
+    image_url: null,
+  };
+}
+
+function toHospitalDetail(h: BackendHospital): HospitalDetail {
+  return {
+    ...toHospitalSummary(h),
+    specialties: [],
+    lat: h.lat == null ? null : Number(h.lat),
+    lng: h.lng == null ? null : Number(h.lng),
+  };
+}
+
 export const hospitalsApi = {
-  list: () => get<HospitalSummary[]>("/hospitals"),
-  get: (id: string) => get<HospitalDetail>(`/hospitals/${id}`),
+  list: async () => {
+    const raw = await get<BackendHospital[]>("/hospitals");
+    return raw.map(toHospitalSummary);
+  },
+  get: async (id: string) => {
+    const raw = await get<BackendHospital>(`/hospitals/${id}`);
+    return toHospitalDetail(raw);
+  },
 };
 
 // ── Specialties ───────────────────────────────────────────────────────────────
+//
+// Backend stores `icon_name` as a lowercase Lucide identifier (e.g. "heart",
+// "brain"). The home-page card renders `{spec.icon}` as a glyph inside a
+// `<span role="img">`, so we translate the Lucide name to an emoji here.
+// Add new entries to the map as new specialty icons are seeded.
+
+const LUCIDE_ICON_EMOJI: Record<string, string> = {
+  heart:          "❤️",
+  brain:          "🧠",
+  bone:           "🦴",
+  activity:       "🩺",
+  wind:           "💨",
+  droplet:        "💧",
+  filter:         "🧬",
+  zap:            "⚡",
+  users:          "👥",
+  baby:           "👶",
+  stethoscope:    "🩺",
+  "alert-circle": "🚨",
+};
+
+interface BackendSpecialty {
+  id: string;
+  name_en: string;
+  name_hi: string;
+  slug: string;
+  icon_name: string | null;
+  description_en?: string | null;
+  description_hi?: string | null;
+  sort_order: number;
+  doctor_count: number;
+}
+
+function toSpecialty(s: BackendSpecialty): Specialty {
+  return {
+    id: s.id,
+    name: s.name_en,
+    name_hi: s.name_hi,
+    icon: (s.icon_name && LUCIDE_ICON_EMOJI[s.icon_name]) || "🩺",
+    doctor_count: s.doctor_count,
+  };
+}
+
 export const specialtiesApi = {
-  list: () => get<Specialty[]>("/specialties"),
+  list: async () => {
+    const raw = await get<BackendSpecialty[]>("/specialties");
+    return raw.map(toSpecialty);
+  },
 };
 
 // ── Doctors ───────────────────────────────────────────────────────────────────
@@ -235,9 +368,16 @@ interface BackendSlot {
 
 export const doctorsApi = {
   list: async (params?: { specialty?: string; city?: string; search?: string }) => {
-    const qs = new URLSearchParams(
-      Object.entries(params ?? {}).filter(([, v]) => v) as [string, string][]
-    ).toString();
+    // The backend's `/api/doctors` endpoint accepts `name`, `specialty`,
+    // `hospital`, `city`. The frontend UI uses the more natural `search`
+    // term for free-text — translate to `name` here so the search box
+    // actually drives a `Doctor.full_name ILIKE %x%` filter server-side.
+    const wire: Record<string, string> = {};
+    if (params?.search?.trim())    wire.name      = params.search.trim();
+    if (params?.specialty?.trim()) wire.specialty = params.specialty.trim();
+    if (params?.city?.trim())      wire.city      = params.city.trim();
+
+    const qs = new URLSearchParams(wire).toString();
     const raw = await get<BackendDoctor[]>(`/doctors${qs ? `?${qs}` : ""}`);
     return raw.map(toDoctorCard);
   },
@@ -274,11 +414,42 @@ export const appointmentsApi = {
 };
 
 // ── Patient portal ────────────────────────────────────────────────────────────
+//
+// The backend speaks `full_name` / `date_of_birth` / `ai_health_score`; the
+// UI was written against `name` / `dob` / `health_score`. `toPatientProfile`
+// bridges the gap so pages can keep using friendly names.
+
+interface BackendPatientDashboard {
+  patient: BackendPatientProfile;
+  latest_vitals: VitalRecord | null;
+  upcoming_appointments: AppointmentSummary[];
+  active_medications: MedicationSummary[];
+  risk_scores: RiskScore[];
+}
+
 export const portalApi = {
-  dashboard: () => get<PatientDashboard>("/patients/me/dashboard"),
+  dashboard: async (): Promise<PatientDashboard> => {
+    const raw = await get<BackendPatientDashboard>("/patients/me/dashboard");
+    const mobile = useAppStore.getState().mobile ?? "";
+    return {
+      patient: toPatientProfile(raw.patient, mobile),
+      latest_vitals: raw.latest_vitals,
+      upcoming_appointments: raw.upcoming_appointments,
+      active_medications: raw.active_medications,
+      risk_scores: raw.risk_scores,
+    };
+  },
   vitals: () => get<VitalRecord[]>("/patients/me/vitals"),
   records: () => get<HealthRecord[]>("/patients/me/records"),
   medications: () => get<Medication[]>("/patients/me/medications"),
+  /** PATCH the signed-in patient's own profile (partial update). */
+  updateProfile: async (body: PatientProfileUpdate): Promise<PatientProfile> => {
+    const raw = await request<BackendPatientProfile>("/patients/me/profile", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+    return toPatientProfile(raw, useAppStore.getState().mobile ?? "");
+  },
 };
 
 // ── Operations ────────────────────────────────────────────────────────────────
@@ -773,15 +944,16 @@ export interface HospitalSummary {
   city: string;
   address: string;
   phone: string;
+  emergency_phone: string;
+  total_beds: number;
+  icu_beds: number;
+  established_year: number | null;
   nabh_accredited: boolean;
   image_url: string | null;
 }
 
 export interface HospitalDetail extends HospitalSummary {
   specialties: string[];
-  bed_count: number;
-  icu_count: number;
-  emergency_phone: string;
   lat: number | null;
   lng: number | null;
 }
@@ -868,11 +1040,47 @@ export interface PatientProfile {
   id: string;
   name: string;
   mobile: string;
-  dob: string | null;
+  dob: string | null;            // ISO date — backend `date_of_birth`
   gender: string | null;
   blood_group: string | null;
-  health_score: number | null;
+  conditions: string[];
+  allergies: string[];
+  emergency_contact: { name?: string; relation?: string; phone?: string } | null;
+  health_score: number | null;   // backend `ai_health_score`
   ai_summary: string | null;
+}
+
+// Backend canonical shape returned by /patients/me/{dashboard,profile}.
+// Kept private — callers always see the friendly `PatientProfile` shape via
+// the transformer below.
+interface BackendPatientProfile {
+  id: string;
+  user_id: string;
+  full_name: string;
+  date_of_birth: string | null;
+  gender: string | null;
+  blood_group: string | null;
+  conditions: string[];
+  allergies: string[];
+  emergency_contact: { name?: string; relation?: string; phone?: string } | null;
+  ai_health_score: number | null;
+  ai_summary?: string | null;
+}
+
+function toPatientProfile(b: BackendPatientProfile, mobile = ""): PatientProfile {
+  return {
+    id: b.id,
+    name: b.full_name,
+    mobile,
+    dob: b.date_of_birth,
+    gender: b.gender,
+    blood_group: b.blood_group,
+    conditions: b.conditions ?? [],
+    allergies: b.allergies ?? [],
+    emergency_contact: b.emergency_contact,
+    health_score: b.ai_health_score,
+    ai_summary: b.ai_summary ?? null,
+  };
 }
 
 export interface VitalRecord {

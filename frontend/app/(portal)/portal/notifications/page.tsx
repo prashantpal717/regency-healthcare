@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { notificationsApi, type NotificationItem } from "@/lib/api";
+import { useToast } from "@/lib/hooks/useToast";
 import { useAppStore } from "@/lib/store";
 import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
 import { Card, CardContent } from "@/components/ui/card";
@@ -88,14 +89,24 @@ export default function NotificationsPage() {
     refetchInterval: 30000,
   });
 
+  const { toast } = useToast();
+  // Single-notification read is intentionally silent (clicking the card is
+  // implicit acknowledgement — a toast on every click would be noisy).
   const markRead = useMutation({
     mutationFn: (notifId: string) => notificationsApi.markRead(notifId, userId!),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),
   });
 
+  // "Mark all as read" is an explicit user action — confirm it.
   const markAllRead = useMutation({
     mutationFn: () => notificationsApi.markAllRead(userId!),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      toast({ title: "All notifications marked as read" });
+    },
+    onError: () => {
+      toast({ title: "Could not mark all as read", variant: "destructive" });
+    },
   });
 
   const notifications = data?.notifications ?? [];

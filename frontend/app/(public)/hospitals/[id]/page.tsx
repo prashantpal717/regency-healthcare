@@ -125,8 +125,8 @@ export default function HospitalDetailPage() {
       {/* Stats row */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
         {[
-          { icon: Bed, label: "Total Beds", value: hospital.bed_count ?? "—" },
-          { icon: HeartPulse, label: "ICU Beds", value: hospital.icu_count ?? "—" },
+          { icon: Bed, label: "Total Beds", value: hospital.total_beds ?? "—" },
+          { icon: HeartPulse, label: "ICU Beds", value: hospital.icu_beds ?? "—" },
           { icon: Stethoscope, label: "Specialties", value: hospital.specialties?.length ?? "—" },
           { icon: Shield, label: "Accreditation", value: hospital.nabh_accredited ? "NABH" : "—" },
         ].map(({ icon: Icon, label, value }) => (

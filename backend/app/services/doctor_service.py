@@ -66,7 +66,15 @@ async def list_doctors(
         .where(Doctor.is_active.is_(True))
     )
     if specialty:
-        q = q.where(Specialty.slug == specialty)
+        # The frontend sends the human-readable English name (e.g.
+        # "Cardiology") because the dropdown options use the display label
+        # as their value. Older internal callers may still pass the slug
+        # ("cardiology"). Accept either by OR-ing on slug AND a
+        # case-insensitive name match — costs one extra index lookup but
+        # makes the API forgiving for both UI and admin scripts.
+        q = q.where(
+            (Specialty.slug == specialty) | (Specialty.name_en.ilike(specialty))
+        )
     if hospital:
         q = q.where(Hospital.slug == hospital)
     if city:

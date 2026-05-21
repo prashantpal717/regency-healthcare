@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
-import { LogoMark } from "@/components/ui/LogoMark";
+import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -46,14 +46,11 @@ export function DoctorSidebar() {
     >
       {/* Brand chip */}
       <div className="p-4 border-b">
-        <div className="flex items-center gap-3">
+        <div className="group flex items-center gap-3">
           <LogoMark size="sm" />
           <div className="min-w-0">
-            <p className="text-sm font-bold tracking-tight leading-tight">
-              <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
-              <span className="text-blue-600">HEALTH</span>
-            </p>
-            <p className="text-[9px] text-muted-foreground tracking-wider uppercase">
+            <LogoText size="md" tagline={false} />
+            <p className="text-[9px] text-muted-foreground tracking-wider uppercase mt-1">
               {t.doctor.eyebrow}
             </p>
           </div>

@@ -55,12 +55,64 @@ export const en = {
   // ── Home page ─────────────────────────────────────────────────────────────
   home: {
     hero: {
+      eyebrow: "NABH-ACCREDITED · AI-POWERED CARE",
       title: "Advanced Healthcare,\nClose to Home",
       subtitle:
         "World-class medical care across Kanpur, Lucknow & Gorakhpur with AI-powered patient experience.",
       cta: "Book an Appointment",
       secondaryCta: "Talk to Aria AI",
       emergency: "24/7 Emergency",
+      // Reassurance strip rendered below the hero CTAs
+      trustLine: "Trusted by 1,00,000+ families across Uttar Pradesh",
+    },
+    why: {
+      eyebrow: "WHY REGENCY",
+      title: "Care designed around you, not the queue.",
+      subtitle: "Modern medicine, modern experience — across every touchpoint.",
+      items: {
+        aiTriage: {
+          title: "AI-guided triage",
+          description: "Describe symptoms in Hindi or English; Aria routes you to the right specialist in seconds.",
+        },
+        sameDay: {
+          title: "Same-day appointments",
+          description: "Live slot inventory across 21 doctors and 3 hospitals — book in under a minute.",
+        },
+        records: {
+          title: "Unified health record",
+          description: "Vitals, prescriptions, lab reports and bills in one secure timeline you actually own.",
+        },
+        emergency: {
+          title: "24×7 emergency",
+          description: "ICU-trained teams, rapid ambulance dispatch and AI bed-management across all sites.",
+        },
+      },
+    },
+    cta: {
+      eyebrow: "READY WHEN YOU ARE",
+      title: "Better healthcare starts with a single tap.",
+      subtitle: "Book a consultation, talk to Aria, or download your records in under a minute.",
+      primary: "Book Appointment",
+      secondary: "Sign in to Patient Portal",
+      trust1: "Instant SMS confirmation",
+      trust2: "Free cancellation up to 2 hrs",
+      trust3: "Bank-grade record security",
+    },
+    footer: {
+      tagline: "Trusted healthcare across Uttar Pradesh, designed for the next decade of care.",
+      sectionLinks: "Quick Links",
+      sectionPatients: "For Patients",
+      sectionHospitals: "Our Hospitals",
+      followUs: "Follow us",
+      legalPrivacy: "Privacy",
+      legalTerms: "Terms",
+      legalCookies: "Cookies",
+      poweredBy: "Powered by Aria AI",
+      builtWith: "Built with care for better healthcare",
+      patientPortal: "Patient Portal",
+      bookAppt: "Book Appointment",
+      talkToAria: "Talk to Aria",
+      grievance: "Submit Grievance",
     },
     stats: {
       doctors: "Expert Doctors",
@@ -83,6 +135,12 @@ export const en = {
       subtitle: "Your AI health companion — available 24/7",
       description:
         "Describe your symptoms in Hindi or English. Aria will guide you to the right specialist.",
+      eyebrow: "AI HEALTH COMPANION",
+      status: "Online · responds in seconds",
+      tryLabel: "Try asking",
+      doctorsAvailable: "doctors available today",
+      ctaPrimary: "Talk to Aria",
+      ctaSecondary: "Book an Appointment",
     },
   },
 
@@ -124,9 +182,13 @@ export const en = {
   doctors: {
     title: "Find a Doctor",
     subtitle: "Expert doctors across all specialties",
+    eyebrow: "MEET OUR SPECIALISTS",
     searchPlaceholder: "Search doctors by name or specialty...",
     filterBySpecialty: "Filter by specialty",
     filterByCity: "Filter by city",
+    quickPick: "Popular specialties",
+    allCities: "All cities",
+    allSpecialties: "All specialties",
     experience: "experience",
     rating: "Rating",
     reviews: "reviews",
@@ -136,6 +198,33 @@ export const en = {
     bookAppointment: "Book Appointment",
     viewProfile: "View Profile",
     notAvailable: "Not available",
+    resultsFound: "doctors found",
+  },
+
+  // ── Specialties page ──────────────────────────────────────────────────────
+  specialtiesPage: {
+    eyebrow: "CARE ACROSS DISCIPLINES",
+    title: "Find the right specialist for your needs",
+    subtitle: "20+ disciplines staffed by board-certified consultants across Kanpur, Lucknow & Gorakhpur.",
+    statSpecialties: "Specialties",
+    statDoctors: "Expert Doctors",
+    statHospitals: "Hospital Sites",
+    browseDoctors: "Browse all doctors",
+    viewSpecialists: "View specialists",
+  },
+
+  // ── Hospitals page ────────────────────────────────────────────────────────
+  hospitalsPage: {
+    eyebrow: "THE REGENCY NETWORK",
+    title: "Three hospitals. One promise of trusted care.",
+    subtitle: "State-of-the-art facilities anchored in Kanpur, Lucknow and Gorakhpur — connected by one electronic record.",
+    bedsLabel: "Total beds",
+    icuLabel: "ICU beds",
+    nabhLabel: "NABH Accredited",
+    establishedLabel: "Established",
+    viewDetails: "View Hospital Details",
+    callEmergency: "Emergency",
+    directions: "Get Directions",
   },
 
   // ── Appointments ──────────────────────────────────────────────────────────
@@ -166,6 +255,30 @@ export const en = {
     noAppointments: "No appointments found",
     bookedFor: "Booked for",
     at: "at",
+    eyebrow: "BOOK IN UNDER 60 SECONDS",
+    landingTitle: "Care, scheduled around your life.",
+    landingSubtitle: "Browse 50+ specialists, pick a slot that works for you, and confirm — no phone calls, no waiting.",
+    journey: {
+      title: "Three steps to your appointment",
+      step1Title: "Browse doctors",
+      step1Body: "Filter by specialty, city and language. Read profiles and reviews.",
+      step2Title: "Pick a slot",
+      step2Body: "Live calendar with morning, afternoon and evening times.",
+      step3Title: "Confirm & relax",
+      step3Body: "Instant SMS + portal confirmation. Cancel free up to 2 hours before.",
+    },
+    findDoctor: {
+      title: "Find a doctor",
+      body: "Search across 50+ specialists in Kanpur, Lucknow & Gorakhpur and book a slot in one tap.",
+      cta: "Browse specialists",
+    },
+    portal: {
+      title: "Patient portal",
+      bodyLoggedOut: "Sign in to view your appointment history, prescriptions and lab reports.",
+      bodyLoggedIn: "View, reschedule or cancel your upcoming appointments.",
+      ctaLoggedOut: "Sign in to portal",
+      ctaLoggedIn: "Open my portal",
+    },
   },
 
   // ── Patient portal ────────────────────────────────────────────────────────
@@ -206,6 +319,27 @@ export const en = {
     bookAppointment: "Book Appointment",
     allCaughtUp: "All caught up",
     unreadNotifications: "unread notifications",
+    editProfile: "Edit profile",
+    saveChanges: "Save changes",
+    cancelEdit: "Cancel",
+    profileSaved: "Profile updated",
+    profileSaveError: "Could not save profile. Please try again.",
+    security: "Account security",
+    securityDesc: "Change the password used to sign in to your account.",
+    currentPassword: "Current password",
+    newPassword: "New password",
+    confirmPassword: "Confirm new password",
+    changePasswordCta: "Change password",
+    passwordChanged: "Password updated",
+    passwordsDoNotMatch: "Passwords do not match",
+    passwordTooShort: "Password must be at least 4 characters",
+    conditions: "Chronic conditions",
+    allergies: "Allergies",
+    conditionsHint: "Separate multiple values with commas",
+    emergencyContact: "Emergency contact",
+    emergencyName: "Name",
+    emergencyRelation: "Relation",
+    emergencyPhone: "Phone",
     login: {
       title: "Patient Login",
       subtitle: "Enter your mobile number to receive an OTP",

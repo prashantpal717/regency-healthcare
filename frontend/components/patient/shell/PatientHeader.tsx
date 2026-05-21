@@ -1,14 +1,16 @@
 "use client";
 
 import { useMemo } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { ChevronRight, LogOut, User, Bell } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
 import { useI18n } from "@/lib/hooks/useI18n";
+import { useSignOut } from "@/lib/hooks/useSignOut";
 import { useAppStore } from "@/lib/store";
 import { notificationsApi } from "@/lib/api";
+import { MobileNavTrigger } from "./PatientMobileNav";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -43,10 +45,9 @@ function PatientNotificationBell() {
 
 export function PatientHeader() {
   const { t } = useI18n();
-  const router  = useRouter();
   const pathname = usePathname();
+  const signOut = useSignOut();
 
-  const clearAuth   = useAppStore((s) => s.clearAuth);
   const displayName = useAppStore((s) => s.displayName);
   const mobile      = useAppStore((s) => s.mobile);
 
@@ -73,16 +74,18 @@ export function PatientHeader() {
   }, [pathname, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function handleSignOut() {
-    clearAuth();
-    router.replace("/portal/login");
+    void signOut();
   }
 
   const nameLabel = displayName ?? (mobile ? `+91 ${mobile}` : "Patient");
 
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-background/90 backdrop-blur px-4 sm:px-6 py-3 print:hidden">
+      {/* Mobile hamburger — only visible <lg, opens PatientMobileNav drawer */}
+      <MobileNavTrigger className="-ml-2" />
+
       {/* Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm min-w-0 overflow-hidden">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm min-w-0 overflow-hidden flex-1">
         {breadcrumb.map((seg, i) => (
           <span key={seg.key} className="flex items-center gap-1.5 min-w-0">
             {i > 0 && <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" aria-hidden />}

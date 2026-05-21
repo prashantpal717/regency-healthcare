@@ -23,7 +23,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Smartphone, Lock, KeyRound, Loader2, Info, UserPlus } from "lucide-react";
 
-import { LogoMark } from "@/components/ui/LogoMark";
+import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import { authApi, patientAuthApi } from "@/lib/api";
@@ -110,12 +110,9 @@ export default function PortalLoginPage() {
     <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-blue-50/40 via-background to-background">
       <div className="w-full max-w-sm space-y-4">
         {/* Brand */}
-        <div className="flex flex-col items-center gap-2 mb-6">
+        <div className="group flex flex-col items-center gap-2 mb-6">
           <LogoMark size="lg" />
-          <h1 className="text-xl font-bold">
-            <span className="text-gray-700 dark:text-gray-200">REGENCY</span>{" "}
-            <span className="text-blue-600">HEALTH</span>
-          </h1>
+          <LogoText size="xl" tagline={false} className="items-center" />
           <p className="text-[10px] tracking-[0.2em] uppercase text-muted-foreground">
             Patient Portal
           </p>
@@ -263,7 +260,7 @@ export default function PortalLoginPage() {
           <CardContent className="py-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium">New to Regency Health?</p>
+                <p className="text-sm font-medium">New to Regency Healthcare?</p>
                 <p className="text-xs text-muted-foreground">
                   Create your patient account in under a minute.
                 </p>

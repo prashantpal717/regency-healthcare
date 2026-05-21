@@ -1,5 +1,6 @@
 import { PatientSidebar } from "./PatientSidebar";
 import { PatientHeader } from "./PatientHeader";
+import { PatientMobileNav } from "./PatientMobileNav";
 
 /**
  * Layout chrome for the entire (portal) route group.
@@ -22,6 +23,8 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+      {/* Mobile-only slide-in drawer. Toggle lives in PatientHeader. */}
+      <PatientMobileNav />
     </div>
   );
 }

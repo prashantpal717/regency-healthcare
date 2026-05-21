@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
-import { LogoMark } from "@/components/ui/LogoMark";
+import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { prescriptionsApi } from "@/lib/api";
@@ -66,13 +66,12 @@ export default function PrescriptionPrintPage() {
         {/* Letterhead */}
         <header className="border-b-2 border-primary/30 pb-5 mb-6 flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <LogoMark size="lg" />
+            {/* Print version: animations disabled — gradient still renders
+                but no shimmer/shift to keep the printed letterhead static. */}
+            <LogoMark size="lg" animate={false} />
             <div>
-              <p className="text-xl font-bold tracking-tight">
-                <span className="text-gray-700">REGENCY</span>{" "}
-                <span className="text-blue-600">HEALTH</span>
-              </p>
-              <p className="text-[11px] text-muted-foreground">
+              <LogoText size="xl" tagline={false} animate={false} />
+              <p className="text-[11px] text-muted-foreground mt-1">
                 Kanpur · Lucknow · Gorakhpur
               </p>
             </div>

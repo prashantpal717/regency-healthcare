@@ -32,6 +32,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { useToast } from "@/lib/hooks/useToast";
+
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -98,12 +100,24 @@ export default function PrescriptionsPage() {
     enabled: !!selectedPrescription,
   });
 
+  const { toast } = useToast();
   const refillMutation = useMutation({
     mutationFn: (prescriptionId: string) =>
       patientPrescriptionsApi.requestRefill(prescriptionId, patientId!),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["prescription-detail"] });
       queryClient.invalidateQueries({ queryKey: ["prescriptions"] });
+      toast({
+        title: "Refill requested",
+        description: "Your pharmacist will review and dispatch this shortly.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Could not request refill",
+        description: "Please try again in a moment.",
+        variant: "destructive",
+      });
     },
   });
 
