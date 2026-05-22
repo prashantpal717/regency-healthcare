@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.doctor import Doctor
@@ -47,24 +47,16 @@ def _doctor_row_to_dict(doc: Doctor, spec: Specialty, hosp: Hospital) -> dict[st
         "languages": doc.languages,
         "bio_en": doc.bio_en,
         "bio_hi": doc.bio_hi,
+        "registration_number": doc.registration_number,
     }
 
 
-async def list_doctors(
-    db: AsyncSession,
-    specialty: str | None = None,
-    hospital: str | None = None,
-    city: str | None = None,
-    name: str | None = None,
-    page: int = 1,
-    size: int = 20,
-) -> list[dict[str, Any]]:
-    q = (
-        select(Doctor, Specialty, Hospital)
-        .join(Specialty, Doctor.specialty_id == Specialty.id)
-        .join(Hospital, Doctor.hospital_id == Hospital.id)
-        .where(Doctor.is_active.is_(True))
-    )
+def _apply_doctor_filters(q, specialty, hospital, city, name):
+    """Shared WHERE-clause builder used by both ``list_doctors`` and
+    ``count_doctors`` so the filtered result count always matches the
+    paginated rows the client sees.
+    """
+    q = q.where(Doctor.is_active.is_(True))
     if specialty:
         # The frontend sends the human-readable English name (e.g.
         # "Cardiology") because the dropdown options use the display label
@@ -81,10 +73,65 @@ async def list_doctors(
         q = q.where(Hospital.city.ilike(f"%{city}%"))
     if name:
         q = q.where(Doctor.full_name.ilike(f"%{name}%"))
-    q = q.order_by(Doctor.rating.desc()).offset((page - 1) * size).limit(size)
+    return q
+
+
+# Supported sort orders. Kept as a small lookup so the router can validate
+# the query param without re-defining magic strings, and so adding new modes
+# (e.g. "experience") later is a one-line change.
+_SORT_CLAUSES = {
+    "name": Doctor.full_name.asc(),
+    "rating": Doctor.rating.desc(),
+    "experience": Doctor.experience_years.desc(),
+}
+
+
+async def list_doctors(
+    db: AsyncSession,
+    specialty: str | None = None,
+    hospital: str | None = None,
+    city: str | None = None,
+    name: str | None = None,
+    page: int = 1,
+    size: int = 20,
+    sort: str = "name",
+) -> list[dict[str, Any]]:
+    q = (
+        select(Doctor, Specialty, Hospital)
+        .join(Specialty, Doctor.specialty_id == Specialty.id)
+        .join(Hospital, Doctor.hospital_id == Hospital.id)
+    )
+    q = _apply_doctor_filters(q, specialty, hospital, city, name)
+    # Default ordering is alphabetical (full_name asc) so the directory grid
+    # paginates predictably — "Dr. Abhijeet…" on page 1, "Dr. Vikram…" on the
+    # last page. Older callers can opt back into rating sort via ?sort=rating.
+    order_clause = _SORT_CLAUSES.get(sort, _SORT_CLAUSES["name"])
+    q = q.order_by(order_clause).offset((page - 1) * size).limit(size)
 
     rows = (await db.execute(q)).all()
     return [_doctor_row_to_dict(r.Doctor, r.Specialty, r.Hospital) for r in rows]
+
+
+async def count_doctors(
+    db: AsyncSession,
+    specialty: str | None = None,
+    hospital: str | None = None,
+    city: str | None = None,
+    name: str | None = None,
+) -> int:
+    """Return the total number of doctors matching the same filters as
+    ``list_doctors`` (no pagination). The router exposes this through the
+    ``X-Total-Count`` response header so the frontend can render an
+    accurate page count next to the directory grid.
+    """
+    q = (
+        select(func.count(Doctor.id))
+        .select_from(Doctor)
+        .join(Specialty, Doctor.specialty_id == Specialty.id)
+        .join(Hospital, Doctor.hospital_id == Hospital.id)
+    )
+    q = _apply_doctor_filters(q, specialty, hospital, city, name)
+    return int((await db.execute(q)).scalar() or 0)
 
 
 async def get_doctor(doctor_id: UUID, db: AsyncSession) -> dict[str, Any] | None:

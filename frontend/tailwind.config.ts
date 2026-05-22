@@ -131,6 +131,23 @@ const config: Config = {
           "45%":           { transform: "scale(1.14)" },
           "60%":           { transform: "scale(1.04)" },
         },
+        // Ambient "AI aura" for specialty icon chips. A soft halo behind
+        // the icon breathes — opacity rides up and back down once every
+        // ~3.6 s so the grid of specialties feels alive without
+        // distracting from scanning. Paired with `aura-spin` (below) for
+        // the conic-gradient sheen, the chip reads as "futuristic 2026"
+        // without screaming for attention.
+        "aura-pulse": {
+          "0%, 100%": { opacity: "0.35", transform: "scale(1)" },
+          "50%":      { opacity: "0.75", transform: "scale(1.08)" },
+        },
+        // Very slow rotation for a conic-gradient sheen sitting under
+        // the icon. 14 s keeps it sub-perceptual unless you stare at the
+        // chip directly — that "alive but not noisy" tech vibe.
+        "aura-spin": {
+          "0%":   { transform: "rotate(0deg)" },
+          "100%": { transform: "rotate(360deg)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -143,6 +160,8 @@ const config: Config = {
         "gradient-shift": "gradient-shift 12s infinite ease-in-out",
         "ecg-sweep":      "ecg-sweep 3s infinite linear",
         "heart-beat":     "heart-beat 3s infinite ease-in-out",
+        "aura-pulse":     "aura-pulse 3.6s infinite ease-in-out",
+        "aura-spin":      "aura-spin 14s infinite linear",
       },
       fontFamily: {
         sans: ["Inter", "system-ui", "sans-serif"],

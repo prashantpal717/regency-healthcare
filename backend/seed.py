@@ -230,7 +230,7 @@ DOCTORS_DATA = [
 
 PATIENTS_DATA = [
     dict(
-        mobile="9876543210",
+        mobile="7986125870",
         full_name="Ramesh Verma",
         dob=date(1968, 5, 14),
         gender=Gender.male,
@@ -1049,10 +1049,53 @@ async def seed_patient_lifecycle(
     print(f"✓ Seeded encounters, lab reports, prescriptions, invoices, and notifications for {min(3, len(patients))} patients")
 
 
+async def _has_real_doctors(db: AsyncSession) -> int:
+    """Return the count of doctors that carry a state-medical-council
+    registration number.
+
+    Demo rows seeded by this script never set ``registration_number`` — only
+    rows inserted by ``scripts/import_doctors_csv.py`` (real onboarded
+    clinicians) do. A non-zero count therefore means a destructive re-seed
+    would erase production-grade data, which is virtually never the intent.
+    """
+    row = await db.execute(
+        text("SELECT COUNT(*) FROM doctors WHERE registration_number IS NOT NULL")
+    )
+    return int(row.scalar() or 0)
+
+
 async def main() -> None:
     print("\n" + "=" * 60)
     print("  Regency Healthcare — Seed Script")
     print("=" * 60 + "\n")
+
+    # ── Real-data guard ────────────────────────────────────────────────
+    # ``backend/seed.py`` is destructive — it wipes every domain table and
+    # re-inserts the 21 demo doctors. After ``scripts/import_doctors_csv.py``
+    # has loaded real onboarded clinicians (each with a non-null
+    # ``registration_number``), running this script unguarded would silently
+    # destroy that work and rotate every hospital UUID, which in turn breaks
+    # the CSV-id → hospital mapping on a subsequent re-import.
+    #
+    # The opt-out is ``REGENCY_SEED_FORCE=1`` so automation pipelines that
+    # explicitly want a clean wipe can still do so.
+    async with AsyncSessionLocal() as probe:
+        real_count = await _has_real_doctors(probe)
+    if real_count and os.environ.get("REGENCY_SEED_FORCE") != "1":
+        print(
+            f"✗ Refusing to seed: {real_count} doctor row(s) carry a "
+            "registration_number (real onboarded data).\n"
+            "  Running seed.py would wipe them and rotate hospital UUIDs,\n"
+            "  breaking the CSV → DB hospital mapping for re-imports.\n\n"
+            "  If you really need a clean wipe, set REGENCY_SEED_FORCE=1\n"
+            "  in your shell and re-run:\n"
+            "    PowerShell:  $env:REGENCY_SEED_FORCE=1; python -m seed\n"
+            "    bash:        REGENCY_SEED_FORCE=1 python -m seed\n\n"
+            "  To re-create demo + real data after a forced wipe:\n"
+            "    python -m seed                       (demo accounts)\n"
+            "    python -m scripts.import_doctors_csv (real doctors)\n"
+        )
+        raise SystemExit(1)
 
     async with AsyncSessionLocal() as db:
         print("Clearing existing data...")

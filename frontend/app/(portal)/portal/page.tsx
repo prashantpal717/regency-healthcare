@@ -1,12 +1,13 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import {
   Activity, Pill, FileText, Calendar, Brain,
   Heart, Droplets, Wind, Weight, TrendingUp, TrendingDown, Minus,
   Clock, AlertTriangle, Receipt, TestTube2, RefreshCw, IndianRupee,
-  ArrowRight,
+  ArrowRight, Sparkles,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -20,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
 import { formatDate, formatTime } from "@/lib/utils/format";
 import { cn } from "@/lib/utils";
 
@@ -261,6 +263,8 @@ function BillingSummaryCard({ patientId }: { patientId: string | null }) {
     queryKey: ["billing-summary", patientId],
     queryFn: () => billingApi.summary(patientId!),
     enabled: !!patientId,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const fmt = (n: number) =>
@@ -326,6 +330,8 @@ function RecentLabReportsCard({ patientId }: { patientId: string | null }) {
     queryKey: ["lab-reports-recent", patientId],
     queryFn: () => labReportsApi.list(patientId!),
     enabled: !!patientId,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   return (
@@ -380,6 +386,8 @@ function ActivePrescriptionsCard({ patientId }: { patientId: string | null }) {
     queryKey: ["prescriptions-recent", patientId],
     queryFn: () => patientPrescriptionsApi.list(patientId!),
     enabled: !!patientId,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const active = prescriptions?.filter((rx) => rx.status === "active") ?? [];
@@ -433,6 +441,159 @@ function ActivePrescriptionsCard({ patientId }: { patientId: string | null }) {
   );
 }
 
+// ── Health insights (AI summary) ─────────────────────────────────────────────
+//
+// Wraps the Health Score ring + AI summary text + a "Refresh insights"
+// button that re-streams the summary from `GET /api/patients/{id}/ai-summary`.
+//
+// The backend emits raw text chunks (not SSE-framed JSON), so we consume
+// `res.body` as a plain ReadableStream of UTF-8 bytes and append each
+// decoded chunk to local state. The stored summary on `data.patient.ai_summary`
+// remains the source of truth — local state just lets the patient preview
+// fresh insights without a full page refresh.
+
+function HealthInsightsCard({
+  patientId,
+  healthScore,
+  initialSummary,
+}: {
+  patientId: string | null;
+  healthScore: number | null;
+  initialSummary: string | null;
+}) {
+  const { t, isHindi } = useI18n();
+  const [summary, setSummary] = useState<string | null>(initialSummary);
+  const [streaming, setStreaming] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Keep local state in sync when the dashboard query refreshes (60 s poll
+  // bringing in a server-side summary). Don't clobber an in-progress stream.
+  useEffect(() => {
+    if (!streaming) setSummary(initialSummary);
+  }, [initialSummary, streaming]);
+
+  // Always cancel an in-flight request when the card unmounts.
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  async function regenerate() {
+    if (!patientId || streaming) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setSummary("");
+    setStreaming(true);
+
+    try {
+      const token = useAppStore.getState().token;
+      const lang = isHindi ? "hi" : "en";
+      const res = await fetch(`/api/patients/${patientId}/ai-summary?language=${lang}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        setSummary((prev) => (prev ?? "") + chunk);
+      }
+    } catch (err) {
+      // Aborted: don't stomp the previous summary; reset to initial.
+      if ((err as Error).name !== "AbortError") {
+        setSummary(initialSummary);
+      }
+    } finally {
+      setStreaming(false);
+    }
+  }
+
+  return (
+    <Card
+      className={cn(
+        "relative overflow-hidden transition-all duration-500",
+        // While the AI is streaming, the card gains a soft cyan→blue glow
+        // around the perimeter so users notice it's "thinking".
+        streaming && "shadow-xl shadow-cyan-500/20 ring-1 ring-cyan-400/40",
+      )}
+    >
+      {/* Subtle drifting AI orb in the background — only visible when
+          streaming so the card stays calm at rest. */}
+      {streaming && (
+        <div
+          aria-hidden
+          className="absolute -top-6 -right-6 h-32 w-32 rounded-full bg-cyan-400/20 blur-3xl motion-safe:animate-blob pointer-events-none"
+        />
+      )}
+
+      <CardHeader className="pb-3 relative">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Heart className="h-4 w-4 text-primary" aria-hidden />
+            {t.portal.healthScore}
+          </CardTitle>
+          <Button
+            size="sm"
+            variant="ghost"
+            className={cn(
+              "text-xs h-8 transition-colors",
+              streaming && "text-cyan-700 bg-cyan-500/5 hover:bg-cyan-500/10",
+            )}
+            onClick={regenerate}
+            disabled={!patientId || streaming}
+            aria-label={t.portal.insights.refresh}
+          >
+            {streaming ? (
+              <Sparkles className="h-3.5 w-3.5 mr-1.5 motion-safe:animate-pulse" aria-hidden />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+            )}
+            {streaming ? t.portal.insights.generating : t.portal.insights.refresh}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="relative">
+        <div className="flex items-center gap-6">
+          {healthScore != null ? (
+            <HealthScoreRing score={healthScore} />
+          ) : (
+            <div className="h-24 w-24 rounded-full bg-muted flex items-center justify-center text-muted-foreground text-sm shrink-0">
+              N/A
+            </div>
+          )}
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold text-muted-foreground mb-1.5 flex items-center gap-1.5">
+              <Brain className={cn(
+                "h-3.5 w-3.5",
+                streaming && "text-cyan-600 motion-safe:animate-pulse",
+              )} aria-hidden />
+              {t.portal.aiSummary}
+            </p>
+            {summary ? (
+              <p className={cn(
+                "text-sm text-muted-foreground leading-relaxed",
+                streaming ? "" : "line-clamp-6",
+              )}>
+                {summary}
+                {streaming && (
+                  <span className="ml-0.5 inline-block w-[2px] h-3 align-middle bg-cyan-500 motion-safe:animate-pulse" />
+                )}
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground italic">
+                {t.portal.insights.promptCta}
+              </p>
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 export default function PortalDashboardPage() {
   const { t, isHindi } = useI18n();
@@ -444,6 +605,10 @@ export default function PortalDashboardPage() {
     queryFn: portalApi.dashboard,
     enabled: isAuthenticated,
     staleTime: 60_000,
+    // Surface doctor-side updates (status, vitals, new prescriptions) within
+    // a minute of them landing in the DB.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   if (!isAuthenticated) return null;
@@ -457,20 +622,15 @@ export default function PortalDashboardPage() {
     { href: "/portal/medications",   icon: Pill,      label: t.portal.medications    },
   ] as const;
 
+  const firstName = data?.patient?.name?.split(" ")[0];
+
   return (
     <div className="space-y-6">
-      {/* Page header */}
-      <div>
-        <p className="text-[11px] font-bold tracking-[0.2em] text-primary mb-2">
-          PATIENT PORTAL
-        </p>
-        <h1 className={cn("text-2xl sm:text-3xl font-bold tracking-tight", isHindi && "font-hindi")}>
-          {data?.patient?.name ? `Welcome back, ${data.patient.name.split(" ")[0]}.` : t.portal.dashboard}
-        </h1>
-        <p className={cn("text-sm text-muted-foreground mt-1", isHindi && "font-hindi")}>
-          Here's your health overview for today.
-        </p>
-      </div>
+      <PortalPageHero
+        title={firstName ? `Welcome back, ${firstName}.` : t.portal.dashboard}
+        subtitle="Here's your health overview for today."
+        live
+      />
 
       {isLoading ? (
         <div className="grid gap-6 md:grid-cols-2">
@@ -480,39 +640,13 @@ export default function PortalDashboardPage() {
         </div>
       ) : (
         <>
-          {/* Row 1: Health score + Vitals */}
+          {/* Row 1: Health score + AI insights · Vitals */}
           <div className="grid gap-6 md:grid-cols-2">
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Heart className="h-4 w-4 text-primary" aria-hidden />
-                  {t.portal.healthScore}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-6">
-                  {data?.patient.health_score != null ? (
-                    <HealthScoreRing score={data.patient.health_score} />
-                  ) : (
-                    <div className="h-24 w-24 rounded-full bg-muted flex items-center justify-center text-muted-foreground text-sm shrink-0">
-                      N/A
-                    </div>
-                  )}
-                  {data?.patient.ai_summary && (
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-semibold text-muted-foreground mb-1.5 flex items-center gap-1">
-                        <Brain className="h-3.5 w-3.5" aria-hidden />
-                        {t.portal.aiSummary}
-                      </p>
-                      <p className="text-sm text-muted-foreground leading-relaxed line-clamp-4">
-                        {data.patient.ai_summary}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-
+            <HealthInsightsCard
+              patientId={patientId}
+              healthScore={data?.patient.health_score ?? null}
+              initialSummary={data?.patient.ai_summary ?? null}
+            />
             <VitalsCard vitals={data?.latest_vitals ?? null} />
           </div>
 

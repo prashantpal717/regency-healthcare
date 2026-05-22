@@ -86,6 +86,18 @@ export function DoctorCard({ doctor, index = 0 }: Props) {
                   <p className="text-sm text-blue-700 font-semibold mt-0.5 truncate">
                     {isHindi ? doctor.specialty_hi : doctor.specialty}
                   </p>
+                  {/* State medical council registration. Rendered directly
+                      under the specialty so it reads like a credential line
+                      ("Cardiology · Reg. #12345"). Suppressed for legacy
+                      fixture rows that don't carry one. */}
+                  {doctor.registration_number && (
+                    <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums flex items-center gap-1">
+                      <BadgeCheck className="h-3 w-3 text-emerald-600" aria-hidden />
+                      <span className="font-medium text-emerald-700">
+                        Reg. #{doctor.registration_number}
+                      </span>
+                    </p>
+                  )}
                 </div>
                 {/* Rating chip */}
                 <div className="flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 shrink-0">

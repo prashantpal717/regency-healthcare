@@ -31,12 +31,23 @@ function PatientNotificationBell() {
       href="/portal/notifications"
       aria-label={unread > 0 ? `${unread} unread notifications` : "Notifications"}
     >
-      <Button variant="ghost" size="icon" className="relative">
-        <Bell className="h-4 w-4" aria-hidden />
+      <Button variant="ghost" size="icon" className="relative group">
+        <Bell className={cn(
+          "h-4 w-4 transition-transform group-hover:scale-110",
+          unread > 0 && "text-blue-600",
+        )} aria-hidden />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 h-[18px] min-w-[18px] flex items-center justify-center rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold px-1 leading-none">
-            {unread > 99 ? "99+" : unread}
-          </span>
+          <>
+            {/* Pulsing halo behind the badge so unread notifications get
+                noticed even with the count clipped to a single glyph. */}
+            <span
+              aria-hidden
+              className="absolute -top-0.5 -right-0.5 h-[18px] min-w-[18px] rounded-full bg-rose-500/40 motion-safe:animate-ping"
+            />
+            <span className="absolute -top-0.5 -right-0.5 h-[18px] min-w-[18px] flex items-center justify-center rounded-full bg-gradient-to-br from-rose-500 to-rose-600 text-white text-[10px] font-bold px-1 leading-none shadow-md shadow-rose-500/30">
+              {unread > 99 ? "99+" : unread}
+            </span>
+          </>
         )}
       </Button>
     </Link>

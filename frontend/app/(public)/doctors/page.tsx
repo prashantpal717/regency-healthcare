@@ -18,9 +18,10 @@
 
 import { useState, useEffect, useDeferredValue } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import {
   Search, SlidersHorizontal, X, Sparkles, MapPin, Stethoscope,
+  ChevronLeft, ChevronRight,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -36,6 +37,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 const CITIES = ["Kanpur", "Lucknow", "Gorakhpur"];
+// Page size for the public doctor directory. 10 keeps the grid scannable
+// on a single screen and matches the user-facing pagination expectations
+// ("first 10 doctors A→Z, then page 2 for the next 10").
+const PAGE_SIZE = 10;
 
 export default function DoctorsPage() {
   const { t, isHindi } = useI18n();
@@ -45,26 +50,49 @@ export default function DoctorsPage() {
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [specialty, setSpecialty] = useState(searchParams.get("specialty") ?? "");
   const [city, setCity] = useState(searchParams.get("city") ?? "");
+  // Page is 1-indexed to match the backend query param.
+  const [page, setPage] = useState(() => {
+    const raw = parseInt(searchParams.get("page") ?? "1", 10);
+    return Number.isFinite(raw) && raw > 0 ? raw : 1;
+  });
   const deferredSearch = useDeferredValue(search);
+
+  // Reset to page 1 whenever any filter that changes the result set is
+  // edited — otherwise the user could be left stranded on page 12 of a
+  // 3-page result. The page state itself is excluded from the trigger
+  // intentionally; only filter changes reset.
+  useEffect(() => {
+    setPage(1);
+  }, [deferredSearch, specialty, city]);
 
   useEffect(() => {
     const params = new URLSearchParams();
     if (deferredSearch) params.set("search", deferredSearch);
     if (specialty) params.set("specialty", specialty);
     if (city) params.set("city", city);
+    if (page > 1) params.set("page", String(page));
     router.replace(`/doctors${params.toString() ? `?${params}` : ""}`, { scroll: false });
-  }, [deferredSearch, specialty, city, router]);
+  }, [deferredSearch, specialty, city, page, router]);
 
-  const { data: doctors = [], isLoading } = useQuery({
-    queryKey: ["doctors", deferredSearch, specialty, city],
+  // ``keepPreviousData`` keeps the previous page on screen while the next
+  // page is loading — avoids a jarring skeleton flash when paginating.
+  const { data: doctorsPage, isLoading } = useQuery({
+    queryKey: ["doctors", deferredSearch, specialty, city, page],
     queryFn: () =>
-      doctorsApi.list({
+      doctorsApi.listPage({
+        page,
+        size: PAGE_SIZE,
+        sort: "name",
         search: deferredSearch || undefined,
         specialty: specialty || undefined,
         city: city || undefined,
       }),
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   });
+  const doctors = doctorsPage?.items ?? [];
+  const total = doctorsPage?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const { data: specialties = [] } = useQuery({
     queryKey: ["specialties"],
@@ -247,11 +275,19 @@ export default function DoctorsPage() {
           </div>
         </div>
 
-        {/* Results counter */}
+        {/* Results counter — shows total across all pages plus the
+            current slice, so users know how big the result set is even
+            while looking at page 1 of N. */}
         {!isLoading && (
-          <p className="text-sm text-muted-foreground mt-4 px-1 animate-in fade-in duration-500" key={doctors.length}>
-            <span className="font-bold text-foreground tabular-nums">{doctors.length}</span>{" "}
+          <p className="text-sm text-muted-foreground mt-4 px-1 animate-in fade-in duration-500" key={total}>
+            <span className="font-bold text-foreground tabular-nums">{total}</span>{" "}
             {t.doctors.resultsFound}
+            {totalPages > 1 && (
+              <span className="text-muted-foreground/70">
+                {" "}· page <span className="font-semibold text-foreground tabular-nums">{page}</span>
+                {" "}of <span className="font-semibold text-foreground tabular-nums">{totalPages}</span>
+              </span>
+            )}
             {hasFilters && <span className="text-muted-foreground/70"> · filters active</span>}
           </p>
         )}
@@ -280,13 +316,136 @@ export default function DoctorsPage() {
             )}
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {doctors.map((doc, i) => (
-              <DoctorCard key={doc.id} doctor={doc} index={i} />
-            ))}
-          </div>
+          <>
+            <div className="grid gap-4 md:grid-cols-2">
+              {doctors.map((doc, i) => (
+                <DoctorCard key={doc.id} doctor={doc} index={i} />
+              ))}
+            </div>
+
+            {/* Horizontal page navigator. Built from a windowed numeric
+                strip (current ±2) so it stays compact even with 19+ pages,
+                with ellipsis sentinels indicating skipped ranges. */}
+            {totalPages > 1 && (
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                onChange={(p) => {
+                  setPage(p);
+                  // Snap back to the top of the results so the user sees
+                  // page 2's "Dr. Anita…" without manual scrolling.
+                  if (typeof window !== "undefined") {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }
+                }}
+              />
+            )}
+          </>
         )}
       </section>
     </div>
+  );
+}
+
+// ─── Pagination ──────────────────────────────────────────────────────────────
+/**
+ * Compact horizontal page navigator.
+ *
+ * Layout (current = 5, total = 19):
+ *   ‹  1  …  3  4  [5]  6  7  …  19  ›
+ *
+ * The numeric strip always shows the current page, two neighbours either
+ * side, and the first + last pages. Gaps are filled with an unclickable
+ * ellipsis so the bar stays the same width regardless of total length.
+ */
+function Pagination({
+  page,
+  totalPages,
+  onChange,
+}: {
+  page: number;
+  totalPages: number;
+  onChange: (page: number) => void;
+}) {
+  // Build the windowed list of page tokens. ``"…"`` represents an
+  // ellipsis (rendered as a non-interactive spacer).
+  const tokens: (number | "…")[] = [];
+  const window = 2;
+  const push = (v: number | "…") => {
+    if (v === "…" && tokens[tokens.length - 1] === "…") return;
+    tokens.push(v);
+  };
+  for (let p = 1; p <= totalPages; p++) {
+    if (
+      p === 1 ||
+      p === totalPages ||
+      (p >= page - window && p <= page + window)
+    ) {
+      push(p);
+    } else {
+      push("…");
+    }
+  }
+
+  return (
+    <nav
+      aria-label="Doctor directory pagination"
+      className="mt-8 flex items-center justify-center gap-1 flex-wrap"
+    >
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => onChange(Math.max(1, page - 1))}
+        disabled={page === 1}
+        aria-label="Previous page"
+        className="gap-1"
+      >
+        <ChevronLeft className="h-4 w-4" aria-hidden />
+        <span className="hidden sm:inline">Prev</span>
+      </Button>
+
+      <ol className="flex items-center gap-1">
+        {tokens.map((tok, i) =>
+          tok === "…" ? (
+            <li
+              key={`gap-${i}`}
+              className="px-2 text-muted-foreground select-none"
+              aria-hidden
+            >
+              …
+            </li>
+          ) : (
+            <li key={tok}>
+              <button
+                type="button"
+                onClick={() => onChange(tok)}
+                aria-current={tok === page ? "page" : undefined}
+                aria-label={`Go to page ${tok}`}
+                className={cn(
+                  "min-w-9 h-9 px-3 rounded-md text-sm font-medium tabular-nums transition-colors",
+                  tok === page
+                    ? "bg-blue-600 text-white shadow-md shadow-blue-500/30"
+                    : "hover:bg-blue-500/10 hover:text-blue-700 border border-border"
+                )}
+              >
+                {tok}
+              </button>
+            </li>
+          )
+        )}
+      </ol>
+
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => onChange(Math.min(totalPages, page + 1))}
+        disabled={page === totalPages}
+        aria-label="Next page"
+        className="gap-1"
+      >
+        <span className="hidden sm:inline">Next</span>
+        <ChevronRight className="h-4 w-4" aria-hidden />
+      </Button>
+    </nav>
   );
 }

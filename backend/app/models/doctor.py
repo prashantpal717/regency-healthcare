@@ -68,6 +68,12 @@ class Doctor(Base, TimestampMixin):
     )
     total_reviews: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # State medical council registration number (5-digit, e.g. "58421").
+    # Nullable so legacy seed rows pre-0005 don't break; the doctor import
+    # script ensures every real-world doctor row has one.
+    registration_number: Mapped[Optional[str]] = mapped_column(
+        String(5), unique=True, nullable=True
+    )
 
     user: Mapped[Optional[User]] = relationship(
         "User", back_populates="doctor", lazy="noload"

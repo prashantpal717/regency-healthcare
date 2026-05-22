@@ -16,11 +16,11 @@
  *   4. AI summary       — optional read-only card if the backend has one.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   User, Phone, Calendar, Droplets, Heart, Shield, Sparkles,
-  Pencil, X, Save, Loader2, Lock, KeyRound,
+  Pencil, X, Save, Loader2, Lock, KeyRound, Bell, Users,
   HeartPulse, AlertTriangle,
 } from "lucide-react";
 
@@ -34,6 +34,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
 import { formatDate } from "@/lib/utils/format";
 import { cn } from "@/lib/utils";
 
@@ -304,6 +305,97 @@ function ChangePasswordCard() {
   );
 }
 
+// ── Notification preferences card ──────────────────────────────────────────
+//
+// Minimal client-side toggles for SMS / Email / Push channels. Persisted
+// to localStorage under `regency.notifPrefs` for now — a follow-up sprint
+// will move this to a backend `/api/patients/me/notification-preferences`
+// endpoint so prefs sync across devices.
+
+const NOTIF_PREFS_KEY = "regency.notifPrefs";
+
+interface NotifPrefs {
+  sms: boolean;
+  email: boolean;
+  push: boolean;
+}
+
+const DEFAULT_PREFS: NotifPrefs = { sms: true, email: true, push: false };
+
+function NotificationPreferencesCard() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [prefs, setPrefs] = useState<NotifPrefs>(DEFAULT_PREFS);
+
+  // Hydrate from localStorage on mount — SSR can't read it.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(NOTIF_PREFS_KEY);
+      if (raw) setPrefs({ ...DEFAULT_PREFS, ...JSON.parse(raw) });
+    } catch { /* ignore parse errors */ }
+  }, []);
+
+  function update(channel: keyof NotifPrefs, value: boolean) {
+    const next = { ...prefs, [channel]: value };
+    setPrefs(next);
+    try {
+      window.localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(next));
+      toast({ title: t.portal.notifPrefs.saved });
+    } catch { /* ignore quota errors */ }
+  }
+
+  const channels: { key: keyof NotifPrefs; label: string; desc: string }[] = [
+    { key: "sms",   label: t.portal.notifPrefs.sms,   desc: t.portal.notifPrefs.smsDesc },
+    { key: "email", label: t.portal.notifPrefs.email, desc: t.portal.notifPrefs.emailDesc },
+    { key: "push",  label: t.portal.notifPrefs.push,  desc: t.portal.notifPrefs.pushDesc },
+  ];
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Bell className="h-4 w-4 text-blue-600" aria-hidden />
+          {t.portal.notifPrefs.title}
+        </CardTitle>
+        <p className="text-xs text-muted-foreground">{t.portal.notifPrefs.description}</p>
+      </CardHeader>
+      <CardContent>
+        <ul className="space-y-2">
+          {channels.map(({ key, label, desc }) => (
+            <li key={key} className="flex items-start justify-between gap-4 py-2 border-b last:border-0">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{label}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{desc}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={prefs[key]}
+                onClick={() => update(key, !prefs[key])}
+                className={cn(
+                  "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors",
+                  prefs[key] ? "bg-blue-600" : "bg-muted-foreground/30",
+                )}
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "inline-block h-5 w-5 rounded-full bg-white shadow-md transform transition-transform",
+                    prefs[key] ? "translate-x-5" : "translate-x-0",
+                  )}
+                />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="text-[10px] text-muted-foreground mt-3 italic">
+          {t.portal.notifPrefs.localOnlyNote}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 // ── Page ───────────────────────────────────────────────────────────────────
 
 export default function ProfilePage() {
@@ -329,14 +421,10 @@ export default function ProfilePage() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      {/* Page header */}
-      <div>
-        <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
-          PATIENT PORTAL
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t.portal.profile}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{t.portal.profileSubtitle}</p>
-      </div>
+      <PortalPageHero
+        title={t.portal.profile}
+        subtitle={t.portal.profileSubtitle}
+      />
 
       {isLoading || !patient ? (
         <div className="space-y-4">
@@ -437,6 +525,32 @@ export default function ProfilePage() {
 
           {/* Security */}
           <ChangePasswordCard />
+
+          {/* Notification preferences */}
+          <NotificationPreferencesCard />
+
+          {/* Family members — placeholder for the dependent-profiles feature.
+              Backend tables + delegation auth + switcher UI are a follow-up
+              sprint; this card just announces the roadmap entry. */}
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-blue-600" aria-hidden />
+                  {t.portal.family.title}
+                </span>
+                <Badge variant="secondary" className="text-[10px]">
+                  {t.portal.family.comingSoon}
+                </Badge>
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">{t.portal.family.description}</p>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                {t.portal.family.blurb}
+              </p>
+            </CardContent>
+          </Card>
 
           {/* AI summary */}
           {patient.ai_summary && (

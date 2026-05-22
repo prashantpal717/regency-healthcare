@@ -3,6 +3,9 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { notificationsApi, type NotificationItem } from "@/lib/api";
 import { useToast } from "@/lib/hooks/useToast";
+import { useI18n } from "@/lib/hooks/useI18n";
+import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
 import { useAppStore } from "@/lib/store";
 import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
 import { Card, CardContent } from "@/components/ui/card";
@@ -89,6 +92,7 @@ export default function NotificationsPage() {
     refetchInterval: 30000,
   });
 
+  const { t } = useI18n();
   const { toast } = useToast();
   // Single-notification read is intentionally silent (clicking the card is
   // implicit acknowledgement — a toast on every click would be noisy).
@@ -102,10 +106,10 @@ export default function NotificationsPage() {
     mutationFn: () => notificationsApi.markAllRead(userId!),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      toast({ title: "All notifications marked as read" });
+      toast({ title: t.portal.toasts.allNotifsRead });
     },
     onError: () => {
-      toast({ title: "Could not mark all as read", variant: "destructive" });
+      toast({ title: t.portal.toasts.markAllFailed, variant: "destructive" });
     },
   });
 
@@ -114,19 +118,15 @@ export default function NotificationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
-            PATIENT PORTAL
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Notifications</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            {unreadCount > 0
-              ? `${unreadCount} unread — stay on top of your care`
-              : "All caught up — no new updates"}
-          </p>
-        </div>
-        {unreadCount > 0 && (
+      <PortalPageHero
+        title="Notifications"
+        subtitle={
+          unreadCount > 0
+            ? `${unreadCount} unread — stay on top of your care`
+            : "All caught up — no new updates"
+        }
+        live
+        actions={unreadCount > 0 ? (
           <Button
             variant="outline"
             size="sm"
@@ -137,28 +137,29 @@ export default function NotificationsPage() {
             <CheckCheck className="h-4 w-4" />
             Mark all read
           </Button>
-        )}
-      </div>
+        ) : undefined}
+      />
 
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-20 rounded-lg" />)}
         </div>
       ) : notifications.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <Bell className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
-            <p className="text-muted-foreground">No notifications yet</p>
-          </CardContent>
-        </Card>
+        <PortalEmptyState
+          icon={Bell}
+          title={t.portal.empty.notifsTitle}
+          description={t.portal.empty.notifsDesc}
+          iconColor="text-blue-600"
+        />
       ) : (
         <div className="space-y-2">
-          {notifications.map((notif: NotificationItem) => {
+          {notifications.map((notif: NotificationItem, idx) => {
             const isUnread = !notif.read_at;
             return (
               <Card
                 key={notif.id}
-                className={`cursor-pointer transition-all hover:shadow-md ${isUnread ? "border-l-4 border-l-primary bg-primary/5" : ""}`}
+                className={`cursor-pointer transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/5 animate-in fade-in slide-in-from-bottom-3 duration-500 ${isUnread ? "border-l-4 border-l-blue-500 bg-blue-500/5 hover:shadow-blue-500/10" : ""}`}
+                style={{ animationDelay: `${40 * idx}ms` }}
                 onClick={() => {
                   if (isUnread) markRead.mutate(notif.id);
                   if (notif.action_url) router.push(notif.action_url);

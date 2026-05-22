@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/hooks/useI18n";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   TestTube2,
@@ -26,8 +27,14 @@ import {
   Calendar,
   User,
   Building2,
+  Search,
+  X,
 } from "lucide-react";
 import { useState } from "react";
+
+import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
+import { cn } from "@/lib/utils";
 
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString("en-IN", {
@@ -72,12 +79,16 @@ export default function ReportsPage() {
   const { t } = useI18n();
   const patientId = useAppStore((s) => s.patientId);
   const [selectedReport, setSelectedReport] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const queryClient = useQueryClient();
 
   const { data: reports, isLoading } = useQuery({
     queryKey: ["lab-reports", patientId],
     queryFn: () => labReportsApi.list(patientId!),
     enabled: !!patientId,
+    // Poll so newly released lab results show up within 60 s.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: detail, isLoading: detailLoading } = useQuery({
@@ -201,15 +212,48 @@ export default function ReportsPage() {
     );
   }
 
+  // Free-text filter — matches panel name, ordering doctor, hospital.
+  const q = search.trim().toLowerCase();
+  const filteredReports = (reports ?? []).filter((r) => {
+    if (!q) return true;
+    return (
+      (r.panel_name ?? "").toLowerCase().includes(q) ||
+      (r.ordered_by_name ?? "").toLowerCase().includes(q) ||
+      (r.hospital_name ?? "").toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
-          PATIENT PORTAL
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Lab Reports</h1>
-        <p className="text-sm text-muted-foreground mt-1">View your lab test results and AI summaries</p>
-      </div>
+      <PortalPageHero
+        title="Lab Reports"
+        subtitle="View your lab test results and AI summaries"
+        live
+      />
+
+      {/* Search input — only show once there's something to filter */}
+      {reports && reports.length > 0 && (
+        <div className="relative max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by panel, doctor, or hospital…"
+            className="pl-9 h-9"
+            aria-label="Search lab reports"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="space-y-3">
@@ -218,18 +262,28 @@ export default function ReportsPage() {
           ))}
         </div>
       ) : !reports?.length ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <TestTube2 className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
-            <p className="text-muted-foreground">No lab reports available yet</p>
-          </CardContent>
-        </Card>
+        <PortalEmptyState
+          icon={TestTube2}
+          title={t.portal.empty.labReportsTitle}
+          description={t.portal.empty.labReportsDesc}
+          iconColor="text-purple-600"
+        />
+      ) : filteredReports.length === 0 ? (
+        <p className="text-sm text-muted-foreground text-center py-12">
+          No reports match "{search}".
+        </p>
       ) : (
         <div className="space-y-3">
-          {reports.map((report: LabReportListItem) => (
+          {filteredReports.map((report: LabReportListItem, idx: number) => (
             <Card
               key={report.id}
-              className="cursor-pointer hover:shadow-md transition-shadow"
+              className={cn(
+                "cursor-pointer transition-all duration-300",
+                "hover:-translate-y-0.5 hover:shadow-lg hover:shadow-purple-500/5 hover:border-purple-500/30",
+                report.has_critical && "ring-1 ring-red-500/30",
+                "animate-in fade-in slide-in-from-bottom-3 duration-500",
+              )}
+              style={{ animationDelay: `${50 * idx}ms` }}
               onClick={() => {
                 setSelectedReport(report.id);
                 if (report.status === "released") {

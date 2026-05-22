@@ -63,17 +63,19 @@ export async function streamSSE<T>(
   url: string,
   body: unknown,
   onEvent: (event: T) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  method: "POST" | "GET" = "POST",
 ): Promise<void> {
   const token = useAppStore.getState().token;
 
+  const isGet = method === "GET";
   const res = await fetch(url, {
-    method: "POST",
+    method,
     headers: {
-      "Content-Type": "application/json",
+      ...(isGet ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify(body),
+    body: isGet ? undefined : JSON.stringify(body),
     signal,
   });
 

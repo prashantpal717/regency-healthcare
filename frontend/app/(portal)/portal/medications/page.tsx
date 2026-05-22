@@ -1,14 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Pill, AlertTriangle, CheckCircle } from "lucide-react";
+import { Pill, AlertTriangle, CheckCircle, RefreshCw } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
 import { portalApi } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
 import { formatDate, daysUntil } from "@/lib/utils/format";
+import { cn } from "@/lib/utils";
 
 export default function MedicationsPage() {
   const { t } = useI18n();
@@ -29,37 +34,43 @@ export default function MedicationsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Page header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
-            PATIENT PORTAL
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t.portal.medications}</h1>
-          <p className="text-sm text-muted-foreground mt-1">{t.portal.medicationsSubtitle}</p>
-        </div>
-        {!isLoading && refillCount > 0 && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-700 shrink-0">
+      <PortalPageHero
+        title={t.portal.medications}
+        subtitle={t.portal.medicationsSubtitle}
+        actions={!isLoading && refillCount > 0 ? (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-700 motion-safe:animate-pulse">
             <AlertTriangle className="h-4 w-4" aria-hidden />
             <span className="font-medium">{refillCount} refill{refillCount > 1 ? "s" : ""} due soon</span>
           </div>
-        )}
-      </div>
+        ) : undefined}
+      />
 
       {isLoading ? (
         <div className="space-y-3">
           {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
         </div>
       ) : data.length === 0 ? (
-        <p className="text-muted-foreground">{t.portal.noMedications}</p>
+        <PortalEmptyState
+          icon={Pill}
+          title={t.portal.noMedications}
+          description={t.portal.empty.medsDesc}
+        />
       ) : (
         <div className="space-y-3">
-          {data.map((med) => {
+          {data.map((med, idx) => {
             const refillDays = med.refill_due ? daysUntil(med.refill_due) : null;
             const isRefillSoon = refillDays !== null && refillDays <= 7;
 
             return (
-              <Card key={med.id} className={isRefillSoon ? "border-amber-300" : ""}>
+              <Card
+                key={med.id}
+                className={cn(
+                  "transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/5",
+                  isRefillSoon && "border-amber-300 hover:shadow-amber-500/10",
+                  "animate-in fade-in slide-in-from-bottom-3 duration-500",
+                )}
+                style={{ animationDelay: `${50 * idx}ms` }}
+              >
                 <CardContent className="p-4">
                   <div className="flex items-start gap-4">
                     <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
@@ -95,12 +106,36 @@ export default function MedicationsPage() {
                           )}
                         </div>
                       </div>
-                      <div className="flex gap-4 mt-2 text-xs text-muted-foreground">
-                        <span>Started: {formatDate(med.start_date)}</span>
-                        {med.end_date && <span>Until: {formatDate(med.end_date)}</span>}
-                        {med.refill_due && (
-                          <span>Refill by: {formatDate(med.refill_due)}</span>
-                        )}
+                      <div className="flex flex-wrap items-center justify-between gap-3 mt-3 pt-3 border-t">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                          <span>Started: {formatDate(med.start_date)}</span>
+                          {med.end_date && <span>Until: {formatDate(med.end_date)}</span>}
+                          {med.refill_due && (
+                            <span className={isRefillSoon ? "text-amber-700 font-semibold" : ""}>
+                              Refill by: {formatDate(med.refill_due)}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Inline refill shortcut. Medication has no FK to a
+                            Prescription on the model side, so the button
+                            deep-links the patient into /portal/prescriptions
+                            where they pick the matching rx and tap "Request
+                            refill" there. Saves one click over plain nav. */}
+                        <Button
+                          asChild
+                          size="sm"
+                          variant={isRefillSoon ? "default" : "outline"}
+                          className={cn(
+                            "h-8 text-xs gap-1.5",
+                            isRefillSoon && "shadow-md shadow-amber-500/30",
+                          )}
+                        >
+                          <Link href="/portal/prescriptions">
+                            <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                            {isRefillSoon ? "Request refill" : "Refill"}
+                          </Link>
+                        </Button>
                       </div>
                     </div>
                   </div>

@@ -62,6 +62,32 @@ async function request<T>(
   return res.json() as Promise<T>;
 }
 
+/**
+ * Same as ``request`` but also returns the raw ``Response`` so callers can
+ * read custom headers (``X-Total-Count`` for paginated endpoints, in
+ * particular). Used by ``doctorsApi.listPage`` to render an accurate page
+ * navigator without issuing a separate count request.
+ */
+async function requestWithMeta<T>(
+  path: string,
+  init: RequestInit = {}
+): Promise<{ data: T; res: Response }> {
+  const token = useAppStore.getState().token;
+  const headers: HeadersInit = {
+    "Content-Type": "application/json",
+    ...(init.headers ?? {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
+  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new ApiError(res.status, text);
+  }
+  const data = res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+  return { data, res };
+}
+
 const get = <T>(path: string) => request<T>(path);
 const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: JSON.stringify(body) });
@@ -315,6 +341,9 @@ interface BackendDoctor {
   consultation_fee_inr: number | null;
   rating: number | string;
   total_reviews: number;
+  /** 5-digit state medical council registration number. Optional for
+   *  legacy rows pre-0005; real-world doctors always carry one. */
+  registration_number: string | null;
   specialty_name_en: string;
   specialty_name_hi: string;
   hospital_name_en: string;
@@ -340,6 +369,7 @@ function toDoctorCard(d: BackendDoctor): DoctorCard {
     languages: d.languages ?? [],
     available_days: d.available_days ?? [],
     image_url: null,
+    registration_number: d.registration_number,
   };
 }
 
@@ -366,6 +396,18 @@ interface BackendSlot {
   is_booked: boolean;
 }
 
+export interface DoctorPage {
+  items: DoctorCard[];
+  /** Number of doctors matching the filter across **all** pages. Read from
+   *  the ``X-Total-Count`` response header. */
+  total: number;
+  page: number;
+  size: number;
+}
+
+/** Sort order accepted by both ``listPage`` and the backend service. */
+export type DoctorSort = "name" | "rating" | "experience";
+
 export const doctorsApi = {
   list: async (params?: { specialty?: string; city?: string; search?: string }) => {
     // The backend's `/api/doctors` endpoint accepts `name`, `specialty`,
@@ -380,6 +422,42 @@ export const doctorsApi = {
     const qs = new URLSearchParams(wire).toString();
     const raw = await get<BackendDoctor[]>(`/doctors${qs ? `?${qs}` : ""}`);
     return raw.map(toDoctorCard);
+  },
+  /**
+   * Paginated directory fetch. Returns the current page's doctors plus
+   * the total filtered count so the caller can render a page navigator.
+   * Defaults to alphabetical sort and 10 rows per page to match the
+   * public ``/doctors`` directory UX.
+   */
+  listPage: async (params: {
+    page?: number;
+    size?: number;
+    sort?: DoctorSort;
+    specialty?: string;
+    city?: string;
+    search?: string;
+  }): Promise<DoctorPage> => {
+    const page = params.page ?? 1;
+    const size = params.size ?? 10;
+    const sort = params.sort ?? "name";
+
+    const wire: Record<string, string> = {
+      page: String(page),
+      size: String(size),
+      sort,
+    };
+    if (params.search?.trim())    wire.name      = params.search.trim();
+    if (params.specialty?.trim()) wire.specialty = params.specialty.trim();
+    if (params.city?.trim())      wire.city      = params.city.trim();
+
+    const qs = new URLSearchParams(wire).toString();
+    const { data, res } = await requestWithMeta<BackendDoctor[]>(`/doctors?${qs}`);
+    // Header is exposed via ``Access-Control-Expose-Headers`` from the
+    // backend; fall back to the page length if the header is missing
+    // (e.g. when MSW intercepts the call without setting headers).
+    const totalHdr = res.headers.get("X-Total-Count");
+    const total = totalHdr ? parseInt(totalHdr, 10) : data.length;
+    return { items: data.map(toDoctorCard), total, page, size };
   },
   get: async (id: string) => {
     const raw = await get<BackendDoctor>(`/doctors/${id}`);
@@ -980,6 +1058,10 @@ export interface DoctorCard {
   languages: string[];
   available_days: string[];
   image_url: string | null;
+  /** 5-digit state medical council registration number. Nullable to
+   *  tolerate legacy rows seeded before the 0005 migration; production
+   *  rows always carry one because the CSV importer generates it. */
+  registration_number: string | null;
 }
 
 export interface DoctorDetail extends DoctorCard {

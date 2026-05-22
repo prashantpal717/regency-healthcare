@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,15 +59,30 @@ async def search_doctors(q: str = Query(..., min_length=1)) -> list[DoctorSearch
 
 @router.get("", response_model=list[DoctorSummary])
 async def list_doctors(
+    response: Response,
     specialty: str | None = Query(None),
     hospital: str | None = Query(None),
     city: str | None = Query(None),
     name: str | None = Query(None),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
+    sort: str = Query("name", regex="^(name|rating|experience)$"),
     db: AsyncSession = Depends(get_db),
 ) -> list[DoctorSummary]:
-    rows = await doctor_service.list_doctors(db, specialty, hospital, city, name, page, size)
+    """Paginated doctor directory.
+
+    Returns a single page of doctors **and** sets ``X-Total-Count`` to the
+    number of rows that match the current filters across all pages, so the
+    frontend can render a faithful page navigator without a follow-up
+    request. ``Access-Control-Expose-Headers`` is set explicitly because
+    custom headers are otherwise hidden from cross-origin XHR readers.
+    """
+    rows = await doctor_service.list_doctors(
+        db, specialty, hospital, city, name, page, size, sort
+    )
+    total = await doctor_service.count_doctors(db, specialty, hospital, city, name)
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
     return [DoctorSummary.model_validate(r) for r in rows]
 
 

@@ -30,6 +30,9 @@ class DoctorSummary(BaseModel):
     hospital_city: str = ""
     available_days: list[str] = []
     languages: list[str] = []
+    # 5-digit state medical council registration. Optional on the wire to
+    # keep older test fixtures valid; real production rows always carry one.
+    registration_number: str | None = None
 
 
 class DoctorProfile(DoctorSummary):

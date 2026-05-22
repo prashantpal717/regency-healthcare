@@ -12,6 +12,7 @@ import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Receipt,
@@ -27,8 +28,16 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Printer,
+  Search,
+  X,
 } from "lucide-react";
 import { useState } from "react";
+
+import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
+import { useI18n } from "@/lib/hooks/useI18n";
+import { cn } from "@/lib/utils";
 
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString("en-IN", {
@@ -76,8 +85,10 @@ function categoryColor(cat: string) {
 
 export default function BillingPage() {
   useRequireAuth();
+  const { t } = useI18n();
   const patientId = useAppStore((s) => s.patientId);
   const [selectedInvoice, setSelectedInvoice] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   const { data: summary, isLoading: summaryLoading } = useQuery({
     queryKey: ["billing-summary", patientId],
@@ -101,9 +112,15 @@ export default function BillingPage() {
     const sc = statusConfig(detail.status);
     return (
       <div className="space-y-6">
-        <Button variant="ghost" onClick={() => setSelectedInvoice(null)} className="gap-2">
-          <ArrowLeft className="h-4 w-4" /> Back to Billing
-        </Button>
+        <div className="flex items-center justify-between gap-2 print:hidden">
+          <Button variant="ghost" onClick={() => setSelectedInvoice(null)} className="gap-2">
+            <ArrowLeft className="h-4 w-4" /> Back to Billing
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => window.print()}>
+            <Printer className="h-4 w-4 mr-1.5" aria-hidden />
+            Print invoice
+          </Button>
+        </div>
 
         <Card>
           <CardHeader>
@@ -207,13 +224,10 @@ export default function BillingPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
-          PATIENT PORTAL
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Billing & Payments</h1>
-        <p className="text-sm text-muted-foreground mt-1">View your invoices, payments, and billing history</p>
-      </div>
+      <PortalPageHero
+        title="Billing & Payments"
+        subtitle="View your invoices, payments, and billing history"
+      />
 
       {summaryLoading ? (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -270,23 +284,73 @@ export default function BillingPage() {
         </div>
       )}
 
+      {/* Search input — match invoice number or hospital/doctor */}
+      {invoices && invoices.length > 0 && (
+        <div className="relative max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by invoice # or hospital…"
+            className="pl-9 h-9"
+            aria-label="Search invoices"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+
       {isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => <Skeleton key={i} className="h-20 rounded-lg" />)}
         </div>
       ) : !invoices?.length ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <Receipt className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
-            <p className="text-muted-foreground">No invoices available yet</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {invoices.map((inv: InvoiceListItem) => {
+        <PortalEmptyState
+          icon={Receipt}
+          title={t.portal.empty.invoicesTitle}
+          description={t.portal.empty.invoicesDesc}
+          iconColor="text-emerald-600"
+        />
+      ) : (() => {
+        const q = search.trim().toLowerCase();
+        const filtered = invoices.filter((inv) => {
+          if (!q) return true;
+          return (
+            (inv.invoice_number ?? "").toLowerCase().includes(q) ||
+            (inv.hospital_name ?? "").toLowerCase().includes(q)
+          );
+        });
+        if (filtered.length === 0) {
+          return (
+            <p className="text-sm text-muted-foreground text-center py-12">
+              No invoices match &ldquo;{search}&rdquo;.
+            </p>
+          );
+        }
+        return (
+          <div className="space-y-3">
+            {filtered.map((inv: InvoiceListItem, idx: number) => {
             const sc = statusConfig(inv.status);
             return (
-              <Card key={inv.id} className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setSelectedInvoice(inv.id)}>
+              <Card
+                key={inv.id}
+                className={cn(
+                  "cursor-pointer transition-all duration-300",
+                  "hover:-translate-y-0.5 hover:shadow-lg hover:shadow-emerald-500/5 hover:border-emerald-500/30",
+                  inv.status !== "paid" && "ring-1 ring-amber-500/20",
+                  "animate-in fade-in slide-in-from-bottom-3 duration-500",
+                )}
+                style={{ animationDelay: `${50 * idx}ms` }}
+                onClick={() => setSelectedInvoice(inv.id)}
+              >
                 <CardContent className="py-4">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
@@ -318,8 +382,9 @@ export default function BillingPage() {
               </Card>
             );
           })}
-        </div>
-      )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

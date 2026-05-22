@@ -64,13 +64,25 @@ export function PatientSidebar() {
               href={href}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "group flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors",
+                "group relative flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-all duration-200",
                 isActive
-                  ? "bg-blue-500/10 text-blue-700"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                  // Active item: gradient background + bold blue, plus a
+                  // left-edge bar that doubles as a focus marker.
+                  ? "bg-gradient-to-r from-blue-500/15 to-blue-500/5 text-blue-700 shadow-sm shadow-blue-500/10"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:translate-x-0.5",
               )}
             >
-              <Icon className="h-4 w-4 shrink-0" aria-hidden />
+              {/* Left-edge active indicator */}
+              {isActive && (
+                <span
+                  aria-hidden
+                  className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r-full bg-gradient-to-b from-blue-500 to-cyan-400"
+                />
+              )}
+              <Icon className={cn(
+                "h-4 w-4 shrink-0 transition-transform",
+                isActive && "scale-110",
+              )} aria-hidden />
               <span className="flex-1">{t.portal[key as NavKey]}</span>
               {isActive && <ChevronRight className="h-3.5 w-3.5 text-blue-600" aria-hidden />}
             </Link>

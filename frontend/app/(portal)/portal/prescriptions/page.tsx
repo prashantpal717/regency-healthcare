@@ -14,6 +14,7 @@ import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Pill,
@@ -29,10 +30,17 @@ import {
   XCircle,
   AlertCircle,
   Loader2,
+  Printer,
+  Search,
+  X,
 } from "lucide-react";
 import { useState } from "react";
 
 import { useToast } from "@/lib/hooks/useToast";
+import { useI18n } from "@/lib/hooks/useI18n";
+import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
+import { cn } from "@/lib/utils";
 
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString("en-IN", {
@@ -87,11 +95,15 @@ export default function PrescriptionsPage() {
   const queryClient = useQueryClient();
   const [selectedPrescription, setSelectedPrescription] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [search, setSearch] = useState("");
 
   const { data: prescriptions, isLoading } = useQuery({
     queryKey: ["prescriptions", patientId],
     queryFn: () => patientPrescriptionsApi.list(patientId!),
     enabled: !!patientId,
+    // Poll so new prescriptions written by the doctor appear within 60 s.
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const { data: detail, isLoading: detailLoading } = useQuery({
@@ -101,6 +113,7 @@ export default function PrescriptionsPage() {
   });
 
   const { toast } = useToast();
+  const { t } = useI18n();
   const refillMutation = useMutation({
     mutationFn: (prescriptionId: string) =>
       patientPrescriptionsApi.requestRefill(prescriptionId, patientId!),
@@ -108,14 +121,14 @@ export default function PrescriptionsPage() {
       queryClient.invalidateQueries({ queryKey: ["prescription-detail"] });
       queryClient.invalidateQueries({ queryKey: ["prescriptions"] });
       toast({
-        title: "Refill requested",
-        description: "Your pharmacist will review and dispatch this shortly.",
+        title: t.portal.toasts.refillRequested,
+        description: t.portal.toasts.refillRequestedDesc,
       });
     },
     onError: () => {
       toast({
-        title: "Could not request refill",
-        description: "Please try again in a moment.",
+        title: t.portal.toasts.refillFailed,
+        description: t.portal.toasts.tryAgain,
         variant: "destructive",
       });
     },
@@ -126,9 +139,18 @@ export default function PrescriptionsPage() {
     const fc = fulfillmentStatusConfig(detail.fulfillment_status);
     return (
       <div className="space-y-6">
-        <Button variant="ghost" onClick={() => setSelectedPrescription(null)} className="gap-2">
-          <ArrowLeft className="h-4 w-4" /> Back to Prescriptions
-        </Button>
+        <div className="flex items-center justify-between gap-2 print:hidden">
+          <Button variant="ghost" onClick={() => setSelectedPrescription(null)} className="gap-2">
+            <ArrowLeft className="h-4 w-4" /> Back to Prescriptions
+          </Button>
+          {/* `window.print()` triggers the browser's native print dialog;
+              the `print:hidden` utilities on chrome elements + the existing
+              global @media print rules make the printout letterhead-clean. */}
+          <Button variant="outline" size="sm" onClick={() => window.print()}>
+            <Printer className="h-4 w-4 mr-1.5" aria-hidden />
+            Print
+          </Button>
+        </div>
 
         <Card>
           <CardHeader>
@@ -302,9 +324,18 @@ export default function PrescriptionsPage() {
     );
   }
 
-  const filtered = prescriptions?.filter(
-    (rx) => statusFilter === "all" || rx.status === statusFilter
-  ) ?? [];
+  // Status tab + free-text search across doctor name and notes.
+  const q = search.trim().toLowerCase();
+  const filtered = (prescriptions ?? [])
+    .filter((rx) => statusFilter === "all" || rx.status === statusFilter)
+    .filter((rx) => {
+      if (!q) return true;
+      return (
+        (rx.doctor_name ?? "").toLowerCase().includes(q) ||
+        (rx.notes ?? "").toLowerCase().includes(q) ||
+        (rx.hospital_name ?? "").toLowerCase().includes(q)
+      );
+    });
 
   const statusTabs = [
     { key: "all", label: "All" },
@@ -314,28 +345,50 @@ export default function PrescriptionsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
-          PATIENT PORTAL
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Prescriptions</h1>
-        <p className="text-sm text-muted-foreground mt-1">View your prescriptions, medications, and request refills</p>
-      </div>
+      <PortalPageHero
+        title="Prescriptions"
+        subtitle="View your prescriptions, medications, and request refills"
+        live
+      />
 
-      <div className="flex gap-1 p-1 rounded-lg bg-muted w-fit">
-        {statusTabs.map(({ key, label }) => (
-          <button
-            key={key}
-            onClick={() => setStatusFilter(key)}
-            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-              statusFilter === key
-                ? "bg-background shadow-sm text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex gap-1 p-1 rounded-lg bg-muted w-fit">
+          {statusTabs.map(({ key, label }) => (
+            <button
+              key={key}
+              onClick={() => setStatusFilter(key)}
+              className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                statusFilter === key
+                  ? "bg-background shadow-sm text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Free-text filter — matches against doctor name, hospital, notes. */}
+        <div className="relative flex-1 min-w-[14rem] max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by doctor or notes…"
+            className="pl-9 h-9"
+            aria-label="Search prescriptions"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
       </div>
 
       {isLoading ? (
@@ -343,21 +396,26 @@ export default function PrescriptionsPage() {
           {[1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-lg" />)}
         </div>
       ) : filtered.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <Pill className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
-            <p className="text-muted-foreground">No prescriptions found</p>
-          </CardContent>
-        </Card>
+        <PortalEmptyState
+          icon={Pill}
+          title={t.portal.empty.prescriptionsTitle}
+          description={t.portal.empty.prescriptionsDesc}
+          action={{ label: t.portal.bookAppointment, href: "/portal/appointments/new", icon: Calendar }}
+        />
       ) : (
         <div className="space-y-3">
-          {filtered.map((rx: PrescriptionListItem) => {
+          {filtered.map((rx: PrescriptionListItem, idx: number) => {
             const sc = prescriptionStatusConfig(rx.status);
             const fc = fulfillmentStatusConfig(rx.fulfillment_status);
             return (
               <Card
                 key={rx.id}
-                className="cursor-pointer hover:shadow-md transition-shadow"
+                className={cn(
+                  "cursor-pointer transition-all duration-300",
+                  "hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/5 hover:border-blue-500/30",
+                  "animate-in fade-in slide-in-from-bottom-3 duration-500",
+                )}
+                style={{ animationDelay: `${50 * idx}ms` }}
                 onClick={() => setSelectedPrescription(rx.id)}
               >
                 <CardContent className="py-4">

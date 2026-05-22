@@ -77,9 +77,9 @@ const SLOTS = Array.from({ length: 8 }, (_, i) => ({
 
 const DASHBOARD = {
   patient: {
-    id: "p1", name: "Demo Patient", mobile: "9876543210",
-    dob: "1985-06-15", gender: "male", blood_group: "O+",
-    health_score: 78,
+    id: "p1", name: "Ramesh Verma", mobile: "7986125870",
+    dob: "1968-05-14", gender: "male", blood_group: "B+",
+    health_score: 62,
     ai_summary: "Your health indicators are generally good. Blood pressure is within normal range. Consider increasing physical activity to improve your cardiovascular health score.",
   },
   latest_vitals: {

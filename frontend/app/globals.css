@@ -133,3 +133,17 @@
     @apply animate-pulse bg-red-600;
   }
 }
+
+/* ─── Print stylesheet ────────────────────────────────────────────────────
+   Used by patient prescription + invoice "Print" buttons (window.print()).
+   Elements that already carry `print:hidden` (Tailwind utility) hide
+   automatically. The rules below force background colours to render
+   (browsers strip them by default for ink-saving) and tighten margins. */
+@media print {
+  /* Preserve brand colours, gradient banners, badges */
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  /* A4-ish margins */
+  @page { margin: 12mm 14mm; }
+  /* Strip page background so the print is clean white */
+  body { background: white !important; }
+}

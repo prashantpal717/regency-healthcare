@@ -6,6 +6,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   Star, Clock, MapPin, Languages, IndianRupee, Calendar,
   ChevronLeft, CheckCircle, Loader2, LogIn, Stethoscope,
+  BadgeCheck,
 } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
@@ -55,16 +56,30 @@ type ApptType = "opd" | "teleconsult";
 
 function SlotPicker({
   doctorId,
+  availableDays,
   onSelect,
   selectedSlotId,
 }: {
   doctorId: string;
+  /** ``Doctor.available_days`` (``["Mon","Wed","Thu"]``). Used to dim and
+   *  block non-working dates so the picker doesn't display "Not available"
+   *  for dates the doctor was never going to be free on — a common cause
+   *  of the "I can't find any slots" UX trap. */
+  availableDays: string[];
   onSelect: (slot: Slot, date: string) => void;
   selectedSlotId: string | null;
 }) {
   const { t } = useI18n();
   const dates = buildDateStrip(7);
-  const [activeDateIdx, setActiveDateIdx] = useState(0);
+  // Default selection lands on the first date whose weekday name is in
+  // ``availableDays``. If the doctor's schedule is empty (legacy seed
+  // rows), fall back to "today" so the picker still functions.
+  const initialIdx = (() => {
+    if (availableDays.length === 0) return 0;
+    const idx = dates.findIndex((d) => availableDays.includes(SHORT_DAY[d.getDay()]));
+    return idx >= 0 ? idx : 0;
+  })();
+  const [activeDateIdx, setActiveDateIdx] = useState(initialIdx);
   const activeDate = toISODate(dates[activeDateIdx]);
 
   const { data: slotGroups = [], isLoading } = useQuery({
@@ -79,27 +94,38 @@ function SlotPicker({
 
   return (
     <div className="space-y-4">
-      {/* Date strip */}
+      {/* Date strip — non-working days are visually muted and disabled
+          so the user can only click the dates the doctor actually works. */}
       <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" role="group" aria-label="Select date">
-        {dates.map((d, i) => (
-          <button
-            key={i}
-            onClick={() => setActiveDateIdx(i)}
-            className={cn(
-              "flex flex-col items-center min-w-[3.5rem] px-2 py-2.5 rounded-xl border text-xs font-medium transition-colors",
-              i === activeDateIdx
-                ? "bg-primary text-primary-foreground border-primary"
-                : "hover:bg-accent border-border text-muted-foreground"
-            )}
-            aria-pressed={i === activeDateIdx}
-          >
-            <span className="uppercase tracking-wide">{SHORT_DAY[d.getDay()]}</span>
-            <span className={cn("text-base font-bold mt-0.5", i === activeDateIdx ? "text-primary-foreground" : "text-foreground")}>
-              {d.getDate()}
-            </span>
-            <span className="text-[10px] opacity-70">{SHORT_MONTH[d.getMonth()]}</span>
-          </button>
-        ))}
+        {dates.map((d, i) => {
+          const dayName = SHORT_DAY[d.getDay()];
+          const isWorkDay =
+            availableDays.length === 0 || availableDays.includes(dayName);
+          return (
+            <button
+              key={i}
+              onClick={() => isWorkDay && setActiveDateIdx(i)}
+              disabled={!isWorkDay}
+              title={isWorkDay ? undefined : "Doctor not available on this day"}
+              className={cn(
+                "flex flex-col items-center min-w-[3.5rem] px-2 py-2.5 rounded-xl border text-xs font-medium transition-colors",
+                !isWorkDay
+                  ? "opacity-40 cursor-not-allowed bg-muted border-dashed"
+                  : i === activeDateIdx
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "hover:bg-accent border-border text-muted-foreground"
+              )}
+              aria-pressed={i === activeDateIdx}
+              aria-disabled={!isWorkDay}
+            >
+              <span className="uppercase tracking-wide">{dayName}</span>
+              <span className={cn("text-base font-bold mt-0.5", i === activeDateIdx && isWorkDay ? "text-primary-foreground" : "text-foreground")}>
+                {d.getDate()}
+              </span>
+              <span className="text-[10px] opacity-70">{SHORT_MONTH[d.getMonth()]}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Slot grid */}
@@ -150,10 +176,11 @@ function SlotPicker({
 }
 
 // ── Booking form ──────────────────────────────────────────────────────────────
-function BookingSection({ doctorId, doctorName, fee }: {
+function BookingSection({ doctorId, doctorName, fee, availableDays }: {
   doctorId: string;
   doctorName: string;
   fee: number;
+  availableDays: string[];
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -229,6 +256,7 @@ function BookingSection({ doctorId, doctorName, fee }: {
         </h3>
         <SlotPicker
           doctorId={doctorId}
+          availableDays={availableDays}
           onSelect={(slot, date) => { setSelectedSlot(slot); setSelectedDate(date); }}
           selectedSlotId={selectedSlot?.id ?? null}
         />
@@ -413,12 +441,24 @@ export default function DoctorDetailPage() {
                 </div>
               </div>
 
-              {/* Qualifications */}
-              {doctor.qualifications?.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mt-4 pt-4 border-t">
+              {/* Qualifications + state medical council registration.
+                  Both render as chips because they carry the same kind of
+                  credentialing weight to a patient deciding whom to book. */}
+              {(doctor.qualifications?.length > 0 || doctor.registration_number) && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-4 pt-4 border-t">
                   {doctor.qualifications.map((q) => (
                     <Badge key={q} variant="secondary">{q}</Badge>
                   ))}
+                  {doctor.registration_number && (
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-primary/30 text-primary"
+                      title="State Medical Council Registration"
+                    >
+                      <BadgeCheck className="h-3.5 w-3.5" aria-hidden />
+                      Reg. #{doctor.registration_number}
+                    </Badge>
+                  )}
                 </div>
               )}
             </CardContent>
@@ -470,6 +510,7 @@ export default function DoctorDetailPage() {
                 doctorId={id}
                 doctorName={doctor.name}
                 fee={doctor.consultation_fee}
+                availableDays={doctor.available_days}
               />
             </CardContent>
           </Card>

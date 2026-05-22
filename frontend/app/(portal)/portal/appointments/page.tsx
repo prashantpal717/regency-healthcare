@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Clock, MapPin, X, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -14,6 +15,7 @@ import { formatDate, formatTime } from "@/lib/utils/format";
 import { useToast } from "@/lib/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
 
 type Tab = "upcoming" | "past" | "cancelled";
 
@@ -109,6 +111,9 @@ export default function PortalAppointmentsPage() {
     queryKey: ["portal", "appointments"],
     queryFn: appointmentsApi.list,
     enabled: isAuthenticated,
+    // Poll for doctor-side status changes (confirmed → completed / no_show)
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
 
   const cancelMutation = useMutation({
@@ -142,23 +147,20 @@ export default function PortalAppointmentsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Page header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
-            PATIENT PORTAL
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t.appointments.title}</h1>
-          <p className="text-sm text-muted-foreground mt-1">{t.portal.appointmentsSubtitle}</p>
-        </div>
-        <a
-          href="/appointments"
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition-colors shrink-0"
-        >
-          <Calendar className="h-4 w-4" aria-hidden />
-          {t.portal.bookAppointment}
-        </a>
-      </div>
+      <PortalPageHero
+        title={t.appointments.title}
+        subtitle={t.portal.appointmentsSubtitle}
+        live
+        actions={
+          <Link
+            href="/portal/appointments/new"
+            className="group inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-blue-500/30 hover:shadow-blue-500/40 hover:bg-blue-700 transition-all"
+          >
+            <Calendar className="h-4 w-4" aria-hidden />
+            {t.portal.bookAppointment}
+          </Link>
+        }
+      />
 
       {/* Tabs */}
       <div className="flex gap-1 p-1 rounded-lg bg-muted w-fit">
@@ -197,22 +199,25 @@ export default function PortalAppointmentsPage() {
         <PortalEmptyState
           icon={Calendar}
           title={t.appointments.noAppointments}
-          description={tab === "upcoming"
-            ? "Book a consultation with one of our specialists to get started."
-            : "Nothing to show here yet."}
+          description={tab === "upcoming" ? t.portal.empty.apptsDesc : undefined}
           action={tab === "upcoming"
             ? { label: t.portal.bookAppointment, href: "/portal/appointments/new", icon: Calendar }
             : undefined}
         />
       ) : (
         <div className="space-y-3">
-          {filtered.map((apt) => (
-            <AppointmentCard
+          {filtered.map((apt, idx) => (
+            <div
               key={apt.id}
-              apt={apt}
-              onCancel={tab === "upcoming" ? () => cancelMutation.mutate(apt.id) : undefined}
-              cancelling={cancellingId === apt.id}
-            />
+              className="animate-in fade-in slide-in-from-bottom-3 duration-500"
+              style={{ animationDelay: `${50 * idx}ms` }}
+            >
+              <AppointmentCard
+                apt={apt}
+                onCancel={tab === "upcoming" ? () => cancelMutation.mutate(apt.id) : undefined}
+                cancelling={cancellingId === apt.id}
+              />
+            </div>
           ))}
         </div>
       )}

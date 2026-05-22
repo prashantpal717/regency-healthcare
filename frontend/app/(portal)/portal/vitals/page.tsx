@@ -7,6 +7,8 @@ import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
 import { portalApi } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { VitalsTrendChart } from "@/components/patient/VitalsTrendChart";
+import { PortalPageHero } from "@/components/patient/PortalPageHero";
 import { formatDateTime } from "@/lib/utils/format";
 import { cn } from "@/lib/utils";
 
@@ -85,14 +87,10 @@ export default function VitalsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Page header */}
-      <div>
-        <p className="text-[11px] font-semibold tracking-[0.15em] uppercase text-blue-600/80 mb-1">
-          PATIENT PORTAL
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{t.portal.vitals}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{t.portal.vitalsSubtitle}</p>
-      </div>
+      <PortalPageHero
+        title={t.portal.vitals}
+        subtitle={t.portal.vitalsSubtitle}
+      />
 
       {isLoading ? (
         <div className="space-y-4">
@@ -106,11 +104,23 @@ export default function VitalsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-6">
+          {/* Trend charts — 4 sparklines (BP, HR, sugar, SpO2) */}
+          <VitalsTrendChart vitals={data} />
+
+          {/* History list */}
           {data.map((record, idx) => {
             const prevRecord = data[idx + 1] ?? null;
             return (
-              <Card key={record.id} className={cn(idx === 0 && "ring-1 ring-blue-500/20")}>
+              <Card
+                key={record.id}
+                className={cn(
+                  "transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-500/5",
+                  idx === 0 && "ring-1 ring-blue-500/20",
+                  "animate-in fade-in slide-in-from-bottom-3 duration-500",
+                )}
+                style={{ animationDelay: `${60 * idx}ms` }}
+              >
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                     <Clock className="h-3.5 w-3.5" aria-hidden />
