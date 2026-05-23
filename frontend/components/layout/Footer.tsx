@@ -50,13 +50,16 @@ interface HospitalEntry {
   };
 }
 
+// Verified addresses + numbers per institutional registry REG-RAW-DATA-2026-V1.
+// All three cities now route their emergency callout to the single central
+// trauma hotline 0512-308111; appointments share the central OPD line.
 const HOSPITALS: HospitalEntry[] = [
   {
     city: "Kanpur",
-    address: "Civil Lines, Kanpur — 208001",
-    phone: "0512-1234567",
-    emergency: "0512-1110000",
-    email: "kanpur@regencyhealthcare.in",
+    address: "Sarvodaya Nagar, Kanpur — 208005 (Towers 1 & 2 · Renal Sciences)",
+    phone: "92-2805-2805",
+    emergency: "0512-308111",
+    email: "info.kanpur@regencyhealthcare.in",
     theme: {
       banner: "from-blue-500 via-blue-600 to-indigo-600",
       pillBg: "bg-blue-500/10",
@@ -66,10 +69,10 @@ const HOSPITALS: HospitalEntry[] = [
   },
   {
     city: "Lucknow",
-    address: "Hazratganj, Lucknow — 226001",
-    phone: "0522-7654321",
-    emergency: "0522-2220000",
-    email: "lucknow@regencyhealthcare.in",
+    address: "Regency Super Speciality Hospital, Lucknow",
+    phone: "92-2805-2805",
+    emergency: "0512-308111",
+    email: "info.lucknow@regencyhealthcare.in",
     theme: {
       banner: "from-purple-500 via-fuchsia-500 to-pink-500",
       pillBg: "bg-fuchsia-500/10",
@@ -79,10 +82,10 @@ const HOSPITALS: HospitalEntry[] = [
   },
   {
     city: "Gorakhpur",
-    address: "Medical College Road, Gorakhpur — 273013",
-    phone: "0551-9876543",
-    emergency: "0551-3330000",
-    email: "gorakhpur@regencyhealthcare.in",
+    address: "Regency Multi-Super Speciality Hospital, Gorakhpur",
+    phone: "92-2805-2805",
+    emergency: "0512-308111",
+    email: "info.gorakhpur@regencyhealthcare.in",
     theme: {
       banner: "from-emerald-500 via-teal-500 to-cyan-500",
       pillBg: "bg-emerald-500/10",

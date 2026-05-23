@@ -148,6 +148,48 @@ const config: Config = {
           "0%":   { transform: "rotate(0deg)" },
           "100%": { transform: "rotate(360deg)" },
         },
+        // Aria FAB attention rig — see frontend/components/aria/AriaWidget.tsx
+        // ----------------------------------------------------------------
+        // `aria-fab-entrance`: one-shot slide-in-from-right + tiny bounce.
+        //                     Played once per session on first visit.
+        // `aria-fab-wave`   : 1.4s side-to-side tilt every ~9s so the
+        //                     avatar "waves" at the user when idle.
+        // `aria-fab-ping`   : concentric cyan halo expands outward like a
+        //                     notification ring, re-mounted per tick.
+        // `aria-fab-sparkle`: small amber sparkle that twinkles in/out
+        //                     beside the FAB during the same tick.
+        // `aria-fab-greet-in`: gentle fade-in for the "Hi! Ask me anything"
+        //                     bubble that floats next to the FAB.
+        "aria-fab-entrance": {
+          "0%":   { opacity: "0", transform: "translateX(80px) scale(0.6)" },
+          "60%":  { opacity: "1", transform: "translateX(-6px) scale(1.08)" },
+          "80%":  {                transform: "translateX(2px)  scale(0.98)" },
+          "100%": {                transform: "translateX(0)    scale(1)"    },
+        },
+        "aria-fab-wave": {
+          "0%":   { transform: "rotate(0deg)   scale(1)" },
+          "15%":  { transform: "rotate(-12deg) scale(1.06)" },
+          "30%":  { transform: "rotate(10deg)  scale(1.06)" },
+          "45%":  { transform: "rotate(-8deg)  scale(1.04)" },
+          "60%":  { transform: "rotate(6deg)   scale(1.02)" },
+          "75%":  { transform: "rotate(-3deg)  scale(1.01)" },
+          "100%": { transform: "rotate(0deg)   scale(1)" },
+        },
+        "aria-fab-ping": {
+          "0%":   { transform: "scale(1)",   opacity: "0.55" },
+          "80%":  {                            opacity: "0.05" },
+          "100%": { transform: "scale(1.9)", opacity: "0"    },
+        },
+        "aria-fab-sparkle": {
+          "0%":   { opacity: "0", transform: "scale(0.5) rotate(-30deg)" },
+          "40%":  { opacity: "1", transform: "scale(1.15) rotate(10deg)" },
+          "70%":  { opacity: "1", transform: "scale(1)    rotate(0deg)" },
+          "100%": { opacity: "0", transform: "scale(0.7)  rotate(0deg)" },
+        },
+        "aria-fab-greet-in": {
+          "0%":   { opacity: "0", transform: "translateY(-50%) translateX(8px)" },
+          "100%": { opacity: "1", transform: "translateY(-50%) translateX(0)"   },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -162,6 +204,13 @@ const config: Config = {
         "heart-beat":     "heart-beat 3s infinite ease-in-out",
         "aura-pulse":     "aura-pulse 3.6s infinite ease-in-out",
         "aura-spin":      "aura-spin 14s infinite linear",
+        // Aria FAB attention animations — all one-shot (run once per
+        // trigger, no `infinite`). Period is driven by React mount cycles.
+        "aria-fab-entrance": "aria-fab-entrance 1.2s cubic-bezier(.34,1.56,.64,1) both",
+        "aria-fab-wave":     "aria-fab-wave 1.4s ease-in-out",
+        "aria-fab-ping":     "aria-fab-ping 1.6s ease-out",
+        "aria-fab-sparkle":  "aria-fab-sparkle 1.6s ease-in-out",
+        "aria-fab-greet-in": "aria-fab-greet-in 0.5s ease-out 0.6s both",
       },
       fontFamily: {
         sans: ["Inter", "system-ui", "sans-serif"],

@@ -1,0 +1,435 @@
+"use client";
+
+/**
+ * BookingFlow — in-chat doctor appointment booking widget.
+ *
+ * Three-step flow inside the Aria panel:
+ *   1. Search   — pick a specialty + city; fetch up to 6 doctors.
+ *   2. Slots    — pick a doctor + date; show available time slots.
+ *   3. Confirm  — collect name / phone + chief complaint; submit booking.
+ *
+ * The flow re-uses the consent latch from `useAriaChat` — if the user
+ * already accepted DPDP consent earlier in the chat we skip the modal,
+ * otherwise the consent step pops first.
+ *
+ * Why a dedicated component instead of more chat bubbles?
+ * Conversational forms are slow and error-prone for structured data like
+ * dates and phone numbers. A guided card with explicit affordances reduces
+ * mis-typed phone numbers and avoids the LLM ever seeing a real PII string.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import {
+  CalendarClock, ChevronRight, Stethoscope, Building2, Star,
+  CheckCircle2, ArrowLeft, X, Shield, Check,
+} from "lucide-react";
+
+import { ariaApi, type AriaBookingDoctor, type AriaBookingSlot } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useI18n } from "@/lib/hooks/useI18n";
+import { cn } from "@/lib/utils";
+
+type Step = "search" | "slots" | "confirm" | "done";
+
+interface BookingFlowProps {
+  language: string;
+  consentGiven: boolean;
+  /** Grants DPDP consent inline (called when user taps "I consent" inside the card). */
+  onGrantConsent: () => void;
+  onClose: () => void;
+  onBooked: (refMessage: string) => void;
+}
+
+function todayPlus(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function BookingFlow({
+  language, consentGiven, onGrantConsent, onClose, onBooked,
+}: BookingFlowProps) {
+  const { t } = useI18n();
+  const b = t.aria.booking;
+  const c = t.aria.consent;
+
+  const [step, setStep] = useState<Step>("search");
+  // Ref to the consent banner so we can scroll it into view whenever the
+  // user lands on the confirm step or hits submit without consent.
+  const consentRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const scrollIntoView = (el: HTMLElement | null) => {
+    if (!el) return;
+    try { el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch { /* noop */ }
+  };
+
+  // ── Search step state ────────────────────────────────────────────────
+  const [specialty, setSpecialty] = useState("");
+  const [city, setCity] = useState("");
+  const [searchTriggered, setSearchTriggered] = useState(false);
+
+  // ── Slots step state ─────────────────────────────────────────────────
+  const [selectedDoctor, setSelectedDoctor] = useState<AriaBookingDoctor | null>(null);
+  const [selectedDate, setSelectedDate] = useState(todayPlus(1));
+  const [selectedSlot, setSelectedSlot] = useState<AriaBookingSlot | null>(null);
+
+  // ── Confirm step state ───────────────────────────────────────────────
+  const [patientName, setPatientName] = useState("");
+  const [patientPhone, setPatientPhone] = useState("");
+  const [chiefComplaint, setChiefComplaint] = useState("");
+
+  // ── Doctor search query ──────────────────────────────────────────────
+  const searchQuery = useQuery({
+    queryKey: ["aria-booking-search", specialty, city],
+    queryFn: () => ariaApi.bookingSearch({ specialty: specialty || undefined, city: city || undefined }),
+    enabled: searchTriggered,
+    staleTime: 60_000,
+  });
+
+  // ── Slot listing query ───────────────────────────────────────────────
+  const slotsQuery = useQuery({
+    queryKey: ["aria-booking-slots", selectedDoctor?.id, selectedDate],
+    queryFn: () => ariaApi.bookingSlots(selectedDoctor!.id, selectedDate),
+    enabled: Boolean(selectedDoctor),
+    staleTime: 30_000,
+  });
+
+  // ── Confirm mutation ─────────────────────────────────────────────────
+  const confirmMutation = useMutation({
+    mutationFn: ariaApi.bookingConfirm,
+  });
+
+  // Scroll the consent banner into view whenever the user lands on the
+  // confirm step without consent — guarantees they see it even on small
+  // screens where the booking card extends past the chat panel viewport.
+  useEffect(() => {
+    if (step === "confirm" && !consentGiven) {
+      requestAnimationFrame(() => scrollIntoView(consentRef.current));
+    }
+  }, [step, consentGiven]);
+
+  const submitBooking = async () => {
+    if (!consentGiven) {
+      // Bring the consent banner back into view in case the user scrolled
+      // past it and tapped submit on the disabled-style button.
+      requestAnimationFrame(() => scrollIntoView(consentRef.current));
+      return;
+    }
+    if (!selectedDoctor || !selectedSlot) return;
+    const res = await confirmMutation.mutateAsync({
+      doctor_id: selectedDoctor.id,
+      slot_id: selectedSlot.id,
+      chief_complaint: chiefComplaint.trim() || "General consultation",
+      patient_name: patientName.trim(),
+      patient_phone: patientPhone.trim(),
+      language,
+      consent_given: true,
+    });
+    if (res.success) {
+      setStep("done");
+      onBooked(res.message);
+    }
+  };
+
+  // ── Render ───────────────────────────────────────────────────────────
+
+  return (
+    <div className="mx-2 my-1.5 rounded-2xl border border-cyan-300/50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-md overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-400">
+      {/* Header — glass band, compact 28px tall */}
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-gradient-to-r from-cyan-500/95 via-blue-600/95 to-violet-600/95 text-white">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <CalendarClock className="h-3 w-3 shrink-0" aria-hidden />
+          <p className="font-semibold text-[11px] truncate">{b.title}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t.common.close}
+          className="h-5 w-5 inline-flex items-center justify-center rounded-full hover:bg-white/25 transition-colors"
+        >
+          <X className="h-3 w-3" aria-hidden />
+        </button>
+      </div>
+
+      {/* Step body — scrolls within the card so the chat below stays visible */}
+      <div
+        ref={cardRef}
+        className="p-2.5 overflow-y-auto"
+        style={{ maxHeight: "min(46vh, 340px)" }}
+      >
+        {/* ── Search ──────────────────────────────────────────────────── */}
+        {step === "search" && (
+          <div className="space-y-1.5">
+            <p className="text-[10px] text-muted-foreground">{b.searchHint}</p>
+            <Input
+              placeholder={b.specialtyPlaceholder}
+              value={specialty}
+              onChange={(e) => setSpecialty(e.target.value)}
+              className="h-7 text-[11px]"
+            />
+            <Input
+              placeholder={b.cityPlaceholder}
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              className="h-7 text-[11px]"
+            />
+            <Button
+              size="sm"
+              className="w-full h-7 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"
+              onClick={() => setSearchTriggered(true)}
+            >
+              <Stethoscope className="h-3 w-3" aria-hidden />
+              {b.findDoctors}
+            </Button>
+
+            {searchTriggered && searchQuery.isLoading && (
+              <div className="space-y-1 pt-1">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <Skeleton key={i} className="h-11 w-full rounded-lg" />
+                ))}
+              </div>
+            )}
+
+            {searchTriggered && searchQuery.data?.doctors.length === 0 && (
+              <p className="text-[10px] text-muted-foreground italic pt-1">{b.noResults}</p>
+            )}
+
+            {searchQuery.data?.doctors.map((doc) => (
+              <button
+                key={doc.id}
+                onClick={() => { setSelectedDoctor(doc); setStep("slots"); }}
+                className="w-full text-left rounded-lg border border-cyan-200/50 bg-white/70 hover:border-cyan-400 hover:bg-cyan-50/60 transition-colors p-2 flex items-center justify-between gap-1.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold truncate">{doc.full_name}</p>
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0 text-[9px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-0.5">
+                      <Stethoscope className="h-2 w-2" aria-hidden />
+                      {doc.specialty}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <Building2 className="h-2 w-2" aria-hidden />
+                      {doc.city}
+                    </span>
+                    {doc.rating > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-amber-600">
+                        <Star className="h-2 w-2 fill-current" aria-hidden />
+                        {doc.rating.toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" aria-hidden />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* ── Slots ───────────────────────────────────────────────────── */}
+        {step === "slots" && selectedDoctor && (
+          <div className="space-y-1.5">
+            <Button
+              variant="ghost" size="sm"
+              onClick={() => { setStep("search"); setSelectedDoctor(null); }}
+              className="h-6 px-1.5 gap-0.5 text-[10px]"
+            >
+              <ArrowLeft className="h-2.5 w-2.5" aria-hidden /> {b.back}
+            </Button>
+            <div className="rounded-lg bg-cyan-50 dark:bg-cyan-950/30 px-2 py-1.5">
+              <p className="text-[11px] font-semibold">{selectedDoctor.full_name}</p>
+              <p className="text-[9px] text-muted-foreground">
+                {selectedDoctor.specialty} · {selectedDoctor.hospital}
+              </p>
+            </div>
+            <label className="block text-[10px] font-medium">{b.pickDate}</label>
+            <Input
+              type="date"
+              value={selectedDate}
+              min={todayPlus(0)}
+              max={todayPlus(60)}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="h-7 text-[11px]"
+            />
+
+            {slotsQuery.isLoading && (
+              <div className="grid grid-cols-4 gap-1 pt-1">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <Skeleton key={i} className="h-6 rounded-md" />
+                ))}
+              </div>
+            )}
+
+            {slotsQuery.data && slotsQuery.data.slots.length === 0 && (
+              <p className="text-[10px] text-muted-foreground italic">{b.noSlots}</p>
+            )}
+
+            {slotsQuery.data && slotsQuery.data.slots.length > 0 && (
+              <div className="grid grid-cols-4 gap-1 pt-0.5">
+                {slotsQuery.data.slots.map((slot) => {
+                  const active = selectedSlot?.id === slot.id;
+                  return (
+                    <button
+                      key={slot.id}
+                      onClick={() => setSelectedSlot(slot)}
+                      className={cn(
+                        "rounded-md border text-[10px] font-medium py-1 transition-colors",
+                        active
+                          ? "border-cyan-500 bg-gradient-to-br from-cyan-500 to-violet-600 text-white"
+                          : "border-cyan-200/50 bg-white/70 hover:border-cyan-400",
+                      )}
+                    >
+                      {slot.start_time}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <Button
+              size="sm"
+              className="w-full h-7 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"
+              disabled={!selectedSlot}
+              onClick={() => setStep("confirm")}
+            >
+              {b.continue}
+            </Button>
+          </div>
+        )}
+
+        {/* ── Confirm ─────────────────────────────────────────────────── */}
+        {step === "confirm" && selectedDoctor && selectedSlot && (
+          <div className="space-y-1.5">
+            <Button
+              variant="ghost" size="sm"
+              onClick={() => setStep("slots")}
+              className="h-6 px-1.5 gap-0.5 text-[10px]"
+            >
+              <ArrowLeft className="h-2.5 w-2.5" aria-hidden /> {b.back}
+            </Button>
+
+            <div className="rounded-lg bg-cyan-50 dark:bg-cyan-950/30 px-2 py-1.5 space-y-0">
+              <p className="text-[11px] font-semibold">{selectedDoctor.full_name}</p>
+              <p className="text-[9px] text-muted-foreground">
+                {selectedSlot.date} · {selectedSlot.start_time}
+              </p>
+            </div>
+
+            {/* Inline DPDP consent — always shown when consent missing,
+                stays in-viewport with the form so user never loses sight. */}
+            {!consentGiven && (
+              <div
+                ref={consentRef}
+                className="rounded-lg border-2 border-cyan-400/60 bg-gradient-to-br from-cyan-50 to-violet-50 dark:from-cyan-950/40 dark:to-violet-950/40 p-2 shadow-sm"
+              >
+                <div className="flex items-start gap-1.5">
+                  <div className="h-5 w-5 rounded-full bg-cyan-500/20 flex items-center justify-center shrink-0">
+                    <Shield className="h-2.5 w-2.5 text-cyan-600" aria-hidden />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold leading-tight">{c.title}</p>
+                    <p className="mt-0.5 text-[9px] leading-snug text-muted-foreground">
+                      {c.body}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  <Button
+                    size="sm"
+                    className="h-6 gap-0.5 bg-cyan-600 hover:bg-cyan-700 text-white text-[10px] px-2"
+                    onClick={onGrantConsent}
+                  >
+                    <Check className="h-2.5 w-2.5" aria-hidden />
+                    {c.accept}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 gap-0.5 text-[10px] px-2"
+                    onClick={onClose}
+                  >
+                    <X className="h-2.5 w-2.5" aria-hidden />
+                    {c.decline}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <Input
+              placeholder={b.namePlaceholder}
+              value={patientName}
+              onChange={(e) => setPatientName(e.target.value)}
+              className="h-7 text-[11px]"
+            />
+            <Input
+              placeholder={b.phonePlaceholder}
+              value={patientPhone}
+              onChange={(e) => setPatientPhone(e.target.value.replace(/[^\d+]/g, ""))}
+              inputMode="tel"
+              maxLength={15}
+              className="h-7 text-[11px]"
+            />
+            <Input
+              placeholder={b.complaintPlaceholder}
+              value={chiefComplaint}
+              onChange={(e) => setChiefComplaint(e.target.value)}
+              className="h-7 text-[11px]"
+            />
+
+            <Button
+              size="sm"
+              className="w-full h-7 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"
+              disabled={
+                confirmMutation.isPending ||
+                !patientName.trim() ||
+                patientPhone.trim().length < 10 ||
+                !chiefComplaint.trim()
+              }
+              onClick={submitBooking}
+            >
+              {confirmMutation.isPending
+                ? b.booking
+                : !consentGiven
+                  ? b.consentRequired
+                  : b.confirmBooking}
+            </Button>
+
+            {confirmMutation.data && !confirmMutation.data.success && (
+              <p className="text-[10px] text-red-600 break-words">{confirmMutation.data.message}</p>
+            )}
+          </div>
+        )}
+
+        {/* ── Done ────────────────────────────────────────────────────── */}
+        {step === "done" && confirmMutation.data?.success && (
+          <div className="text-center py-2 space-y-1.5">
+            <CheckCircle2 className="h-9 w-9 text-emerald-500 mx-auto" aria-hidden />
+            <p className="text-[12px] font-bold text-emerald-700 dark:text-emerald-400">
+              {b.confirmed}
+            </p>
+            {confirmMutation.data.booking_reference && (
+              <div className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 border border-emerald-300/60">
+                <span className="text-[9px] uppercase tracking-wider text-muted-foreground">
+                  Ref
+                </span>
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                  {confirmMutation.data.booking_reference}
+                </span>
+              </div>
+            )}
+            <p className="text-[10px] text-muted-foreground px-2">{b.confirmedHint}</p>
+            <Button
+              size="sm"
+              className="mt-0.5 h-7 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"
+              onClick={onClose}
+            >
+              {t.common.close}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

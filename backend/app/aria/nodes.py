@@ -1,0 +1,360 @@
+"""Pure-function LangGraph nodes for the Aria conversation graph.
+
+Each node takes the current ``AriaConversationState`` and returns a partial
+state dictionary. Nodes must remain side-effect-free apart from optional
+OpenAI calls — no FastAPI imports, no DB writes, no HTTP requests beyond
+the OpenAI SDK.
+
+Token discipline
+----------------
+* ``classify_intent_node``      — single OpenAI call, ``max_tokens=5``.
+* ``generate_response_node``    — single OpenAI call, ``max_tokens=200``.
+* ``detect_language_node``      — zero LLM tokens (``langdetect``).
+* ``consent_node`` / ``parse_consent_node`` — zero LLM tokens.
+* ``scope_guard_node`` / ``emergency_node`` — zero LLM tokens.
+* ``retrieve_context_node``     — zero LLM tokens (BM25 only).
+"""
+
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from typing import Optional
+
+from langchain_core.messages import AIMessage, HumanMessage
+
+from app.aria import prompts, retriever
+from app.aria.state import AriaConversationState
+from app.config import settings
+
+
+# ── OpenAI client singleton ────────────────────────────────────────────────
+
+
+@lru_cache(maxsize=1)
+def _openai_client():
+    """Return a cached OpenAI client, or ``None`` when no key is configured.
+
+    Cached so we don't construct a new HTTP session on every node call. The
+    None branch lets the service fall back to deterministic stub responses
+    so the rest of the platform stays runnable in pure dev mode.
+    """
+    if not settings.OPENAI_API_KEY:
+        return None
+    try:
+        from openai import OpenAI  # local import keeps cold-start fast
+        return OpenAI(api_key=settings.OPENAI_API_KEY)
+    except Exception:
+        return None
+
+
+# ── PII detection ─────────────────────────────────────────────────────────
+
+
+# Indian phone number — 10 digits, optional +91 / 0 prefix, optional spaces.
+_PHONE_RE = re.compile(r"(?:\+?91[-\s]?)?[6-9]\d{9}")
+# Naive "name" heuristic — sentences with "my name is" / "i am" capture.
+_NAME_RE = re.compile(
+    r"(?:my name is|i am|mera naam|i'm|naam hai)\s+([A-Za-zऀ-ॿ]{2,})",
+    re.IGNORECASE,
+)
+
+
+def _contains_pii(text: str) -> bool:
+    """Best-effort PII detector — phone OR name pattern."""
+    return bool(_PHONE_RE.search(text) or _NAME_RE.search(text))
+
+
+def _last_user_message(state: AriaConversationState) -> str:
+    """Return the text of the most recent ``HumanMessage`` in state."""
+    for msg in reversed(state.get("messages", [])):
+        if isinstance(msg, HumanMessage):
+            return msg.content or ""
+    return ""
+
+
+# ── Nodes ──────────────────────────────────────────────────────────────────
+
+
+def detect_language_node(state: AriaConversationState) -> dict:
+    """Detect language of the user's last message.
+
+    Detection waterfall (most-reliable first):
+      1. **Script range scan** — count code points in each Indic script
+         block (Devanagari, Tamil, Telugu, Bengali, Gurmukhi/Marathi).
+         Wins instantly when any non-Latin character is present, since
+         a Devanagari letter is a 100% reliable signal for Hindi/Marathi.
+      2. **Hinglish keyword scan** — short Latin-script messages like
+         "kaise ho", "doctor chahiye" never trigger ``langdetect``'s
+         min-length threshold, so we look for common Hindi-in-Latin
+         tokens explicitly.
+      3. **langdetect fallback** — only for ≥ 12-char Latin messages
+         where the script and Hinglish passes both fail.
+      4. **Client hint** — body's ``language`` field as last resort.
+
+    This avoids ``langdetect``'s well-known instability on short inputs
+    (it can flip a 3-word Hindi sentence to "ca" or "no" — both Latin
+    languages that share letter frequency with English).
+    """
+    text = _last_user_message(state).strip()
+    client_hint = state.get("language", "en")
+    if not text:
+        return {"language": client_hint}
+
+    # ── 1. Script-block scan (deterministic, instant) ─────────────────
+    devanagari = sum(1 for ch in text if "ऀ" <= ch <= "ॿ")
+    if devanagari >= 1:
+        # Devanagari is shared by Hindi and Marathi. We default to Hindi
+        # unless the client explicitly told us Marathi (Marathi-specific
+        # glyphs like ळ exist but are rare; honouring the client hint
+        # here is safer than guessing).
+        return {"language": "mr" if client_hint == "mr" else "hi"}
+
+    tamil    = sum(1 for ch in text if "஀" <= ch <= "௿")
+    telugu   = sum(1 for ch in text if "ఀ" <= ch <= "౿")
+    bengali  = sum(1 for ch in text if "ঀ" <= ch <= "৿")
+    if tamil:   return {"language": "ta"}
+    if telugu:  return {"language": "te"}
+    if bengali: return {"language": "bn"}
+
+    # ── 2. Hinglish keyword scan (Latin-script Hindi) ────────────────
+    if _looks_hinglish(text):
+        return {"language": "hi"}
+
+    # ── 3. langdetect fallback — only for clearly longer messages ────
+    if len(text) >= 12:
+        try:
+            from langdetect import DetectorFactory, detect
+            DetectorFactory.seed = 0
+            code = detect(text)
+            if code in ("en", "hi", "ta", "te", "bn", "mr"):
+                return {"language": code}
+        except Exception:
+            pass
+
+    # ── 4. Honour the client hint if it's one we support, else English.
+    return {"language": client_hint if client_hint in ("en", "hi", "ta", "te", "bn", "mr") else "en"}
+
+
+# Common Hinglish (Hindi typed in Latin script) tokens. We require the
+# token to appear as a whole word (padded with spaces / punctuation) so
+# "hai" doesn't false-match "Shaikh", "kaise" doesn't match "casein", etc.
+_HINGLISH_TOKENS: set[str] = {
+    "hai", "haan", "nahi", "nahin", "kya", "kaise", "kahan", "kab",
+    "kyun", "kyon", "kaun", "konsa", "kitna", "kitne", "mujhe", "muje",
+    "humein", "hume", "aap", "tum", "main", "mein", "mera", "meri",
+    "namaste", "namaskar", "dhanyavad", "shukriya",
+    "chahiye", "chaiye", "batao", "dikhao", "bolo",
+    "doctor", "dawai", "ilaaj", "ilaj", "marz", "bimari",
+    "appointment", "milna", "milni", "dekhna", "dikhana",
+    "ka", "ki", "ke", "ko", "se", "par", "wala", "wali", "vala",
+    "achha", "accha", "theek", "thik",
+}
+
+
+def _looks_hinglish(text: str) -> bool:
+    """Heuristic: count whole-word Hinglish tokens vs total word count.
+
+    Two-or-more matched tokens *or* one match in a short ≤ 4-word
+    message is enough — short queries like "doctor chahiye" should win
+    on a single decisive token.
+    """
+    import re
+    words = re.findall(r"[A-Za-z]+", text.lower())
+    if not words:
+        return False
+    matches = sum(1 for w in words if w in _HINGLISH_TOKENS)
+    return matches >= 2 or (matches >= 1 and len(words) <= 4)
+
+
+def classify_intent_node(state: AriaConversationState) -> dict:
+    """Classify the last user message into one of ``INTENT_LABELS``.
+
+    Uses ``gpt-4o-mini`` with ``max_tokens=5`` so the call costs <100 tokens.
+    Also scans the message for PII so the consent gate can fire on the same
+    turn that the user volunteers their phone number.
+    """
+    text = _last_user_message(state)
+    pii = _contains_pii(text)
+
+    client = _openai_client()
+    if client is None:
+        # Deterministic keyword fallback — keeps the graph usable without
+        # an OpenAI key in pure dev / test mode.
+        intent = _keyword_intent_fallback(text)
+        return {"intent": intent, "pii_detected": pii}
+
+    try:
+        completion = client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[{"role": "user", "content": prompts.INTENT_PROMPT.format(message=text[:200])}],
+            max_tokens=5,
+            temperature=0.0,
+        )
+        raw = (completion.choices[0].message.content or "").strip().lower()
+        intent = raw.split("\n")[0].strip()
+        # Normalise — the LLM occasionally returns synonyms despite the prompt.
+        from app.aria.state import INTENT_LABELS
+        if intent not in INTENT_LABELS:
+            intent = _keyword_intent_fallback(text)
+        return {"intent": intent, "pii_detected": pii}
+    except Exception:
+        return {"intent": _keyword_intent_fallback(text), "pii_detected": pii}
+
+
+def _keyword_intent_fallback(text: str) -> str:
+    """Cheap keyword classifier used when OpenAI is unavailable."""
+    t = text.lower()
+    if any(w in t for w in ("emergency", "ambulance", "heart attack", "stroke",
+                            "unconscious", "bleeding", "112", "1337")):
+        return "emergency"
+    if any(w in t for w in ("appointment", "book", "consult", "opd", "schedule")):
+        return "appointment"
+    if any(w in t for w in ("report", "lab", "test result", "blood report")):
+        return "lab_report"
+    if any(w in t for w in ("bill", "fee", "cost", "payment", "insurance", "cashless")):
+        return "billing"
+    if any(w in t for w in ("hi", "hello", "hey", "namaste", "namaskar")):
+        return "greeting"
+    if any(w in t for w in ("yes", "no", "haan", "nahi", "हाँ", "नहीं")):
+        return "consent_response"
+    if any(w in t for w in ("regency", "hospital", "doctor", "specialty",
+                            "department", "kanpur", "lucknow", "gorakhpur")):
+        return "regency_info"
+    return "off_scope"
+
+
+def consent_node(state: AriaConversationState) -> dict:
+    """Render the DPDP consent request — zero LLM tokens."""
+    lang = state.get("language", "en")
+    return {
+        "response": prompts.template(prompts.CONSENT_TEMPLATES, lang),
+        "requires_handoff": False,
+    }
+
+
+def parse_consent_node(state: AriaConversationState) -> dict:
+    """Parse the user's yes/no reply to a consent prompt."""
+    text = _last_user_message(state).lower().strip()
+    affirmatives = ("yes", "y", "haan", "ha", "हाँ", "हां", "ok", "okay",
+                    "sure", "agree", "consent", "i consent", "sahmat", "sehmat")
+    consented = any(text.startswith(a) or f" {a} " in f" {text} " for a in affirmatives)
+    return {"consent_given": consented}
+
+
+def scope_guard_node(state: AriaConversationState) -> dict:
+    """Return the off-scope redirect message — zero LLM tokens."""
+    lang = state.get("language", "en")
+    return {
+        "response": prompts.template(prompts.SCOPE_GUARD, lang),
+        "requires_handoff": True,
+    }
+
+
+def emergency_node(state: AriaConversationState) -> dict:
+    """Return the hard-coded emergency response — zero LLM tokens."""
+    lang = state.get("language", "en")
+    em = prompts.EMERGENCY_RESPONSE.get(lang, prompts.EMERGENCY_RESPONSE["en"])
+    return {"response": em, "requires_handoff": True}
+
+
+def retrieve_context_node(state: AriaConversationState) -> dict:
+    """Run the BM25 retriever and store the trimmed context in state."""
+    query = _last_user_message(state)
+    intent = state.get("intent", "regency_info")
+    lang = state.get("language", "en")
+    return {"retrieved_context": retriever.retrieve(query, intent, lang)}
+
+
+def generate_response_node(state: AriaConversationState) -> dict:
+    """Generate the final LLM response with retrieved context + doctors injected.
+
+    Sliding window: only the last 4 turns of history are passed to keep the
+    prompt under the 800-token budget. The context block is already capped
+    at 1200 chars (~400 tokens) by the retriever; the doctors block is
+    bounded by ``find_doctors(limit=5)`` (~5 × 200 chars = 1000 chars).
+    """
+    client = _openai_client()
+    context = state.get("retrieved_context", "")
+    doctors = state.get("doctor_results", "")
+    user_text = _last_user_message(state)
+    lang = state.get("language", "en")
+
+    if client is None:
+        # Offline stub — surface both context and doctor results directly.
+        return {
+            "response": _offline_stub(user_text, context, lang, doctors=doctors),
+            "requires_handoff": not bool(context or doctors),
+        }
+
+    system = prompts.ARIA_SYSTEM.format(
+        context=context or "(no context available)",
+        doctors=doctors or "(no doctor lookup ran for this query)",
+        language_name=prompts.language_name(lang),
+    )
+
+    # Sliding window — last 4 turns max. We rebuild the wire-format messages
+    # here rather than re-serialising the whole BaseMessage list so we never
+    # leak system messages from previous turns.
+    history: list[dict[str, str]] = []
+    for msg in state.get("messages", [])[-8:]:
+        if isinstance(msg, HumanMessage):
+            history.append({"role": "user", "content": msg.content})
+        elif isinstance(msg, AIMessage):
+            history.append({"role": "assistant", "content": msg.content})
+
+    if not history or history[-1]["role"] != "user":
+        history.append({"role": "user", "content": user_text})
+
+    try:
+        completion = client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[{"role": "system", "content": system}, *history[-4:]],
+            max_tokens=settings.ARIA_MAX_TOKENS,
+            temperature=settings.ARIA_TEMPERATURE,
+        )
+        text = (completion.choices[0].message.content or "").strip()
+        return {"response": text or _offline_stub(user_text, context, lang)}
+    except Exception:
+        return {
+            "response": _offline_stub(user_text, context, lang),
+            "requires_handoff": True,
+        }
+
+
+def _offline_stub(
+    _user_text: str,
+    context: str,
+    lang: str,
+    doctors: str = "",
+) -> str:
+    """Deterministic fallback used when no OpenAI key is configured.
+
+    Composition order:
+      1. Doctor lookup block (if any) — most relevant for "find me a..."
+         queries; rendered first so the user sees real names + ratings
+         straight away.
+      2. KB context — sanitised markdown chunk from the BM25 retriever.
+      3. Helpline footer — always appended for graceful escalation.
+    """
+    parts: list[str] = []
+
+    if doctors and doctors.strip():
+        parts.append(doctors.strip()[:1100])
+
+    if context and context.strip():
+        body = context.strip()
+        lines = [ln for ln in body.split("\n") if ln.strip()]
+        if lines and lines[0].lstrip().startswith("##"):
+            lines = lines[1:]
+        parts.append("\n".join(lines)[:800].rstrip())
+
+    if not parts:
+        return prompts.template(prompts.SCOPE_GUARD, lang)
+
+    helpline = (
+        "📞 अधिक जानकारी के लिए 92 2805 2805 पर कॉल करें।"
+        if lang == "hi"
+        else "📞 For more help call 92 2805 2805."
+    )
+    return "\n\n".join(parts + [helpline])

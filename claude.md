@@ -1,0 +1,1 @@
+For any new feature work, ALWAYS invoke /document-fullstack-codebase skill before coding. For bug fixes/debugging only, skip the skill.

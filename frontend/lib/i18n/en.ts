@@ -115,16 +115,88 @@ export const en = {
       grievance: "Submit Grievance",
     },
     stats: {
-      doctors: "Expert Doctors",
+      doctors: "Super Specialists",
       facilities: "Facilities",
       trust: "Years of Trust",
       specialties: "Specialties",
       cities: "Cities",
-      nabh: "NABH Accredited",
+      nabh: "NABH + NABL",
+      // Added May 2026 per verified institutional registry.
+      beds: "Tertiary Care Beds",
+      surgeries: "Surgeries Performed",
+      staff: "Healthcare Staff",
     },
     specialties: {
       title: "Our Specialties",
       subtitle: "Comprehensive care across all major medical disciplines",
+    },
+    // Centers of Excellence — institutional flagships per verified registry.
+    coe: {
+      eyebrow: "CENTERS OF EXCELLENCE",
+      title: "Six flagship centres. World-class outcomes.",
+      subtitle: "Concentrated clinical expertise, advanced infrastructure and the only PET-CT + TrueBeam STx in the Kanpur zone.",
+      items: {
+        oncology: {
+          title: "Oncology",
+          description: "Medical, Surgical, Radiation & Pediatric Hemato-Oncology under one roof.",
+          badge: "PET-CT · TrueBeam STx",
+        },
+        gastroenterology: {
+          title: "Gastroenterology & Hepatology",
+          description: "Advanced liver disease care, ERCP, laparoscopic GI surgery and bariatric care.",
+          badge: "Therapeutic Endoscopy",
+        },
+        renal: {
+          title: "Renal Sciences",
+          description: "Live & cadaveric kidney transplants, automated dialysis, endourology.",
+          badge: "Bi-bag Dialysis",
+        },
+        cardiac: {
+          title: "Cardiology & CT Surgery",
+          description: "Primary angioplasty, CABG, structural heart interventions and electrophysiology.",
+          badge: "24×7 Cath Lab",
+        },
+        neuro: {
+          title: "Neurosciences",
+          description: "Comprehensive stroke care, neuro-navigation guided brain surgery, complex spinal fixations.",
+          badge: "Neuro-navigation",
+        },
+        motherChild: {
+          title: "Mother & Child Care",
+          description: "High-risk obstetrics, Level-III NICU and advanced laparoscopic gynaecology.",
+          badge: "AI-Powered IVF · UP First",
+        },
+      },
+    },
+    // Regional Firsts — the four institutional differentiators that make
+    // Regency the destination of choice across the Kanpur-Lucknow-Gorakhpur
+    // corridor. Surfaced as 2x2 hero cards on /home.
+    firsts: {
+      eyebrow: "REGIONAL FIRSTS",
+      title: "Healthcare milestones unmatched in the region.",
+      subtitle: "Four flagship capabilities that nobody else within reach of Uttar Pradesh offers.",
+      items: {
+        ivf: {
+          ribbon: "UP's FIRST",
+          title: "AI-Powered IVF Treatment",
+          description: "Pioneer of SET IVF (Single Embryo Transfer) technology — higher success rates, safer pregnancies, fewer multiples.",
+        },
+        oncology: {
+          ribbon: "ONLY IN KANPUR REGION",
+          title: "Comprehensive Oncology Hub",
+          description: "The only private facility equipped with a state-of-the-art PET-CT scanner and TrueBeam STx Linear Accelerator for SRS / SBRT.",
+        },
+        trauma: {
+          ribbon: "24×7 · 365",
+          title: "Polytrauma & Golden Hour Care",
+          description: "In-house 24×7 blood bank, 128-slice CT, high-field MRI and dedicated modular OTs ready for complex accident & stroke management.",
+        },
+        renal: {
+          ribbon: "FIRST IN REGION",
+          title: "Pioneer in Renal Transplants",
+          description: "Region's first and only dedicated Kidney Transplant Centre featuring specialised Bi-bag dialysis and minimally-invasive uro-oncology.",
+        },
+      },
     },
     hospitals: {
       title: "Our Hospitals",
@@ -139,6 +211,17 @@ export const en = {
       status: "Online · responds in seconds",
       tryLabel: "Try asking",
       doctorsAvailable: "doctors available today",
+      // Feature-demo Aria teaser (May 2026) — replaces the symptom-triage
+      // cycle with scenes that demo the actual capabilities Aria ships
+      // with: doctor search, booking, multilingual, voice.
+      howItWorks: "How Aria helps you",
+      howStep1: "Type or speak in any language",
+      howStep2: "Aria finds the right doctor or info",
+      howStep3: "Book in chat — no forms, no waiting",
+      featureDoctorSearch: "Find a Specialist",
+      featureBooking: "Book in Chat",
+      featureMultilingual: "Hindi + English",
+      featureVoice: "Voice & Listen",
       ctaPrimary: "Talk to Aria",
       ctaSecondary: "Book an Appointment",
     },
@@ -176,6 +259,48 @@ export const en = {
       "Fever and cough",
       "I'm diabetic and feeling dizzy",
     ],
+    // ── New LangGraph chatbot keys ────────────────────────────────────
+    greeting: "Hello! I'm Aria, your Regency Healthcare assistant. How can I help you today?",
+    thinking: "Aria is thinking...",
+    listening: "Listening...",
+    speaking: "Aria is speaking...",
+    startListening: "Start voice input",
+    stopListening: "Stop voice input",
+    replayAudio: "Replay",
+    callUs: "Call Us",
+    clearChat: "Clear chat",
+    quickBook: "Book Appointment",
+    greetingTagText: "Hi! Ask me anything",
+    voiceNotSupported: "Voice input is not supported in this browser. Try Chrome or Edge.",
+    errorFallback: "Sorry, I'm having trouble. Please call 92 2805 2805.",
+    offScope: "I'm specialized for Regency Healthcare queries.",
+    consent: {
+      title: "Your privacy matters",
+      body:
+        "Before I help with your booking, I need consent to use your name and phone number for this session only — per India's DPDP Act 2023. Your data is never stored after our chat ends.",
+      accept: "I consent",
+      decline: "No thanks",
+    },
+    booking: {
+      title: "Book an appointment",
+      searchHint: "Tell me which specialty or city you need.",
+      specialtyPlaceholder: "Specialty (e.g. cardiology)",
+      cityPlaceholder: "City (Kanpur / Lucknow / Gorakhpur)",
+      findDoctors: "Find doctors",
+      noResults: "No doctors matched. Try a different specialty or city.",
+      pickDate: "Pick a date",
+      noSlots: "No slots available on this date. Try another day.",
+      continue: "Continue",
+      back: "Back",
+      namePlaceholder: "Your full name",
+      phonePlaceholder: "Your 10-digit mobile",
+      complaintPlaceholder: "Reason for visit (chief complaint)",
+      consentRequired: "Consent required to book",
+      confirmBooking: "Confirm booking",
+      booking: "Booking…",
+      confirmed: "Appointment confirmed!",
+      confirmedHint: "We've sent the booking reference to the chat above.",
+    },
   },
 
   // ── Doctors ───────────────────────────────────────────────────────────────

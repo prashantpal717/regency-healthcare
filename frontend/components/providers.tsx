@@ -58,13 +58,39 @@ const isMSWEnabled =
 export function Providers({ children }: { children: React.ReactNode }) {
   // One QueryClient for the lifetime of the page. `useState` with an
   // initialiser ensures we don't recreate it on every render.
+  //
+  // Defaults chosen specifically to make portal page-to-page navigation
+  // feel instant:
+  //   • staleTime: 30s
+  //       — repeated visits within 30s reuse the cached payload with no
+  //         network call, eliminating the spinner-on-back-button feel.
+  //   • gcTime: 10 min
+  //       — keeps data in the cache for 10 minutes after a component
+  //         unmounts, so navigating away and coming back is free.
+  //   • refetchOnMount: false
+  //       — React Query's default ("always") forces a refetch every time
+  //         a query mounts, which means each portal navigation re-hits the
+  //         API even when the cached data is still fresh. Setting this to
+  //         false honours `staleTime` properly. Critical lists that need
+  //         to feel live (dashboard, notifications) continue to opt-in
+  //         via their own `refetchInterval`.
+  //   • refetchOnWindowFocus: false
+  //       — alt-tabbing back to the tab used to trigger a wave of
+  //         refetches that locked up the UI; let the periodic
+  //         `refetchInterval` handle freshness instead.
+  //   • retry: 1
+  //       — one cheap retry on transient network blips.
   const [queryClient] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 30_000,   // 30s — feels live without hammering the API
-            retry: 1,            // one cheap retry on transient network blips
+            staleTime:           30_000,
+            gcTime:              10 * 60_000,
+            refetchOnMount:      false,
+            refetchOnWindowFocus: false,
+            refetchOnReconnect:  true,
+            retry:               1,
           },
         },
       })

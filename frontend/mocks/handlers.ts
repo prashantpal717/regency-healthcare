@@ -16,6 +16,7 @@
 import { http, HttpResponse } from "msw";
 
 import { doctorHandlers } from "./handlers/doctor";
+import { ariaHandlers }   from "./handlers/aria";
 
 // ── Seed-matching mock data ───────────────────────────────────────────────────
 const HOSPITALS = [
@@ -524,4 +525,5 @@ export const handlers = [
 
   // ── Doctor's portal ───────────────────────────────────────────────────────
   ...doctorHandlers,
+  ...ariaHandlers,
 ];

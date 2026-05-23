@@ -24,7 +24,7 @@ import { usePathname } from "next/navigation";
 import { create } from "zustand";
 import {
   LayoutDashboard, Activity, Pill, FileText, TestTube2,
-  Calendar, Receipt, Bell, User, ChevronRight, LogOut, Menu, X,
+  Calendar, Receipt, User, ChevronRight, LogOut, Menu, X,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -48,6 +48,11 @@ const useMobileNav = create<MobileNavState>((set) => ({
 
 // ── Nav definition — kept in sync with PatientSidebar ──────────────────────
 
+// Mobile drawer mirrors the desktop sidebar. Notifications + Profile were
+// removed in May 2026 — the header bell drives notifications and the
+// header user-chip drives profile/logout. The drawer footer keeps a
+// dedicated Profile link + Logout button so mobile users don't have to
+// hunt for them in the cramped header bar.
 const NAV = [
   { href: "/portal",               icon: LayoutDashboard, key: "dashboard",     exact: true },
   { href: "/portal/vitals",        icon: Activity,        key: "vitals"               },
@@ -56,8 +61,6 @@ const NAV = [
   { href: "/portal/reports",       icon: TestTube2,       key: "labReports"           },
   { href: "/portal/appointments",  icon: Calendar,        key: "appointments"         },
   { href: "/portal/billing",       icon: Receipt,         key: "billing"              },
-  { href: "/portal/notifications", icon: Bell,            key: "notifications"        },
-  { href: "/portal/profile",       icon: User,            key: "profile"              },
 ] as const;
 
 type NavKey = typeof NAV[number]["key"];
@@ -160,6 +163,7 @@ export function PatientMobileNav() {
               <Link
                 key={href}
                 href={href}
+                prefetch
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "group flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors",
@@ -176,7 +180,8 @@ export function PatientMobileNav() {
           })}
         </nav>
 
-        {/* Footer — patient info + logout */}
+        {/* Footer — patient info + profile link + logout. Mobile-only
+            mirror of the desktop header's user-chip dropdown. */}
         <div className="p-3 border-t space-y-1.5">
           {(displayName || mobile) && (
             <div className="px-3 py-2 rounded-md bg-muted/50">
@@ -184,6 +189,13 @@ export function PatientMobileNav() {
               {mobile && <p className="text-[11px] text-muted-foreground">+91 {mobile}</p>}
             </div>
           )}
+          <Link
+            href="/portal/profile"
+            className="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <User className="h-4 w-4" aria-hidden />
+            {t.portal.profile}
+          </Link>
           <Button
             variant="ghost"
             className="w-full justify-start gap-3 text-muted-foreground hover:text-destructive text-sm h-9"

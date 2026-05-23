@@ -1,257 +1,238 @@
-/**
- * Aria — patient-facing AI health chatbot.
- *
- * Streams a conversational reply from `/api/aria/chat` and renders it as
- * a typing-style assistant message. Special events in the SSE stream:
- *
- *   - `token`     → append text to the current assistant bubble.
- *   - `triage`    → attach a `<TriageCard>` (severity + specialty +
- *                   doctor suggestions) underneath the bubble.
- *   - `emergency` → open the `<EmergencyModal>` overlay with the
- *                   hospital's emergency phone number.
- *   - `done`      → mark the bubble as complete (stop the cursor blink).
- *   - `error`     → replace the bubble's content with a localised
- *                   network-error string.
- *
- * The component is intentionally chatty about state:
- *   - `messages`      — the full transcript (user + assistant turns).
- *   - `isTyping`      — gates the input + disables the send button.
- *   - `showEmergency` — toggles the modal independently of the message
- *                       stream so the user sees the emergency notice
- *                       even if they scroll away.
- *
- * Cancellation is wired through an `AbortController` so a user starting
- * a new message aborts the previous stream cleanly (no orphaned tokens).
- */
-
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
-import { Send } from "lucide-react";
+/**
+ * AriaChat — chat-panel body (everything inside the drawer).
+ *
+ * Three vertical bands inside a flex column:
+ *   1. Sub-header   — status pill + language picker + clear-chat link.
+ *   2. Transcript   — auto-scrolling list of bubbles + overlays (consent /
+ *                     booking flow). Background is transparent so the
+ *                     widget's mesh-gradient shows through.
+ *   3. Input bar    — quick-book chip, mic, text input, send button.
+ *
+ * Sizing
+ * ------
+ * The whole layout targets the new 360×540 panel. Text is 12-13px,
+ * paddings are tight (py-1.5 / py-2) so 5-6 bubbles fit on screen at once
+ * without scrolling.
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Send, CalendarClock, Loader2 } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/hooks/useI18n";
-import { streamSSE } from "@/lib/utils/sse";
-import { TriageCard, type TriageData } from "./TriageCard";
-import { EmergencyModal } from "./EmergencyModal";
 import { cn } from "@/lib/utils";
 
-interface Message {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  triage?: TriageData;
-  isStreaming?: boolean;
+import { useAriaChat } from "./useAriaChat";
+import { useAriaVoice } from "./useAriaVoice";
+import { AriaBubble } from "./AriaBubble";
+import { AriaVoiceButton } from "./AriaVoiceButton";
+import { ConsentDialog } from "./ConsentDialog";
+import { LanguageSelector } from "./LanguageSelector";
+import { BookingFlow } from "./BookingFlow";
+import { AriaIcon } from "./AriaIcon";
+
+interface AriaChatProps {
+  /** Greeting string for the current locale — pushed once on first mount. */
+  greeting: string;
 }
 
-type SSEEvent =
-  | { type: "token"; content: string }
-  | { type: "triage"; severity: string; specialty: string; confidence: number; suggested_doctors: [] }
-  | { type: "emergency" }
-  | { type: "done" }
-  | { type: "error"; message: string };
+export function AriaChat({ greeting }: AriaChatProps) {
+  const { t } = useI18n();
+  const chat = useAriaChat();
 
-export function AriaChat() {
-  const { t, lang } = useI18n();
-  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
-  const [showEmergency, setShowEmergency] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const [pendingConsent, setPendingConsent] = useState(false);
+  const [showBooking, setShowBooking] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // Seed greeting on first mount (the hook itself guards against duplicates).
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isTyping]);
+    chat.pushGreeting(greeting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [greeting]);
 
-  const sendMessage = useCallback(
-    async (text: string) => {
-      const trimmed = text.trim();
-      if (!trimmed || isTyping) return;
+  // Auto-scroll on every new message / overlay change.
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [chat.messages.length, pendingConsent, showBooking]);
 
-      const userMsg: Message = {
-        id: crypto.randomUUID(),
-        role: "user",
-        content: trimmed,
-      };
-      const assistantId = crypto.randomUUID();
-      const assistantMsg: Message = {
-        id: assistantId,
-        role: "assistant",
-        content: "",
-        isStreaming: true,
-      };
-
-      setMessages((prev) => [...prev, userMsg, assistantMsg]);
-      setInput("");
-      setIsTyping(true);
-
-      abortRef.current?.abort();
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-
-      try {
-        await streamSSE<SSEEvent>(
-          "/api/aria/chat",
-          { message: trimmed, language: lang },
-          (ev) => {
-            if (ev.type === "token") {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId
-                    ? { ...m, content: m.content + ev.content }
-                    : m
-                )
-              );
-            } else if (ev.type === "triage") {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId
-                    ? {
-                        ...m,
-                        triage: {
-                          severity: ev.severity as TriageData["severity"],
-                          specialty: ev.specialty,
-                          confidence: ev.confidence,
-                          suggested_doctors: ev.suggested_doctors,
-                        },
-                      }
-                    : m
-                )
-              );
-            } else if (ev.type === "emergency") {
-              setShowEmergency(true);
-            } else if (ev.type === "done") {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId ? { ...m, isStreaming: false } : m
-                )
-              );
-            }
-          },
-          ctrl.signal
-        );
-
-      } catch (err) {
-        if ((err as Error).name !== "AbortError") {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId
-                ? { ...m, content: t.errors.network, isStreaming: false }
-                : m
-            )
-          );
-        }
-      } finally {
-        setIsTyping(false);
-        inputRef.current?.focus();
-      }
+  const voice = useAriaVoice({
+    language: chat.language,
+    onTranscriptComplete: async (text) => {
+      const res = await chat.sendMessage(text, { voice: true });
+      if (res?.audio_base64) voice.playAudio(res.audio_base64);
     },
-    [isTyping, lang, t.errors.network]
-  );
+  });
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    sendMessage(input);
+  // Auto-play TTS for any newly-arrived Aria message that carries audio.
+  useEffect(() => {
+    const last = chat.messages[chat.messages.length - 1];
+    if (last && last.role === "aria" && last.audioBase64) {
+      voice.playAudio(last.audioBase64);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.messages.length]);
+
+  // Surface inline consent dialog when Aria's reply hints DPDP is needed.
+  useEffect(() => {
+    const last = chat.messages[chat.messages.length - 1];
+    if (last?.role === "aria" && last.content.includes("DPDP") && !chat.consentGiven) {
+      setPendingConsent(true);
+    }
+  }, [chat.messages, chat.consentGiven]);
+
+  const handleSend = async () => {
+    const text = input.trim();
+    if (!text || chat.isLoading) return;
+    setInput("");
+    await chat.sendMessage(text);
   };
 
+  const ariaState = useMemo<"idle" | "listening" | "speaking" | "thinking">(() => {
+    if (voice.isListening) return "listening";
+    if (voice.isSpeaking)  return "speaking";
+    if (chat.isLoading)    return "thinking";
+    return "idle";
+  }, [voice.isListening, voice.isSpeaking, chat.isLoading]);
+
+  // Status pill copy — kept short to fit alongside the language selector.
+  const statusCopy =
+    ariaState === "thinking"  ? t.aria.thinking  :
+    ariaState === "listening" ? t.aria.listening :
+    ariaState === "speaking"  ? t.aria.speaking  :
+                                t.aria.subtitle;
+
   return (
-    <>
-      {showEmergency && (
-        <EmergencyModal onClose={() => setShowEmergency(false)} />
-      )}
-
-      <div className="flex flex-col h-full">
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-          {messages.length === 0 && (
-            <div className="space-y-3">
-              <p className="text-xs text-muted-foreground text-center">
-                {t.aria.disclaimer}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {t.aria.suggestions.map((s, i) => (
-                  <button
-                    key={i}
-                    onClick={() => sendMessage(s)}
-                    className="text-xs rounded-full border border-primary/40 bg-primary/5 hover:bg-primary/10 text-primary px-3 py-1.5 transition-colors"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={cn(
-                "flex flex-col gap-1.5 max-w-[85%]",
-                msg.role === "user" ? "ml-auto items-end" : "items-start"
-              )}
-            >
-              <div
-                className={cn(
-                  "rounded-2xl px-3 py-2 text-sm leading-relaxed",
-                  msg.role === "user"
-                    ? "bg-primary text-primary-foreground rounded-br-sm"
-                    : "bg-muted rounded-bl-sm"
-                )}
-              >
-                {msg.content || (msg.isStreaming && (
-                  <span className="typing-cursor" aria-label={t.aria.typing} />
-                ))}
-                {msg.isStreaming && msg.content && (
-                  <span className="typing-cursor ml-0.5" aria-hidden />
-                )}
-              </div>
-              {msg.triage && <TriageCard triage={msg.triage} />}
-            </div>
-          ))}
-
-          {isTyping && messages[messages.length - 1]?.role === "user" && (
-            <div className="flex items-start gap-2">
-              <Skeleton className="h-8 w-24 rounded-2xl rounded-bl-sm" />
-            </div>
-          )}
-
-          <div ref={bottomRef} />
+    <div className="flex flex-col h-full">
+      {/* ── Status / language sub-header — single row, very compact ──── */}
+      <div className="flex items-center justify-between gap-1 px-2 py-1 border-b border-cyan-200/30 dark:border-cyan-800/30 bg-white/40 dark:bg-slate-900/40 backdrop-blur-sm shrink-0">
+        <div className="flex items-center gap-1 min-w-0">
+          <span
+            className={cn(
+              "inline-block h-1.5 w-1.5 rounded-full shrink-0",
+              ariaState === "idle"      ? "bg-emerald-500 motion-safe:animate-pulse" :
+              ariaState === "listening" ? "bg-rose-500 motion-safe:animate-pulse" :
+              ariaState === "speaking"  ? "bg-cyan-500 motion-safe:animate-pulse" :
+                                          "bg-amber-500 motion-safe:animate-pulse",
+            )}
+          />
+          <span className="text-[9px] text-muted-foreground truncate">{statusCopy}</span>
         </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <LanguageSelector value={chat.language} onChange={chat.setLanguage} />
+          {chat.messages.length > 1 && (
+            <button
+              type="button"
+              onClick={chat.clearChat}
+              aria-label={t.aria.clearChat}
+              title={t.aria.clearChat}
+              className="text-[9px] text-muted-foreground hover:text-foreground"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      </div>
 
-        {/* Disclaimer */}
-        {messages.length > 0 && (
-          <p className="px-4 text-[10px] text-muted-foreground text-center">
-            {t.aria.disclaimer}
-          </p>
+      {/* ── Transcript ────────────────────────────────────────────────── */}
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto py-1.5 px-0.5 aria-scroll">
+        {chat.messages.map((m, idx) => {
+          const isLastAria = m.role === "aria" && idx === chat.messages.length - 1;
+          return (
+            <AriaBubble
+              key={m.id}
+              message={m}
+              isLastAria={isLastAria}
+              onReplayAudio={voice.playAudio}
+            />
+          );
+        })}
+
+        {pendingConsent && (
+          <ConsentDialog
+            onAccept={() => { chat.grantConsent(); setPendingConsent(false); }}
+            onDecline={() => { chat.declineConsent(); setPendingConsent(false); }}
+          />
         )}
 
-        {/* Input */}
-        <form
-          onSubmit={handleSubmit}
-          className="flex items-center gap-2 px-4 pb-4 pt-2 border-t"
-        >
-          <Input
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={t.aria.placeholder}
-            disabled={isTyping}
-            className="flex-1 text-sm"
-            aria-label={t.aria.placeholder}
+        {showBooking && (
+          <BookingFlow
+            language={chat.language}
+            consentGiven={chat.consentGiven}
+            onGrantConsent={chat.grantConsent}
+            onClose={() => setShowBooking(false)}
+            onBooked={(msg) => chat.pushAriaMessage(msg)}
           />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={!input.trim() || isTyping}
-            aria-label={t.aria.send}
-          >
-            <Send className="h-4 w-4" aria-hidden />
-          </Button>
-        </form>
+        )}
+
+        {chat.isLoading && !pendingConsent && !showBooking && (
+          <div className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] text-muted-foreground">
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+            {t.aria.thinking}
+          </div>
+        )}
       </div>
-    </>
+
+      {/* ── Quick-action chip row ─────────────────────────────────────── */}
+      <div className="px-2.5 py-1 flex flex-wrap gap-1 border-t border-cyan-200/30 dark:border-cyan-800/30 bg-white/40 dark:bg-slate-900/40 backdrop-blur-sm shrink-0">
+        <button
+          type="button"
+          onClick={() => setShowBooking((v) => !v)}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+            "bg-gradient-to-r from-cyan-500/15 to-violet-500/15 text-cyan-700",
+            "ring-1 ring-cyan-300/50 hover:from-cyan-500/25 hover:to-violet-500/25",
+            "dark:text-cyan-300 transition-colors",
+          )}
+        >
+          <CalendarClock className="h-2.5 w-2.5" aria-hidden />
+          {t.aria.quickBook}
+        </button>
+      </div>
+
+      {/* ── Input bar — very compact for the 240px panel ──────────────── */}
+      <form
+        onSubmit={(e) => { e.preventDefault(); void handleSend(); }}
+        className="flex items-center gap-1 px-1.5 py-1.5 border-t border-cyan-200/30 dark:border-cyan-800/30 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md shrink-0"
+      >
+        <AriaVoiceButton
+          isListening={voice.isListening}
+          isSupported={voice.isSupported}
+          onClick={voice.isListening ? voice.stopListening : voice.startListening}
+          ariaLabel={voice.isListening ? t.aria.stopListening : t.aria.startListening}
+        />
+        <Input
+          ref={inputRef}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder={voice.isListening ? t.aria.listening : "Message…"}
+          maxLength={500}
+          disabled={chat.isLoading}
+          className="flex-1 min-w-0 h-7 text-[11px] px-2 bg-white dark:bg-slate-800 border-cyan-200/50 focus-visible:ring-cyan-400"
+        />
+        <Button
+          type="submit"
+          size="icon"
+          aria-label={t.aria.send}
+          disabled={!input.trim() || chat.isLoading}
+          className="h-7 w-7 shrink-0 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 shadow-md shadow-cyan-500/30"
+        >
+          <Send className="h-3 w-3" aria-hidden />
+        </Button>
+      </form>
+
+      {/* Scroll styling — thin cyan thumb to match the panel chrome */}
+      <style jsx>{`
+        .aria-scroll { scrollbar-width: thin; scrollbar-color: rgba(34,211,238,0.4) transparent; }
+        .aria-scroll::-webkit-scrollbar { width: 5px; }
+        .aria-scroll::-webkit-scrollbar-thumb { background: rgba(34,211,238,0.4); border-radius: 9999px; }
+        .aria-scroll::-webkit-scrollbar-track { background: transparent; }
+      `}</style>
+    </div>
   );
 }

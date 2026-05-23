@@ -613,14 +613,10 @@ export default function PortalDashboardPage() {
 
   if (!isAuthenticated) return null;
 
-  const QUICK_LINKS = [
-    { href: "/portal/reports",       icon: TestTube2, label: t.portal.labReports    },
-    { href: "/portal/prescriptions", icon: FileText,  label: t.portal.prescriptions },
-    { href: "/portal/billing",       icon: Receipt,   label: t.portal.billing        },
-    { href: "/portal/appointments",  icon: Calendar,  label: t.portal.appointments   },
-    { href: "/portal/vitals",        icon: Activity,  label: t.portal.vitals         },
-    { href: "/portal/medications",   icon: Pill,      label: t.portal.medications    },
-  ] as const;
+  // Quick-access grid was removed in May 2026 — the left sidebar already
+  // surfaces every link the grid duplicated (Lab Reports / Prescriptions /
+  // Billing / Appointments / Vitals / Medications) so the dashboard tail
+  // was pure noise and pushed the meaningful insight cards out of view.
 
   const firstName = data?.patient?.name?.split(" ")[0];
 
@@ -666,30 +662,6 @@ export default function PortalDashboardPage() {
           <div className="grid gap-6 md:grid-cols-2">
             <ActivePrescriptionsCard patientId={patientId} />
             <RiskScoresCard scores={data?.risk_scores ?? []} />
-          </div>
-
-          {/* Quick access */}
-          <div>
-            <h2 className="text-sm font-semibold text-muted-foreground mb-3 uppercase tracking-wider">
-              Quick Access
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {QUICK_LINKS.map(({ href, icon: Icon, label }) => (
-                <Link
-                  key={href}
-                  href={href}
-                  className="group flex items-center justify-between gap-3 p-3.5 rounded-xl border bg-card hover:bg-accent hover:shadow-sm transition-all"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center group-hover:bg-primary/15 transition-colors">
-                      <Icon className="h-4 w-4 text-primary" aria-hidden />
-                    </div>
-                    <span className="text-sm font-medium truncate">{label}</span>
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary shrink-0 transition-colors" aria-hidden />
-                </Link>
-              ))}
-            </div>
           </div>
         </>
       )}

@@ -19,9 +19,9 @@
  */
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Smartphone, Lock, KeyRound, Loader2, Info, UserPlus } from "lucide-react";
+import { Smartphone, Lock, KeyRound, Loader2, Info, UserPlus, AlertCircle } from "lucide-react";
 
 import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -37,6 +37,13 @@ export default function PortalLoginPage() {
   const { t } = useI18n();
   const router = useRouter();
   const setAuth = useAppStore((s) => s.setAuth);
+
+  // ``?reason=expired`` is appended by the api-client when an expired token
+  // forces a sign-out (see ``_forceSignOut`` in lib/api.ts). Surfacing it
+  // here lets the user know why they were redirected rather than landing
+  // on a blank login screen with no context.
+  const searchParams = useSearchParams();
+  const expiredSession = searchParams?.get("reason") === "expired";
 
   const [step, setStep] = useState<Step>("password");
   const [mobile, setMobile] = useState("");
@@ -131,6 +138,19 @@ export default function PortalLoginPage() {
           </CardHeader>
 
           <CardContent className="space-y-4">
+            {/* Expired-session banner — shown once when the api-client
+                bounces the user here after a 401 + failed refresh. */}
+            {expiredSession && step === "password" && (
+              <div className="flex items-start gap-2 p-3 rounded-md border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200">
+                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
+                <div className="text-xs leading-snug">
+                  <p className="font-semibold">Your session expired</p>
+                  <p className="opacity-90">
+                    For your security, please sign in again to continue.
+                  </p>
+                </div>
+              </div>
+            )}
             {step === "password" ? (
               <form onSubmit={handleVerifyPassword} className="space-y-4">
                 {/* Mobile */}

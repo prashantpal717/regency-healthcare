@@ -685,3 +685,178 @@ Reusable SVG logo replacing the Heart icon previously used as a brand placeholde
 | `PortalSidebar.tsx` | Patient info section uses `LogoMark` |
 | `portal/login/page.tsx` | Login card header uses `LogoMark` + brand text |
 | `doctor/prescriptions/[id]/print/page.tsx` | Prescription letterhead uses `LogoMark` |
+
+---
+
+## 17. Aria AI Chatbot
+
+Rebuilt in May 2026 as a LangGraph + OpenAI GPT-4o-mini chatbot with
+vectorless BM25 RAG, voice (STT/TTS), DPDP consent gating, and an in-chat
+doctor appointment booking flow.
+
+### 17.1 Stack
+
+| Layer | Library / Service |
+|---|---|
+| Conversation graph | `langgraph` 0.1+, `langchain-core` 0.2+ |
+| LLM | OpenAI `gpt-4o-mini` (200-token cap) |
+| Retrieval | `langchain-community` BM25Retriever + `rank-bm25` |
+| STT | OpenAI `whisper-1` |
+| TTS | OpenAI `tts-1` voice `nova` (mp3, base64) |
+| Browser voice | Web Speech API (Chrome / Edge / Safari ≥ 14.5) |
+| Language detect | `langdetect` (en/hi/ta/te/bn/mr supported) |
+
+### 17.2 LangGraph Flow
+
+```
+Entry → detect_language → classify_intent
+                              │
+         ┌────────────────────┼────────────────────┐
+         ▼                    ▼                     ▼
+    emergency_node       off_scope?            requires_consent?
+         │               scope_guard            consent_node
+         │                    │                     │
+         │                   END              parse_consent
+         │                                          │
+         │                                 ┌────────┴────────┐
+         │                              consented?       refused?
+         │                                 │              scope_guard
+         │                                 ▼
+         └──────────────► retrieve_context
+                               │
+                        generate_response
+                               │
+                              END
+```
+
+Nodes live in `backend/app/aria/nodes.py`. The compiled graph is cached at
+module level in `backend/app/aria/graph.py:build_aria_graph()`.
+
+### 17.3 Vectorless RAG
+
+Source of truth: `backend/knowledge_base/regency_knowledge.md` (~18 chunks).
+Each chunk is delimited by `---` and carries `CHUNK_ID`, `INTENT`,
+`KEYWORDS`, `TRIGGERS`, `LANG_ALIASES` frontmatter parsed in
+`retriever._load_documents()`.
+
+Retrieval is a 4-tier waterfall (`retriever.retrieve()`):
+
+1. **Emergency hard-route** — intent == "emergency" returns
+   `RH-EMERGENCY-001` verbatim. Zero BM25.
+2. **Trigger phrase match** — substring-matches the user query against each
+   chunk's `TRIGGERS` list. Short-circuits BM25 when a curated phrase hits.
+3. **Intent filter** — narrows the search pool to chunks whose `INTENT`
+   list contains the predicted intent.
+4. **BM25** — scores the filtered subset; top-k=3 joined and trimmed to
+   `MAX_CONTEXT_CHARS = 1200`.
+
+`LANG_ALIASES` (Hindi / Hinglish keywords) are concatenated into each
+chunk's BM25 body so multilingual queries hit the same chunks as English
+ones — no translation step required.
+
+### 17.4 Token Budget
+
+| Flow | System | Context | History | User | Total | Budget |
+|---|---|---|---|---|---|---|
+| Intent classify | 0 | 0 | 0 | ~60 | ~65 | ≤ 100 |
+| RAG response | ~280 | ≤ 400 | ≤ 80 | ≤ 50 | ≤ 810 | ≤ 800 |
+| TTS | N/A | N/A | N/A | ≤ 500 chars | — | — |
+| Consent / scope guard | 0 | 0 | 0 | 0 | 0 | 0 |
+| Emergency | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Zero-LLM paths return from the `CONSENT_TEMPLATES`, `SCOPE_GUARD`,
+`EMERGENCY_RESPONSE`, and `GREETINGS` tables in
+`backend/app/aria/prompts.py`. They never hit the OpenAI API.
+
+### 17.5 Voice Conversation Flow
+
+```
+User taps mic -> useAriaVoice.startListening() (Web Speech API)
+   -> SpeechRecognition.onresult fills chat input live
+   -> SpeechRecognition.onend -> useAriaChat.sendMessage(text, voice=true)
+   -> POST /api/aria/chat with voice_response=true
+   -> backend run_chat -> graph.invoke -> aria.tts.text_to_speech
+   -> { response, audio_base64 } -> useAriaVoice.playAudio(base64)
+```
+
+STT and TTS are independent — text chat works without voice, voice
+gracefully degrades to text-only on Firefox (the mic button is hidden when
+`isSupported === false`).
+
+### 17.6 DPDP Compliance
+
+* **Session-only storage** — `session_id` lives in `sessionStorage`, never
+  `localStorage`. Consent flag and language preference follow the same rule.
+* **Consent gate** — appointment / billing intents that surface PII route
+  through `consent_node` first. `parse_consent_node` blocks progression
+  until the user replies affirmatively.
+* **No server-side history** — the LangGraph state is rebuilt from the
+  HTTP request body on every turn. The backend persists no chat logs.
+* **Booking-time consent** — `/api/aria/booking/confirm` re-checks
+  `consent_given` and refuses to write to the DB if false.
+
+### 17.7 In-Chat Appointment Booking
+
+Aria's booking flow is a 3-step guided card inside the chat panel
+(`frontend/components/aria/BookingFlow.tsx`):
+
+1. **Search** — specialty + city → `POST /api/aria/booking/search`.
+2. **Slots** — doctor + date → `GET /api/aria/booking/slots`.
+3. **Confirm** — name + phone + chief complaint →
+   `POST /api/aria/booking/confirm`. Creates a guest `Patient` row keyed
+   by phone when no JWT is present.
+
+A short `ARIA-XXXXXXXX` booking reference is returned and surfaced in the
+chat transcript so the patient can quote it on the helpline.
+
+### 17.8 New Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/aria/chat` | LangGraph chat turn (+ optional TTS) |
+| `POST` | `/api/aria/transcribe` | Whisper STT for voice input |
+| `GET`  | `/api/aria/health` | Readiness probe (chunks loaded + model) |
+| `POST` | `/api/aria/booking/search` | Search doctors for in-chat picker |
+| `GET`  | `/api/aria/booking/slots` | List slots for doctor + date |
+| `POST` | `/api/aria/booking/confirm` | Create guest patient + book |
+| `POST` | `/api/aria/chat-stream` | **Deprecated** — legacy SSE chat |
+| `POST` | `/api/aria/triage` | Rule-based triage (doctor portal) |
+
+### 17.9 New Configuration
+
+| Env var | Default | Purpose |
+|---|---|---|
+| `OPENAI_API_KEY` | `""` | Empty → fallback stub responses |
+| `OPENAI_MODEL` | `gpt-4o-mini` | LLM used for chat + intent |
+| `ARIA_MAX_TOKENS` | `200` | Response cap per chat turn |
+| `ARIA_TEMPERATURE` | `0.3` | Low temperature for factual replies |
+| `ARIA_KNOWLEDGE_PATH` | `knowledge_base/regency_knowledge.md` | RAG source |
+
+### 17.10 New Component Tree
+
+```
+frontend/components/aria/
+├── AriaWidget.tsx        FAB + slide-up panel (replaces legacy widget)
+├── AriaChat.tsx          Transcript + input bar orchestrator
+├── AriaIcon.tsx          Futuristic "Neural Pulse" SVG (4 states)
+├── AriaBubble.tsx        User/aria/system message bubble + TTS replay
+├── AriaVoiceButton.tsx   Mic toggle (hidden when STT unsupported)
+├── ConsentDialog.tsx     Inline DPDP consent card
+├── LanguageSelector.tsx  EN / HI / TA / TE / BN / MR picker
+├── BookingFlow.tsx       3-step in-chat booking
+├── useAriaChat.ts        Chat state + POST /aria/chat mutation
+└── useAriaVoice.ts       Web Speech STT + base64 MP3 playback
+```
+
+### 17.11 Debugging
+
+| Symptom | Look at |
+|---|---|
+| Aria returns off-scope replies for valid queries | Add a trigger phrase or KEYWORD to the matching chunk in `regency_knowledge.md`. |
+| BM25 returns the wrong chunk | Inspect `KEYWORDS` and `INTENT` metadata; intent filter narrows the pool before BM25. |
+| Voice mic not visible | `isSupported === false` — likely Firefox or Safari < 14.5. By design. |
+| TTS silent | Inspect `audio_base64` in Network tab. Empty string ⇒ either `voice_response: false` or OpenAI TTS failed (silently returns `""`). |
+| Token budget exceeded | Verify `conversation_history` is capped at 4 turns by `useAriaChat.sendMessage`. |
+| Consent dialog reappears every turn | `aria_consent` flag in `sessionStorage` — clear may have failed. |
+| In-chat booking returns "consent required" | `consent_given` was false in the POST; surface the consent dialog before retrying. |
+| Knowledge base seems empty | `GET /api/aria/health` → `chunks_loaded` should be > 0. If 0, `ARIA_KNOWLEDGE_PATH` is misconfigured or the markdown file is malformed. |

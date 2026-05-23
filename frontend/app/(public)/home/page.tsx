@@ -34,7 +34,8 @@ import {
   Bot, Calendar, ChevronRight, MapPin, Phone, Shield, Stethoscope,
   Users, Building2, Clock, Sparkles, Activity, FileHeart, Siren,
   ArrowRight, BadgeCheck, Star, Check, Bed, HeartPulse, Brain, Bone,
-  MessageCircle, SendHorizonal,
+  MessageCircle, SendHorizonal, UsersRound, Atom, Award, Microscope,
+  Ambulance, Droplets, Trophy,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -49,6 +50,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   SpecialtyIconChip, getSpecialtyTheme,
 } from "@/components/specialty/SpecialtyIcon";
+import { AriaIcon } from "@/components/aria/AriaIcon";
 import { cn } from "@/lib/utils";
 
 /**
@@ -59,13 +61,21 @@ import { cn } from "@/lib/utils";
  * instead. `suffix` is appended verbatim once the count completes — used
  * for "+" markers without affecting the easing.
  */
+// Verified stats per institutional registry REG-RAW-DATA-2026-V1. The
+// previous numbers (50+ doctors, 3 facilities, 25 years) were marketing
+// placeholders from the MVP build; these reflect the real operational
+// scale and have been signed off by corporate.
 const STATS = [
-  { icon: Users,       target: 50,   suffix: "+", labelKey: "doctors"     as const },
-  { icon: Building2,   target: 3,    suffix: "",  labelKey: "facilities"  as const },
-  { icon: Clock,       target: 25,   suffix: "",  labelKey: "trust"       as const },
-  { icon: Stethoscope, target: 20,   suffix: "+", labelKey: "specialties" as const },
-  { icon: MapPin,      target: 3,    suffix: "",  labelKey: "cities"      as const },
-  { icon: Shield,      target: null, suffix: "",  labelKey: "nabh"        as const },
+  { icon: Users,       target: 240,    suffix: "+", labelKey: "doctors"    as const },
+  { icon: Building2,   target: 7,      suffix: "",  labelKey: "facilities" as const },
+  { icon: Bed,         target: 1000,   suffix: "+", labelKey: "beds"       as const },
+  { icon: HeartPulse,  target: 100000, suffix: "+", labelKey: "surgeries"  as const },
+  { icon: Clock,       target: 29,     suffix: "+", labelKey: "trust"      as const },
+  // NABH+NABL tile replaced May 2026 with the verified workforce footprint
+  // — the trust signal moved into the Centers of Excellence accreditation
+  // strip, freeing this slot for a number that better matches the rest of
+  // the row (all the other tiles count up; the NABH tile just rendered a ✓).
+  { icon: UsersRound, target: 4000,   suffix: "+", labelKey: "staff"      as const },
 ] as const;
 
 const WHY_ITEMS = [
@@ -96,7 +106,11 @@ function HeroSection() {
         className="absolute inset-0 -z-10 opacity-[0.04] dark:opacity-[0.06] [background-image:linear-gradient(to_right,#000_1px,transparent_1px),linear-gradient(to_bottom,#000_1px,transparent_1px)] [background-size:48px_48px] [mask-image:radial-gradient(ellipse_at_top,#000_30%,transparent_70%)]"
       />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-28 lg:pt-32 pb-16 sm:pb-24 relative">
+      {/* Top padding tightened May 2026 — the sticky cluster (emergency
+          banner + navbar) takes up ~96px on its own, so the old `pt-32`
+          on desktop was stacking with that to leave a huge empty band
+          below the navbar before the eyebrow chip even appeared. */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-2 lg:pt-6 pb-16 sm:pb-24 relative">
         <div className="max-w-3xl">
           {/* Eyebrow chip */}
           <div className="inline-flex items-center gap-2 rounded-full border border-blue-500/20 bg-blue-500/5 backdrop-blur-sm px-3 py-1 text-[11px] font-semibold tracking-[0.18em] uppercase text-blue-700 dark:text-blue-300 animate-in fade-in slide-in-from-bottom-2 duration-700">
@@ -180,27 +194,91 @@ function HeroSection() {
           </div>
         </div>
 
-        {/* Floating "Aria" preview card — visible from md+ */}
-        <div
-          aria-hidden
-          className="hidden lg:block absolute right-8 top-32 w-72 rounded-2xl border border-blue-500/20 bg-white/70 dark:bg-white/5 backdrop-blur-xl p-4 shadow-2xl shadow-blue-500/10 animate-float"
+        {/* Floating "Aria" preview card — visible from lg+. Click anywhere
+            on the card to open the real Aria panel. Now uses the AI-girl
+            avatar (matches the rest of the Aria UI) and demos the actual
+            doctor-lookup capability — including real doctor names returned
+            by the structured backend query so visitors see the live data
+            shape, not a vague triage hint. */}
+        <button
+          type="button"
+          onClick={() => setAriaOpen(true)}
+          aria-label={t.home.hero.secondaryCta}
+          className="hidden lg:flex flex-col text-left absolute right-8 top-14 w-80 rounded-2xl border border-cyan-300/40 bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl p-3 shadow-2xl shadow-cyan-500/15 motion-safe:animate-float hover:-translate-y-1 hover:shadow-cyan-500/25 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50"
         >
+          {/* Header — avatar + identity + live dot */}
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-blue-500/30">
-              <Sparkles className="h-4 w-4 text-white" />
+            <div className="shrink-0">
+              <AriaIcon state="speaking" size="md" />
             </div>
-            <div>
-              <p className="text-xs font-semibold">Aria · AI Triage</p>
-              <p className="text-[10px] text-muted-foreground">Online · responds in seconds</p>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold flex items-center gap-1.5">
+                Aria
+                <span className="text-[9px] font-semibold tracking-wider uppercase text-cyan-700 bg-cyan-500/10 px-1.5 py-0.5 rounded-full ring-1 ring-cyan-500/20">
+                  AI Assistant
+                </span>
+              </p>
+              <p className="text-[10px] text-muted-foreground flex items-center gap-1.5">
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 motion-safe:animate-ping opacity-75" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                </span>
+                Online · responds in seconds
+              </p>
             </div>
           </div>
-          <div className="mt-3 rounded-xl bg-blue-500/10 px-3 py-2 text-xs leading-relaxed">
-            "I have chest pain since morning..."
+
+          {/* User bubble — example query */}
+          <div className="mt-2.5 self-end max-w-[85%] rounded-2xl rounded-br-md bg-gradient-to-br from-cyan-500 to-violet-600 text-white px-3 py-1.5 text-[11px] leading-snug shadow-sm">
+            Find a cardiologist in Kanpur
           </div>
-          <div className="mt-2 rounded-xl bg-muted/60 px-3 py-2 text-xs leading-relaxed">
-            <span className="font-semibold text-blue-700">→ Cardiology</span> · 3 doctors available today.
+
+          {/* Aria response bubble — live doctor list (mirrors what the
+              real /api/aria/chat returns from the doctor_lookup module) */}
+          <div className="mt-1.5 self-start max-w-[92%] rounded-2xl rounded-bl-md bg-white dark:bg-slate-800 border border-cyan-200/50 dark:border-cyan-800/40 px-3 py-2 text-[11px] leading-snug shadow-sm space-y-1.5">
+            <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-rose-700 bg-rose-500/10 ring-1 ring-rose-500/20 px-1.5 py-0.5 rounded-full">
+              <HeartPulse className="h-2.5 w-2.5" aria-hidden />
+              Cardiology · Kanpur
+            </span>
+            <div className="space-y-0.5 text-foreground/85">
+              <p className="flex items-center justify-between gap-2">
+                <span className="font-semibold truncate">Dr. Deepak Pandey</span>
+                <span className="flex items-center gap-0.5 text-amber-600 shrink-0">
+                  <Star className="h-2.5 w-2.5 fill-current" aria-hidden /> 4.9
+                </span>
+              </p>
+              <p className="flex items-center justify-between gap-2">
+                <span className="font-semibold truncate">Dr. Vijay Reddy</span>
+                <span className="flex items-center gap-0.5 text-amber-600 shrink-0">
+                  <Star className="h-2.5 w-2.5 fill-current" aria-hidden /> 4.8
+                </span>
+              </p>
+              <p className="flex items-center justify-between gap-2">
+                <span className="font-semibold truncate">Dr. Nisha Patel</span>
+                <span className="flex items-center gap-0.5 text-amber-600 shrink-0">
+                  <Star className="h-2.5 w-2.5 fill-current" aria-hidden /> 4.6
+                </span>
+              </p>
+            </div>
           </div>
-        </div>
+
+          {/* Footer — capability chips */}
+          <div className="mt-2 flex flex-wrap gap-1">
+            {[
+              { icon: Calendar,       label: "Book in chat" },
+              { icon: Sparkles,       label: "Hindi + EN" },
+              { icon: MessageCircle,  label: "Voice & listen" },
+            ].map(({ icon: ChipIcon, label }) => (
+              <span
+                key={label}
+                className="inline-flex items-center gap-1 rounded-full bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 ring-1 ring-cyan-500/20 px-1.5 py-0.5 text-[9px] font-semibold"
+              >
+                <ChipIcon className="h-2 w-2" aria-hidden />
+                {label}
+              </span>
+            ))}
+          </div>
+        </button>
       </div>
     </section>
   );
@@ -479,6 +557,342 @@ function WhyRegencySection() {
             </div>
           </div>
         ))}
+      </div>
+    </section>
+  );
+}
+
+// ── Centers of Excellence ────────────────────────────────────────────────────
+//
+// Six flagship clinical programs surfaced from the verified institutional
+// registry (REG-RAW-DATA-2026-V1). Each card shows one CoE with:
+//   • A specialty-coloured icon chip (drawn from the same Lucide set used
+//     elsewhere on the site so we don't introduce a new icon style).
+//   • A short outcome-oriented blurb.
+//   • A "tech first" / capability badge so the regional exclusivities
+//     (PET-CT, TrueBeam STx, AI IVF, Bi-bag dialysis) get visible credit.
+//
+// Animation is intentionally restrained — a 60ms staggered fade-in only.
+// The cards must read as institutional-credibility surfaces, not marketing
+// fireworks.
+const COE_ITEMS = [
+  { key: "oncology",        icon: HeartPulse,  tint: "from-rose-500/15 to-rose-500/0",       fg: "text-rose-700",       ring: "hover:ring-rose-500/30"      },
+  { key: "gastroenterology", icon: Activity,    tint: "from-emerald-500/15 to-emerald-500/0", fg: "text-emerald-700",    ring: "hover:ring-emerald-500/30"   },
+  { key: "renal",            icon: Activity,    tint: "from-amber-500/15 to-amber-500/0",     fg: "text-amber-700",      ring: "hover:ring-amber-500/30"     },
+  { key: "cardiac",          icon: HeartPulse,  tint: "from-cyan-500/15 to-cyan-500/0",       fg: "text-cyan-700",       ring: "hover:ring-cyan-500/30"      },
+  { key: "neuro",            icon: Brain,       tint: "from-violet-500/15 to-violet-500/0",   fg: "text-violet-700",     ring: "hover:ring-violet-500/30"    },
+  { key: "motherChild",      icon: Sparkles,    tint: "from-pink-500/15 to-pink-500/0",       fg: "text-pink-700",       ring: "hover:ring-pink-500/30"      },
+] as const;
+
+function CentersOfExcellenceSection() {
+  const { t, isHindi } = useI18n();
+  const coe = t.home.coe;
+
+  return (
+    <section className="relative bg-muted/30 border-y">
+      {/* Subtle backdrop matching the hero's mesh-gradient vocabulary */}
+      <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden">
+        <div className="absolute -top-24 -left-16 h-72 w-72 rounded-full bg-blue-500/8 blur-3xl motion-safe:animate-blob" />
+        <div className="absolute -bottom-24 right-0 h-64 w-64 rounded-full bg-violet-500/8 blur-3xl motion-safe:animate-blob" style={{ animationDelay: "-9s" }} />
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-24">
+        <div className="max-w-2xl mb-12">
+          <p className="text-[11px] font-semibold tracking-[0.18em] uppercase text-blue-600 mb-3">
+            <Stethoscope className="inline h-3.5 w-3.5 mr-1.5 -mt-0.5" aria-hidden />
+            {coe.eyebrow}
+          </p>
+          <h2 className={cn(
+            "text-3xl sm:text-4xl font-bold tracking-tight text-balance",
+            isHindi && "font-hindi",
+          )}>
+            {coe.title}
+          </h2>
+          <p className={cn("mt-3 text-muted-foreground", isHindi && "font-hindi")}>
+            {coe.subtitle}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+          {COE_ITEMS.map(({ key, icon: Icon, tint, fg, ring }, i) => {
+            const item = coe.items[key as keyof typeof coe.items];
+            return (
+              <Card
+                key={key}
+                className={cn(
+                  "relative overflow-hidden p-5 border-border bg-card",
+                  "transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:ring-2",
+                  ring,
+                  "animate-in fade-in slide-in-from-bottom-3 duration-700",
+                )}
+                style={{ animationDelay: `${60 * i}ms` }}
+              >
+                {/* Tinted gradient wash */}
+                <div
+                  aria-hidden
+                  className={cn("absolute inset-0 bg-gradient-to-br opacity-40", tint)}
+                />
+
+                <div className="relative">
+                  <div className="flex items-start justify-between gap-2 mb-3">
+                    <div className={cn("h-10 w-10 rounded-xl bg-white shadow-sm flex items-center justify-center ring-1 ring-border")}>
+                      <Icon className={cn("h-5 w-5", fg)} aria-hidden />
+                    </div>
+                    {/* "Tech first" capability badge */}
+                    <span className={cn(
+                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider bg-white/80 backdrop-blur-sm ring-1 ring-border",
+                      fg,
+                    )}>
+                      <Sparkles className="h-2.5 w-2.5" aria-hidden />
+                      {item.badge}
+                    </span>
+                  </div>
+                  <h3 className={cn(
+                    "text-base font-bold tracking-tight mb-1.5",
+                    isHindi && "font-hindi",
+                  )}>
+                    {item.title}
+                  </h3>
+                  <p className={cn(
+                    "text-sm text-muted-foreground leading-relaxed",
+                    isHindi && "font-hindi",
+                  )}>
+                    {item.description}
+                  </p>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+
+        {/* Accreditation chip strip — visual proof of quality assurances.
+            "4,000+ Healthcare Staff" moved out of here into the StatsSection
+            and is no longer duplicated as a chip. */}
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-3 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 text-emerald-700 font-semibold px-3 py-1 ring-1 ring-emerald-500/20">
+            <Shield className="h-3 w-3" aria-hidden /> NABH Accredited
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 text-blue-700 font-semibold px-3 py-1 ring-1 ring-blue-500/20">
+            <Shield className="h-3 w-3" aria-hidden /> NABL Lab Certified
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ── Regional Firsts ─────────────────────────────────────────────────────────
+//
+// Four headline differentiators per the institutional registry. Each card
+// is a credibility statement, not a feature description — the layout
+// borrows from how award-winning hospital sites surface "firsts":
+//   • Coloured gradient header strip with a corner ribbon ("UP's FIRST",
+//     "ONLY IN KANPUR REGION", etc.) → reads as a credential at a glance.
+//   • Large icon glyph centred in the header (medical / capability cue).
+//   • Bold title + one short paragraph of context.
+//   • Subtle hover lift + shimmer sweep for tactility.
+//   • Decorative trophy watermark in the corner for the "first" branding.
+//
+// The 2×2 grid mirrors the layout the marketing brief sketched in ASCII;
+// it collapses to a single column on mobile. Per-card gradients keep
+// each "first" visually distinct so the eye can scan all four quickly.
+
+interface RegionalFirstTheme {
+  ribbonBg: string;       // ribbon strip background
+  iconBg:   string;       // icon disc background
+  headerBg: string;       // top accent gradient
+  hoverRing: string;      // hover ring colour
+  accent:   string;       // ribbon text colour (used on white ribbon variant)
+}
+
+const FIRSTS_THEMES: Record<"ivf" | "oncology" | "trauma" | "renal", {
+  icon: React.ElementType;
+  emoji: string;
+  theme: RegionalFirstTheme;
+}> = {
+  ivf: {
+    icon: Atom,
+    emoji: "🔬",
+    theme: {
+      ribbonBg: "from-pink-500 to-fuchsia-600",
+      iconBg:   "bg-pink-500/15 text-pink-700",
+      headerBg: "from-pink-500/15 via-fuchsia-500/10 to-pink-500/0",
+      hoverRing: "hover:ring-pink-500/40",
+      accent:   "text-pink-700",
+    },
+  },
+  oncology: {
+    icon: Microscope,
+    emoji: "🎗️",
+    theme: {
+      ribbonBg: "from-rose-600 to-red-600",
+      iconBg:   "bg-rose-500/15 text-rose-700",
+      headerBg: "from-rose-500/15 via-red-500/10 to-rose-500/0",
+      hoverRing: "hover:ring-rose-500/40",
+      accent:   "text-rose-700",
+    },
+  },
+  trauma: {
+    icon: Ambulance,
+    emoji: "🚑",
+    theme: {
+      ribbonBg: "from-amber-500 to-orange-600",
+      iconBg:   "bg-amber-500/15 text-amber-700",
+      headerBg: "from-amber-500/15 via-orange-500/10 to-amber-500/0",
+      hoverRing: "hover:ring-amber-500/40",
+      accent:   "text-amber-700",
+    },
+  },
+  renal: {
+    icon: Droplets,
+    emoji: "💧",
+    theme: {
+      ribbonBg: "from-cyan-500 to-blue-600",
+      iconBg:   "bg-cyan-500/15 text-cyan-700",
+      headerBg: "from-cyan-500/15 via-blue-500/10 to-cyan-500/0",
+      hoverRing: "hover:ring-cyan-500/40",
+      accent:   "text-cyan-700",
+    },
+  },
+};
+
+const FIRSTS_ORDER = ["ivf", "oncology", "trauma", "renal"] as const;
+
+function RegionalFirstsSection() {
+  const { t, isHindi } = useI18n();
+  const firsts = t.home.firsts;
+
+  return (
+    <section className="relative overflow-hidden">
+      {/* Mesh-gradient backdrop — same vocabulary as hero/CoE, but tinted
+          warmer so this section visually punches harder than CoE. */}
+      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-background via-amber-50/30 to-background dark:via-amber-950/10" />
+      <div aria-hidden className="absolute -top-32 left-1/4 h-96 w-96 rounded-full bg-pink-500/10 blur-3xl motion-safe:animate-blob" />
+      <div aria-hidden className="absolute top-1/3 -right-24 h-80 w-80 rounded-full bg-amber-400/10 blur-3xl motion-safe:animate-blob" style={{ animationDelay: "-8s" }} />
+      <div aria-hidden className="absolute -bottom-24 left-0 h-72 w-72 rounded-full bg-cyan-500/10 blur-3xl motion-safe:animate-blob" style={{ animationDelay: "-14s" }} />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28">
+        {/* Section header */}
+        <div className="max-w-2xl mx-auto text-center mb-12 sm:mb-14">
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.22em] uppercase text-amber-700 mb-3 bg-amber-500/10 ring-1 ring-amber-500/20 px-3 py-1 rounded-full">
+            <Trophy className="h-3.5 w-3.5" aria-hidden />
+            {firsts.eyebrow}
+          </p>
+          <h2 className={cn(
+            "text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-balance",
+            isHindi && "font-hindi",
+          )}>
+            {firsts.title}
+          </h2>
+          <p className={cn(
+            "mt-4 text-base text-muted-foreground max-w-xl mx-auto",
+            isHindi && "font-hindi",
+          )}>
+            {firsts.subtitle}
+          </p>
+        </div>
+
+        {/* 2 × 2 grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+          {FIRSTS_ORDER.map((key, i) => {
+            const cfg = FIRSTS_THEMES[key];
+            const Icon = cfg.icon;
+            const item = firsts.items[key];
+            return (
+              <Card
+                key={key}
+                className={cn(
+                  "group relative overflow-hidden border-border bg-card",
+                  "transition-all duration-500 hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-amber-500/10",
+                  "hover:ring-2", cfg.theme.hoverRing,
+                  "animate-in fade-in slide-in-from-bottom-4 duration-700",
+                )}
+                style={{ animationDelay: `${100 * i}ms` }}
+              >
+                {/* Corner ribbon — the "FIRST" / "ONLY" / "24×7" callout.
+                    Rotated 45° and positioned at the top-right corner so it
+                    reads as a credential stamp without competing for layout. */}
+                <div className="absolute top-0 right-0 z-10 overflow-hidden w-32 h-32 pointer-events-none">
+                  <div className={cn(
+                    "absolute top-6 -right-10 rotate-45 px-12 py-1 text-[9px] font-bold tracking-[0.18em] uppercase text-white shadow-md",
+                    "bg-gradient-to-r", cfg.theme.ribbonBg,
+                  )}>
+                    {item.ribbon}
+                  </div>
+                </div>
+
+                {/* Decorative trophy watermark in the bottom-right corner —
+                    very low opacity so it reads as a subtle "achievement"
+                    cue, not as a competing icon. */}
+                <Trophy
+                  className="absolute -bottom-3 -right-3 h-24 w-24 text-foreground/[0.04] rotate-12 pointer-events-none"
+                  aria-hidden
+                />
+
+                {/* Header band with icon + emoji */}
+                <div className={cn(
+                  "relative px-5 pt-6 pb-5 bg-gradient-to-br",
+                  cfg.theme.headerBg,
+                )}>
+                  {/* Diagonal shimmer sweep on hover — same vocabulary as
+                      the specialty cards elsewhere on the site. */}
+                  <div
+                    aria-hidden
+                    className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 bg-gradient-to-r from-transparent via-white/40 to-transparent"
+                  />
+                  <div className="relative flex items-center gap-3">
+                    <div className={cn(
+                      "h-14 w-14 rounded-2xl flex items-center justify-center shrink-0 ring-1 ring-white/60 shadow-sm backdrop-blur-sm",
+                      cfg.theme.iconBg,
+                    )}>
+                      {/* Emoji on top, Lucide icon at half-opacity behind it
+                          for layered depth — the emoji carries the cultural
+                          shorthand, the icon adds the medical formality. */}
+                      <span className="relative text-2xl leading-none">
+                        <Icon className="absolute -inset-0.5 h-7 w-7 opacity-30" aria-hidden />
+                        <span aria-hidden>{cfg.emoji}</span>
+                      </span>
+                    </div>
+                    {/* Brief one-word "topic" pill that mirrors the ribbon
+                        colour — gives the card a strong identifier in the
+                        first 200ms of glance. */}
+                    <span className={cn(
+                      "text-[10px] font-bold tracking-[0.2em] uppercase",
+                      cfg.theme.accent,
+                    )}>
+                      {key === "ivf"      && "Fertility"}
+                      {key === "oncology" && "Cancer Care"}
+                      {key === "trauma"   && "Emergency"}
+                      {key === "renal"    && "Kidney Care"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Body */}
+                <div className="relative px-5 pb-6 pt-3">
+                  <h3 className={cn(
+                    "text-lg sm:text-xl font-bold tracking-tight leading-snug mb-2",
+                    isHindi && "font-hindi",
+                  )}>
+                    {item.title}
+                  </h3>
+                  <p className={cn(
+                    "text-sm text-muted-foreground leading-relaxed",
+                    isHindi && "font-hindi",
+                  )}>
+                    {item.description}
+                  </p>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+
+        {/* Reassurance line below the grid */}
+        <p className="mt-10 text-center text-xs text-muted-foreground max-w-lg mx-auto">
+          <Award className="inline h-3.5 w-3.5 mr-1 -mt-0.5 text-amber-600" aria-hidden />
+          Verified per Regency corporate operational registry · REG-RAW-DATA-2026
+        </p>
       </div>
     </section>
   );
@@ -795,6 +1209,8 @@ function HospitalsSection() {
 // Aria panel so the demo and the product flow are continuous.
 
 interface AriaScene {
+  /** Which Aria capability this scene demos — drives the badge copy. */
+  feature?:  "search" | "booking" | "multilingual" | "voice";
   user:      { en: string; hi: string };
   shortLabel:{ en: string; hi: string };
   icon:      React.ElementType;
@@ -804,10 +1220,19 @@ interface AriaScene {
   pillRing:  string;
 }
 
+// Feature-demo scenes. Each scene maps a real user prompt to the actual
+// Aria capability it triggers (live doctor lookup, in-chat booking flow,
+// multilingual reply, voice round-trip). The teaser cycles through them
+// to teach first-time visitors what Aria can do without making them open
+// the chat first. The `feature` and `featureLabel` fields are surfaced
+// as a coloured pill above each response to make the capability legible.
+type AriaSceneFeature = "search" | "booking" | "multilingual" | "voice";
+
 const ARIA_SCENES: AriaScene[] = [
   {
-    user:       { en: "I have chest pain since morning",          hi: "सुबह से सीने में दर्द है" },
-    shortLabel: { en: "Chest pain",                                hi: "सीने में दर्द" },
+    feature: "search",
+    user:       { en: "Find a cardiologist in Kanpur",            hi: "कानपुर में हृदय रोग विशेषज्ञ खोजें" },
+    shortLabel: { en: "Find a doctor",                             hi: "डॉक्टर खोजें" },
     icon: HeartPulse,
     specialty:  { en: "Cardiology",                                hi: "हृदय रोग" },
     count: 3,
@@ -815,31 +1240,34 @@ const ARIA_SCENES: AriaScene[] = [
     pillRing: "ring-rose-200/40",
   },
   {
-    user:       { en: "Severe headache for two days",              hi: "दो दिनों से तेज़ सिरदर्द" },
-    shortLabel: { en: "Headache",                                  hi: "सिरदर्द" },
-    icon: Brain,
-    specialty:  { en: "Neurology",                                 hi: "तंत्रिका विज्ञान" },
-    count: 2,
-    pillBg:   "bg-fuchsia-500/25",
-    pillRing: "ring-fuchsia-200/40",
-  },
-  {
-    user:       { en: "Lower back pain for three days",            hi: "तीन दिनों से कमर दर्द" },
-    shortLabel: { en: "Back pain",                                 hi: "कमर दर्द" },
-    icon: Bone,
-    specialty:  { en: "Orthopedics",                               hi: "हड्डी रोग" },
-    count: 4,
-    pillBg:   "bg-amber-500/25",
-    pillRing: "ring-amber-200/40",
-  },
-  {
-    user:       { en: "Fever and cough for a week",                hi: "एक हफ्ते से बुखार और खांसी" },
-    shortLabel: { en: "Fever",                                     hi: "बुखार" },
-    icon: Activity,
-    specialty:  { en: "General Medicine",                          hi: "सामान्य चिकित्सा" },
-    count: 5,
+    feature: "booking",
+    user:       { en: "Book an OPD appointment",                   hi: "OPD अपॉइंटमेंट बुक करें" },
+    shortLabel: { en: "Book in chat",                              hi: "चैट में बुकिंग" },
+    icon: Calendar,
+    specialty:  { en: "Guided 3-step booking",                     hi: "3-स्टेप बुकिंग" },
+    count: 0,
     pillBg:   "bg-cyan-500/25",
     pillRing: "ring-cyan-200/40",
+  },
+  {
+    feature: "multilingual",
+    user:       { en: "मुझे किडनी का डॉक्टर चाहिए",                hi: "मुझे किडनी का डॉक्टर चाहिए" },
+    shortLabel: { en: "हिंदी में पूछें",                            hi: "Hindi में पूछें" },
+    icon: Sparkles,
+    specialty:  { en: "Nephrology",                                hi: "किडनी विज्ञान" },
+    count: 2,
+    pillBg:   "bg-violet-500/25",
+    pillRing: "ring-violet-200/40",
+  },
+  {
+    feature: "voice",
+    user:       { en: "🎙️  Tap mic — \"Lab report download\"",     hi: "🎙️  माइक दबाएँ — \"लैब रिपोर्ट\"" },
+    shortLabel: { en: "Voice & listen",                            hi: "बोलें व सुनें" },
+    icon: MessageCircle,
+    specialty:  { en: "Step-by-step instructions",                 hi: "चरणबद्ध निर्देश" },
+    count: 0,
+    pillBg:   "bg-emerald-500/25",
+    pillRing: "ring-emerald-200/40",
   },
 ];
 
@@ -897,10 +1325,13 @@ function AriaChatPreview({ isHindi, onOpenAria }: { isHindi: boolean; onOpenAria
       className="relative w-full max-w-md mx-auto rounded-3xl border border-white/20 bg-white/10 backdrop-blur-xl shadow-2xl shadow-blue-900/30 overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-700"
       aria-hidden
     >
-      {/* Card header — Aria avatar + live status */}
+      {/* Card header — AI girl avatar + live status. Uses the same
+          ``AriaIcon`` portrait component the rest of the Aria UI uses,
+          so the teaser stays visually consistent with the actual chat
+          widget the visitor will interact with after clicking. */}
       <div className="flex items-center gap-3 px-5 py-4 border-b border-white/10">
-        <div className="relative h-10 w-10 rounded-2xl bg-gradient-to-br from-cyan-300 to-blue-500 flex items-center justify-center ring-1 ring-white/30 shadow-lg shadow-cyan-500/40">
-          <Sparkles className="h-5 w-5 text-white motion-safe:animate-float" aria-hidden />
+        <div className="shrink-0 rounded-full ring-2 ring-white/40 ring-offset-2 ring-offset-transparent shadow-lg shadow-cyan-500/40">
+          <AriaIcon state="speaking" size="md" />
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-white leading-none">Aria</p>
@@ -942,8 +1373,21 @@ function AriaChatPreview({ isHindi, onOpenAria }: { isHindi: boolean; onOpenAria
         {stage === "response" && (
           <div
             key={`a-${idx}`}
-            className="self-start max-w-[90%] rounded-2xl rounded-bl-md bg-white/15 backdrop-blur px-4 py-3 ring-1 ring-white/10 animate-in fade-in slide-in-from-bottom-2 duration-500"
+            className="self-start max-w-[92%] rounded-2xl rounded-bl-md bg-white/15 backdrop-blur px-4 py-3 ring-1 ring-white/10 animate-in fade-in slide-in-from-bottom-2 duration-500 space-y-2"
           >
+            {/* Feature-capability badge — tells the visitor WHICH Aria
+                capability is being demoed in this scene. */}
+            {scene.feature && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/20 ring-1 ring-white/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                <Sparkles className="h-2.5 w-2.5" aria-hidden />
+                {scene.feature === "search"       && t.home.aria.featureDoctorSearch}
+                {scene.feature === "booking"      && t.home.aria.featureBooking}
+                {scene.feature === "multilingual" && t.home.aria.featureMultilingual}
+                {scene.feature === "voice"        && t.home.aria.featureVoice}
+              </span>
+            )}
+
+            {/* Specialty/result pill */}
             <div className={cn(
               "inline-flex items-center gap-2 rounded-full px-3 py-1 ring-1 text-white text-sm font-semibold",
               scene.pillBg, scene.pillRing,
@@ -951,10 +1395,30 @@ function AriaChatPreview({ isHindi, onOpenAria }: { isHindi: boolean; onOpenAria
               <scene.icon className="h-4 w-4" aria-hidden />
               <span>→ {specialty}</span>
             </div>
-            <p className="text-xs text-white/85 mt-2 leading-relaxed">
-              <span className="tabular-nums font-bold text-white">{scene.count}</span>{" "}
-              {t.home.aria.doctorsAvailable}
-            </p>
+
+            {/* Scene-specific copy: doctor count for search/multilingual,
+                booking flow hint for booking, voice cue for voice. */}
+            {(scene.feature === "search" || scene.feature === "multilingual") && scene.count > 0 && (
+              <p className="text-xs text-white/85 leading-relaxed">
+                <span className="tabular-nums font-bold text-white">{scene.count}</span>{" "}
+                {t.home.aria.doctorsAvailable}
+              </p>
+            )}
+            {scene.feature === "booking" && (
+              <p className="text-xs text-white/85 leading-relaxed flex items-center gap-1.5">
+                <Check className="h-3 w-3 text-emerald-300" aria-hidden />
+                <span>Specialty → Doctor → Slot · confirmed in chat</span>
+              </p>
+            )}
+            {scene.feature === "voice" && (
+              <p className="text-xs text-white/85 leading-relaxed flex items-center gap-1.5">
+                <span className="relative inline-flex h-2 w-2">
+                  <span className="absolute inset-0 rounded-full bg-emerald-300 motion-safe:animate-ping" />
+                  <span className="relative inline-block h-2 w-2 rounded-full bg-emerald-300" />
+                </span>
+                <span>Aria will reply with audio you can play back</span>
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -1095,32 +1559,75 @@ function AriaTeaserSection() {
               <span className="font-medium">{t.home.aria.status}</span>
             </div>
 
-            {/* CTAs */}
+            {/* "How Aria helps you" — 3-step onboarding strip. Teaches
+                first-time visitors the input-process-output loop without
+                making them open the chat. Numbered badges + connected
+                lines mirror common product-tour visuals. */}
             <div
-              className="mt-7 flex flex-wrap gap-3 justify-center lg:justify-start animate-in fade-in slide-in-from-bottom-5 duration-700"
-              style={{ animationDelay: "320ms" }}
+              className="mt-7 rounded-2xl border border-white/15 bg-white/5 backdrop-blur p-4 animate-in fade-in slide-in-from-bottom-4 duration-700"
+              style={{ animationDelay: "300ms" }}
             >
-              <Button
-                size="lg"
-                variant="secondary"
-                className="h-12 px-6 bg-white text-blue-700 hover:bg-white/95 shadow-xl shadow-blue-900/30 group/cta"
-                onClick={() => setAriaOpen(true)}
-              >
-                <Sparkles className="h-5 w-5 mr-2 group-hover/cta:rotate-12 transition-transform" aria-hidden />
-                {t.home.aria.ctaPrimary}
-              </Button>
-              <Button
-                size="lg"
-                variant="outline"
-                className="h-12 px-6 border-white/40 text-white bg-white/10 hover:bg-white/20 hover:text-white backdrop-blur"
-                asChild
-              >
-                <Link href="/appointments">
-                  <Calendar className="h-5 w-5 mr-2" aria-hidden />
-                  {t.home.aria.ctaSecondary}
-                </Link>
-              </Button>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-100/90 mb-3 flex items-center gap-1.5">
+                <Sparkles className="h-3 w-3" aria-hidden />
+                {t.home.aria.howItWorks}
+              </p>
+              <ol className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-0 relative">
+                {[
+                  { n: 1, text: t.home.aria.howStep1, icon: MessageCircle },
+                  { n: 2, text: t.home.aria.howStep2, icon: Sparkles      },
+                  { n: 3, text: t.home.aria.howStep3, icon: Check         },
+                ].map(({ n, text, icon: StepIcon }, i, arr) => (
+                  <li key={n} className="relative flex sm:flex-col items-start sm:items-center text-left sm:text-center gap-2.5 sm:gap-2">
+                    {/* Connector line between steps (desktop) */}
+                    {i < arr.length - 1 && (
+                      <span
+                        aria-hidden
+                        className="hidden sm:block absolute top-3 left-[55%] w-[90%] h-px bg-gradient-to-r from-cyan-200/60 to-cyan-200/0"
+                      />
+                    )}
+                    <span className="relative h-6 w-6 sm:h-7 sm:w-7 rounded-full bg-white text-blue-700 flex items-center justify-center text-[11px] font-bold shadow-md shadow-cyan-300/30 shrink-0">
+                      {n}
+                    </span>
+                    <span className="text-[11px] sm:text-xs text-white/90 leading-snug">
+                      <StepIcon className="hidden sm:inline h-3 w-3 mr-1 -mt-0.5 text-cyan-200" aria-hidden />
+                      {text}
+                    </span>
+                  </li>
+                ))}
+              </ol>
             </div>
+
+            {/* Feature chips — 4 capabilities Aria ships with. Each chip
+                opens the chatbot so curious users can dive straight in. */}
+            <div
+              className="mt-4 flex flex-wrap gap-2 justify-center lg:justify-start animate-in fade-in slide-in-from-bottom-4 duration-700"
+              style={{ animationDelay: "360ms" }}
+            >
+              {[
+                { label: t.home.aria.featureDoctorSearch, icon: Users     },
+                { label: t.home.aria.featureBooking,      icon: Calendar  },
+                { label: t.home.aria.featureMultilingual, icon: Sparkles  },
+                { label: t.home.aria.featureVoice,        icon: MessageCircle },
+              ].map(({ label, icon: ChipIcon }) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setAriaOpen(true)}
+                  className="group inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 hover:border-white/40 backdrop-blur px-3 py-1 text-[11px] font-semibold text-white transition-all hover:-translate-y-0.5"
+                >
+                  <ChipIcon className="h-3 w-3 text-cyan-200 group-hover:text-white transition-colors" aria-hidden />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* "Talk to Aria" + "Book an Appointment" CTAs removed
+                May 2026 — the 4 feature chips above (Find a Specialist /
+                Book in Chat / Hindi + English / Voice & Listen) already
+                open the Aria panel on tap, and a "Book an Appointment"
+                CTA also lives in the FinalCTASection below. Removing the
+                duplicate large buttons reduces visual noise in the teaser
+                without losing any conversion path. */}
           </div>
 
           {/* Right — live cycling chat preview */}
@@ -1229,14 +1736,22 @@ function FinalCTASection() {
 }
 
 // ── Page ─────────────────────────────────────────────────────────────────────
+//
+// Specialties and Hospitals sections were removed from the home page in
+// May 2026 — both have their own dedicated pages (`/specialties` and
+// `/hospitals`) reachable via the navbar, and dropping them from the home
+// shortens the scroll between the hero and the Aria / final-CTA bands.
+// The section components (`SpecialtiesSection`, `HospitalsSection`) are
+// intentionally retained in this file as dead code so they can be
+// re-mounted with a single line edit if marketing wants them back.
 export default function HomePage() {
   return (
     <>
       <HeroSection />
       <StatsSection />
       <WhyRegencySection />
-      <SpecialtiesSection />
-      <HospitalsSection />
+      <CentersOfExcellenceSection />
+      <RegionalFirstsSection />
       <AriaTeaserSection />
       <FinalCTASection />
     </>

@@ -40,9 +40,79 @@ class ApiError extends Error {
   }
 }
 
+/**
+ * Single-flight refresh promise — when multiple in-flight requests all hit
+ * 401 at once, only one POST /auth/refresh actually fires; the rest await
+ * the same promise and retry with the same new access token.
+ */
+let _refreshInFlight: Promise<string | null> | null = null;
+
+/** Endpoints that must NEVER trigger the refresh retry — calling refresh
+ *  recursively on a failed refresh would loop forever, and the login
+ *  endpoints are pre-auth by definition. */
+const _NO_REFRESH_PATHS = new Set<string>([
+  "/auth/refresh",
+  "/auth/logout",
+  "/auth/otp/send",
+  "/auth/otp/verify",
+  "/auth/patient/login",
+  "/auth/patient/register",
+  "/auth/staff/login",
+]);
+
+async function _tryRefreshToken(): Promise<string | null> {
+  if (_refreshInFlight) return _refreshInFlight;
+
+  const store = useAppStore.getState();
+  const rt = store.refreshToken;
+  if (!rt) return null;
+
+  _refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${BASE}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: rt }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { access_token?: string };
+      if (data?.access_token) {
+        // Refresh the access token only. Refresh token itself is not
+        // rotated (matches the backend behaviour documented in auth.py).
+        useAppStore.setState({ token: data.access_token });
+        return data.access_token;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      _refreshInFlight = null;
+    }
+  })();
+
+  return _refreshInFlight;
+}
+
+/** Hard sign-out used when the refresh path also fails. We avoid importing
+ *  ``useSignOut`` here because that's a React hook — this fires from raw
+ *  fetch code where hooks aren't valid. Redirect happens via
+ *  ``window.location`` so callers don't race with React Query's retry. */
+function _forceSignOut() {
+  if (typeof window === "undefined") return;
+  useAppStore.getState().clearAuth();
+  // Avoid bouncing the user if they're already on a login screen.
+  const path = window.location.pathname;
+  if (path.startsWith("/portal") && !path.startsWith("/portal/login")) {
+    window.location.replace("/portal/login?reason=expired");
+  } else if (path.startsWith("/doctor") || path.startsWith("/admin")) {
+    window.location.replace("/staff-login?reason=expired");
+  }
+}
+
 async function request<T>(
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  isRetry = false,
 ): Promise<T> {
   const token = useAppStore.getState().token;
   const headers: HeadersInit = {
@@ -52,6 +122,21 @@ async function request<T>(
   };
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
+
+  // Auto-recover from an expired access token — try refresh once, then
+  // replay the original request with the new bearer. Skip the dance for
+  // auth endpoints and for the retry itself (no infinite loops).
+  if (res.status === 401 && !isRetry && !_NO_REFRESH_PATHS.has(path)) {
+    const fresh = await _tryRefreshToken();
+    if (fresh) {
+      return request<T>(path, init, true);
+    }
+    // Refresh failed too → session is genuinely dead. Redirect to login
+    // and surface a clean "session expired" message instead of the raw
+    // backend "Invalid or expired token" string.
+    _forceSignOut();
+    throw new ApiError(401, "Session expired — please sign in again.");
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
@@ -70,7 +155,8 @@ async function request<T>(
  */
 async function requestWithMeta<T>(
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  isRetry = false,
 ): Promise<{ data: T; res: Response }> {
   const token = useAppStore.getState().token;
   const headers: HeadersInit = {
@@ -80,6 +166,17 @@ async function requestWithMeta<T>(
   };
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
+
+  // Same 401 → refresh → retry policy as ``request``.
+  if (res.status === 401 && !isRetry && !_NO_REFRESH_PATHS.has(path)) {
+    const fresh = await _tryRefreshToken();
+    if (fresh) {
+      return requestWithMeta<T>(path, init, true);
+    }
+    _forceSignOut();
+    throw new ApiError(401, "Session expired — please sign in again.");
+  }
+
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
     throw new ApiError(res.status, text);
@@ -553,9 +650,110 @@ export const grievanceApi = {
     patch<GrievanceItem>(`/grievance/${id}/status`, { status }),
 };
 
-// ── Aria (SSE) ────────────────────────────────────────────────────────────────
+// ── Aria (LangGraph chat + voice + in-chat booking) ──────────────────────────
+//
+// The new Aria API is JSON-only (no SSE). The chat round-trip returns
+// `audio_base64` when the request opts into voice. Booking helpers wrap the
+// in-chat appointment flow so guests can book without holding a JWT — the
+// backend creates a lightweight patient record keyed by phone.
+
+export interface AriaHistoryTurn {
+  role: "user" | "assistant" | "system";
+  content: string;
+}
+
+export interface AriaChatRequest {
+  message: string;
+  session_id: string;
+  language: string;
+  voice_response: boolean;
+  consent_given: boolean;
+  conversation_history: AriaHistoryTurn[];
+}
+
+export interface AriaChatResponse {
+  response: string;
+  intent: string;
+  language: string;
+  requires_handoff: boolean;
+  audio_base64: string;
+  session_id: string;
+}
+
+export interface AriaBookingDoctor {
+  id: string;
+  full_name: string;
+  specialty: string;
+  hospital: string;
+  city: string;
+  consultation_fee: number;
+  rating: number;
+  languages: string[];
+}
+
+export interface AriaBookingSlot {
+  id: string;
+  date: string;
+  start_time: string;
+  end_time: string;
+}
+
+export interface AriaBookingSearchRequest {
+  specialty?: string;
+  city?: string;
+  query?: string;
+}
+
+export interface AriaBookingSearchResponse {
+  doctors: AriaBookingDoctor[];
+}
+
+export interface AriaBookingSlotsResponse {
+  doctor_id: string;
+  date: string;
+  slots: AriaBookingSlot[];
+}
+
+export interface AriaBookingRequest {
+  doctor_id: string;
+  slot_id: string;
+  chief_complaint: string;
+  patient_name: string;
+  patient_phone: string;
+  language: string;
+  consent_given: boolean;
+}
+
+export interface AriaBookingResponse {
+  success: boolean;
+  appointment_id?: string;
+  message: string;
+  booking_reference?: string;
+}
+
 export const ariaApi = {
-  chatUrl: "/api/aria/chat",
+  /** Legacy SSE URL — old AriaWidget. Kept so existing imports don't break. */
+  chatUrl: "/api/aria/chat-stream",
+  /** New LangGraph round-trip — JSON in, JSON (+ optional base64 mp3) out. */
+  chat: (body: AriaChatRequest) => post<AriaChatResponse>("/aria/chat", body),
+  transcribe: async (audio: Blob): Promise<{ text: string }> => {
+    const form = new FormData();
+    form.append("audio", audio, "voice.webm");
+    const token = useAppStore.getState().token;
+    const res = await fetch(`${BASE}/aria/transcribe`, {
+      method: "POST",
+      body: form,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) throw new ApiError(res.status, await res.text().catch(() => res.statusText));
+    return res.json();
+  },
+  bookingSearch: (body: AriaBookingSearchRequest) =>
+    post<AriaBookingSearchResponse>("/aria/booking/search", body),
+  bookingSlots: (doctorId: string, date: string) =>
+    get<AriaBookingSlotsResponse>(`/aria/booking/slots?doctor_id=${doctorId}&date=${date}`),
+  bookingConfirm: (body: AriaBookingRequest) =>
+    post<AriaBookingResponse>("/aria/booking/confirm", body),
 };
 
 // ── Search ────────────────────────────────────────────────────────────────────

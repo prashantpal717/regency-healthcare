@@ -92,11 +92,25 @@ class Settings(BaseSettings):
     # of AnthropicClient. See app/ai/__init__.py.
     ANTHROPIC_API_KEY: str = ""
 
+    # ── Aria (OpenAI) ─────────────────────────────────────────────────────
+    # Aria runs on OpenAI GPT-4o-mini via LangGraph (vectorless BM25 RAG).
+    # When OPENAI_API_KEY is empty the chatbot returns deterministic
+    # helpline-fallback responses so the platform stays usable in dev.
+    OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = "gpt-4o-mini"
+    ARIA_MAX_TOKENS: int = 200
+    ARIA_TEMPERATURE: float = 0.3
+    # Path is resolved relative to the backend project root when not absolute.
+    ARIA_KNOWLEDGE_PATH: str = "knowledge_base/regency_knowledge.md"
+
     # ── App-wide ──────────────────────────────────────────────────────────
     APP_ENV: str = "development"
     LOG_LEVEL: str = "INFO"
     CORS_ORIGINS: str = "http://localhost:3000"
-    EMERGENCY_PHONE: str = "9228052805"
+    # Verified Regency Central Emergency Trauma Hotline (per institutional
+    # registry REG-RAW-DATA-2026-V1). Kept distinct from the OPD appointment
+    # line 92-2805-2805 which is documented in the knowledge base.
+    EMERGENCY_PHONE: str = "0512-308111"
 
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:

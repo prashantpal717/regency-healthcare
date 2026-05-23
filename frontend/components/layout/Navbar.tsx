@@ -61,8 +61,20 @@ export function Navbar() {
 
   return (
     <header
+      // Stickiness is driven by the parent in (public)/layout.tsx, which
+      // clusters the EmergencyBanner above the Navbar so the two travel
+      // together. The previous `bg-background/95 backdrop-blur` recipe
+      // let the red banner above bleed through as a faint pink edge and
+      // browser sub-pixel rounding rendered a 1px white hairline between
+      // the bands — visible "behind" the logo. Fixes:
+      //   • Fully opaque ``bg-background`` (no bleed-through).
+      //   • Drop ``backdrop-blur`` — unnecessary now that the cluster
+      //     is sticky-grouped and nothing scrolls behind it.
+      //   • ``-mt-px`` pulls the navbar one pixel up so its top edge
+      //     overlaps the banner's bottom edge — eliminates the sub-pixel
+      //     seam that read as a thin white line.
       className={cn(
-        "sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur transition-shadow print:hidden",
+        "relative z-40 w-full -mt-px border-b bg-background transition-shadow print:hidden",
         scrolled && "shadow-sm"
       )}
     >
@@ -70,10 +82,13 @@ export function Navbar() {
         className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between"
         aria-label="Main navigation"
       >
-        {/* Logo */}
+        {/* Logo — inline-flex avoids the baseline whitespace that ends up
+            as a faint line under the SVG in some browsers; the wrapper
+            stays the same height as the LogoMark so vertical alignment
+            with the LogoText doesn't shift. */}
         <Link
           href="/home"
-          className="group flex items-center gap-2 shrink-0"
+          className="group inline-flex items-center gap-2 shrink-0 leading-none"
           aria-label={t.common.appName}
         >
           <LogoMark size="sm" />

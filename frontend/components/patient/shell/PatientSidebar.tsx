@@ -4,16 +4,19 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Activity, Pill, FileText, TestTube2,
-  Calendar, Receipt, Bell, User, ChevronRight, LogOut,
+  Calendar, Receipt, ChevronRight,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
-import { useSignOut } from "@/lib/hooks/useSignOut";
-import { useAppStore } from "@/lib/store";
 import { LogoMark, LogoText } from "@/components/ui/LogoMark";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+// ── Sidebar nav ─────────────────────────────────────────────────────────
+// Profile + Notifications were removed from the sidebar in May 2026 — the
+// header's user-chip dropdown owns Profile/Logout, and the bell icon next
+// to the user chip owns Notifications. Keeping them out of the sidebar
+// avoids duplicate entry points and aligns the patient portal with the
+// staff portal's "dropdown + bell" header pattern.
 const NAV = [
   { href: "/portal",               icon: LayoutDashboard, key: "dashboard",     exact: true },
   { href: "/portal/vitals",        icon: Activity,        key: "vitals"               },
@@ -22,8 +25,6 @@ const NAV = [
   { href: "/portal/reports",       icon: TestTube2,       key: "labReports"           },
   { href: "/portal/appointments",  icon: Calendar,        key: "appointments"         },
   { href: "/portal/billing",       icon: Receipt,         key: "billing"              },
-  { href: "/portal/notifications", icon: Bell,            key: "notifications"        },
-  { href: "/portal/profile",       icon: User,            key: "profile"              },
 ] as const;
 
 type NavKey = typeof NAV[number]["key"];
@@ -31,9 +32,6 @@ type NavKey = typeof NAV[number]["key"];
 export function PatientSidebar() {
   const { t } = useI18n();
   const pathname  = usePathname();
-  const signOut = useSignOut();
-  const displayName = useAppStore((s) => s.displayName);
-  const mobile      = useAppStore((s) => s.mobile);
 
   return (
     <aside
@@ -62,6 +60,10 @@ export function PatientSidebar() {
             <Link
               key={href}
               href={href}
+              // Explicit ``prefetch`` so dev builds preload chunks too —
+              // Next.js defaults to lazy prefetch in development which
+              // is what made portal navigation feel sluggish.
+              prefetch
               aria-current={isActive ? "page" : undefined}
               className={cn(
                 "group relative flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-all duration-200",
@@ -90,25 +92,11 @@ export function PatientSidebar() {
         })}
       </nav>
 
-      {/* Patient info + logout */}
-      <div className="p-3 border-t space-y-1.5">
-        {(displayName || mobile) && (
-          <div className="px-3 py-2 rounded-md bg-muted/50">
-            <p className="text-xs font-medium truncate">{displayName ?? "Patient"}</p>
-            {mobile && (
-              <p className="text-[11px] text-muted-foreground">+91 {mobile}</p>
-            )}
-          </div>
-        )}
-        <Button
-          variant="ghost"
-          className="w-full justify-start gap-3 text-muted-foreground hover:text-destructive text-sm h-9"
-          onClick={() => void signOut()}
-        >
-          <LogOut className="h-4 w-4" aria-hidden />
-          {t.nav.logout}
-        </Button>
-      </div>
+      {/* Patient info + logout intentionally removed — the header's user
+          chip dropdown is now the single source of identity / sign-out
+          for desktop. Mobile keeps a logout button inside the drawer
+          (see PatientMobileNav) since the dropdown is harder to discover
+          on a phone. */}
     </aside>
   );
 }

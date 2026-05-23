@@ -1,31 +1,149 @@
-"""Aria chatbot endpoints — patient-facing AI health companion.
+"""Aria chatbot endpoints — patient-facing AI health companion (v2).
 
-- ``POST /api/aria/chat``    — multi-turn conversational chat (SSE stream).
-- ``POST /api/aria/triage``  — symptom → specialty routing (JSON response).
+New LangGraph + OpenAI endpoints
+--------------------------------
+* ``POST /api/aria/chat``         — single-turn chat (LangGraph + RAG + optional TTS).
+* ``POST /api/aria/transcribe``   — Whisper STT for voice messages.
+* ``GET  /api/aria/health``       — readiness probe (chunk count + model).
 
-The chat endpoint accepts a full message history and returns a streaming
-response.  Emergency keywords in the user's message trigger an
-immediate warning with the hospital's emergency phone number.
+In-chat booking flow (Aria appointment workflow)
+------------------------------------------------
+* ``POST /api/aria/booking/search``  — narrow doctor list for the picker.
+* ``GET  /api/aria/booking/slots``   — slots for ``doctor_id + date``.
+* ``POST /api/aria/booking/confirm`` — final book (creates a guest patient
+  if the user isn't logged in; honours DPDP consent flag).
 
-Triage uses the rule-based ``symptom_router`` (no LLM call) and returns
-severity, recommended specialty, and up to 3 suggested doctors.
+Legacy endpoints (kept for backwards compatibility)
+---------------------------------------------------
+* ``POST /api/aria/chat-stream``   — Anthropic SSE stream used by the old
+  AriaWidget; will be removed once the new frontend lands fully.
+* ``POST /api/aria/triage``        — rule-based symptom router.
+
+Routers are thin — business logic lives in :mod:`app.services.aria_service`.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from datetime import date as date_cls
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.schemas.aria import ChatRequest, TriageRequest, TriageResponse
+from app.schemas.aria import (
+    AriaBookingRequest,
+    AriaBookingResponse,
+    AriaBookingSearchRequest,
+    AriaBookingSearchResponse,
+    AriaBookingSlotsResponse,
+    AriaChatRequest,
+    AriaChatResponse,
+    AriaHealthResponse,
+    AriaTranscribeResponse,
+    ChatRequest,
+    TriageRequest,
+    TriageResponse,
+)
 from app.services import aria_service
 
 router = APIRouter(prefix="/api/aria", tags=["aria"])
 
 
-@router.post("/chat")
-async def chat(body: ChatRequest) -> StreamingResponse:
+# ── New LangGraph chat ────────────────────────────────────────────────────
+
+
+@router.post("/chat", response_model=AriaChatResponse)
+async def chat(body: AriaChatRequest) -> AriaChatResponse:
+    """LangGraph-driven chat turn with optional TTS.
+
+    Token budget per call is bounded by ``settings.ARIA_MAX_TOKENS`` plus
+    the system prompt + 1200-char retrieved context (≈ 800 tokens total).
+    Voice synthesis runs only when ``voice_response=True`` and adds a
+    base64 MP3 payload to the response envelope.
+    """
+    return await aria_service.run_chat(body)
+
+
+@router.post("/transcribe", response_model=AriaTranscribeResponse)
+async def transcribe(audio: UploadFile = File(...)) -> AriaTranscribeResponse:
+    """Whisper STT for the voice-input mic button.
+
+    Limits: payload ≤ 5 MB, MIME type must look like audio. Errors return
+    an empty transcript rather than a 4xx so the chat UI can degrade
+    silently and prompt the user to type instead.
+    """
+    if not (audio.content_type or "").startswith("audio"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Audio file required")
+
+    raw = await audio.read()
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Audio > 5 MB")
+
+    text = await aria_service.transcribe_audio(raw, audio.filename or "voice.webm")
+    return AriaTranscribeResponse(text=text)
+
+
+@router.get("/health", response_model=AriaHealthResponse)
+async def health() -> AriaHealthResponse:
+    """Aria readiness probe — chunk count, configured model, OpenAI flag."""
+    return AriaHealthResponse(**aria_service.health_payload())
+
+
+# ── In-chat booking flow ──────────────────────────────────────────────────
+
+
+@router.post("/booking/search", response_model=AriaBookingSearchResponse)
+async def booking_search(
+    body: AriaBookingSearchRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AriaBookingSearchResponse:
+    """Return up to 6 doctor options narrowed by specialty / city / query."""
+    doctors = await aria_service.search_doctors_for_aria(
+        db,
+        specialty=body.specialty,
+        city=body.city,
+        query=body.query,
+    )
+    return AriaBookingSearchResponse(doctors=doctors)
+
+
+@router.get("/booking/slots", response_model=AriaBookingSlotsResponse)
+async def booking_slots(
+    doctor_id: UUID = Query(...),
+    slot_date: date_cls = Query(..., alias="date"),
+    db: AsyncSession = Depends(get_db),
+) -> AriaBookingSlotsResponse:
+    """List bookable slots for a given doctor + date inside the Aria chat."""
+    slots = await aria_service.list_slots_for_aria(db, doctor_id, slot_date)
+    return AriaBookingSlotsResponse(
+        doctor_id=doctor_id,
+        date=str(slot_date),
+        slots=slots,
+    )
+
+
+@router.post("/booking/confirm", response_model=AriaBookingResponse)
+async def booking_confirm(
+    body: AriaBookingRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AriaBookingResponse:
+    """Confirm a slot. Creates a guest patient if the phone is new.
+
+    DPDP gate: rejects the call when ``consent_given`` is false; the
+    response body carries the localised consent prompt so the frontend can
+    re-render the consent dialog rather than show an error.
+    """
+    return await aria_service.book_via_aria(db, body)
+
+
+# ── Legacy endpoints (deprecated; kept for the doctor portal) ─────────────
+
+
+@router.post("/chat-stream")
+async def chat_stream(body: ChatRequest) -> StreamingResponse:
+    """Legacy SSE streaming endpoint — kept for the old AriaWidget."""
     messages = [m.model_dump() for m in body.messages]
     return StreamingResponse(
         aria_service.chat_stream(messages, body.language, body.session_id),
@@ -39,5 +157,6 @@ async def triage(
     body: TriageRequest,
     db: AsyncSession = Depends(get_db),
 ) -> TriageResponse:
+    """Rule-based symptom router used by the doctor portal's pre-OPD widget."""
     result = await aria_service.run_triage(body.symptoms, body.language, db)
     return TriageResponse.model_validate(result)

@@ -125,6 +125,31 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
 
     scheduler = start_scheduler()  # noqa: F841 — kept in scope for lifetime
 
+    # ── Aria knowledge base warm-up ───────────────────────────────────────
+    # Parse the markdown chunks once at startup so the first user request
+    # doesn't pay the parse cost. Logs the resolved path + chunk count so
+    # operators can immediately spot a misconfigured ARIA_KNOWLEDGE_PATH.
+    try:
+        from app.aria import retriever as aria_retriever
+        diag = aria_retriever.diagnostics()
+        if diag["chunks_loaded"] > 0:
+            log.info(
+                "aria_knowledge_loaded",
+                chunks=diag["chunks_loaded"],
+                path=diag["knowledge_path_resolved"],
+                openai=bool(settings.OPENAI_API_KEY),
+            )
+        else:
+            log.warning(
+                "aria_knowledge_missing",
+                configured_path=diag["knowledge_path_configured"],
+                note="Aria will respond with helpline fallback only",
+            )
+    except Exception as exc:
+        # Missing langchain dep or malformed knowledge file — don't crash
+        # the whole app on startup. Aria will fall back to scope guard.
+        log.warning("aria_warmup_failed", error=str(exc))
+
     yield  # ── Server is now serving requests ─────────────────────────────
 
     # ── Shutdown ──────────────────────────────────────────────────────────
