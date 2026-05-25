@@ -261,15 +261,35 @@ async def update_profile(
 
     # Strip empty strings on the trimmable text fields so the UI's "clear and
     # save" gesture actually nulls the column.
-    for key in ("full_name", "blood_group"):
+    for key in (
+        "full_name", "blood_group",
+        # Address text fields — same trim-and-null behaviour so a patient
+        # who clears their landmark actually sees it disappear.
+        "address_line1", "address_line2", "landmark", "city", "district",
+        "state", "country", "pincode",
+    ):
         if key in data and isinstance(data[key], str):
             data[key] = data[key].strip() or None
             if data[key] is None and key == "full_name":
                 # full_name is NOT NULL — refuse to blank it
                 data.pop(key)
 
+    # Stamp consent timestamps when the flag flips. We never let a patient
+    # *withdraw* data_processing consent via this endpoint (DPDP allows
+    # withdrawal, but doing so should trigger a separate account-deletion
+    # flow rather than silently leave a half-orphaned profile).
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    if "consent_marketing" in data:
+        data["consent_marketing_at"] = now if data["consent_marketing"] else None
+    if "consent_abdm_sharing" in data:
+        data["consent_abdm_sharing_at"] = now if data["consent_abdm_sharing"] else None
+
     for key, val in data.items():
-        if val is not None:
+        if val is not None or key in (
+            "consent_marketing", "consent_abdm_sharing",
+            "consent_marketing_at", "consent_abdm_sharing_at",
+        ):
             setattr(patient, key, val)
     await db.commit()
     await db.refresh(patient)

@@ -488,6 +488,14 @@ async def register_patient(
     Raises:
         ValueError: Mobile already registered.
     """
+    # DPDP §6 — consent must be free, specific, informed, unambiguous.
+    # We hard-stop registration if data-processing consent isn't granted
+    # so we never persist personal data we have no lawful basis to hold.
+    if not payload.consent_data_processing:
+        raise ValueError(
+            "Data processing consent is required to create an account."
+        )
+
     existing = (
         await db.execute(select(User).where(User.mobile == payload.mobile))
     ).scalar_one_or_none()
@@ -512,6 +520,11 @@ async def register_patient(
         except ValueError:
             gender_val = None
 
+    # Import deferred to avoid a top-level circular if patient schema
+    # later starts importing auth_service.
+    from app.schemas.patient import DPDP_POLICY_VERSION
+
+    now = datetime.now(timezone.utc)
     patient = Patient(
         user_id=user.id,
         full_name=payload.full_name.strip(),
@@ -525,9 +538,31 @@ async def register_patient(
         # to render before the AI summary task ever runs.
         ai_health_score=75,
         ai_score_delta=0,
+        # ── Address (all optional at schema layer) ─────────────────────
+        address_line1=payload.address_line1,
+        address_line2=payload.address_line2,
+        landmark=payload.landmark,
+        city=payload.city,
+        district=payload.district,
+        state=payload.state,
+        country=payload.country or "India",
+        pincode=payload.pincode,
+        # ── DPDP consents — timestamps captured for audit trail ────────
+        consent_data_processing=True,           # already validated above
+        consent_data_processing_at=now,
+        consent_marketing=bool(payload.consent_marketing),
+        consent_marketing_at=now if payload.consent_marketing else None,
+        consent_abdm_sharing=bool(payload.consent_abdm_sharing),
+        consent_abdm_sharing_at=now if payload.consent_abdm_sharing else None,
+        consent_policy_version=DPDP_POLICY_VERSION,
     )
     db.add(patient)
     await db.flush()
     await db.commit()
-    log.info("patient_registered", mobile=payload.mobile[-4:].rjust(len(payload.mobile), "*"))
+    log.info(
+        "patient_registered",
+        mobile=payload.mobile[-4:].rjust(len(payload.mobile), "*"),
+        consent_marketing=patient.consent_marketing,
+        consent_abdm=patient.consent_abdm_sharing,
+    )
     return user

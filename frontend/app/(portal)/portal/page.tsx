@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import {
   Activity, Pill, FileText, Calendar, Brain,
@@ -16,6 +16,7 @@ import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
 import {
   portalApi, billingApi, labReportsApi, patientPrescriptionsApi,
   type RiskScore, type VitalRecord, type MedicationSummary, type AppointmentSummary,
+  type HealthInsightsFactor,
 } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -26,26 +27,74 @@ import { formatDate, formatTime } from "@/lib/utils/format";
 import { cn } from "@/lib/utils";
 
 // ── Health score ring ─────────────────────────────────────────────────────────
+// Designed to read as calm, brand-aligned, clinical-yet-friendly:
+//   • Score 80+ : cyan→emerald gradient (excellent, premium green)
+//   • 60-79    : cyan→blue gradient    (good, brand colour)
+//   • 40-59    : amber→orange (gentle)  (fair — attention but not alarm)
+//   • <40      : rose (urgent only)     (concerning)
+// Patient sees the brand cyan/blue most of the time — only severely
+// low scores escalate to warm colours. Avoids the previous orange-at-50
+// vibe which felt like a smoke alarm in a healthcare context.
+function scoreThemeFor(score: number) {
+  if (score >= 80) return {
+    stops: ["#06b6d4", "#10b981"] as const,   // cyan-500 → emerald-500
+    text: "text-emerald-700",
+    label: "Excellent",
+    pill: "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20",
+  };
+  if (score >= 60) return {
+    stops: ["#22d3ee", "#3b82f6"] as const,   // cyan-400 → blue-500
+    text: "text-blue-700",
+    label: "Good",
+    pill: "bg-blue-500/10 text-blue-700 ring-blue-500/20",
+  };
+  if (score >= 40) return {
+    stops: ["#fbbf24", "#f59e0b"] as const,   // amber-400 → amber-500
+    text: "text-amber-700",
+    label: "Fair",
+    pill: "bg-amber-500/10 text-amber-700 ring-amber-500/20",
+  };
+  return {
+    stops: ["#fb7185", "#e11d48"] as const,   // rose-400 → rose-600
+    text: "text-rose-700",
+    label: "Needs attention",
+    pill: "bg-rose-500/10 text-rose-700 ring-rose-500/20",
+  };
+}
+
 function HealthScoreRing({ score }: { score: number }) {
-  const r = 36;
+  const r = 44;
   const circ = 2 * Math.PI * r;
   const fill = circ - (score / 100) * circ;
-  const color = score >= 70 ? "#16a34a" : score >= 45 ? "#d97706" : "#dc2626";
+  const theme = scoreThemeFor(score);
+  const gradientId = `health-ring-${theme.stops[0].replace("#", "")}`;
 
   return (
-    <div className="relative flex items-center justify-center h-24 w-24 shrink-0">
-      <svg className="rotate-[-90deg]" width="96" height="96" aria-hidden>
-        <circle cx="48" cy="48" r={r} fill="none" stroke="#e5e7eb" strokeWidth="8" />
+    <div className="relative flex items-center justify-center h-28 w-28 shrink-0">
+      <svg className="rotate-[-90deg]" width="112" height="112" aria-hidden>
+        <defs>
+          <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%"   stopColor={theme.stops[0]} />
+            <stop offset="100%" stopColor={theme.stops[1]} />
+          </linearGradient>
+        </defs>
+        {/* Track */}
+        <circle cx="56" cy="56" r={r} fill="none" stroke="#eef2f7" strokeWidth="9" />
+        {/* Progress */}
         <circle
-          cx="48" cy="48" r={r} fill="none" stroke={color} strokeWidth="8"
-          strokeDasharray={circ} strokeDashoffset={fill}
+          cx="56" cy="56" r={r} fill="none"
+          stroke={`url(#${gradientId})`}
+          strokeWidth="9"
+          strokeDasharray={circ}
+          strokeDashoffset={fill}
           strokeLinecap="round"
-          style={{ transition: "stroke-dashoffset 1s ease" }}
+          style={{ transition: "stroke-dashoffset 1.2s cubic-bezier(.65,.05,.36,1)" }}
         />
       </svg>
-      <span className="absolute text-2xl font-bold tabular-nums" style={{ color }}>
-        {score}
-      </span>
+      <div className="absolute flex flex-col items-center leading-none">
+        <span className={cn("text-3xl font-bold tabular-nums", theme.text)}>{score}</span>
+        <span className="text-[9px] uppercase tracking-wider text-muted-foreground mt-0.5">/ 100</span>
+      </div>
     </div>
   );
 }
@@ -129,6 +178,13 @@ const RISK_META: Record<RiskScore["level"], { variant: "success" | "warning" | "
   high:     { variant: "destructive", icon: TrendingUp,   bg: "bg-red-50"   },
 };
 
+// Bar colour per risk level — kept gentle (no saturated alarm reds).
+const RISK_BAR: Record<RiskScore["level"], string> = {
+  low:      "bg-emerald-500",
+  moderate: "bg-amber-500",
+  high:     "bg-rose-500",
+};
+
 function RiskScoresCard({ scores }: { scores: RiskScore[] }) {
   const { t } = useI18n();
   return (
@@ -139,19 +195,41 @@ function RiskScoresCard({ scores }: { scores: RiskScore[] }) {
           {t.portal.riskScores}
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent className="space-y-2.5">
         {scores.length === 0 && (
           <p className="text-sm text-muted-foreground">{t.portal.noRecords}</p>
         )}
         {scores.map((rs) => {
+          // Defensive fallbacks — protects against the previous schema
+          // drift bug where empty pills rendered with no label.
+          const label   = rs.label ?? "Risk";
+          const value   = rs.value ?? 0;
+          const max     = rs.max_value || 100;
+          const pct     = Math.max(0, Math.min(100, Math.round((value / max) * 100)));
           const { variant, icon: Icon, bg } = RISK_META[rs.level];
           return (
-            <div key={rs.condition} className={cn("flex items-center justify-between gap-2 rounded-lg px-3 py-2.5", bg)}>
-              <span className="text-sm font-medium">{rs.condition}</span>
-              <Badge variant={variant} className="gap-1 shrink-0">
-                <Icon className="h-3 w-3" aria-hidden />
-                {rs.level.charAt(0).toUpperCase() + rs.level.slice(1)}
-              </Badge>
+            <div key={label} className={cn("rounded-lg px-3 py-2.5 space-y-1.5", bg)}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-foreground">{label}</span>
+                <Badge variant={variant} className="gap-1 shrink-0">
+                  <Icon className="h-3 w-3" aria-hidden />
+                  {rs.level.charAt(0).toUpperCase() + rs.level.slice(1)}
+                </Badge>
+              </div>
+              {/* Slim progress bar with the numeric value — gives the
+                  patient a concrete sense of where they sit on the
+                  risk spectrum rather than a label-only chip. */}
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-1.5 rounded-full bg-white/70 overflow-hidden">
+                  <div
+                    className={cn("h-full rounded-full transition-all duration-700", RISK_BAR[rs.level])}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <span className="text-[10px] font-semibold tabular-nums text-muted-foreground shrink-0">
+                  {value}/{max}
+                </span>
+              </div>
             </div>
           );
         })}
@@ -208,7 +286,10 @@ function MedicationsCard({ meds }: { meds: MedicationSummary[] }) {
 function UpcomingAppointmentsCard({ appointments }: { appointments: AppointmentSummary[] }) {
   const { t } = useI18n();
   return (
-    <Card>
+    // ``h-full`` so the card stretches to fill the right-column wrapper
+    // (`flex-1`) on the dashboard, keeping the right column flush with
+    // the tall Health Insights card on the left.
+    <Card className="h-full">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <CardTitle className="text-base flex items-center gap-2">
@@ -462,66 +543,77 @@ function HealthInsightsCard({
   initialSummary: string | null;
 }) {
   const { t, isHindi } = useI18n();
+  const qc = useQueryClient();
   const [summary, setSummary] = useState<string | null>(initialSummary);
+  const [factors, setFactors] = useState<HealthInsightsFactor[] | null>(null);
+  const [liveScore, setLiveScore] = useState<number | null>(healthScore);
+  const [liveDelta, setLiveDelta] = useState<number | null>(null);
   const [streaming, setStreaming] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
 
   // Keep local state in sync when the dashboard query refreshes (60 s poll
-  // bringing in a server-side summary). Don't clobber an in-progress stream.
+  // pulling in a fresh server-side score). Don't clobber an in-progress run.
   useEffect(() => {
-    if (!streaming) setSummary(initialSummary);
-  }, [initialSummary, streaming]);
+    if (!streaming) {
+      setSummary(initialSummary);
+      setLiveScore(healthScore);
+    }
+  }, [initialSummary, healthScore, streaming]);
 
-  // Always cancel an in-flight request when the card unmounts.
-  useEffect(() => () => abortRef.current?.abort(), []);
-
+  /**
+   * Run the LangGraph health-insights pipeline.
+   * Returns a structured {score, delta, summary, factors} payload backed
+   * by the patient's real vitals/labs/medications. The result is rendered
+   * immediately and persisted server-side so subsequent dashboard loads
+   * skip the placeholder state and render the latest insight on first paint.
+   */
   async function regenerate() {
     if (!patientId || streaming) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setSummary("");
     setStreaming(true);
-
     try {
-      const token = useAppStore.getState().token;
-      const lang = isHindi ? "hi" : "en";
-      const res = await fetch(`/api/patients/${patientId}/ai-summary?language=${lang}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      const reader = res.body!.getReader();
-      const decoder = new TextDecoder();
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        setSummary((prev) => (prev ?? "") + chunk);
-      }
+      const res = await portalApi.regenerateInsights(isHindi ? "hi" : "en");
+      setLiveScore(res.score);
+      setLiveDelta(res.delta);
+      setSummary(res.summary);
+      setFactors(res.factors);
+      qc.invalidateQueries({ queryKey: ["portal", "dashboard"] });
     } catch (err) {
-      // Aborted: don't stomp the previous summary; reset to initial.
-      if ((err as Error).name !== "AbortError") {
-        setSummary(initialSummary);
-      }
+      // Keep whatever summary we had; don't blank the card on a transient error.
     } finally {
       setStreaming(false);
     }
   }
 
+  // First-visit auto-bootstrap — if the patient has never had insights
+  // generated (or the persisted summary is missing), trigger once so the
+  // card opens with real content instead of a placeholder. Guarded by
+  // a ref so it never re-fires on re-renders.
+  const bootstrappedRef = useRef(false);
+  useEffect(() => {
+    if (bootstrappedRef.current) return;
+    if (!patientId) return;
+    if (initialSummary && initialSummary.trim().length > 0) {
+      bootstrappedRef.current = true;
+      return;
+    }
+    bootstrappedRef.current = true;
+    void regenerate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patientId, initialSummary]);
+
+  // Resolve the score theme up-front so the header chip + ring share it.
+  const theme = liveScore != null ? scoreThemeFor(liveScore) : null;
+
   return (
     <Card
       className={cn(
         "relative overflow-hidden transition-all duration-500",
-        // While the AI is streaming, the card gains a soft cyan→blue glow
+        "bg-gradient-to-br from-white via-white to-cyan-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-cyan-950/30",
+        // While the AI is generating, the card gains a soft cyan glow
         // around the perimeter so users notice it's "thinking".
         streaming && "shadow-xl shadow-cyan-500/20 ring-1 ring-cyan-400/40",
       )}
     >
-      {/* Subtle drifting AI orb in the background — only visible when
-          streaming so the card stays calm at rest. */}
+      {/* Subtle drifting AI orb — only when streaming. */}
       {streaming && (
         <div
           aria-hidden
@@ -529,12 +621,22 @@ function HealthInsightsCard({
         />
       )}
 
-      <CardHeader className="pb-3 relative">
+      <CardHeader className="pb-2 relative">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Heart className="h-4 w-4 text-primary" aria-hidden />
-            {t.portal.healthScore}
-          </CardTitle>
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-cyan-500/15 to-blue-500/15 flex items-center justify-center ring-1 ring-cyan-500/20">
+              <Heart className="h-4 w-4 text-cyan-700" aria-hidden />
+            </div>
+            <div className="min-w-0">
+              <CardTitle className="text-base leading-none">
+                {t.portal.healthScore}
+              </CardTitle>
+              <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
+                <Sparkles className="h-2.5 w-2.5 text-cyan-600" aria-hidden />
+                Powered by Aria AI · personalised for you
+              </p>
+            </div>
+          </div>
           <Button
             size="sm"
             variant="ghost"
@@ -555,40 +657,113 @@ function HealthInsightsCard({
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="relative">
-        <div className="flex items-center gap-6">
-          {healthScore != null ? (
-            <HealthScoreRing score={healthScore} />
+      <CardContent className="relative space-y-4 pt-2">
+        {/* ── Top row — ring + status + delta ──────────────────────── */}
+        <div className="flex items-center gap-5">
+          {liveScore != null ? (
+            <HealthScoreRing score={liveScore} />
           ) : (
-            <div className="h-24 w-24 rounded-full bg-muted flex items-center justify-center text-muted-foreground text-sm shrink-0">
-              N/A
+            <div className="h-28 w-28 rounded-full bg-muted/60 flex items-center justify-center text-muted-foreground text-xs shrink-0 ring-1 ring-border">
+              {streaming ? (
+                <Sparkles className="h-5 w-5 text-cyan-500 motion-safe:animate-pulse" aria-hidden />
+              ) : "—"}
             </div>
           )}
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-muted-foreground mb-1.5 flex items-center gap-1.5">
-              <Brain className={cn(
-                "h-3.5 w-3.5",
-                streaming && "text-cyan-600 motion-safe:animate-pulse",
-              )} aria-hidden />
-              {t.portal.aiSummary}
-            </p>
-            {summary ? (
-              <p className={cn(
-                "text-sm text-muted-foreground leading-relaxed",
-                streaming ? "" : "line-clamp-6",
+          <div className="flex-1 min-w-0 space-y-1.5">
+            {/* Status label pill — friendlier than a raw number alone */}
+            {theme && (
+              <span className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1",
+                theme.pill,
               )}>
-                {summary}
-                {streaming && (
-                  <span className="ml-0.5 inline-block w-[2px] h-3 align-middle bg-cyan-500 motion-safe:animate-pulse" />
-                )}
+                <Heart className="h-2.5 w-2.5" aria-hidden />
+                {theme.label}
+              </span>
+            )}
+            <p className="text-sm text-foreground font-semibold leading-tight">
+              {liveScore != null
+                ? `Your current health snapshot`
+                : streaming ? "Generating your personalised insight…"
+                : "Welcome — generating your first insight."}
+            </p>
+            {/* Delta — inline, subtle, words not symbols */}
+            {liveDelta != null && liveDelta !== 0 && (
+              <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                <span className={cn(
+                  "inline-flex items-center gap-0.5 font-semibold",
+                  liveDelta > 0 ? "text-emerald-600" : "text-amber-700",
+                )}>
+                  {liveDelta > 0 ? "▲" : "▼"} {Math.abs(liveDelta)}
+                </span>
+                <span>
+                  {liveDelta > 0 ? "up from last reading" : "down from last reading"}
+                </span>
               </p>
-            ) : (
-              <p className="text-sm text-muted-foreground italic">
-                {t.portal.insights.promptCta}
-              </p>
+            )}
+            {liveDelta === 0 && (
+              <p className="text-[11px] text-muted-foreground">Stable since last reading</p>
             )}
           </div>
         </div>
+
+        {/* ── AI Health Summary — quote-style, always visible ─────── */}
+        <div className="relative rounded-xl bg-gradient-to-br from-cyan-50/80 via-white to-blue-50/70 dark:from-cyan-950/20 dark:via-slate-900/40 dark:to-blue-950/20 border border-cyan-200/50 dark:border-cyan-800/30 p-3.5">
+          <div className="flex items-center gap-1.5 mb-1.5">
+            <Brain className={cn(
+              "h-3.5 w-3.5 text-cyan-600",
+              streaming && "motion-safe:animate-pulse",
+            )} aria-hidden />
+            <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-700">
+              {t.portal.aiSummary}
+            </p>
+          </div>
+          {summary && summary.trim().length > 0 ? (
+            <p className="text-sm text-foreground/85 leading-relaxed">
+              {summary}
+              {streaming && (
+                <span className="ml-0.5 inline-block w-[2px] h-3 align-middle bg-cyan-500 motion-safe:animate-pulse" />
+              )}
+            </p>
+          ) : streaming ? (
+            <div className="space-y-1.5">
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-[90%]" />
+              <Skeleton className="h-3 w-[60%]" />
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground italic">
+              {t.portal.insights.promptCta}
+            </p>
+          )}
+        </div>
+
+        {/* ── Factors row — softer brand-aligned chips ─────────────── */}
+        {factors && factors.length > 0 && (
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
+              What's driving your score
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {factors.map((f, i) => (
+                <span
+                  key={i}
+                  title={f.note}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 cursor-help transition-colors",
+                    f.impact === "+" && "bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100",
+                    f.impact === "-" && "bg-orange-50 text-orange-700 ring-orange-200 hover:bg-orange-100",
+                    f.impact === "~" && "bg-sky-50 text-sky-700 ring-sky-200 hover:bg-sky-100",
+                  )}
+                >
+                  <span className="text-[12px] leading-none -mt-0.5">
+                    {f.impact === "+" ? "✓" : f.impact === "-" ? "!" : "·"}
+                  </span>
+                  {f.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -636,33 +811,55 @@ export default function PortalDashboardPage() {
         </div>
       ) : (
         <>
-          {/* Row 1: Health score + AI insights · Vitals */}
-          <div className="grid gap-6 md:grid-cols-2">
+          {/* ── Row 1 — Health Insights · (Vitals + Upcoming stacked) ──
+              Why a stacked right column?
+                • The Health Insights card grows tall when the AI summary
+                  is populated (~6 lines) and shrinks when it's empty.
+                • Pairing it with a single Vitals card left a big dead
+                  band on the right whenever the summary was tall.
+                • Stacking Vitals + Upcoming on the right fills that
+                  space dynamically — CSS grid's default `items-stretch`
+                  makes the right column auto-match the left column's
+                  height, so the layout self-balances no matter whether
+                  the summary is empty, half, or full.
+          */}
+          <div className="grid gap-6 md:grid-cols-2 items-stretch">
             <HealthInsightsCard
               patientId={patientId}
               healthScore={data?.patient.health_score ?? null}
               initialSummary={data?.patient.ai_summary ?? null}
             />
-            <VitalsCard vitals={data?.latest_vitals ?? null} />
+            <div className="flex flex-col gap-6 min-w-0">
+              <VitalsCard vitals={data?.latest_vitals ?? null} />
+              <div className="flex-1 min-h-0">
+                <UpcomingAppointmentsCard appointments={data?.upcoming_appointments ?? []} />
+              </div>
+            </div>
           </div>
 
-          {/* Row 2: Appointments + Medications */}
+          {/* ── Row 2 — Medications · Active Prescriptions ──
+              Active Prescriptions paired with Medications since both
+              are clinician-prescribed items the patient is actively
+              taking — natural grouping for the eye. */}
           <div className="grid gap-6 md:grid-cols-2">
-            <UpcomingAppointmentsCard appointments={data?.upcoming_appointments ?? []} />
             <MedicationsCard meds={data?.active_medications ?? []} />
+            <ActivePrescriptionsCard patientId={patientId} />
           </div>
 
-          {/* Row 3: Billing + Lab Reports */}
+          {/* ── Row 3 — Billing · Lab Reports ── */}
           <div className="grid gap-6 md:grid-cols-2">
             <BillingSummaryCard patientId={patientId} />
             <RecentLabReportsCard patientId={patientId} />
           </div>
 
-          {/* Row 4: Active Prescriptions + Risk Scores */}
-          <div className="grid gap-6 md:grid-cols-2">
-            <ActivePrescriptionsCard patientId={patientId} />
-            <RiskScoresCard scores={data?.risk_scores ?? []} />
-          </div>
+          {/* ── Row 4 — Risk Scores (only when populated) ──
+              Hidden entirely when the patient has no risk scores yet so
+              the dashboard doesn't end on an empty card. */}
+          {(data?.risk_scores?.length ?? 0) > 0 && (
+            <div className="grid gap-6 md:grid-cols-2">
+              <RiskScoresCard scores={data?.risk_scores ?? []} />
+            </div>
+          )}
         </>
       )}
     </div>

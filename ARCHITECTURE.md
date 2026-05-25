@@ -860,3 +860,91 @@ frontend/components/aria/
 | Consent dialog reappears every turn | `aria_consent` flag in `sessionStorage` — clear may have failed. |
 | In-chat booking returns "consent required" | `consent_given` was false in the POST; surface the consent dialog before retrying. |
 | Knowledge base seems empty | `GET /api/aria/health` → `chunks_loaded` should be > 0. If 0, `ARIA_KNOWLEDGE_PATH` is misconfigured or the markdown file is malformed. |
+
+---
+
+## 18. Patient Address & DPDP Consent (May 2026)
+
+Patient onboarding captures an Indian postal address plus three explicit
+consents to comply with India's **Digital Personal Data Protection
+(DPDP) Act 2023** and **IT Act 2000**.
+
+### 18.1 Address fields (discrete columns on `patients`)
+
+| Column | Type | Notes |
+|---|---|---|
+| `address_line1` | VARCHAR(200) | House / Flat / Building |
+| `address_line2` | VARCHAR(200) | Town / Village / Area |
+| `landmark`      | VARCHAR(200) | Optional, last-mile aid |
+| `city`          | VARCHAR(100) | Drives facility routing |
+| `state`         | VARCHAR(100) | |
+| `country`       | VARCHAR(100) | Defaults to `"India"` in app code |
+| `pincode`       | VARCHAR(10)  | 6-digit Indian PIN validated client + server |
+
+Discrete columns (not a JSON blob) so we can later query by city/pincode
+for analytics + dispatch routing.
+
+### 18.2 DPDP consent columns
+
+| Flag | Column(s) | When required |
+|---|---|---|
+| Data processing | `consent_data_processing` + `_at` | **Required** for sign-up — backend raises 400 if false |
+| Marketing | `consent_marketing` + `_at` | Optional — toggleable from profile |
+| ABDM sharing | `consent_abdm_sharing` + `_at` | Optional — takes effect once ABHA ID is linked |
+| Policy version | `consent_policy_version` | Pinned per `app/schemas/patient.py:DPDP_POLICY_VERSION` |
+
+The `_at` timestamps create the audit trail that DPDP §6 requires to
+prove *when* consent was captured. Bumping `DPDP_POLICY_VERSION` after
+material wording changes lets a future "show me what I agreed to" view
+render the historical copy correctly.
+
+### 18.3 Flow
+
+```
+/portal/register
+   ↓ (3 checkboxes — none pre-ticked per DPDP §6)
+POST /api/auth/patient/register
+   ↓ auth_service.register_patient
+   ├─ raise ValueError if !consent_data_processing
+   ├─ create User
+   └─ create Patient row with address + 3 consent flags + timestamps
+        + consent_policy_version = "2026-05-v1"
+
+/portal/profile  (post-onboarding)
+   ↓ marketing / ABDM toggles
+PATCH /api/patients/me/profile
+   ↓ patient_service.update_profile
+   └─ when a consent flag flips, stamp the matching `_at` column
+```
+
+### 18.4 Files added/modified
+
+| Area | File | Change |
+|---|---|---|
+| Migration | `alembic/versions/0007_patient_address_and_consents.py` | New |
+| Model | `app/models/patient.py` | +7 address columns, +7 consent columns |
+| Schema | `app/schemas/patient.py` | `PatientAddress`, `PatientConsents`, `DPDP_POLICY_VERSION`, fields on profile + update |
+| Schema | `app/schemas/auth.py` | `PatientRegisterRequest` + address + 3 consents + pincode validator |
+| Service | `app/services/auth_service.py` | Reject if no data-processing consent; persist consents with timestamps |
+| Service | `app/services/patient_service.py` | Trim address text fields; stamp `_at` columns when flags flip |
+| Frontend | `lib/api.ts` | `PatientAddressInput`, fields on `PatientRegisterRequest` / `PatientProfileUpdate` / `PatientProfile`, `toPatientProfile` extended |
+| Frontend | `app/(portal)/portal/register/page.tsx` | Address + Consent sections, validation, body shape |
+| Frontend | `app/(portal)/portal/profile/page.tsx` | Address + Consent edit fieldsets, prefill from saved values |
+| i18n | `lib/i18n/en.ts` + `hi.ts` | `portal.address.*` + `portal.consent.*` namespaces |
+
+### 18.5 Compliance reminders for future work
+
+* **DPDP §6 — Free, informed, unambiguous consent.** Don't pre-tick any
+  consent box. Don't bundle separate purposes into one checkbox.
+* **DPDP §11 — Right to access.** When we ship the "see what I agreed
+  to" view, render the copy corresponding to `consent_policy_version`,
+  not the current copy.
+* **DPDP §12 — Right to correction & erasure.** Marketing + ABDM toggles
+  already self-serve. Withdrawing data-processing consent must route
+  through a dedicated account-deletion flow (TODO — out of scope for
+  this PR).
+* **IT Act §43A — Reasonable security practices.** Address columns are
+  not classed as "sensitive personal data" but the schema treats them
+  as such for audit purposes (no logs print the values).
+* **NABH patient-privacy clause.** All consent timestamps are part of
+  the audit log that NABH inspectors review.

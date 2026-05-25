@@ -495,7 +495,7 @@ function StatsSection() {
 function WhyRegencySection() {
   const { t, isHindi } = useI18n();
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28">
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-24">
       <div className="max-w-2xl">
         <p className="text-[11px] font-semibold tracking-[0.18em] uppercase text-blue-600 mb-3">
           {t.home.why.eyebrow}
@@ -764,14 +764,18 @@ function RegionalFirstsSection() {
 
   return (
     <section className="relative overflow-hidden">
-      {/* Mesh-gradient backdrop — same vocabulary as hero/CoE, but tinted
-          warmer so this section visually punches harder than CoE. */}
-      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-background via-amber-50/30 to-background dark:via-amber-950/10" />
-      <div aria-hidden className="absolute -top-32 left-1/4 h-96 w-96 rounded-full bg-pink-500/10 blur-3xl motion-safe:animate-blob" />
-      <div aria-hidden className="absolute top-1/3 -right-24 h-80 w-80 rounded-full bg-amber-400/10 blur-3xl motion-safe:animate-blob" style={{ animationDelay: "-8s" }} />
-      <div aria-hidden className="absolute -bottom-24 left-0 h-72 w-72 rounded-full bg-cyan-500/10 blur-3xl motion-safe:animate-blob" style={{ animationDelay: "-14s" }} />
+      {/* Mesh-gradient backdrop — cooled to the brand's blue/cyan/slate
+          palette so this section sits in rhythm with the hero, CoE band
+          and Aria teaser instead of breaking the cool-tone flow with
+          amber. The amber accent is retained only on the trophy chip
+          + ribbon corners where it actually serves the "achievement"
+          framing — i.e. used as a *spot* colour, not a *field* colour. */}
+      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-background via-slate-50/60 to-background dark:via-slate-900/30" />
+      <div aria-hidden className="absolute -top-32 left-1/4 h-96 w-96 rounded-full bg-cyan-500/10 blur-3xl motion-safe:animate-blob" />
+      <div aria-hidden className="absolute top-1/3 -right-24 h-80 w-80 rounded-full bg-blue-500/10 blur-3xl motion-safe:animate-blob" style={{ animationDelay: "-8s" }} />
+      <div aria-hidden className="absolute -bottom-24 left-0 h-72 w-72 rounded-full bg-violet-500/10 blur-3xl motion-safe:animate-blob" style={{ animationDelay: "-14s" }} />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-24">
         {/* Section header */}
         <div className="max-w-2xl mx-auto text-center mb-12 sm:mb-14">
           <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.22em] uppercase text-amber-700 mb-3 bg-amber-500/10 ring-1 ring-amber-500/20 px-3 py-1 rounded-full">
@@ -1048,7 +1052,7 @@ function HospitalsSection() {
   });
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28">
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-24">
       <div className="max-w-2xl mb-12">
         <p className="text-[11px] font-semibold tracking-[0.18em] uppercase text-blue-600 mb-3">
           <Building2 className="inline h-3.5 w-3.5 mr-1.5 -mt-0.5" aria-hidden />
@@ -1474,7 +1478,7 @@ function AriaTeaserSection() {
   const setAriaOpen = useAppStore((s) => s.setAriaOpen);
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20 sm:pb-28">
+    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-20 sm:pb-24">
       <div className="relative overflow-hidden rounded-3xl p-8 sm:p-12 lg:p-14 text-white">
         {/* ─── Background layers ──────────────────────────────────────── */}
         {/* Animated brand gradient base */}

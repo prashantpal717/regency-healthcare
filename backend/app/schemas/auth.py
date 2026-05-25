@@ -145,6 +145,37 @@ class PatientRegisterRequest(BaseModel):
     allergies: List[str] = Field(default_factory=list)
     emergency_contact: Optional[dict[str, Any]] = None
 
+    # ── Indian postal address (May 2026) ──────────────────────────────
+    # All address fields optional at the schema layer; the registration
+    # form on the frontend marks city + pincode as required. Discrete
+    # columns (not a single string) so we can later query by
+    # city/pincode for facility routing.
+    address_line1: Optional[str] = Field(default=None, max_length=200)
+    address_line2: Optional[str] = Field(default=None, max_length=200)
+    landmark:      Optional[str] = Field(default=None, max_length=200)
+    city:          Optional[str] = Field(default=None, max_length=100)
+    district:      Optional[str] = Field(default=None, max_length=100)
+    state:         Optional[str] = Field(default=None, max_length=100)
+    country:       Optional[str] = Field(default="India", max_length=100)
+    pincode:       Optional[str] = Field(default=None, min_length=4, max_length=10)
+
+    # ── DPDP Act 2023 consents (May 2026) ─────────────────────────────
+    # `consent_data_processing` is REQUIRED — the registration endpoint
+    # raises 400 if it's False. The other two are optional and default
+    # to False; patients can flip them on later from the profile screen.
+    consent_data_processing: bool = Field(
+        default=False,
+        description="REQUIRED per DPDP §6 — patient consents to processing of personal & health data for medical care",
+    )
+    consent_marketing: bool = Field(
+        default=False,
+        description="Optional — wellness programmes and treatment-related outreach via SMS/email/WhatsApp",
+    )
+    consent_abdm_sharing: bool = Field(
+        default=False,
+        description="Optional — share health records over ABDM rails when ABHA ID is linked",
+    )
+
     @field_validator("mobile")
     @classmethod
     def _strip_mobile(cls, v: str) -> str:
@@ -152,3 +183,14 @@ class PatientRegisterRequest(BaseModel):
         if len(digits) < 10:
             raise ValueError("Mobile must contain at least 10 digits")
         return digits[-10:]
+
+    @field_validator("pincode")
+    @classmethod
+    def _validate_pincode(cls, v: Optional[str]) -> Optional[str]:
+        """Indian PINs are 6 digits — strip whitespace, allow None."""
+        if v is None or v == "":
+            return None
+        digits = "".join(ch for ch in v if ch.isdigit())
+        if len(digits) < 4 or len(digits) > 10:
+            raise ValueError("Pincode must be 4–10 digits")
+        return digits

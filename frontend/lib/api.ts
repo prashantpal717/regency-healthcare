@@ -218,7 +218,26 @@ export interface PatientLoginResponse {
   expires_in: number;
 }
 
-export interface PatientRegisterRequest {
+/**
+ * Address + DPDP consent fields added May 2026 to the patient
+ * sign-up payload. The backend treats `consent_data_processing` as
+ * required and rejects the request with HTTP 400 if it isn't true.
+ * Address fields are all optional at the API layer; the registration
+ * form enforces city + pincode client-side so we capture enough for
+ * facility routing on every new account.
+ */
+export interface PatientAddressInput {
+  address_line1?: string | null;
+  address_line2?: string | null;
+  landmark?:      string | null;
+  city?:          string | null;
+  district?:      string | null;
+  state?:         string | null;
+  country?:       string | null;
+  pincode?:       string | null;
+}
+
+export interface PatientRegisterRequest extends PatientAddressInput {
   mobile: string;
   password: string;
   full_name: string;
@@ -229,6 +248,12 @@ export interface PatientRegisterRequest {
   conditions?: string[];
   allergies?: string[];
   emergency_contact?: { name?: string; relation?: string; phone?: string } | null;
+
+  // DPDP Act 2023 consents. `consent_data_processing` must be `true`
+  // for the request to succeed.
+  consent_data_processing: boolean;
+  consent_marketing?:      boolean;
+  consent_abdm_sharing?:   boolean;
 }
 
 export const authApi = {
@@ -237,7 +262,7 @@ export const authApi = {
     post<PatientTokenResponse>("/auth/otp/verify", { mobile, otp }),
 };
 
-export interface PatientProfileUpdate {
+export interface PatientProfileUpdate extends PatientAddressInput {
   full_name?: string;
   date_of_birth?: string | null;          // YYYY-MM-DD
   gender?: "male" | "female" | "other" | null;
@@ -245,6 +270,12 @@ export interface PatientProfileUpdate {
   conditions?: string[];
   allergies?: string[];
   emergency_contact?: { name?: string; relation?: string; phone?: string } | null;
+
+  // Patient can toggle these from the profile page; the data-processing
+  // consent is intentionally NOT exposed here — withdrawing it goes
+  // through a dedicated account-deletion flow.
+  consent_marketing?:    boolean;
+  consent_abdm_sharing?: boolean;
 }
 
 export const patientAuthApi = {
@@ -625,7 +656,29 @@ export const portalApi = {
     });
     return toPatientProfile(raw, useAppStore.getState().mobile ?? "");
   },
+  /** Regenerate the patient's AI health score + personalised summary.
+   *  Runs the LangGraph pipeline on the backend (score → summarise) over
+   *  the patient's real vitals, labs, medications and diagnoses. */
+  regenerateInsights: (language: "en" | "hi" = "en") =>
+    post<HealthInsightsResponse>(`/patients/me/ai-insights/regenerate?language=${language}`),
 };
+
+// ── Health insights types (AI score + summary returned by the LangGraph
+//    pipeline at POST /api/patients/me/ai-insights/regenerate) ──────────────
+export interface HealthInsightsFactor {
+  label:  string;
+  impact: "+" | "-" | "~";
+  note:   string;
+}
+export interface HealthInsightsResponse {
+  score:        number;
+  delta:        number;
+  summary:      string;
+  factors:      HealthInsightsFactor[];
+  generated_at: string;
+  model:        string;
+  ai_enabled:   boolean;
+}
 
 // ── Operations ────────────────────────────────────────────────────────────────
 export const operationsApi = {
@@ -1328,6 +1381,25 @@ export interface PatientProfile {
   emergency_contact: { name?: string; relation?: string; phone?: string } | null;
   health_score: number | null;   // backend `ai_health_score`
   ai_summary: string | null;
+  // Postal address (May 2026). Each field is independently nullable.
+  address_line1: string | null;
+  address_line2: string | null;
+  landmark:      string | null;
+  city:          string | null;
+  district:      string | null;
+  state:         string | null;
+  country:       string | null;
+  pincode:       string | null;
+  // DPDP consents (May 2026). `data_processing` is always true for any
+  // patient who completed registration — surfaced so the profile screen
+  // can show the policy version + timestamp.
+  consent_data_processing:    boolean;
+  consent_data_processing_at: string | null;
+  consent_marketing:          boolean;
+  consent_marketing_at:       string | null;
+  consent_abdm_sharing:       boolean;
+  consent_abdm_sharing_at:    string | null;
+  consent_policy_version:     string | null;
 }
 
 // Backend canonical shape returned by /patients/me/{dashboard,profile}.
@@ -1345,6 +1417,21 @@ interface BackendPatientProfile {
   emergency_contact: { name?: string; relation?: string; phone?: string } | null;
   ai_health_score: number | null;
   ai_summary?: string | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  landmark?:      string | null;
+  city?:          string | null;
+  district?:      string | null;
+  state?:         string | null;
+  country?:       string | null;
+  pincode?:       string | null;
+  consent_data_processing?:    boolean;
+  consent_data_processing_at?: string | null;
+  consent_marketing?:          boolean;
+  consent_marketing_at?:       string | null;
+  consent_abdm_sharing?:       boolean;
+  consent_abdm_sharing_at?:    string | null;
+  consent_policy_version?:     string | null;
 }
 
 function toPatientProfile(b: BackendPatientProfile, mobile = ""): PatientProfile {
@@ -1360,6 +1447,21 @@ function toPatientProfile(b: BackendPatientProfile, mobile = ""): PatientProfile
     emergency_contact: b.emergency_contact,
     health_score: b.ai_health_score,
     ai_summary: b.ai_summary ?? null,
+    address_line1: b.address_line1 ?? null,
+    address_line2: b.address_line2 ?? null,
+    landmark:      b.landmark      ?? null,
+    city:          b.city          ?? null,
+    district:      b.district      ?? null,
+    state:         b.state         ?? null,
+    country:       b.country       ?? null,
+    pincode:       b.pincode       ?? null,
+    consent_data_processing:    Boolean(b.consent_data_processing),
+    consent_data_processing_at: b.consent_data_processing_at ?? null,
+    consent_marketing:          Boolean(b.consent_marketing),
+    consent_marketing_at:       b.consent_marketing_at       ?? null,
+    consent_abdm_sharing:       Boolean(b.consent_abdm_sharing),
+    consent_abdm_sharing_at:    b.consent_abdm_sharing_at    ?? null,
+    consent_policy_version:     b.consent_policy_version     ?? null,
   };
 }
 
@@ -1402,10 +1504,20 @@ export interface MedicationSummary {
   with_food: boolean;
 }
 
+/**
+ * Risk score chip rendered in the dashboard's Risk Assessment card.
+ *
+ * Field names mirror the backend `app/schemas/patient.py:RiskScore` and
+ * the computed values from `patient_service._risk_scores()` — previously
+ * the frontend declared `{condition, score}` but the backend returns
+ * `{label, value, max_value}`, so the dashboard rendered empty pills.
+ * Fixed May 2026 by aligning the type to the canonical wire shape.
+ */
 export interface RiskScore {
-  condition: string;
-  score: number;
-  level: "low" | "moderate" | "high";
+  label:     string;            // e.g. "Diabetes Risk"
+  value:     number;            // 0–max_value
+  max_value: number;            // typically 100
+  level:     "low" | "moderate" | "high";
 }
 
 export interface OperationsData {

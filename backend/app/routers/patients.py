@@ -38,8 +38,9 @@ from app.schemas.patient import (
     VitalRecord,
     VitalsHistory,
 )
+from app.schemas.health_insights import HealthInsightsResponse
 from app.schemas.record import HealthRecordSummary, ReportSummary
-from app.services import aria_service, patient_service
+from app.services import aria_service, health_insights_service, patient_service
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
 
@@ -229,11 +230,42 @@ async def get_ai_summary(
     language: str = Query("en"),
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
+    """Legacy text-streaming summary endpoint — kept for back-compat.
+
+    New code should use ``POST /api/patients/me/ai-insights/regenerate``
+    which returns a structured payload (score + delta + factors + summary)
+    backed by real patient data via the LangGraph pipeline.
+    """
     return StreamingResponse(
         aria_service.health_summary_stream(patient_id, language, db),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.post(
+    "/me/ai-insights/regenerate",
+    response_model=HealthInsightsResponse,
+)
+async def regenerate_health_insights(
+    language: str = Query("en", regex="^(en|hi)$"),
+    user: CurrentUser = Depends(get_current_patient),
+    db: AsyncSession = Depends(get_db),
+) -> HealthInsightsResponse:
+    """Regenerate the signed-in patient's AI health score + summary.
+
+    Runs the structured-data LangGraph pipeline (see
+    ``app/ai/health_insights/``):
+        gather_patient_snapshot → score_node → summarise_node
+
+    Result is persisted on the ``patients`` row so subsequent dashboard
+    loads (without re-running the LLM) still see the latest values, and
+    returned to the caller for immediate UI update. Falls back to a
+    deterministic rule-based score + template summary if OpenAI is
+    unreachable so the dashboard never sees a null payload.
+    """
+    assert user.patient_id is not None
+    return await health_insights_service.regenerate(user.patient_id, language, db)
 
 
 @router.patch("/{patient_id}/profile", response_model=PatientProfile)

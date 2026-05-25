@@ -1,35 +1,37 @@
 "use client";
 
 /**
- * Always-visible 24/7 emergency banner — frozen at the very top of every
- * public page (anchored by the sticky cluster in `(public)/layout.tsx`).
+ * Always-visible 24/7 emergency access strip — frozen at the top of every
+ * public page via the sticky cluster in `(public)/layout.tsx`.
  *
- * Visual rig
- * ----------
- * 1. **Gradient base** — deep red → rose with a subtle 12s position shift
- *    (`animate-gradient-shift`) so the band feels alive without strobing.
- * 2. **Diagonal shimmer sweep** — a soft white gradient swipes across the
- *    band every 6s, like a "live broadcast" lower-third on TV news.
- * 3. **Pulsing siren glyph** — Lucide ``Siren`` with a halo ring that pulses
- *    once per second; reinforces the "always on" status without distracting
- *    from the rest of the page.
- * 4. **Number chips** — pill-shaped phone links with hover/focus rings that
- *    slide up 1px so they feel tappable on mobile.
+ * Design philosophy
+ * -----------------
+ * The earlier revision used a saturated red gradient with a shimmer sweep
+ * and a pulsing siren. That reads as ALARM 24/7 — exactly the wrong
+ * signal for a healthcare brand whose job is to project calm confidence.
+ * World-class hospital sites reserve red exclusively for *active*
+ * emergencies (ER signage, ambulance livery) and use trustworthy
+ * deep-blue / slate tones for ambient chrome.
  *
- * The whole band is `motion-safe:` so `prefers-reduced-motion` users see a
- * static red strip with the same content and tappable numbers.
+ * This revision:
+ *   • Base band is a deep slate-900 → slate-800 → blue-950 gradient. Reads
+ *     as "professional, premium, in-control". Subliminal stress: zero.
+ *   • The trauma hotline still gets a contained crimson pill so it's
+ *     instantly findable in a real emergency — but the red is *bounded*
+ *     to the actionable element, not the whole strip.
+ *   • The appointment line is a calm cyan pill — same brand colour as
+ *     the rest of the site, signalling "this is also a normal path".
+ *   • Steady icons (no `animate-pulse` on the siren, no shimmer sweep).
+ *     A single 1.5 px pulsing dot beside "24/7" provides the only
+ *     ambient motion — quiet evidence the line is live.
  *
- * Background is rendered on a `w-screen` element pinned via `inset-x-0` so
- * the red colour bleeds edge-to-edge (including under the scrollbar gap on
- * Windows browsers, eliminating the small white sliver visible when the
- * parent uses padding).
+ * Result: visitors can scan the bar, register that emergency help is
+ * available, and move on without absorbing visual stress.
  */
 
 import { Phone, Siren } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 
-// Verified Regency Central Emergency Trauma Hotline. Kept as a constant so
-// per-city expansion is a one-line edit later.
 const EMERGENCY_HOTLINE = "0512-308111";
 const APPOINTMENT_LINE  = "92-2805-2805";
 
@@ -40,43 +42,45 @@ export function EmergencyBanner() {
     <div
       role="banner"
       aria-label={t.common.emergency}
-      className="relative overflow-hidden text-white text-xs py-1.5 px-4 motion-safe:animate-gradient-shift bg-gradient-to-r from-red-700 via-red-600 to-rose-600 bg-[length:200%_200%]"
+      className="relative text-white text-xs py-1.5 px-4 bg-gradient-to-r from-slate-900 via-slate-800 to-blue-950"
     >
-      {/* Diagonal shimmer sweep — subtle "broadcast lower-third" effect. */}
+      {/* Thin top hairline in brand cyan — a subtle "we are healthcare"
+          accent line that ties the chrome to the rest of the site. */}
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 bg-gradient-to-r from-transparent via-white/20 to-transparent motion-safe:animate-[bannerSweep_6s_ease-in-out_infinite] skew-x-[-12deg]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent"
       />
 
       <div className="relative max-w-7xl mx-auto flex items-center justify-between flex-wrap gap-2">
-        {/* Left — siren glyph + label */}
-        <span className="font-semibold tracking-wide uppercase flex items-center gap-2">
-          <span className="relative inline-flex h-4 w-4 items-center justify-center">
-            {/* Pulsing halo behind the siren */}
-            <span
-              aria-hidden
-              className="absolute inset-0 rounded-full bg-white/40 motion-safe:animate-ping"
-            />
-            <Siren className="relative h-3.5 w-3.5 motion-safe:animate-pulse" aria-hidden />
+        {/* Left — "24/7 emergency line" label with a quiet live indicator. */}
+        <span className="font-semibold tracking-wide uppercase flex items-center gap-2 text-white/85">
+          <span className="relative inline-flex h-1.5 w-1.5">
+            {/* Single subtle pulsing dot — the ONLY ambient motion in this
+                strip. Conveys "live" without screaming "alarm". */}
+            <span aria-hidden className="absolute inline-flex h-full w-full rounded-full bg-cyan-400/70 motion-safe:animate-ping" />
+            <span aria-hidden className="relative inline-flex h-1.5 w-1.5 rounded-full bg-cyan-400" />
           </span>
-          <span className="hidden xs:inline">{t.common.emergency} —</span>
-          <span>24/7</span>
+          <Siren className="h-3.5 w-3.5 text-white/70" aria-hidden />
+          <span className="hidden xs:inline">{t.common.emergency} · 24/7</span>
+          <span className="xs:hidden">24/7</span>
         </span>
 
-        {/* Right — tappable phone pills */}
+        {/* Right — phone pills. Red is *contained* to the trauma number
+            because that's the only element that should communicate
+            urgency; the rest of the strip stays calm slate. */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
           <a
             href={`tel:${EMERGENCY_HOTLINE.replace(/-/g, "")}`}
-            className="group inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-sm px-2.5 py-0.5 ring-1 ring-white/25 hover:ring-white/45 transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="group inline-flex items-center gap-1.5 rounded-full bg-rose-600 hover:bg-rose-500 px-2.5 py-0.5 ring-1 ring-rose-400/60 hover:ring-rose-300 transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             aria-label={`${t.a11y.emergencyCallButton} ${EMERGENCY_HOTLINE}`}
           >
-            <Phone className="h-3 w-3 motion-safe:animate-pulse" aria-hidden />
+            <Phone className="h-3 w-3" aria-hidden />
             <span className="font-semibold">Trauma:</span>
             <span className="tabular-nums">{EMERGENCY_HOTLINE}</span>
           </a>
           <a
             href={`tel:${APPOINTMENT_LINE.replace(/-/g, "")}`}
-            className="group inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-sm px-2.5 py-0.5 ring-1 ring-white/20 hover:ring-white/40 transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="group inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 backdrop-blur-sm px-2.5 py-0.5 ring-1 ring-cyan-400/40 hover:ring-cyan-300/60 transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white text-cyan-100"
             aria-label={`Appointments ${APPOINTMENT_LINE}`}
           >
             <Phone className="h-3 w-3" aria-hidden />
@@ -85,15 +89,6 @@ export function EmergencyBanner() {
           </a>
         </div>
       </div>
-
-      {/* Scoped keyframe for the diagonal shimmer — registering one here
-          (rather than tailwind.config) keeps the banner self-contained. */}
-      <style jsx>{`
-        @keyframes bannerSweep {
-          0%   { transform: translateX(0%)   skewX(-12deg); }
-          100% { transform: translateX(450%) skewX(-12deg); }
-        }
-      `}</style>
     </div>
   );
 }

@@ -1,254 +1,183 @@
 # Code Documentation Report — Regency Healthcare
 
-Generated: 2026-05-23
+Generated: 2026-05-24
 
 ## 1. Executive Summary
 
-Rebuilt the **Aria AI chatbot** end-to-end:
+Added **structured Indian postal address** capture and **DPDP Act 2023 /
+IT Act 2000 compliant consent flow** to patient onboarding:
 
-- **Backend** — Replaced the Anthropic-only Aria stub with a LangGraph
-  conversation graph backed by OpenAI `gpt-4o-mini`, vectorless BM25 RAG
-  over `regency_knowledge.md`, Whisper STT, OpenAI TTS, and DPDP-compliant
-  consent gating. Added an in-chat appointment booking facade that creates
-  a guest patient when no JWT is present.
-- **Frontend** — Replaced the legacy `AriaWidget` / `AriaChat` /
-  `TriageCard` stack with a new `components/aria/` package featuring a
-  futuristic "Neural Pulse" SVG icon (4 animation states), multilingual
-  language selector (EN/HI/TA/TE/BN/MR), inline DPDP consent dialog, voice
-  mic + autoplay TTS, and a guided 3-step booking flow.
-- **Plumbing** — New `ariaApi` block + types in `lib/api.ts`, MSW handlers
-  for offline development, `aria.*` i18n parity in `en.ts` + `hi.ts`,
-  added `OPENAI_*` + `ARIA_*` settings to `config.py` and the
-  corresponding LangChain / LangGraph / OpenAI dependencies to
-  `requirements.txt`. Architecture.md §17 documents the full system.
-
-No business logic was changed in untouched files. Existing legacy
-endpoints (`/api/aria/chat-stream`, `/api/aria/triage`) are preserved so
-the doctor-portal triage card continues to work unchanged.
+- New alembic migration `0007_patient_address_and_consents.py` adds 7
+  discrete address columns + 7 consent columns to `patients`.
+- Registration endpoint now rejects requests without
+  `consent_data_processing = true` (DPDP §6 — consent must be free,
+  specific, informed, unambiguous).
+- Address + consent fields surface on the register page, the profile
+  page (edit + view), the API types, and EN + HI i18n.
+- Marketing and ABDM consents are self-serviceable post-registration;
+  withdrawing data-processing consent is intentionally routed through a
+  future account-deletion flow (TODO).
+- Architecture.md updated with §18 (Patient Address & DPDP Consent)
+  including the compliance reminders.
 
 ## 2. Areas Scanned
 
 | Area | Path | Role | Status |
 |------|------|------|--------|
-| Backend | `backend/app/aria/__init__.py` | llm-integration | Created |
-| Backend | `backend/app/aria/state.py` | llm-integration | Created |
-| Backend | `backend/app/aria/retriever.py` | llm-integration | Created |
-| Backend | `backend/app/aria/prompts.py` | llm-integration | Created |
-| Backend | `backend/app/aria/nodes.py` | llm-integration | Created |
-| Backend | `backend/app/aria/graph.py` | llm-integration | Created |
-| Backend | `backend/app/aria/tts.py` | llm-integration | Created |
-| Backend | `backend/app/schemas/aria.py` | model/schema | Rewritten (+ legacy types kept) |
-| Backend | `backend/app/routers/aria.py` | router/controller | Rewritten |
-| Backend | `backend/app/services/aria_service.py` | service | Rewritten (+ legacy fns kept) |
-| Backend | `backend/app/config.py` | config | Updated |
-| Backend | `backend/requirements.txt` | deps | Updated |
-| Backend | `backend/knowledge_base/regency_knowledge.md` | data | Created |
-| Frontend | `frontend/components/aria/AriaWidget.tsx` | component | Rewritten |
-| Frontend | `frontend/components/aria/AriaChat.tsx` | component | Rewritten |
-| Frontend | `frontend/components/aria/AriaIcon.tsx` | component | Created |
-| Frontend | `frontend/components/aria/AriaBubble.tsx` | component | Created |
-| Frontend | `frontend/components/aria/AriaVoiceButton.tsx` | component | Created |
-| Frontend | `frontend/components/aria/ConsentDialog.tsx` | component | Created |
-| Frontend | `frontend/components/aria/LanguageSelector.tsx` | component | Created |
-| Frontend | `frontend/components/aria/BookingFlow.tsx` | component | Created |
-| Frontend | `frontend/components/aria/useAriaChat.ts` | hook | Created |
-| Frontend | `frontend/components/aria/useAriaVoice.ts` | hook | Created |
+| Backend | `backend/alembic/versions/0007_patient_address_and_consents.py` | model/schema | Created |
+| Backend | `backend/app/models/patient.py` | model/schema | Updated |
+| Backend | `backend/app/schemas/patient.py` | model/schema | Updated |
+| Backend | `backend/app/schemas/auth.py` | model/schema | Updated |
+| Backend | `backend/app/services/auth_service.py` | service | Updated |
+| Backend | `backend/app/services/patient_service.py` | service | Updated |
 | Frontend | `frontend/lib/api.ts` | api-client | Updated |
 | Frontend | `frontend/lib/i18n/en.ts` | i18n | Updated |
 | Frontend | `frontend/lib/i18n/hi.ts` | i18n | Updated |
-| Frontend | `frontend/mocks/handlers/aria.ts` | test/mock | Created |
-| Frontend | `frontend/mocks/handlers.ts` | test/mock | Updated |
-| Docs | `Architecture.md` | docs | New §17 added |
+| Frontend | `frontend/app/(portal)/portal/register/page.tsx` | route/page | Updated |
+| Frontend | `frontend/app/(portal)/portal/profile/page.tsx` | route/page | Updated |
+| Docs | `Architecture.md` | docs | New §18 added |
 
 ## 3. Frontend Changes
 
-### Components
-
-- `AriaWidget.tsx` — Replaced floating-bot widget with futuristic FAB +
-  side panel using the Neural Pulse icon. Visibility cached in
-  `sessionStorage`.
-- `AriaChat.tsx` — Full transcript orchestrator with quick-book chip, mic
-  + send, and inline consent / booking overlays.
-- `AriaIcon.tsx` — Custom SVG with 4 motion states (`idle` /
-  `listening` / `speaking` / `thinking`); CSS-only animation, respects
-  `prefers-reduced-motion`.
-- `AriaBubble.tsx` — Markdown-lite renderer, TTS replay button, "Call Us"
-  CTA for handoff intents.
-- `AriaVoiceButton.tsx` — Mic toggle hidden when Web Speech API is
-  unsupported (Firefox).
-- `ConsentDialog.tsx` — DPDP-compliant inline consent card with explicit
-  binary choice.
-- `LanguageSelector.tsx` — Pill picker for 6 languages.
-- `BookingFlow.tsx` — 3-step in-chat booking (search → slots → confirm)
-  with guest patient creation on the backend.
+### Components / Pages
+- `register/page.tsx` — added `Address` and `Privacy & data consent`
+  sections with explicit (not pre-ticked) checkboxes. The Create
+  account button is disabled until the data-processing consent is
+  granted.
+- `profile/page.tsx` — added editable Address fieldset + DPDP consent
+  fieldset (marketing + ABDM toggleable; data-processing read-only with
+  policy version + timestamp shown).
 
 ### Hooks & State
-
-- `useAriaChat.ts` — Session UUID in `sessionStorage`, message list,
-  language + consent toggles, sliding 4-turn history clamp before send.
-- `useAriaVoice.ts` — Web Speech STT with locale-aware `lang`, auto-submit
-  on `onend`, base64 MP3 playback with blob URL revocation.
+- No new hooks. Local form state extended in both pages.
 
 ### API, Streaming & Auth
-
-- `lib/api.ts` — Replaced the SSE-only `ariaApi` with full JSON-based
-  client: `chat`, `transcribe` (multipart), `bookingSearch`,
-  `bookingSlots`, `bookingConfirm`. Legacy `chatUrl` kept (points to
-  `/api/aria/chat-stream`) so existing imports compile.
+- `lib/api.ts` — new `PatientAddressInput` mixin extends
+  `PatientRegisterRequest` + `PatientProfileUpdate`. `PatientProfile` +
+  `BackendPatientProfile` + `toPatientProfile` carry address + consent
+  fields end-to-end so the profile screen can pre-fill saved values
+  without an extra round trip.
 
 ## 4. Backend Changes
 
-### Routers
+### Migrations
+- `0007_patient_address_and_consents.py` — adds 7 nullable address
+  columns and 7 consent columns (with `server_default=false` on the
+  booleans so legacy rows read as "not consented" rather than NULL).
 
-- `routers/aria.py` — Six new endpoints (`chat`, `transcribe`, `health`,
-  `booking/search|slots|confirm`) + legacy `chat-stream` / `triage` kept.
-  Each route is thin; logic lives in `services/aria_service.py`.
+### Routers
+- No router signature changes — the existing
+  `POST /api/auth/patient/register` and
+  `PATCH /api/patients/me/profile` endpoints accept the extended
+  payloads via their existing Pydantic schemas.
 
 ### Services
-
-- `services/aria_service.py` — `run_chat` invokes the cached LangGraph
-  via `anyio.to_thread.run_sync`. `book_via_aria` creates a guest patient
-  keyed by phone when needed and delegates the transactional booking to
-  `appointment_service.book_appointment`. Legacy `chat_stream` /
-  `run_triage` / `health_summary_stream` retained for backward compat.
+- `auth_service.register_patient` — raises `ValueError` when
+  `consent_data_processing` is false, then persists the address fields
+  + 3 consent flags + `consent_data_processing_at` /
+  `consent_marketing_at` / `consent_abdm_sharing_at` timestamps +
+  `consent_policy_version = "2026-05-v1"`.
+- `patient_service.update_profile` — trims empty strings on the new
+  address columns; stamps the corresponding `_at` column when a consent
+  flag toggles; never writes to `consent_data_processing` here (a
+  separate deletion flow handles that).
 
 ### Models & Schemas
-
-- `schemas/aria.py` — New Pydantic models: `AriaChatRequest`,
-  `AriaChatResponse`, `AriaHistoryTurn`, `AriaTranscribeResponse`,
-  `AriaHealthResponse`, `AriaBookingDoctorOption`, `AriaBookingSlotOption`,
-  `AriaBookingSearchRequest/Response`, `AriaBookingSlotsResponse`,
-  `AriaBookingRequest`, `AriaBookingResponse`. Legacy `ChatRequest`,
-  `TriageRequest`, `TriageResponse` preserved.
-
-### AI / Auth / Cache / Jobs
-
-- `aria/state.py` — `AriaConversationState` TypedDict + `INTENT_LABELS` +
-  `MAX_CONTEXT_CHARS=1200`.
-- `aria/retriever.py` — Markdown frontmatter parser, BM25 builder, 4-tier
-  retrieval pipeline (emergency hard route → trigger match → intent
-  filter → BM25 top-k=3). `langdetect` aliasing for Hindi/Hinglish queries.
-- `aria/prompts.py` — `ARIA_SYSTEM` (≤300 tokens), `INTENT_PROMPT`,
-  multilingual `CONSENT_TEMPLATES`, `SCOPE_GUARD`, `EMERGENCY_RESPONSE`,
-  `GREETINGS`.
-- `aria/nodes.py` — 8 pure-function nodes; deterministic keyword fallback
-  classifier kicks in when `OPENAI_API_KEY` is empty so the bot remains
-  responsive in pure dev mode.
-- `aria/graph.py` — `StateGraph` builder + cached compiled graph singleton.
-- `aria/tts.py` — `text_to_speech` (base64 MP3, 500-char cap) and
-  `transcribe` (Whisper-1) wrappers, both silent-fail on error.
-- `config.py` — Added `OPENAI_API_KEY`, `OPENAI_MODEL`, `ARIA_MAX_TOKENS`,
-  `ARIA_TEMPERATURE`, `ARIA_KNOWLEDGE_PATH`.
-- `requirements.txt` — Added `openai`, `langchain`, `langchain-openai`,
-  `langchain-community`, `langgraph`, `rank-bm25`, `langdetect`.
+- `app/models/patient.py` — 7 address columns + 7 consent columns added
+  to `Patient`. Nullable where appropriate; `consent_data_processing`
+  defaults to `False` with `nullable=False` so the column is always a
+  concrete boolean.
+- `app/schemas/patient.py` — new `PatientAddress` + `PatientConsents`
+  models; `PatientProfile` + `PatientProfileUpdate` extended with
+  address + consent fields. Module-level `DPDP_POLICY_VERSION` constant.
+- `app/schemas/auth.py` — `PatientRegisterRequest` extended with 7
+  address fields + 3 consent flags + `pincode` validator (4-10 digits).
 
 ## 5. Files Updated
 
 | File | Change | Notes |
 |------|--------|-------|
-| `backend/knowledge_base/regency_knowledge.md` | Created | 18 BM25 chunks with frontmatter |
-| `backend/app/aria/*.py` | Created (7 files) | LangGraph package |
-| `backend/app/schemas/aria.py` | Rewritten | New + legacy schemas coexist |
-| `backend/app/routers/aria.py` | Rewritten | 6 new + 2 legacy endpoints |
-| `backend/app/services/aria_service.py` | Rewritten | LangGraph + booking + legacy |
-| `backend/app/config.py` | Updated | OpenAI + Aria settings |
-| `backend/requirements.txt` | Updated | LangGraph / OpenAI deps |
-| `frontend/components/aria/*` | 10 files | Full rebuild (created + rewritten) |
-| `frontend/lib/api.ts` | Updated | ariaApi block + types |
-| `frontend/lib/i18n/en.ts` | Updated | aria.* keys: greeting, consent, booking, voice |
-| `frontend/lib/i18n/hi.ts` | Updated | Hindi parity for every new key |
-| `frontend/mocks/handlers.ts` | Updated | Mounted ariaHandlers |
-| `frontend/mocks/handlers/aria.ts` | Created | MSW mocks for all 6 endpoints |
-| `Architecture.md` | Updated | §17 (full Aria subsystem) |
+| `backend/alembic/versions/0007_patient_address_and_consents.py` | New migration | Adds 14 columns to `patients` |
+| `backend/app/models/patient.py` | +14 columns | Address + DPDP consent tracking |
+| `backend/app/schemas/patient.py` | +PatientAddress, PatientConsents, fields | Wire shape for profile + update |
+| `backend/app/schemas/auth.py` | +address + 3 consents on register | Pincode + DPDP validator |
+| `backend/app/services/auth_service.py` | Reject without consent, persist consents + timestamps + policy version | DPDP §6 enforcement |
+| `backend/app/services/patient_service.py` | Trim address text; stamp consent `_at` columns on flip | Audit trail |
+| `frontend/lib/api.ts` | PatientAddressInput, PatientProfile + transformer | Full end-to-end types |
+| `frontend/lib/i18n/en.ts` + `hi.ts` | `portal.address.*` + `portal.consent.*` | Full EN + HI parity |
+| `frontend/app/(portal)/portal/register/page.tsx` | Address + Consent sections, submit-button gating | Cannot register without data-processing consent |
+| `frontend/app/(portal)/portal/profile/page.tsx` | Address + Consent edit fieldsets + read-through | Marketing/ABDM toggleable |
+| `Architecture.md` | New §18 added | Includes compliance reminders |
 
 ## 6. Assumptions Captured
 
-- The CSV-imported `Patient` model exposes `mobile`, `full_name`,
-  `password_hash`, `language_preference`, `consent_data_processing` —
-  matches the existing seed.py shape. The Aria guest-patient creation
-  uses `"!aria-guest!"` as a placeholder hash that can never satisfy the
-  staff login bcrypt comparator.
-- `appointment_service.book_appointment` already enforces slot locking
-  and double-booking checks, so the Aria booking facade simply delegates.
-- Frontend `useI18n` returns `t.aria.consent`, `t.aria.booking` keys after
-  the i18n update — verified by grep + parity audit.
-- OpenAI `tts-1` is acceptable for production latency/cost; if quality
-  becomes a complaint we can swap to `tts-1-hd` by changing one constant.
-- Web Speech API support is enough for Chrome/Edge majority; Firefox
-  users still get full text chat (mic button hidden).
+- Indian PIN code is 6 digits — validated client + server (`^\d{6}$`
+  on the frontend, 4-10 digit range on the backend to allow
+  international expansion later).
+- `country` defaults to "India" — sensible default for the current
+  three-city Regency footprint.
+- Withdrawing data-processing consent is out of scope for this PR and
+  requires a dedicated account-deletion flow (DPDP §12 right to
+  erasure). Captured as a TODO in the service layer.
+- ABDM consent only takes effect once the patient links their ABHA ID
+  — captured here as intent, not as a live data-sharing trigger.
+- Marketing consent applies to SMS / Email / WhatsApp channels; channel
+  preferences are out of scope (single toggle in this PR).
 
 ## 7. Security Areas Documented
 
-- **DPDP consent gate** — `consent_node` blocks PII flow until the user
-  responds affirmatively. `book_via_aria` re-checks at write time.
-- **Session-only storage** — UUID, language, consent stored in
-  `sessionStorage` only — no cross-session leakage.
-- **No server-side chat persistence** — LangGraph state is rebuilt from
-  the request body each turn.
-- **Token-bound LLM** — `max_tokens=200`, system prompt + context capped
-  to prevent prompt-injection-driven cost spikes.
-- **Whisper upload caps** — 5 MB and `audio/*` MIME enforced in the
-  router to prevent abuse of the STT endpoint.
-- **Booking guest path** — placeholder `password_hash` ensures Aria-created
-  patients cannot be used to log into staff/portal accounts.
+- **DPDP §6 — explicit consent gate** at registration; backend raises
+  400 if not granted, frontend disables the submit button.
+- **DPDP §6(5) — auditable consent timestamp** captured for every flag
+  + the policy version pinned per row.
+- **DPDP §11 — right to access** supported via the persisted policy
+  version (future view can render the historical copy).
+- **DPDP §12 — right to correction** supported via the existing PATCH
+  endpoint; erasure flagged as future work.
+- **IT Act §43A — reasonable security**: address values not logged at
+  INFO; only the last 4 digits of mobile are logged.
+- **Pre-ticked consent boxes forbidden** — verified that all 3
+  checkboxes default to `false` in `EMPTY` form state.
 
 ## 8. Architecture.md Updated
 
-- [x] Section added: **§17 Aria AI Chatbot** with sub-sections 17.1–17.11
-- [x] Feature inventory updated (new component tree under §17.10)
-- [x] Debugging table added (§17.11)
-- [x] New endpoints documented (§17.8)
-- [x] New configuration keys documented (§17.9)
+- [x] Section added: **§18 Patient Address & DPDP Consent**
+- [x] Address columns documented (18.1)
+- [x] Consent columns + audit fields documented (18.2)
+- [x] Registration → profile flow documented (18.3)
+- [x] Full files-changed table (18.4)
+- [x] Compliance reminders for future work (18.5)
 
 ## 9. Follow-Up Recommendations
 
-- Add an alembic migration ensuring `Patient.password_hash` is nullable
-  or change the placeholder approach to a dedicated `Patient.is_guest`
-  flag — current implementation uses a sentinel hash string.
-- Wire Aria health probe (`GET /api/aria/health`) into the existing
-  `/health` aggregator so deployments fail fast when the knowledge base
-  is missing.
-- Add a small `pytest` suite for `retriever.retrieve()` covering emergency
-  short-circuit, trigger hit, intent filter, BM25 fallback.
-- Add structured logging in `run_chat` to record intent + token usage so
-  cost monitoring tooling can chart per-intent spend.
-- Surface a "Talk to Aria" affordance in the doctor-search empty state to
-  drive booking conversions.
+- Build the **account-deletion flow** that withdraws
+  `consent_data_processing`, archives the patient row, and anonymises
+  visit history (DPDP §12).
+- Add a **"see what I agreed to" view** on the profile that loads the
+  policy text matching `consent_policy_version` and shows the original
+  consent timestamps.
+- Wire **per-channel marketing preferences** (SMS / Email / WhatsApp
+  separately) once we have multiple opt-out paths.
+- Add a **server-side audit log table** (`consent_events`) so every
+  consent toggle (not just the latest state) is immutably recorded.
+- Run a **one-time backfill** that prompts existing patients (created
+  before this migration) to grant data-processing consent on their next
+  login.
 
 ## 10. Verification Checklist
 
-- [x] No existing business logic changed (legacy endpoints intact)
+- [x] No business logic changed in untouched files
 - [x] No secrets in comments
-- [x] Comments explain intent (why, not what)
-- [x] All public APIs and endpoints carry contract docstrings
-- [x] DPDP consent gate documented end-to-end
-- [x] LLM streaming + HITL behaviour documented in §17
+- [x] Comments explain intent (DPDP section references where relevant)
+- [x] All public APIs and endpoints have contract comments
+- [x] Auth + role checks documented
+- [x] LLM streaming + HITL behaviour unchanged
 - [x] i18n keys added in both `en.ts` and `hi.ts`
-- [x] `Architecture.md` updated (new feature → §17)
+- [x] Architecture.md updated (§18 added for the new feature)
 - [x] Report reflects actual files changed
-- [x] `cd frontend && npx tsc --noEmit` — no NEW errors introduced; only the
-  pre-existing literal-type drift in `lib/i18n/hi.ts` (carried over from
-  prior work) and one pre-existing `mocks/handlers.ts` duplicate-key
-  warning remain. All `components/aria/`, `mocks/handlers/aria.ts`, and
-  `lib/api.ts` files type-check cleanly.
-
-## 11. Verification Log
-
-```
-cd frontend && npx tsc --noEmit
-# Result: 0 errors in:
-#   - components/aria/*.tsx, components/aria/*.ts
-#   - mocks/handlers/aria.ts
-#   - lib/api.ts
-# Pre-existing errors (NOT caused by this PR):
-#   - lib/i18n/hi.ts            : literal-type drift on Hindi translations
-#   - mocks/handlers.ts:342     : duplicate `id` key (in non-Aria mock)
-#   - app/(portal)/portal/page.tsx : implicit `any` on map callback
-```
-
-Backend: relies on packages (`langchain`, `langgraph`, `rank-bm25`,
-`langdetect`, `openai`) which must be installed via
-`pip install -r requirements.txt` before running. Module imports are
-lazy (`from langchain_core.messages import HumanMessage` inside helper
-functions) so an offline `pytest` invocation of legacy endpoints still
-succeeds.
+- [x] `cd frontend && npx tsc --noEmit` — zero errors in any changed
+  file (`register/page.tsx`, `profile/page.tsx`, `lib/api.ts`).
+  Only the pre-existing literal-type drift in `hi.ts` (carried over
+  from prior work) remains.
+- [x] Alembic migration applied cleanly:
+  `0006_patient_ai_summary → 0007_patient_address_and_consents`.

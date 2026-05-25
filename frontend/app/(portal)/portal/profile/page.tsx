@@ -89,6 +89,22 @@ interface EditFormProps {
     conditions: string[];
     allergies: string[];
     emergency_contact: { name?: string; relation?: string; phone?: string } | null;
+    // Address (May 2026) — all nullable, edited via the address fieldset.
+    address_line1: string | null;
+    address_line2: string | null;
+    landmark:      string | null;
+    city:          string | null;
+    district:      string | null;
+    state:         string | null;
+    country:       string | null;
+    pincode:       string | null;
+    // DPDP consent state (May 2026) — data_processing is shown read-only,
+    // marketing + ABDM are user-toggleable here.
+    consent_data_processing:    boolean;
+    consent_data_processing_at: string | null;
+    consent_marketing:          boolean;
+    consent_abdm_sharing:       boolean;
+    consent_policy_version:     string | null;
   };
   onCancel: () => void;
   onSaved: () => void;
@@ -110,6 +126,20 @@ function ProfileEditForm({ initial, onCancel, onSaved }: EditFormProps) {
   const [ecName, setEcName] = useState(ec.name ?? "");
   const [ecRelation, setEcRelation] = useState(ec.relation ?? "");
   const [ecPhone, setEcPhone] = useState(ec.phone ?? "");
+  // Address (May 2026) — discrete fields, all editable post-registration.
+  const [addr1, setAddr1] = useState(initial.address_line1 ?? "");
+  const [addr2, setAddr2] = useState(initial.address_line2 ?? "");
+  const [landmark, setLandmark] = useState(initial.landmark ?? "");
+  const [city, setCity] = useState(initial.city ?? "");
+  const [district, setDistrict] = useState(initial.district ?? "");
+  const [stateField, setStateField] = useState(initial.state ?? "");
+  const [country, setCountry] = useState(initial.country ?? "India");
+  const [pincode, setPincode] = useState(initial.pincode ?? "");
+  // DPDP consents (May 2026) — data_processing is read-only here, marketing
+  // + ABDM can be toggled. Withdrawing data_processing routes to the
+  // account-deletion flow (not yet built — TODO marker below).
+  const [consentMarketing, setConsentMarketing] = useState(initial.consent_marketing);
+  const [consentAbdm, setConsentAbdm] = useState(initial.consent_abdm_sharing);
 
   const mutation = useMutation({
     mutationFn: (body: PatientProfileUpdate) => portalApi.updateProfile(body),
@@ -137,6 +167,23 @@ function ProfileEditForm({ initial, onCancel, onSaved }: EditFormProps) {
       emergency_contact: (ecName || ecRelation || ecPhone)
         ? { name: ecName || undefined, relation: ecRelation || undefined, phone: ecPhone || undefined }
         : null,
+      address_line1: addr1.trim() || null,
+      address_line2: addr2.trim() || null,
+      landmark: landmark.trim() || null,
+      city: city.trim() || null,
+      district: district.trim() || null,
+      state: stateField.trim() || null,
+      country: country.trim() || null,
+      pincode: pincode.trim() || null,
+      // Only send consent toggles when they actually changed — keeps the
+      // PATCH minimal and prevents an accidental "I just touched the
+      // profile screen" timestamp churn in the audit log.
+      ...(consentMarketing !== initial.consent_marketing && {
+        consent_marketing: consentMarketing,
+      }),
+      ...(consentAbdm !== initial.consent_abdm_sharing && {
+        consent_abdm_sharing: consentAbdm,
+      }),
     };
     mutation.mutate(body);
   }
@@ -189,6 +236,74 @@ function ProfileEditForm({ initial, onCancel, onSaved }: EditFormProps) {
           <Input value={ecRelation} onChange={(e) => setEcRelation(e.target.value)} placeholder={t.portal.emergencyRelation} />
           <Input value={ecPhone} onChange={(e) => setEcPhone(e.target.value.replace(/\D/g, ""))} placeholder={t.portal.emergencyPhone} maxLength={10} />
         </div>
+      </fieldset>
+
+      {/* ── Address editor ───────────────────────────────────────────── */}
+      <fieldset className="rounded-lg border p-3 space-y-2">
+        <legend className="text-xs font-medium px-1 text-muted-foreground">
+          {t.portal.address.section}
+        </legend>
+        <Input value={addr1} onChange={(e) => setAddr1(e.target.value)} placeholder={t.portal.address.line1} maxLength={200} />
+        <Input value={addr2} onChange={(e) => setAddr2(e.target.value)} placeholder={t.portal.address.line2} maxLength={200} />
+        <Input value={landmark} onChange={(e) => setLandmark(e.target.value)} placeholder={t.portal.address.landmark} maxLength={200} />
+        <div className="grid grid-cols-2 gap-2">
+          <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder={t.portal.address.city} maxLength={100} />
+          <Input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder={t.portal.address.district} maxLength={100} />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Input value={stateField} onChange={(e) => setStateField(e.target.value)} placeholder={t.portal.address.state} maxLength={100} />
+          <Input value={country} onChange={(e) => setCountry(e.target.value)} placeholder={t.portal.address.country} maxLength={100} />
+        </div>
+        <Input value={pincode}
+          onChange={(e) => setPincode(e.target.value.replace(/\D/g, ""))}
+          placeholder={t.portal.address.pincode}
+          inputMode="numeric" maxLength={6}
+        />
+      </fieldset>
+
+      {/* ── DPDP consent toggles ─────────────────────────────────────── */}
+      <fieldset className="rounded-lg border p-3 space-y-2.5">
+        <legend className="text-xs font-medium px-1 text-muted-foreground">
+          {t.portal.consent.section}
+        </legend>
+        <div className="text-[11px] text-muted-foreground italic flex flex-wrap gap-2">
+          <span>
+            <strong className="text-foreground">{t.portal.consent.policyVersion}:</strong>{" "}
+            {initial.consent_policy_version ?? "—"}
+          </span>
+          {initial.consent_data_processing_at && (
+            <span>
+              <strong className="text-foreground">{t.portal.consent.consentedOn}:</strong>{" "}
+              {new Date(initial.consent_data_processing_at).toLocaleDateString()}
+            </span>
+          )}
+        </div>
+
+        <label className="flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={consentMarketing}
+            onChange={(e) => setConsentMarketing(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-input text-cyan-600 focus:ring-cyan-500"
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-medium">{t.portal.consent.marketing.title}</p>
+            <p className="text-[10px] text-muted-foreground leading-snug">{t.portal.consent.marketing.detail}</p>
+          </div>
+        </label>
+
+        <label className="flex items-start gap-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={consentAbdm}
+            onChange={(e) => setConsentAbdm(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-input text-cyan-600 focus:ring-cyan-500"
+          />
+          <div className="min-w-0">
+            <p className="text-xs font-medium">{t.portal.consent.abdm.title}</p>
+            <p className="text-[10px] text-muted-foreground leading-snug">{t.portal.consent.abdm.detail}</p>
+          </div>
+        </label>
       </fieldset>
 
       <div className="flex justify-end gap-2 pt-2">
@@ -487,6 +602,21 @@ export default function ProfilePage() {
                     conditions: patient.conditions,
                     allergies: patient.allergies,
                     emergency_contact: patient.emergency_contact,
+                    // Address + consent fields passed through so the
+                    // edit form pre-fills with the patient's saved values.
+                    address_line1: patient.address_line1,
+                    address_line2: patient.address_line2,
+                    landmark:      patient.landmark,
+                    city:          patient.city,
+                    district:      patient.district,
+                    state:         patient.state,
+                    country:       patient.country,
+                    pincode:       patient.pincode,
+                    consent_data_processing:    patient.consent_data_processing,
+                    consent_data_processing_at: patient.consent_data_processing_at,
+                    consent_marketing:          patient.consent_marketing,
+                    consent_abdm_sharing:       patient.consent_abdm_sharing,
+                    consent_policy_version:     patient.consent_policy_version,
                   }}
                   onCancel={() => setEditing(false)}
                   onSaved={() => setEditing(false)}

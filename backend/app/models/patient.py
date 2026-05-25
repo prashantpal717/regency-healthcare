@@ -33,7 +33,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import Date, DateTime, Enum as SAEnum, ForeignKey, Integer, JSON, String, Uuid
+from sqlalchemy import Boolean, Date, DateTime, Enum as SAEnum, ForeignKey, Integer, JSON, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, TimestampMixin
@@ -108,6 +108,38 @@ class Patient(Base, TimestampMixin):
     ai_score_updated_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Latest 80–110 word personalised AI summary produced by the
+    # LangGraph pipeline in `app/ai/health_insights/`. Nullable because
+    # a brand-new patient hasn't had the model run yet.
+    ai_summary: Mapped[Optional[str]] = mapped_column(__import__("sqlalchemy").Text, nullable=True)
+
+    # ── Postal address (Indian format) — added 2026-05 ────────────────
+    # Discrete columns instead of a single JSON blob so we can filter
+    # patients by city/pincode for facility routing + analytics. All
+    # nullable because legacy rows (and Aria-guest bookings) won't have
+    # an address; the registration form makes them all optional except
+    # for city + pincode which it enforces client-side.
+    address_line1: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    address_line2: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    landmark:      Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    city:          Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    district:      Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    state:         Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    country:       Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    pincode:       Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+
+    # ── DPDP Act 2023 / IT Act 2000 compliant consents ────────────────
+    # Each flag is paired with a timestamp so we can prove WHEN consent
+    # was captured (DPDP §6 — consent must be auditable). The version
+    # column pins the exact policy text that was shown so a future
+    # "show me what I agreed to" request can render the correct copy.
+    consent_data_processing:    Mapped[bool]              = mapped_column(Boolean, default=False, nullable=False)
+    consent_data_processing_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    consent_marketing:          Mapped[Optional[bool]]    = mapped_column(Boolean, nullable=True, default=False)
+    consent_marketing_at:       Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    consent_abdm_sharing:       Mapped[Optional[bool]]    = mapped_column(Boolean, nullable=True, default=False)
+    consent_abdm_sharing_at:    Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    consent_policy_version:     Mapped[Optional[str]]     = mapped_column(String(20), nullable=True)
 
     user: Mapped[User] = relationship("User", back_populates="patient", lazy="noload")
     appointments: Mapped[list[Appointment]] = relationship(

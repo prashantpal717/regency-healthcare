@@ -465,6 +465,64 @@ export const en = {
     emergencyName: "Name",
     emergencyRelation: "Relation",
     emergencyPhone: "Phone",
+
+    // ── Address (Indian postal format) — added May 2026 ────────────
+    address: {
+      section: "Address",
+      sectionHint: "Used for facility routing and record dispatch. Optional, but City + PIN code help us serve you faster.",
+      line1: "House No / Flat / Building",
+      line2: "Town / Village / Area",
+      landmark: "Landmark (optional)",
+      city: "City",
+      district: "District",
+      districtHint: "Pick a district — or type one in if your state is not listed",
+      state: "State",
+      country: "Country",
+      pincode: "PIN code",
+      invalidPincode: "Indian PIN code is 6 digits",
+      selectState: "Select a state",
+      selectDistrict: "Select a district",
+    },
+
+    // ── Registration wizard chrome ────────────────────────────────
+    wizard: {
+      stepOf: "Step {{n}} of {{total}}",
+      next: "Continue",
+      back: "Back",
+      skip: "Skip — I'll add this later",
+      finish: "Create my account",
+      stepAccount: { title: "Welcome to Regency", subtitle: "Let's set up your login first. Takes under a minute." },
+      stepIdentity: { title: "Tell us about you", subtitle: "Your name and a few basics help us personalise your care." },
+      stepAddress: { title: "Where can we reach you?", subtitle: "We use this to route you to the nearest centre and dispatch your reports." },
+      stepMedical: { title: "Your health snapshot", subtitle: "All optional — share what helps us care for you better. Add later from your profile if you prefer." },
+      stepConsent: { title: "One last thing", subtitle: "A quick privacy notice as required by India's DPDP Act 2023." },
+    },
+
+    // ── DPDP Act 2023 consent block — required for sign-up ─────────
+    consent: {
+      section: "Privacy & data consent",
+      intro:
+        "Per India's Digital Personal Data Protection (DPDP) Act 2023 and the IT Act 2000, we need your explicit consent before storing your personal and health data. You can review or withdraw these consents from your profile at any time.",
+      dataProcessing: {
+        title: "I consent to Regency Healthcare processing my personal and health data for medical care purposes.",
+        detail:
+          "Required to create an account. We use your data only to schedule appointments, manage prescriptions, store lab results, and deliver care. Data is stored within India and shared only with treating clinicians or where required by law.",
+      },
+      marketing: {
+        title: "I'd like to receive wellness tips and treatment-related updates via SMS / Email / WhatsApp.",
+        detail: "Optional — turn off any time from your profile.",
+      },
+      abdm: {
+        title: "I authorise sharing my health records over ABDM (Ayushman Bharat Digital Mission).",
+        detail:
+          "Optional — only takes effect when you link your ABHA ID. Lets approved hospitals access your history with your consent.",
+      },
+      mustAgree: "You must agree to the data-processing consent to create an account.",
+      yourRights:
+        "Your rights: access, correction, erasure, grievance redress. Email privacy@regencyhealthcare.in or call 92 2805 2805 for any request.",
+      policyVersion: "Policy version",
+      consentedOn: "Consented on",
+    },
     // Toast titles for portal mutations
     toasts: {
       refillRequested: "Refill requested",
