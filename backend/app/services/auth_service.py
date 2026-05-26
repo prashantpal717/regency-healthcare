@@ -138,9 +138,20 @@ async def verify_otp(
     if user is None or not user.is_active:
         raise ValueError("No account found for this mobile. Please register first.")
 
+    # ``.scalars().first()`` (NOT ``scalar_one_or_none``) — a single User can
+    # legitimately own multiple Patient rows once the caregiver subsystem is in
+    # play (the caller's own profile + any dependents whose phone number
+    # happens to match the caller's). Ordering by ``created_at`` picks the
+    # oldest, which is always the self-Patient because dependents are added
+    # later. See ``caregiver_service.add_dependent`` for the prevention side.
     patient = (
-        await db.execute(select(Patient).where(Patient.user_id == user.id))
-    ).scalar_one_or_none()
+        await db.execute(
+            select(Patient)
+            .where(Patient.user_id == user.id)
+            .order_by(Patient.created_at.asc())
+            .limit(1)
+        )
+    ).scalars().first()
 
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
@@ -190,9 +201,17 @@ async def refresh_access_token(
     if not user:
         raise ValueError("User not found")
 
+    # See OTP-verify comment above — pick the oldest Patient when caregiver
+    # dependents share the user_id, so refreshed tokens always point at the
+    # signed-in user's own profile.
     patient = (
-        await db.execute(select(Patient).where(Patient.user_id == user.id))
-    ).scalar_one_or_none()
+        await db.execute(
+            select(Patient)
+            .where(Patient.user_id == user.id)
+            .order_by(Patient.created_at.asc())
+            .limit(1)
+        )
+    ).scalars().first()
 
     return TokenResponse(
         access_token=_create_access_token(user, patient),
@@ -257,9 +276,18 @@ async def _get_or_create_user(
         await db.flush()
         log.info("user_created", role="patient")
     else:
+        # Same defensive ordering as the OTP-verify / refresh paths — a
+        # caregiver may own multiple Patient rows (self + dependents), so
+        # ``scalar_one_or_none`` would crash. Pick the oldest, which is
+        # always the self-Patient.
         patient = (
-            await db.execute(select(Patient).where(Patient.user_id == user.id))
-        ).scalar_one_or_none()
+            await db.execute(
+                select(Patient)
+                .where(Patient.user_id == user.id)
+                .order_by(Patient.created_at.asc())
+                .limit(1)
+            )
+        ).scalars().first()
 
     return user, patient
 

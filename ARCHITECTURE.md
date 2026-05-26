@@ -19,24 +19,37 @@ regency_healthcare/
 │   │   ├── main.py                  App factory + middleware + router mounts
 │   │   ├── config.py                Pydantic settings — single source of env truth
 │   │   ├── database.py              Async engine, Base, TimestampMixin, get_db()
-│   │   ├── dependencies.py          FastAPI DI for auth (CurrentUser, role gates)
+│   │   ├── dependencies.py          FastAPI DI — CurrentUser, role gates,
+│   │   │                              get_active_patient_id (X-Acting-For)
 │   │   ├── redis_client.py          Real Redis or in-memory fallback
-│   │   ├── ai/                      LLM client factory (Anthropic + Demo) + prompts
+│   │   ├── ai/                      LLM client factory (Anthropic + Demo) +
+│   │   │                              prompts + symptom_router +
+│   │   │                              health_insights/ LangGraph pipeline
+│   │   ├── aria/                    Aria chatbot — LangGraph nodes, BM25
+│   │   │                              retriever, prompts, TTS, doctor lookup
 │   │   ├── middleware/              request-id, audit log, consent enforcement
-│   │   ├── models/                  ORM tables (User, Patient, Doctor, …)
+│   │   ├── models/                  ORM tables (User, Patient, Doctor,
+│   │   │                              Caregiver*, Encounter, LabReport,
+│   │   │                              Prescription*, Invoice*, Notification, …)
 │   │   ├── schemas/                 Pydantic request / response models
 │   │   ├── services/                Business logic — routers stay thin
-│   │   ├── routers/                 HTTP routes per domain
+│   │   ├── routers/                 HTTP routes per domain (incl. caregivers,
+│   │   │                              aria, lab_reports, prescriptions,
+│   │   │                              billing, notifications, pharmacy)
 │   │   └── tasks/                   APScheduler background jobs (metric jitter)
-│   ├── alembic/                     Migrations (one initial schema + per-feature add)
+│   ├── alembic/versions/            0001 → 0010 — one per feature/fix
+│   ├── knowledge_base/              Aria RAG source (regency_knowledge.md)
+│   ├── scripts/                     One-shot tools (CSV doctor import, etc.)
 │   ├── seed.py                      Demo data loader — `make seed` runs this
 │   └── tests/
 │
 ├── frontend/                        Next.js 14 (App Router) + TS + Tailwind
 │   ├── app/                         Route groups by audience
 │   │   ├── (public)/                Marketing + appointments + staff-login
-│   │   ├── (portal)/                Patient portal — needs patient JWT
-│   │   ├── (admin)/                 Operations / Co-Pilot / Pharmacy / Grievance
+│   │   ├── (portal)/                Patient portal — needs patient JWT.
+│   │   │                              Includes /portal/caregiver/dependents/*
+│   │   ├── (admin)/                 Operations / Co-Pilot / Pharmacy /
+│   │   │                              Nurse / Grievance / Staff hub
 │   │   └── (doctor)/                Doctor's portal — queue, canvas, IPD, schedule
 │   ├── components/
 │   │   ├── layout/                  Navbar, Footer, AdminGuard, PortalHeader
@@ -49,12 +62,18 @@ regency_healthcare/
 │   │   │   ├── ai/                  AICopilotSidebar, PatientBriefStream, DrugInteractionPanel, AIStatusBadge
 │   │   │   ├── ipd/                 IPDPatientList, IPDPatientCard, IPDCanvas, DischargePanel
 │   │   │   └── schedule/            SlotGrid, WeekStrip, ScheduleStats, BlockTimeModal, BookedListPanel
+│   │   ├── patient/                 Patient-portal chrome
+│   │   │   └── shell/               PatientShell, PatientSidebar, PatientHeader,
+│   │   │                              PatientMobileNav, ManagingBanner
+│   │   ├── caregiver/               ProfileSwitcher dropdown
 │   │   ├── aria/                    Patient-facing AI chatbot
 │   │   ├── doctors/                 Public doctor cards
 │   │   └── ui/                      Headless primitives (button, card, dialog…)
 │   ├── lib/
-│   │   ├── api.ts                   Typed API client + every domain type
-│   │   ├── store.ts                 Zustand store (auth + locale + UI flags)
+│   │   ├── api.ts                   Typed API client + every domain type.
+│   │   │                              Auto-attaches Authorization + X-Acting-For.
+│   │   ├── store.ts                 Zustand store (auth + locale + UI flags +
+│   │   │                              activeDependentId/Name for caregivers)
 │   │   ├── utils/sse.ts             POST-based SSE consumer for streaming AI
 │   │   ├── i18n/                    EN + HI dictionaries; useI18n() hook
 │   │   └── hooks/                   useToast, useRequireAuth, useI18n
@@ -62,6 +81,8 @@ regency_healthcare/
 │
 ├── docker-compose.yml               Postgres, Redis, Meilisearch, backend, frontend
 ├── Makefile                         dev / seed / migrate / test / lint / logs
+├── Architecture.md                  This file — single source of architectural truth
+├── CODE_DOCUMENTATION_REPORT.md     Latest documentation-pass log
 └── README.md
 ```
 
@@ -129,14 +150,28 @@ request adds `Authorization: Bearer <jwt>`.
 ### Server-side role gates (FastAPI DI)
 
 ```python
-from app.dependencies import get_current_user, get_current_doctor, get_current_admin
+from app.dependencies import (
+    get_current_user, get_current_patient, get_current_doctor,
+    get_current_admin, get_active_patient_id,
+)
 
 @router.get("/me")
 async def me(user: CurrentUser = Depends(get_current_user)): ...
 
 @router.get("/queue")
 async def queue(user: CurrentUser = Depends(get_current_doctor)): ...
+
+# Caregiver-aware patient endpoint — resolves the dependent the caller is
+# "acting for" via the X-Acting-For header, falling back to the JWT's own
+# patient_id when the header is absent. See §19.11.
+@router.get("/me/vitals")
+async def my_vitals(patient_id: UUID = Depends(get_active_patient_id)): ...
 ```
+
+`get_active_patient_id` validates that the caller has an `active`
+relationship with the requested `dependent_patient_id` before returning
+it. A tampered header from caregiver A pointing at caregiver B's
+dependent yields HTTP 403.
 
 ### Client-side route guards (React)
 
@@ -214,6 +249,26 @@ nothing to the URL. To get `/doctor/dashboard` you place files at
   (`lib/store.ts`) with `persist` middleware.
 - **Pure UI state** (modal open, hover) → `useState` in the component.
 
+#### Caregiver-context scoping (May 2026)
+
+Every patient-portal query must include the active caregiver context in
+its React Query cache key so context switching never replays the
+previous profile's data. Pattern:
+
+```tsx
+const acting = useAppStore((s) => s.activeDependentId);
+const { data } = useQuery({
+  queryKey: ["portal", "vitals", acting ?? "self"],
+  queryFn: portalApi.vitals,
+});
+```
+
+Why the suffix matters: invalidation alone (`qc.invalidateQueries({
+queryKey: ["portal"] })`) only marks the cache stale — until the new
+fetch lands React Query renders the previous slot. Adding the context
+id makes the slot itself unique per profile, so switching from self →
+dependent → self never leaks. See §19.11.
+
 ### API contract
 
 Every request shape and every response shape lives in `lib/api.ts` as a
@@ -282,6 +337,9 @@ missing key surfaces as `undefined` in the UI — easy to spot in QA.
 | Voice dictation button missing       | Browser doesn't support `webkitSpeechRecognition` — expected on Firefox; try Chrome/Edge |
 | Patient canvas shows "Unknown Patient" | `patient_id` isn't in `_CANVAS`, `_QUEUE`, or `_IPD` — add seed data to `mocks/handlers/doctor.ts` |
 | AI SOAP/discharge rejected by HITL   | Expected — doctor clicked Reject in `AIOutputReview`. No data was persisted. Re-generate. |
+| Switching to dependent shows caregiver's data | Cache-key drift — confirm the page's `useQuery` key ends with `acting ?? "self"` (see §5 "Caregiver-context scoping" + §19.11) |
+| Empty vitals/meds/appts on a known-good account | Two `Patient` rows shared one `user_id` (pre-0010 data). Run `alembic upgrade head` then confirm `select COUNT(*) from patients group by user_id having count>1` returns nothing. See §19.2 |
+| Consent OTP "Dependent has no phone on file" | Dependent created post-0010 — phone lives in `Patient.emergency_contact["phone"]`. Fixed in `request_consent_otp`; verify the patient row has the field set. |
 
 ---
 
@@ -622,8 +680,18 @@ Frontend: `app/(portal)/portal/notifications/page.tsx`
 
 ### 14.7 Portal Navigation
 
-`PortalSidebar` links: Dashboard / Vitals / Medications / Prescriptions /
-Lab Reports / Appointments / Billing / Notifications / Profile.
+`PatientSidebar` (May 2026) links: Dashboard / Vitals / Medications /
+Prescriptions / Lab Reports / Appointments / Billing.
+
+Profile + Notifications were intentionally removed from the sidebar
+in May 2026 — the header's user-chip dropdown now owns
+Profile/Logout and the bell icon next to it owns Notifications, so
+the sidebar stays focused on clinical record types. This matches
+the staff portals' "dropdown + bell" header pattern.
+
+The header also hosts the caregiver `ProfileSwitcher` chip
+(see §19.7) and the sticky `ManagingBanner` (see §19.11) renders
+just below the header when a dependent context is active.
 
 ---
 
@@ -948,3 +1016,225 @@ PATCH /api/patients/me/profile
   as such for audit purposes (no logs print the values).
 * **NABH patient-privacy clause.** All consent timestamps are part of
   the audit log that NABH inspectors review.
+
+---
+
+## 19. Caregiver Subsystem (May 2026)
+
+Lets an adult portal user manage one or more **dependents** — children
+under 18, elderly parents, spouses, or court-appointed wards — from a
+single account, with DPDP-Act-2023-compliant consent capture and a full
+audit trail.
+
+### 19.1 Architecture decision — dependents reuse the Patient table
+
+Dependents are **regular Patient rows with `user_id` nullable**, joined
+to the caregiver via a new `caregiver_relationships` link table.
+
+Rationale:
+* Dependents need every clinical surface a self-managed patient does
+  (vitals, appointments, lab reports, prescriptions, billing, AI
+  health-score pipeline, Aria booking). Building a parallel
+  `DependentProfile` model would have meant three-times the code and
+  ongoing dual-maintenance.
+* `Patient.user_id` was already nullable (Aria's guest-booking path
+  uses it), so the schema change is free.
+
+### 19.2 Schema (migrations 0009 + 0010)
+
+| Table | Purpose |
+|---|---|
+| `caregiver_profiles` | 1:1 with `users`. Lazily created on first "Manage a Dependent" click. Holds `is_caregiver`, `caregiver_verified`, `max_dependents_allowed` (default 5), pinned `agreement_version`. |
+| `caregiver_relationships` | Many-to-many between caregivers and dependents. Carries the 9 permission flags + DPDP consent fields (`consent_method`, `consent_granted_at`, `consent_ip_address`, `consent_policy_version`) + status + expiry. Unique `(caregiver_profile_id, dependent_patient_id)`. |
+| `caregiver_audit_log` | Append-only. Every mutating endpoint writes a row via `caregiver_service.write_audit()`. |
+| `dependent_linked_devices` | Per-dependent extra phones for OTP routing + reminders. Partial unique index enforces "at most one active primary phone per dependent". |
+
+**Migration 0010 (May 26 hotfix)** relaxes `patients.user_id` to
+`NULL`-able and backfills the column for every row referenced as a
+`dependent_patient_id`. Background:
+
+* The original `add_dependent` implementation reused the caregiver's
+  `User` row when the dependent's phone happened to match (a common
+  case for `parent_of_minor` — parents enter their own phone as the
+  contact). That created two `Patient` rows sharing one `user_id`,
+  which crashed `auth_service`'s 1:1 lookups
+  (`scalar_one_or_none() → MultipleResultsFound`).
+* Fix is layered: (1) `caregiver_service.add_dependent` never
+  reuses the caregiver's `User`; (2) `auth_service` resolves the
+  self-Patient with `order_by(created_at.asc()).limit(1).scalars()
+  .first()` — the oldest Patient always wins, which is always the
+  caregiver's self-row; (3) `patients.user_id` is nullable so
+  dependents without their own login can exist as data rows only;
+  (4) the dependent's contact phone now lives in
+  `Patient.emergency_contact["phone"]` so the consent OTP flow can
+  still reach them.
+
+### 19.3 Permission flags (9 booleans)
+
+Per the spec §5, every relationship row carries 9 independent permission
+flags. Defaults are applied by relationship type per the
+`DEFAULT_PERMISSIONS` table in `app/models/caregiver.py`:
+
+| Permission | parent_of_minor | adult_child_of_elder | legal_guardian | spouse_caregiver |
+|---|:-:|:-:|:-:|:-:|
+| `can_view_records` | ✅ | ✅ | ✅ | ✅ |
+| `can_book_appointments` | ✅ | ✅ | ✅ | ✅ |
+| `can_manage_medications` | ✅ | ✅ | ✅ | ✅ |
+| `can_manage_devices` | ✅ | ✅ | ✅ | ✅ |
+| `can_update_profile` | ✅ | ✅ | ✅ | ✅ |
+| `can_link_abha` | ✅ | ✅ | ✅ | ✅ |
+| `can_download_reports` | ✅ | ✅ | ✅ | ✅ |
+| `can_view_billing` | ❌ | ✅ | ✅ | ✅ |
+| `can_share_records` | ❌ | ❌ | ✅ | ❌ |
+
+### 19.4 Flow
+
+```
+Caregiver clicks "Add dependent" in header switcher
+  ↓
+GET  /api/caregiver/profile      ← idempotent — creates row if needed
+  ↓
+POST /api/caregiver/relationships
+  ↓ creates Patient + relationship (status=pending_consent)
+  ↓ returns { relationship_id, requires_otp, otp_target_phone (masked) }
+  ↓
+POST /api/caregiver/consent/request-otp
+  ↓ generates 6-digit OTP, caches 5 min, logs to stdout
+  ↓ in dev mode also returns `dev_otp` in response so QA can finish
+  ↓
+POST /api/caregiver/consent/verify-otp
+  ↓ flips status → active, stamps consent_granted_at + ip + method
+  ↓ writes audit row (action="consent.granted")
+```
+
+### 19.5 OTP / SMS — MVP vs production
+
+The MVP runs without an SMS gateway. `caregiver_service.request_consent_otp`:
+1. Generates a 6-digit OTP via `secrets.randbelow`.
+2. Caches `(relationship_id, phone) → {code, expires_at}` in an
+   in-memory dict guarded by `asyncio.Lock`.
+3. Logs the generation event (masked phone, never the code) at INFO.
+4. Returns the code in the API response **only** when
+   `APP_ENV=development` (set by env). Production builds return `null`.
+
+For production: swap the in-memory dict for Redis (keyed identically),
+and dispatch the SMS via the existing notification stub. Both swaps are
+single-file changes.
+
+### 19.6 New endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`    | `/api/caregiver/profile` | Idempotent get-or-create |
+| `GET`    | `/api/caregiver/dependents` | List all dependents the user manages |
+| `GET`    | `/api/caregiver/dependents/{patient_id}` | Full dependent details |
+| `PATCH`  | `/api/caregiver/dependents/{patient_id}` | Update (gated on `can_update_profile`) |
+| `POST`   | `/api/caregiver/relationships` | Create a new dependent + relationship |
+| `DELETE` | `/api/caregiver/relationships/{id}` | Self-revoke a relationship |
+| `POST`   | `/api/caregiver/consent/request-otp` | Generate + cache OTP |
+| `POST`   | `/api/caregiver/consent/verify-otp` | Verify + flip to active |
+| `POST`   | `/api/caregiver/session/switch-context` | Validate a tab's active context |
+
+### 19.7 Frontend integration
+
+| Surface | Behaviour |
+|---|---|
+| `ProfileSwitcher` in `PatientHeader` | Dropdown with self + each active dependent + "+ Add dependent" / "Manage all". Auto-hides when the user has no dependents (replaces with a discreet "Manage someone" chip on caregiver paths). |
+| Zustand store | New `activeDependentId` + `activeDependentName` fields persisted via the existing `persist` middleware. Wiped on `clearAuth`. |
+| `/portal/caregiver/dependents` | List of dependents with status pills + open CTA. |
+| `/portal/caregiver/dependents/add` | 4-step wizard: relationship type → details → OTP consent → done. |
+| `/portal/caregiver/dependents/[id]` | Profile view + 9-permission card + inline edit (gated). |
+
+### 19.8 DPDP / IT Act compliance
+
+* **§6 — Free, specific consent.** Caregiver enters OTP shared by the
+  dependent → relationship goes active and stamps `consent_granted_at` +
+  `consent_ip_address` + `consent_method="otp_dependent_phone"`.
+* **§9 — Children's data.** Minor types (`parent_of_minor`,
+  `guardian_of_minor`) reject creation when the dependent's calculated
+  age ≥ 18. Auto-expiry stamped on the 18th birthday for parent flows.
+* **§8(6) — Auditability.** Every mutation goes through
+  `write_audit()` which writes an append-only `caregiver_audit_log`
+  row with IP, UA, session, action, and a JSON detail blob.
+* **§11 — Withdrawal.** `DELETE /caregiver/relationships/{id}` flips
+  status to `revoked` and stamps the reason. The dependent's Patient
+  row, vitals, appointments, etc. all stay intact (the data belongs to
+  the data principal, not the caregiver).
+* **Policy versioning.** Every relationship pins
+  `consent_policy_version` (current = `2026-05-v1` from
+  `app/schemas/patient.py:DPDP_POLICY_VERSION`).
+
+### 19.9 Out-of-scope for MVP (stubbed with TODOs)
+
+| Area | Stub | Production work |
+|---|---|---|
+| Aadhaar OTP for minors (§3.2) | Free-text DOB only | UIDAI integration with last-4-stored masking |
+| ABDM / ABHA linking | UI hook only | Full ABDM gateway integration per spec §10 |
+| Document upload (court order / birth cert) | URL stub field | S3 presigned-URL upload pipeline |
+| Real DLT-registered SMS | Console log + dev_otp in response | MSG91 / Exotel + DLT template approval |
+| Admin review panel | Manual DB flip | Admin dashboard for pending relationships |
+| Minor-turns-18 cron | Pre-computed `expires_at` | APScheduler job per spec §6.7 |
+| Annual re-consent ping | (none) | APScheduler job to email/SMS reminders |
+| `dependent_linked_devices` UI | Schema + table exist | Add/verify/remove screens per spec §9 |
+
+### 19.10 Debugging
+
+| Symptom | Look at |
+|---|---|
+| ProfileSwitcher not showing | Patient is signed in but has no dependents — discreet "Manage someone" chip shows instead. Confirm `GET /caregiver/dependents` returns `[]`. |
+| OTP never appears in dev | Check `APP_ENV` is `development` in `.env`. The `dev_otp` field on `ConsentOtpResponse` is null otherwise. |
+| 403 "No active caregiver relationship" | Status is still `pending_consent`. The frontend must call `/consent/verify-otp` to flip it to `active` before the dependent profile endpoints succeed. |
+| Patient row appears in `/api/doctors` search etc. | Expected — dependents are real Patient rows. Any feature that lists patients (admin search, ops dashboard) sees them. To filter dependents out, join on `caregiver_relationships.dependent_patient_id`. |
+| Address bar shows `/portal/caregiver/...` but ProfileSwitcher still says "My Profile" | The `activeDependentId` only changes when the user explicitly picks a dependent from the dropdown; visiting the URL directly doesn't switch context. By design. |
+
+### 19.11 Acting-for context wiring (May 26)
+
+The "I am caregiver A acting as dependent X" context flows end-to-end
+via three coordinated pieces:
+
+| Layer | Mechanism |
+|---|---|
+| Frontend store | `useAppStore` carries `activeDependentId` / `activeDependentName`. Set by `ProfileSwitcher.switchToDependent()`. Reset on `clearAuth()` and on the "Back to my profile" button in `ManagingBanner`. |
+| Frontend API client | `request()` and `requestWithMeta()` in `lib/api.ts` read `state.activeDependentId` on every call and attach `X-Acting-For: <uuid>` automatically. Omitted for paths starting with `/caregiver/` (those endpoints always run against the caller's own identity, never a dependent). |
+| Backend dependency | `get_active_patient_id` reads `X-Acting-For`, validates that the caller owns an `active` relationship with the target patient (via `_load_active_relationship_by_patient`), and returns the dependent's UUID. Header absent → returns the JWT's own `patient_id`. |
+
+**Endpoints that respect the header** — every `/api/patients/me/*` route
+(`/me`, `/me/dashboard`, `/me/vitals`, `/me/medications`, `/me/records`,
+`/me/appointments`, `/me/profile`, `/me/ai-insights/regenerate`) and
+`/api/appointments/mine` + `POST /api/appointments`. They use
+`Depends(get_active_patient_id)` instead of reading `user.patient_id`
+directly.
+
+**Endpoints that do NOT (yet) respect the header** — anything that
+takes `patient_id` in the URL path (`/billing/patient/{id}/*`,
+`/lab-reports/patient/{id}/*`, `/prescriptions/patient/{id}`). The
+frontend compensates by reading `activeDependentId ?? patientId` from
+the store before composing the URL — see the prescriptions / billing /
+reports / dashboard pages.
+
+**Cache slot per context** — every `["portal", *]` React Query key has
+`acting ?? "self"` appended (see §5 "Caregiver-context scoping"). The
+prescriptions / billing / lab-reports keys naturally include
+`patientId`, which is itself `acting ?? selfPatientId`, so they also
+get one cache slot per profile.
+
+**UX affordances**
+
+* `ProfileSwitcher` (header) — dropdown to swap profiles. On select it
+  also invalidates `["portal"]`, `["billing"]`, `["lab-reports"]`,
+  `["prescriptions"]`, `["notifications"]`, `["appointments"]` then
+  routes to `/portal` for a clean re-mount.
+* `ManagingBanner` (sticky amber strip under the header) — only
+  rendered when `activeDependentId` is set. Shows "You're managing
+  X — every page below shows their records." with a one-click "Back
+  to my profile" button.
+
+**Why this design**
+
+A header-based context switch keeps every existing `/me/*` endpoint
+URL unchanged. Without it we'd have to ship a parallel
+`/dependents/{id}/*` endpoint family — three-times the route surface
+and two paths to keep in sync. The trade-off is that paths embedding
+`patient_id` in the URL still need explicit handling on the frontend
+side; the alternative was a breaking URL change to the billing / lab
+/ prescriptions APIs.

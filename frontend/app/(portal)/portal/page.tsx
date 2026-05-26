@@ -773,10 +773,19 @@ function HealthInsightsCard({
 export default function PortalDashboardPage() {
   const { t, isHindi } = useI18n();
   const { isAuthenticated } = useRequireAuth();
-  const patientId = useAppStore((s) => s.patientId);
+  // Dashboard cards that take patient_id in their URL (billing summary,
+  // recent lab reports, recent prescriptions) must reflect the active
+  // dependent context, not always the caregiver's own profile.
+  const selfPatientId = useAppStore((s) => s.patientId);
+  const acting        = useAppStore((s) => s.activeDependentId);
+  const patientId     = acting ?? selfPatientId;
 
   const { data, isLoading } = useQuery({
-    queryKey: ["portal", "dashboard"],
+    // Cache slot per caregiver context. Without ``acting`` in the key the
+    // cached caregiver dashboard would render briefly on every switch to
+    // a dependent, then quietly refetch — the user would see their own
+    // records flash for the dependent profile.
+    queryKey: ["portal", "dashboard", acting ?? "self"],
     queryFn: portalApi.dashboard,
     enabled: isAuthenticated,
     staleTime: 60_000,

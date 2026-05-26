@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import CurrentUser, get_current_patient
+from app.dependencies import CurrentUser, get_active_patient_id, get_current_patient
 from app.schemas.appointment import (
     AppointmentDetail,
     AppointmentSummary,
@@ -35,18 +35,17 @@ router = APIRouter(prefix="/api/appointments", tags=["appointments"])
 
 @router.get("/mine", response_model=list[AppointmentSummary])
 async def list_my_appointments(
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> list[AppointmentSummary]:
-    """All appointments belonging to the signed-in patient, newest-first.
+    """All appointments belonging to the active patient, newest-first.
 
-    Read from the JWT's ``patient_id`` claim so the client never needs to
-    pass its own UUID back to the server. The page size is set high
-    (``size=200``) because the portal renders past + upcoming + cancelled
-    in one screen with client-side filtering tabs.
+    Honours the ``X-Acting-For`` header so a caregiver viewing their
+    dependent's portal sees the dependent's appointments. Without the
+    header it falls through to the JWT's ``patient_id`` claim — the
+    behaviour self-managed patients have always seen.
     """
-    assert user.patient_id is not None
-    rows = await patient_service.get_appointments(user.patient_id, db, None, 1, 200)
+    rows = await patient_service.get_appointments(patient_id, db, None, 1, 200)
     return [AppointmentSummary.model_validate(r) for r in rows]
 
 
@@ -63,17 +62,15 @@ async def get_slots(
 @router.post("", response_model=AppointmentDetail, status_code=status.HTTP_201_CREATED)
 async def book_appointment(
     body: BookAppointmentRequest,
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> AppointmentDetail:
-    """Book a slot for the signed-in patient.
+    """Book a slot for the active patient.
 
-    ``patient_id`` is taken from the JWT — clients no longer pass it on the
-    wire. ``doctor_id`` is resolved from the slot row when omitted, so the
-    public booking widget only has to send ``{slot_id, type, chief_complaint}``.
+    When a caregiver is in dependent context (``X-Acting-For`` set), the
+    appointment is created against the dependent's Patient row — gated
+    by the same active-relationship check used everywhere else.
     """
-    assert user.patient_id is not None
-
     # Resolve doctor_id from the slot row if the client didn't include it.
     from sqlalchemy import select
     from app.models.slot import Slot
@@ -88,7 +85,7 @@ async def book_appointment(
         doctor_id = slot.doctor_id
 
     appt = await appointment_service.book_appointment(
-        patient_id=user.patient_id,
+        patient_id=patient_id,
         doctor_id=doctor_id,
         slot_id=body.slot_id,
         chief_complaint=body.chief_complaint,

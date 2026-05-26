@@ -91,7 +91,13 @@ function refillStatusConfig(status: string) {
 
 export default function PrescriptionsPage() {
   useRequireAuth();
-  const patientId = useAppStore((s) => s.patientId);
+  // Prefer the dependent context when a caregiver has switched profiles —
+  // otherwise this endpoint (which embeds patient_id in the URL rather
+  // than reading the JWT) would still hit the caregiver's own records.
+  // Falls back to the signed-in user's patientId in self-mode.
+  const selfPatientId = useAppStore((s) => s.patientId);
+  const acting        = useAppStore((s) => s.activeDependentId);
+  const patientId     = acting ?? selfPatientId;
   const queryClient = useQueryClient();
   const [selectedPrescription, setSelectedPrescription] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");

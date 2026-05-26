@@ -84,8 +84,14 @@ class Patient(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=False, index=True
+    # Nullable from the caregiver subsystem onward — dependents added by
+    # a caregiver are stored as Patient rows but typically don't own a
+    # User account of their own (minors especially). ``auth_service``
+    # still enforces 1:1 for self-Patients via "oldest Patient wins"
+    # semantics; see caregiver_service.add_dependent for the prevention
+    # of accidental sharing.
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True, index=True
     )
     full_name: Mapped[str] = mapped_column(String, nullable=False)
     date_of_birth: Mapped[Optional[date]] = mapped_column(Date, nullable=True)

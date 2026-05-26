@@ -33,9 +33,10 @@ from __future__ import annotations
 from uuid import UUID
 
 import structlog
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import AsyncSession, get_db  # noqa: F401 — re-exported for routers
@@ -141,6 +142,58 @@ async def get_current_patient(user: CurrentUser = Depends(get_current_user)) -> 
     if not user.patient_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No patient profile")
     return user
+
+
+async def get_active_patient_id(
+    request: Request,
+    user: CurrentUser = Depends(get_current_patient),
+) -> UUID:
+    """Resolve which patient_id the caller is acting AS for this request.
+
+    Behaviour:
+      * ``X-Acting-For: <patient_uuid>`` header present → validate the
+        caller has an ACTIVE caregiver relationship with that patient,
+        return the dependent's UUID. 403 on missing / revoked / wrong
+        owner.
+      * Header absent → return the caller's own ``user.patient_id``.
+
+    This lets every existing ``/patients/me/*`` endpoint stay unchanged
+    in its URL while transparently routing to dependent data when a
+    caregiver has switched context in the frontend — no parallel
+    "for-dependent" endpoint family needed.
+    """
+    # Local imports to avoid a circular at module import time
+    # (caregiver_service ↔ dependencies otherwise loop).
+    from app.database import get_db
+    from app.services.caregiver_service import _load_active_relationship_by_patient
+
+    acting_for = request.headers.get("x-acting-for") or request.headers.get("X-Acting-For")
+    if not acting_for:
+        assert user.patient_id is not None
+        return user.patient_id
+
+    try:
+        target = UUID(acting_for.strip())
+    except (ValueError, AttributeError):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Malformed X-Acting-For header")
+
+    # No-op header pointing at the caller's own profile → fall through.
+    if user.patient_id and target == user.patient_id:
+        return user.patient_id
+
+    # Validate the caregiver relationship. Re-uses the same helper the
+    # caregiver router uses, so the permission semantics stay identical.
+    db_gen = get_db()
+    db_session: AsyncSession = await db_gen.__anext__()
+    try:
+        try:
+            await _load_active_relationship_by_patient(user.user_id, target, db_session)
+        except PermissionError as exc:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    finally:
+        await db_gen.aclose()
+
+    return target
 
 
 async def get_current_doctor(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:

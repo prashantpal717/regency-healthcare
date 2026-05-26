@@ -233,6 +233,7 @@ def _mount_routers(app: FastAPI) -> None:
         billing,
         notifications,
         pharmacy,
+        caregivers,
     )
 
     app.include_router(health.router)
@@ -253,6 +254,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(billing.router)
     app.include_router(notifications.router)
     app.include_router(pharmacy.router)
+    app.include_router(caregivers.router)
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.

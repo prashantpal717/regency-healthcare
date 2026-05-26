@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity, Heart, Wind, Droplets, Weight, Clock, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
+import { useAppStore } from "@/lib/store";
 import { portalApi } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -76,9 +77,14 @@ function TrendIcon({ current, previous }: { current: number | null; previous: nu
 export default function VitalsPage() {
   const { t } = useI18n();
   const { isAuthenticated } = useRequireAuth();
+  // Scope the cache by active caregiver context so a switch to a dependent
+  // (or back to self) lands in a fresh cache slot and refetches with the
+  // correct ``X-Acting-For`` header — instead of replaying the previous
+  // profile's data for a beat.
+  const acting = useAppStore((s) => s.activeDependentId);
 
   const { data = [], isLoading } = useQuery({
-    queryKey: ["portal", "vitals"],
+    queryKey: ["portal", "vitals", acting ?? "self"],
     queryFn: portalApi.vitals,
     enabled: isAuthenticated,
   });

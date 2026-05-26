@@ -2,8 +2,11 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { Users, X } from "lucide-react";
 
 import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
+import { useAppStore } from "@/lib/store";
+import { useQueryClient } from "@tanstack/react-query";
 import { PatientSidebar } from "./PatientSidebar";
 import { PatientHeader } from "./PatientHeader";
 import { PatientMobileNav } from "./PatientMobileNav";
@@ -70,6 +73,7 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
       <PatientSidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <PatientHeader />
+        <ManagingBanner />
         <main
           id="main-content"
           className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8"
@@ -79,6 +83,58 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
       </div>
       {/* Mobile-only slide-in drawer. Toggle lives in PatientHeader. */}
       <PatientMobileNav />
+    </div>
+  );
+}
+
+
+/**
+ * Sticky amber strip rendered directly below the header when the
+ * caregiver is acting as a dependent. Two jobs:
+ *   1. Permanent visual reminder that the data shown is the dependent's,
+ *      not the caregiver's own — prevents the "wait, why is this
+ *      showing my BP?" confusion the user reported.
+ *   2. One-click exit back to "My Profile" without hunting through the
+ *      ProfileSwitcher dropdown.
+ */
+function ManagingBanner() {
+  const activeId   = useAppStore((s) => s.activeDependentId);
+  const activeName = useAppStore((s) => s.activeDependentName);
+  const setActive  = useAppStore((s) => s.setActiveDependent);
+  const qc         = useQueryClient();
+
+  if (!activeId) return null;
+
+  function exit() {
+    setActive(null);
+    // Invalidate every portal cache so the next render reflects the
+    // signed-in user's own data rather than a stale dependent payload.
+    qc.invalidateQueries({ queryKey: ["portal"] });
+    qc.invalidateQueries({ queryKey: ["billing"] });
+    qc.invalidateQueries({ queryKey: ["lab-reports"] });
+    qc.invalidateQueries({ queryKey: ["prescriptions"] });
+    qc.invalidateQueries({ queryKey: ["notifications"] });
+    qc.invalidateQueries({ queryKey: ["appointments"] });
+  }
+
+  return (
+    <div className="sticky top-0 z-20 bg-amber-500/95 text-white text-xs py-1.5 px-4 backdrop-blur flex items-center justify-between shadow-sm">
+      <span className="flex items-center gap-2 font-semibold">
+        <Users className="h-3.5 w-3.5" aria-hidden />
+        <span className="hidden sm:inline">You're managing</span>
+        <span className="font-bold">{activeName ?? "a dependent"}</span>
+        <span className="hidden sm:inline opacity-90">
+          — every page below shows their records.
+        </span>
+      </span>
+      <button
+        type="button"
+        onClick={exit}
+        className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 text-[11px] font-semibold transition-colors"
+      >
+        <X className="h-3 w-3" aria-hidden />
+        Back to my profile
+      </button>
     </div>
   );
 }

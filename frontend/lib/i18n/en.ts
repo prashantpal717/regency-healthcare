@@ -498,6 +498,64 @@ export const en = {
       stepConsent: { title: "One last thing", subtitle: "A quick privacy notice as required by India's DPDP Act 2023." },
     },
 
+    // ── Caregiver subsystem — May 2026 ─────────────────────────────
+    caregiver: {
+      title: "My Dependents",
+      subtitle: "Manage health profiles of your children, parents, or other dependents.",
+      emptyTitle: "No dependents yet",
+      emptyBody:
+        "Add a child, an elderly parent, your spouse, or someone in your legal care to manage their health from one place.",
+      addCta: "Add a dependent",
+      cardAge: "Age",
+      cardManaging: "Managing",
+      cardPending: "Awaiting consent",
+      cardRevoked: "Access revoked",
+      cardExpired: "Auto-expired",
+      open: "Open profile",
+      revoke: "Revoke access",
+      relationship: {
+        parent_of_minor:      "Parent of minor",
+        guardian_of_minor:    "Guardian of minor",
+        adult_child_of_elder: "Adult child of elder",
+        legal_guardian:       "Legal guardian",
+        spouse_caregiver:     "Spouse / partner",
+      },
+      addWizard: {
+        title: "Add a dependent",
+        steps: {
+          relationship:  { title: "Who are you adding?",       subtitle: "Pick the relationship that fits best." },
+          details:       { title: "Their details",              subtitle: "Basic identity helps us create their record." },
+          consent:       { title: "Get their consent",          subtitle: "Per DPDP Act 2023, we need permission before linking your access." },
+          done:          { title: "All set!",                   subtitle: "" },
+        },
+        firstName: "First name",
+        lastName: "Last name",
+        dob: "Date of birth",
+        gender: "Gender",
+        bloodGroup: "Blood group",
+        dependentPhone: "Their mobile number",
+        dependentPhoneHint: "Optional. Used to send a one-time code so they can approve your access.",
+        sendOtp: "Send verification code",
+        otpHelp: "We've sent a 6-digit code to {{phone}}. Ask them to share it with you.",
+        enterOtp: "Enter 6-digit code",
+        verifyOtp: "Verify & activate",
+        skipOtpAdmin: "No mobile — request admin review",
+        doneCta: "Open their profile",
+        addAnother: "Add another dependent",
+        relationshipCard: {
+          parent_of_minor:      { title: "My child",       blurb: "Under 18 years"      },
+          guardian_of_minor:    { title: "A minor ward",   blurb: "Court-appointed guardian for a child under 18" },
+          adult_child_of_elder: { title: "My elderly parent", blurb: "60+ years"          },
+          legal_guardian:       { title: "A legal ward",   blurb: "Court-appointed for an adult" },
+          spouse_caregiver:     { title: "My spouse",      blurb: "Spouse / life partner" },
+        },
+      },
+      consentNotice:
+        "By proceeding, you confirm you are the legal guardian or caregiver and have authority to act on this person's behalf. You can withdraw access from this profile at any time.",
+      otpDevLabel: "Dev OTP (visible because APP_ENV=development)",
+      revokeConfirm: "Revoke caregiver access for {{name}}? Their records stay intact and they can later grant access again.",
+    },
+
     // ── DPDP Act 2023 consent block — required for sign-up ─────────
     consent: {
       section: "Privacy & data consent",

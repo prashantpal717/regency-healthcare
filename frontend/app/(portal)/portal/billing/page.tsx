@@ -86,7 +86,12 @@ function categoryColor(cat: string) {
 export default function BillingPage() {
   useRequireAuth();
   const { t } = useI18n();
-  const patientId = useAppStore((s) => s.patientId);
+  // Prefer dependent context when a caregiver has switched. The billing
+  // endpoint takes patient_id in the URL (no X-Acting-For support yet),
+  // so the page must do the swap itself.
+  const selfPatientId = useAppStore((s) => s.patientId);
+  const acting        = useAppStore((s) => s.activeDependentId);
+  const patientId     = acting ?? selfPatientId;
   const [selectedInvoice, setSelectedInvoice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 

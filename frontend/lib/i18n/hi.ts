@@ -481,6 +481,63 @@ export const hi: Translations = {
       stepConsent: { title: "बस एक आख़िरी क़दम", subtitle: "DPDP अधिनियम 2023 के अनुसार गोपनीयता सूचना।" },
     },
 
+    caregiver: {
+      title: "मेरे आश्रित",
+      subtitle: "अपने बच्चों, माता-पिता या अन्य आश्रितों के स्वास्थ्य रिकॉर्ड एक ही जगह से संभालें।",
+      emptyTitle: "अभी कोई आश्रित नहीं",
+      emptyBody:
+        "अपने बच्चे, बुज़ुर्ग माता-पिता, जीवनसाथी या क़ानूनी देखरेख में किसी व्यक्ति का स्वास्थ्य प्रबंधित करने के लिए जोड़ें।",
+      addCta: "आश्रित जोड़ें",
+      cardAge: "उम्र",
+      cardManaging: "प्रबंधन",
+      cardPending: "सहमति प्रतीक्षित",
+      cardRevoked: "पहुँच रद्द",
+      cardExpired: "स्वतः समाप्त",
+      open: "प्रोफ़ाइल खोलें",
+      revoke: "पहुँच रद्द करें",
+      relationship: {
+        parent_of_minor:      "नाबालिग का माता-पिता",
+        guardian_of_minor:    "नाबालिग का अभिभावक",
+        adult_child_of_elder: "बुज़ुर्ग का पुत्र/पुत्री",
+        legal_guardian:       "क़ानूनी अभिभावक",
+        spouse_caregiver:     "जीवनसाथी",
+      },
+      addWizard: {
+        title: "आश्रित जोड़ें",
+        steps: {
+          relationship: { title: "किसे जोड़ रहे हैं?",   subtitle: "उपयुक्त संबंध चुनें।" },
+          details:      { title: "उनकी जानकारी",          subtitle: "बुनियादी पहचान से हम रिकॉर्ड बनाएँगे।" },
+          consent:      { title: "उनकी सहमति लें",        subtitle: "DPDP अधिनियम 2023 के अनुसार पहुँच जोड़ने से पहले उनकी अनुमति आवश्यक है।" },
+          done:         { title: "सब तैयार!",             subtitle: "" },
+        },
+        firstName: "पहला नाम",
+        lastName: "उपनाम",
+        dob: "जन्म तिथि",
+        gender: "लिंग",
+        bloodGroup: "रक्त समूह",
+        dependentPhone: "उनका मोबाइल नंबर",
+        dependentPhoneHint: "वैकल्पिक। उन्हें वन-टाइम कोड भेजने के लिए जो आपकी पहुँच को मंज़ूरी देगा।",
+        sendOtp: "सत्यापन कोड भेजें",
+        otpHelp: "हमने {{phone}} पर 6 अंकों का कोड भेजा है। उनसे साझा करने को कहें।",
+        enterOtp: "6 अंकों का कोड दर्ज करें",
+        verifyOtp: "सत्यापित कर सक्रिय करें",
+        skipOtpAdmin: "मोबाइल नहीं है — एडमिन समीक्षा का अनुरोध",
+        doneCta: "उनकी प्रोफ़ाइल खोलें",
+        addAnother: "एक और आश्रित जोड़ें",
+        relationshipCard: {
+          parent_of_minor:      { title: "मेरा बच्चा",       blurb: "18 साल से कम"        },
+          guardian_of_minor:    { title: "नाबालिग वार्ड",   blurb: "अदालत द्वारा नियुक्त अभिभावक" },
+          adult_child_of_elder: { title: "बुज़ुर्ग माता-पिता", blurb: "60+ वर्ष"            },
+          legal_guardian:       { title: "क़ानूनी वार्ड",   blurb: "वयस्क हेतु अदालत नियुक्त" },
+          spouse_caregiver:     { title: "जीवनसाथी",         blurb: "पति / पत्नी"           },
+        },
+      },
+      consentNotice:
+        "आगे बढ़कर आप पुष्टि करते हैं कि आप क़ानूनी अभिभावक/केयरगिवर हैं और इस व्यक्ति की ओर से कार्य करने का अधिकार रखते हैं। आप कभी भी पहुँच रद्द कर सकते हैं।",
+      otpDevLabel: "Dev OTP (APP_ENV=development होने पर ही दिखता है)",
+      revokeConfirm: "{{name}} की केयरगिवर पहुँच रद्द करें? उनके रिकॉर्ड सुरक्षित रहेंगे।",
+    },
+
     // ── DPDP अधिनियम 2023 सहमति ब्लॉक ─────────────────────────────
     consent: {
       section: "गोपनीयता और डेटा सहमति",

@@ -81,7 +81,10 @@ class PatientProfile(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    user_id: UUID
+    # Nullable since the caregiver subsystem — dependents (minors, elders
+    # without their own phone, etc.) are Patient rows that do not own a
+    # User account. Self-Patients always have this set.
+    user_id: UUID | None = None
     full_name: str
     date_of_birth: date | None = None
     gender: str | None = None

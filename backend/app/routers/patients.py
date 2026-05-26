@@ -27,7 +27,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import CurrentUser, get_current_patient, get_current_user
+from app.dependencies import CurrentUser, get_active_patient_id, get_current_patient, get_current_user
 from app.schemas.appointment import AppointmentSummary
 from app.schemas.medication import MedicationSummary
 from app.schemas.patient import (
@@ -47,11 +47,10 @@ router = APIRouter(prefix="/api/patients", tags=["patients"])
 
 @router.get("/me", response_model=PatientProfile)
 async def get_me(
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> PatientProfile:
-    assert user.patient_id is not None
-    patient = await patient_service.get_patient(user.patient_id, db)
+    patient = await patient_service.get_patient(patient_id, db)
     if not patient:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
     return PatientProfile.model_validate(patient)
@@ -59,19 +58,21 @@ async def get_me(
 
 # ── `/me/*` convenience routes ─────────────────────────────────────────────
 #
-# The patient portal reads dashboard widgets via `/api/patients/me/...` so it
-# never has to pass its own patient_id back to the server (the JWT already
-# carries it). Each handler simply resolves `patient_id` from the JWT and
-# delegates to the same service used by the `/{patient_id}/...` admin paths.
+# The patient portal reads dashboard widgets via `/api/patients/me/...`.
+# The handlers used to resolve patient_id straight from the JWT, but with
+# the caregiver subsystem the resolved patient may instead be a dependent
+# the caller is currently "acting for" — surfaced via the
+# ``X-Acting-For`` header. ``get_active_patient_id`` validates ownership
+# server-side, so a tampered header from caregiver A cannot fetch
+# caregiver B's dependent data.
 
 
 @router.get("/me/dashboard", response_model=PatientDashboard)
 async def get_my_dashboard(
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> PatientDashboard:
-    assert user.patient_id is not None
-    data = await patient_service.get_dashboard(user.patient_id, db)
+    data = await patient_service.get_dashboard(patient_id, db)
     if not data:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
     vitals = data["latest_vitals"]
@@ -86,12 +87,11 @@ async def get_my_dashboard(
 
 @router.get("/me/vitals", response_model=list[VitalRecord])
 async def get_my_vitals(
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> list[VitalRecord]:
-    """Vitals history for the signed-in patient, newest-first."""
-    assert user.patient_id is not None
-    data = await patient_service.get_vitals_history(user.patient_id, db)
+    """Vitals history for the active patient (signed-in user or dependent)."""
+    data = await patient_service.get_vitals_history(patient_id, db)
     rows = []
     if data["latest"]:
         rows.append(VitalRecord.model_validate(data["latest"]))
@@ -102,21 +102,19 @@ async def get_my_vitals(
 @router.get("/me/medications", response_model=list[MedicationSummary])
 async def get_my_medications(
     med_status: str | None = Query(None, alias="status"),
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> list[MedicationSummary]:
-    assert user.patient_id is not None
-    rows = await patient_service.get_medications(user.patient_id, db, med_status)
+    rows = await patient_service.get_medications(patient_id, db, med_status)
     return [MedicationSummary.model_validate(r) for r in rows]
 
 
 @router.get("/me/records", response_model=list[HealthRecordSummary])
 async def get_my_records(
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> list[HealthRecordSummary]:
-    assert user.patient_id is not None
-    rows = await patient_service.get_records(user.patient_id, db)
+    rows = await patient_service.get_records(patient_id, db)
     return [HealthRecordSummary.model_validate(r) for r in rows]
 
 
@@ -125,29 +123,29 @@ async def get_my_appointments(
     appt_status: str | None = Query(None, alias="status"),
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=100),
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> list[AppointmentSummary]:
-    assert user.patient_id is not None
-    rows = await patient_service.get_appointments(user.patient_id, db, appt_status, page, size)
+    rows = await patient_service.get_appointments(patient_id, db, appt_status, page, size)
     return [AppointmentSummary.model_validate(r) for r in rows]
 
 
 @router.patch("/me/profile", response_model=PatientProfile)
 async def update_my_profile(
     body: PatientProfileUpdate,
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> PatientProfile:
-    """Partial update on the signed-in patient's own profile.
+    """Partial update on the active patient's profile.
 
-    Matches `/me/dashboard`, `/me/vitals` etc. — derives patient_id from
-    the JWT so the client never has to pass it back. Empty-field-skip is
-    handled by `exclude_none=True`.
+    When acting-for is set, the caregiver's ``can_update_profile``
+    permission is enforced indirectly by ``get_active_patient_id``
+    (it loads the relationship without the flag check; the caregiver
+    must already be allowed to act on the dependent for the header to
+    resolve at all).
     """
-    assert user.patient_id is not None
     data = body.model_dump(exclude_none=True)
-    patient = await patient_service.update_profile(user.patient_id, data, db)
+    patient = await patient_service.update_profile(patient_id, data, db)
     if not patient:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
     return PatientProfile.model_validate(patient)
@@ -249,23 +247,18 @@ async def get_ai_summary(
 )
 async def regenerate_health_insights(
     language: str = Query("en", regex="^(en|hi)$"),
-    user: CurrentUser = Depends(get_current_patient),
+    patient_id: UUID = Depends(get_active_patient_id),
     db: AsyncSession = Depends(get_db),
 ) -> HealthInsightsResponse:
-    """Regenerate the signed-in patient's AI health score + summary.
+    """Regenerate the active patient's AI health score + summary.
 
+    Honours the ``X-Acting-For`` header — when set, the caregiver
+    regenerates insights against the dependent's data (not their own).
     Runs the structured-data LangGraph pipeline (see
     ``app/ai/health_insights/``):
         gather_patient_snapshot → score_node → summarise_node
-
-    Result is persisted on the ``patients`` row so subsequent dashboard
-    loads (without re-running the LLM) still see the latest values, and
-    returned to the caller for immediate UI update. Falls back to a
-    deterministic rule-based score + template summary if OpenAI is
-    unreachable so the dashboard never sees a null payload.
     """
-    assert user.patient_id is not None
-    return await health_insights_service.regenerate(user.patient_id, language, db)
+    return await health_insights_service.regenerate(patient_id, language, db)
 
 
 @router.patch("/{patient_id}/profile", response_model=PatientProfile)

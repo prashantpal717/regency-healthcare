@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Calendar, Clock, MapPin, X, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
+import { useAppStore } from "@/lib/store";
 import { appointmentsApi, type AppointmentSummary } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -106,9 +107,13 @@ export default function PortalAppointmentsPage() {
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const qc = useQueryClient();
   const { toast } = useToast();
+  // Cache slot per caregiver context — switching to a fresh dependent
+  // must not replay the caregiver's appointments while the new fetch
+  // is in flight.
+  const acting = useAppStore((s) => s.activeDependentId);
 
   const { data = [], isLoading } = useQuery({
-    queryKey: ["portal", "appointments"],
+    queryKey: ["portal", "appointments", acting ?? "self"],
     queryFn: appointmentsApi.list,
     enabled: isAuthenticated,
     // Poll for doctor-side status changes (confirmed → completed / no_show)

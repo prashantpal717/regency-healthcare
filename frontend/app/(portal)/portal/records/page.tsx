@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FileText, Download, TestTube, Scan, Stethoscope, ClipboardList } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
+import { useAppStore } from "@/lib/store";
 import { portalApi } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,9 +29,11 @@ const RECORD_COLORS: Record<string, string> = {
 export default function RecordsPage() {
   const { t } = useI18n();
   const { isAuthenticated } = useRequireAuth();
+  // Cache slot per caregiver context — see vitals page for the rationale.
+  const acting = useAppStore((s) => s.activeDependentId);
 
   const { data = [], isLoading } = useQuery({
-    queryKey: ["portal", "records"],
+    queryKey: ["portal", "records", acting ?? "self"],
     queryFn: portalApi.records,
     enabled: isAuthenticated,
   });

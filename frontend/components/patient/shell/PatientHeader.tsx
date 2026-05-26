@@ -11,6 +11,7 @@ import { useSignOut } from "@/lib/hooks/useSignOut";
 import { useAppStore } from "@/lib/store";
 import { notificationsApi, portalApi } from "@/lib/api";
 import { MobileNavTrigger } from "./PatientMobileNav";
+import { ProfileSwitcher } from "@/components/caregiver/ProfileSwitcher";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -302,6 +303,10 @@ export function PatientHeader() {
           button intentionally removed; sign-out lives inside the user
           menu below so the header bar stays uncluttered. */}
       <div className="flex items-center gap-2 shrink-0">
+        {/* Caregiver context switcher — only renders something when the
+            patient has dependents (or auto-promotes to a discreet
+            "Manage someone" chip otherwise). */}
+        <ProfileSwitcher />
         <PatientNotificationBell />
         <UserMenu />
       </div>

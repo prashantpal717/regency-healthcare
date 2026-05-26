@@ -86,6 +86,19 @@ interface AppState extends AuthState {
   /** Aria chatbot panel open/closed (UI state, not persisted). */
   isAriaOpen: boolean;
   setAriaOpen: (open: boolean) => void;
+
+  /**
+   * Caregiver "acting-for" context — `null` means the user is acting as
+   * themselves. When non-null, every caregiver-aware page renders the
+   * dependent's data and the header chip shows "Managing X".
+   *
+   * Persisted to sessionStorage (not the main localStorage) so the
+   * context resets when the tab closes — matches the spec's 30-minute
+   * inactivity rule (§6.4) without us tracking idle timers.
+   */
+  activeDependentId: string | null;
+  activeDependentName: string | null;
+  setActiveDependent: (dep: { id: string; name: string } | null) => void;
 }
 
 /** Canonical empty-auth state used by both `setAuth` and `clearAuth`. */
@@ -111,11 +124,20 @@ export const useAppStore = create<AppState>()(
       language: "en",
       ...EMPTY_AUTH,
       isAriaOpen: false,
+      activeDependentId: null,
+      activeDependentName: null,
 
       setLanguage: (lang) => set({ language: lang }),
-      setAuth: (auth) => set((s) => ({ ...s, ...EMPTY_AUTH, ...auth })),
-      clearAuth: () => set({ ...EMPTY_AUTH }),
+      setAuth: (auth) => set((s) => ({ ...s, ...EMPTY_AUTH, ...auth, activeDependentId: null, activeDependentName: null })),
+      // Wipe caregiver context on sign-out too — auth state mirrors the
+      // ``activeDependentId`` lifetime (a new login should never inherit
+      // the previous user's "acting for" state).
+      clearAuth: () => set({ ...EMPTY_AUTH, activeDependentId: null, activeDependentName: null }),
       setAriaOpen: (open) => set({ isAriaOpen: open }),
+      setActiveDependent: (dep) => set({
+        activeDependentId: dep?.id ?? null,
+        activeDependentName: dep?.name ?? null,
+      }),
     }),
     {
       name: "regency-app",

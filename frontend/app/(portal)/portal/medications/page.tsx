@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Pill, AlertTriangle, CheckCircle, RefreshCw } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useRequireAuth } from "@/lib/hooks/useRequireAuth";
+import { useAppStore } from "@/lib/store";
 import { portalApi } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,9 +19,11 @@ import { cn } from "@/lib/utils";
 export default function MedicationsPage() {
   const { t } = useI18n();
   const { isAuthenticated } = useRequireAuth();
+  // Cache slot per caregiver context — see vitals page for the rationale.
+  const acting = useAppStore((s) => s.activeDependentId);
 
   const { data = [], isLoading } = useQuery({
-    queryKey: ["portal", "medications"],
+    queryKey: ["portal", "medications", acting ?? "self"],
     queryFn: portalApi.medications,
     enabled: isAuthenticated,
   });

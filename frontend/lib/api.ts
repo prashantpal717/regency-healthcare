@@ -114,11 +114,21 @@ async function request<T>(
   init: RequestInit = {},
   isRetry = false,
 ): Promise<T> {
-  const token = useAppStore.getState().token;
+  const state = useAppStore.getState();
+  const token = state.token;
+  // Caregiver "acting-for" context — when set, every API call carries
+  // the dependent's patient_id so the backend's get_active_patient_id
+  // dependency resolves to the dependent (instead of the caller's own
+  // patient_id from the JWT). The header is omitted for caregiver-own
+  // endpoints (``/api/caregiver/*``) so the caregiver-mgmt UI always
+  // operates against the signed-in user's identity.
+  const acting = state.activeDependentId;
+  const skipActing = path.startsWith("/caregiver/");
   const headers: HeadersInit = {
     "Content-Type": "application/json",
     ...(init.headers ?? {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(acting && !skipActing ? { "X-Acting-For": acting } : {}),
   };
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
@@ -158,11 +168,15 @@ async function requestWithMeta<T>(
   init: RequestInit = {},
   isRetry = false,
 ): Promise<{ data: T; res: Response }> {
-  const token = useAppStore.getState().token;
+  const state = useAppStore.getState();
+  const token = state.token;
+  const acting = state.activeDependentId;
+  const skipActing = path.startsWith("/caregiver/");
   const headers: HeadersInit = {
     "Content-Type": "application/json",
     ...(init.headers ?? {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(acting && !skipActing ? { "X-Acting-For": acting } : {}),
   };
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
@@ -679,6 +693,152 @@ export interface HealthInsightsResponse {
   model:        string;
   ai_enabled:   boolean;
 }
+
+// ── Caregiver subsystem ──────────────────────────────────────────────────────
+//
+// One caregiver = one signed-in patient who has been promoted to manage one
+// or more dependents (children under 18, elderly relatives, spouses, court-
+// appointed wards). The subsystem mirrors the backend `/api/caregiver/*`
+// routes and the schemas in `app/schemas/caregiver.py`.
+
+export type CaregiverRelationshipType =
+  | "parent_of_minor" | "guardian_of_minor"
+  | "adult_child_of_elder" | "legal_guardian" | "spouse_caregiver";
+
+export type CaregiverRelationshipStatus =
+  | "pending_consent" | "active" | "suspended"
+  | "revoked" | "expired" | "pending_review";
+
+export interface CaregiverPermissions {
+  can_view_records:       boolean;
+  can_book_appointments:  boolean;
+  can_manage_medications: boolean;
+  can_manage_devices:     boolean;
+  can_view_billing:       boolean;
+  can_download_reports:   boolean;
+  can_share_records:      boolean;
+  can_update_profile:     boolean;
+  can_link_abha:          boolean;
+}
+
+export interface CaregiverProfileResponse {
+  id: string;
+  is_caregiver: boolean;
+  caregiver_verified: boolean;
+  caregiver_verified_at: string | null;
+  max_dependents_allowed: number;
+  active_dependent_count: number;
+  agreement_version: string | null;
+}
+
+export interface DependentSummary {
+  patient_id: string;
+  relationship_id: string;
+  full_name: string;
+  age: number | null;
+  gender: string | null;
+  is_minor: boolean;
+  relationship_type: CaregiverRelationshipType;
+  status: CaregiverRelationshipStatus;
+  permissions: CaregiverPermissions;
+  photo_initials: string | null;
+}
+
+export interface DependentDetails extends DependentSummary {
+  date_of_birth: string | null;
+  blood_group: string | null;
+  conditions: string[];
+  allergies: string[];
+  emergency_contact: { name?: string; relation?: string; phone?: string } | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  landmark: string | null;
+  city: string | null;
+  district: string | null;
+  state: string | null;
+  country: string | null;
+  pincode: string | null;
+  consent_method: string | null;
+  consent_granted_at: string | null;
+  expires_at: string | null;
+}
+
+export interface AddDependentRequest {
+  relationship_type: CaregiverRelationshipType;
+  dependent: {
+    first_name: string;
+    last_name: string;
+    date_of_birth: string;            // YYYY-MM-DD
+    gender: "male" | "female" | "other";
+    blood_group?: string | null;
+    dependent_phone?: string | null;
+  };
+}
+
+export interface AddDependentResponse {
+  relationship_id: string;
+  patient_id: string;
+  status: CaregiverRelationshipStatus;
+  consent_token: string;
+  requires_otp: boolean;
+  otp_target_phone: string | null;     // masked
+}
+
+export interface ConsentOtpResponse {
+  sent: boolean;
+  expires_in_seconds: number;
+  masked_phone: string | null;
+  /** Populated only in dev mode so QA can complete the flow without SMS. */
+  dev_otp: string | null;
+}
+
+export interface RelationshipMutationResponse {
+  relationship_id: string;
+  status: CaregiverRelationshipStatus;
+}
+
+export interface DependentProfileUpdate {
+  full_name?: string;
+  blood_group?: string | null;
+  conditions?: string[];
+  allergies?: string[];
+  emergency_contact?: { name?: string; relation?: string; phone?: string } | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  landmark?: string | null;
+  city?: string | null;
+  district?: string | null;
+  state?: string | null;
+  country?: string | null;
+  pincode?: string | null;
+}
+
+export const caregiverApi = {
+  /** Idempotently fetch or create the caregiver profile. */
+  myProfile: () => get<CaregiverProfileResponse>("/caregiver/profile"),
+  listDependents: () => get<DependentSummary[]>("/caregiver/dependents"),
+  getDependent: (patientId: string) =>
+    get<DependentDetails>(`/caregiver/dependents/${patientId}`),
+  updateDependent: (patientId: string, body: DependentProfileUpdate) =>
+    patch<DependentDetails>(`/caregiver/dependents/${patientId}`, body),
+  addDependent: (body: AddDependentRequest) =>
+    post<AddDependentResponse>("/caregiver/relationships", body),
+  revokeRelationship: (relationshipId: string, reason?: string) =>
+    request<RelationshipMutationResponse>(
+      `/caregiver/relationships/${relationshipId}${reason ? `?reason=${encodeURIComponent(reason)}` : ""}`,
+      { method: "DELETE" },
+    ),
+  requestConsentOtp: (relationshipId: string) =>
+    post<ConsentOtpResponse>("/caregiver/consent/request-otp",
+      { relationship_id: relationshipId }),
+  verifyConsentOtp: (relationshipId: string, otp: string) =>
+    post<RelationshipMutationResponse>("/caregiver/consent/verify-otp",
+      { relationship_id: relationshipId, otp }),
+  switchContext: (body: { context_type: "self" | "dependent"; dependent_patient_id?: string }) =>
+    post<{ context_type: "self" | "dependent"; dependent_patient_id: string | null;
+           dependent_full_name: string | null; permissions: CaregiverPermissions | null }>(
+      "/caregiver/session/switch-context", body),
+};
 
 // ── Operations ────────────────────────────────────────────────────────────────
 export const operationsApi = {
