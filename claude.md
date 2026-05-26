@@ -93,6 +93,15 @@ you navigate into them.
 | Inventory portal              | ⬜ Planned | — |
 | Front-desk portal             | ⬜ Planned | — |
 | Super-admin portal            | ⬜ Planned | — |
+| Vendor / Supplier portal      | ⬜ Planned | — |
+| Blood Bank portal             | ⬜ Planned | — |
+| Analytics / BI Dashboard      | ⬜ Planned | — |
+| CSSD portal                   | ⬜ Planned | — |
+| Referral Management           | ⬜ Planned | — |
+| Dietitian / Nutrition portal  | ⬜ Planned | — |
+| Billing & Finance portal      | ⬜ Planned | — |
+| Insurance / TPA portal        | ⬜ Planned | — |
+| OT Management portal          | ⬜ Planned | — |
 
 When adding a planned portal, run `/new-portal <name>` — it scaffolds
 the folder + `CLAUDE.md` + layout + sample page following all
