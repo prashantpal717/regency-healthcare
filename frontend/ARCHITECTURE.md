@@ -1,0 +1,295 @@
+# Frontend Architecture
+
+Deep reference for the Next.js app. Read on demand. Auto-loaded rules
+live in [`frontend/CLAUDE.md`](./CLAUDE.md). Delivery state + page
+inventory live in [`../CODE_DOCUMENTATION_REPORT.md`](../CODE_DOCUMENTATION_REPORT.md).
+
+---
+
+## 1. Route groups
+
+Route groups are **layout boundaries**, not URL segments. `(doctor)` adds
+nothing to the URL — to get `/doctor/dashboard` you place files at
+`app/(doctor)/doctor/dashboard/page.tsx`.
+
+| Group | URL prefix | Chrome | Auth | Scoped doc |
+|---|---|---|---|---|
+| `(public)` | `/`, `/home`, `/doctors`, `/hospitals`, `/specialties`, `/appointments`, `/grievance`, `/staff-login` | Navbar + Footer + Aria widget | None | [`app/(public)/CLAUDE.md`](./app/(public)/CLAUDE.md) |
+| `(portal)` | `/portal/*` | `PatientShell` (sidebar + header + `ManagingBanner` + mobile nav) | Patient JWT | [`app/(portal)/CLAUDE.md`](./app/(portal)/CLAUDE.md) |
+| `(doctor)` | `/doctor/*` | `DoctorShell` (sidebar + header + notification bell) | Doctor JWT | [`app/(doctor)/CLAUDE.md`](./app/(doctor)/CLAUDE.md) |
+| `(admin)`  | `/operations`, `/pharmacy`, `/nurse`, `/admin/grievances`, `/copilot`, `/staff-portal` | Navbar; each page wraps `<AdminGuard>` | Staff role-specific | [`app/(admin)/CLAUDE.md`](./app/(admin)/CLAUDE.md) |
+
+When adding a new portal (`employee`, `lab`, `inventory`,
+`front-desk`, `super-admin`) run `/new-portal <name>` — it creates the
+route group + chrome + scoped `CLAUDE.md` following the established
+shape.
+
+---
+
+## 2. Shell components
+
+Each authenticated portal has its own chrome (no shared header
+between patient / doctor / admin). The shells:
+
+| Shell | File | Owns |
+|---|---|---|
+| `PatientShell`  | `components/patient/shell/PatientShell.tsx` | Sidebar + `PatientHeader` + `ManagingBanner` + mobile drawer + portal-route prefetch on mount |
+| `DoctorShell`   | `components/doctor/shell/DoctorShell.tsx`   | Sidebar + `DoctorHeader` + `NotificationBell` + scrollable main |
+| `AdminGuard` + `<Navbar>` | `components/layout/`, `components/guards/AdminGuard.tsx` | Public navbar reused; per-page guards do role gating |
+
+### `ManagingBanner` (caregiver-only)
+
+Renders inside `PatientShell` only when `useAppStore.activeDependentId`
+is set. Sticky amber strip below the header showing "You're managing X
+— every page below shows their records" with a one-click "Back to my
+profile" exit (which invalidates every portal cache slot).
+
+---
+
+## 3. State management
+
+| State type | Tool | Example |
+|---|---|---|
+| Server state (from `/api/*`) | TanStack React Query | `useQuery({ queryKey: ["portal", "vitals", acting ?? "self"], queryFn: portalApi.vitals })` |
+| Auth + locale + caregiver context (survives reload) | Zustand `persist` | `useAppStore((s) => s.token)` |
+| Caregiver "acting-for" context (volatile per tab) | Zustand (NOT persisted) | `useAppStore((s) => s.activeDependentId)` |
+| Pure UI (modal open, hover) | `useState` | `const [open, setOpen] = useState(false)` |
+
+### Zustand store (`lib/store.ts`)
+
+Single store, narrow `partialize` whitelist:
+```ts
+partialize: (s) => ({
+  language, token, refreshToken, patientId, doctorId,
+  mobile, username, displayName, role,
+})
+```
+
+`activeDependentId` / `activeDependentName` are intentionally NOT
+persisted — a tab close resets caregiver context. `clearAuth()`
+wipes them too so a new login can't inherit a previous user's
+"acting-for".
+
+### Caregiver-aware cache keys
+
+Every `["portal", *]` query key must end with `acting ?? "self"`:
+
+```tsx
+const acting = useAppStore((s) => s.activeDependentId);
+useQuery({ queryKey: ["portal", "vitals", acting ?? "self"], queryFn: portalApi.vitals });
+```
+
+Why: invalidation alone leaves the cached caregiver data on screen
+while the new fetch is in flight. Context as part of the key gives
+each profile its own cache slot — no leak ever.
+
+For pages that take `patient_id` in the URL (billing / lab reports /
+prescriptions), the patientId is already in the key — just compose it
+as `acting ?? selfPatientId` and the slot naturally pivots.
+
+---
+
+## 4. API client (`lib/api.ts`)
+
+Single file, ~2,000 lines, single source of truth for:
+
+- Every request/response TypeScript interface.
+- Every API function grouped by domain (`portalApi`, `appointmentsApi`,
+  `caregiverApi`, `doctorAiApi`, `patientPrescriptionsApi`,
+  `billingApi`, `labReportsApi`, `notificationsApi`, etc.).
+- Transformer functions that map backend canonical shapes
+  (`name_en` / `name_hi`) to UI-friendly shapes (`name`).
+
+### `request<T>()` + `requestWithMeta<T>()`
+
+Thin wrapper around `fetch`. Auto-attaches:
+- `Authorization: Bearer <token>` (from Zustand)
+- `X-Acting-For: <activeDependentId>` (omitted for `/caregiver/*` paths so caregiver-management endpoints always run against the signed-in user)
+- `Content-Type: application/json`
+
+Handles:
+- 401 → single-flight token refresh, then retry the original request once
+- 401 + refresh fails → hard sign-out + redirect to the right login page
+- 204 → returns `undefined`
+- Non-2xx → throws `ApiError` with status + body text
+
+### SSE consumer (`lib/utils/sse.ts`)
+
+`streamSSE<T>(url, body, onEvent, signal)` — POST-based SSE for AI
+streaming. Used by every `AICopilot` component in the doctor portal
+and by Aria's legacy `/chat-stream`.
+
+---
+
+## 5. i18n
+
+- `lib/i18n/en.ts` is the source of truth — type inference uses it.
+- `lib/i18n/hi.ts` must mirror every key (the type model enforces it,
+  though some pre-existing literal-type drift exists — see
+  `CODE_DOCUMENTATION_REPORT.md §7.5`).
+- `useI18n()` hook returns `{ t, isHindi, setLanguage }`.
+- Toggle persists in localStorage via Zustand.
+
+```tsx
+const { t } = useI18n();
+return <h1>{t.portal.vitals}</h1>;
+```
+
+Adding a new namespace: define the shape in `en.ts`, mirror in `hi.ts`,
+both files must compile (`npm run typecheck`).
+
+---
+
+## 6. Component organisation
+
+```
+components/
+├── layout/         Navbar, Footer, MobileNav (used across (public) + admin pages)
+├── guards/         AdminGuard (role gate wrapper)
+├── ui/             shadcn/ui primitives (Button, Card, Dialog, Toast, Sheet, …)
+├── doctor/         Doctor-portal specifics — shell/, queue/, canvas/, notes/, prescription/, ai/, ipd/, schedule/
+├── patient/        Patient-portal chrome — shell/, PortalEmptyState, PortalPageHero, VitalsTrendChart
+├── caregiver/      ProfileSwitcher dropdown
+├── aria/           AriaChat, AriaIcon, AriaBubble, AriaVoiceButton, ConsentDialog, LanguageSelector, BookingFlow + hooks
+├── doctors/        Public doctor cards (DoctorCard, DoctorFilters)
+└── specialty/      Specialty grid pieces
+```
+
+Convention: one file per concept. Compound components keep their
+subcomponents in the same folder.
+
+---
+
+## 7. MSW handlers (`mocks/handlers/`)
+
+Per-domain handler files mirror the API contract:
+- `auth.ts`, `patient.ts`, `doctor.ts`, `appointments.ts`,
+  `aria.ts`, `operations.ts`, `pharmacy.ts`, `caregiver.ts`, etc.
+
+Toggled via `NEXT_PUBLIC_USE_MSW=true` — `dev:mock` script.
+
+Use for:
+- Demoing the doctor portal AI canvas without a running backend
+- Frontend unit/manual tests against deterministic fixtures
+- Iterating on UI before the backend endpoint exists (e.g. nurse portal today)
+
+---
+
+## 8. Doctor portal — feature map
+
+The largest feature set. Lives in `app/(doctor)/doctor/*` +
+`components/doctor/*`. Major pieces:
+
+| Feature | Page | Components |
+|---|---|---|
+| Dashboard         | `/doctor/dashboard`         | KPI cards, today's queue glance, pending notes |
+| OPD Queue         | `/doctor/queue`             | `QueueBoard`, `QueuePatientCard`, `StatusDropdown`, `EmergencyInsertModal` |
+| Patient Canvas    | `/doctor/patients/[id]`     | `PatientBanner`, `CanvasTabs`, `VitalsTable`, `MedicationsList`, `VisitHistory`, sticky `AICopilotSidebar` |
+| SOAP Notes        | (within canvas)             | `SOAPEditor` with 3 modes: manual / `VoiceDictation` / `AISOAPStream` → wrapped in `AIOutputReview` |
+| Prescriptions     | `/doctor/prescriptions/*`   | `PrescriptionBuilder`, `DrugSearchInput`, `DrugRow`, `InteractionResultCard`, `PrescriptionPDFButton` |
+| IPD               | `/doctor/ipd/[admissionId]` | `IPDPatientList`, `IPDCanvas`, `DischargePanel` (AI-generated discharge summary HITL) |
+| Schedule          | `/doctor/schedule`          | `SlotGrid`, `WeekStrip`, `ScheduleStats`, `BlockTimeModal`, `BookedListPanel` |
+
+AI flows always go through `AIOutputReview` — no AI mutation
+auto-saves. See `app/(doctor)/CLAUDE.md`.
+
+---
+
+## 9. Patient portal — feature map
+
+| Feature | Page | API |
+|---|---|---|
+| Dashboard       | `/portal`               | `portalApi.dashboard` |
+| Vitals          | `/portal/vitals`        | `portalApi.vitals` + `VitalsTrendChart` |
+| Medications     | `/portal/medications`   | `portalApi.medications` |
+| Prescriptions   | `/portal/prescriptions` | `patientPrescriptionsApi.list` / `.detail` / `.requestRefill` |
+| Lab Reports     | `/portal/reports`       | `labReportsApi.list` / `.detail` / `.trending` |
+| Appointments    | `/portal/appointments`  | `appointmentsApi.list` / `.cancel` (+ `new/page.tsx` booking flow) |
+| Billing         | `/portal/billing`       | `billingApi.list` / `.summary` / `.detail` |
+| Notifications   | `/portal/notifications` | `notificationsApi.*` |
+| Profile         | `/portal/profile`       | `portalApi.updateProfile` (incl. DPDP consent flips) |
+| Caregiver mgmt  | `/portal/caregiver/dependents/*` | `caregiverApi.*` |
+| Register        | `/portal/register`      | `patientAuthApi.register` (address + 3 consents) |
+
+Page-specific conventions (cache keys, paging, hero usage): see
+`app/(portal)/CLAUDE.md`.
+
+---
+
+## 10. Public site — page map
+
+| Page | API |
+|---|---|
+| `/home`                   | `specialtiesApi.list` + `hospitalsApi.list` + `doctorsApi.list` |
+| `/specialties`            | `specialtiesApi.list` |
+| `/hospitals` / `[slug]`   | `hospitalsApi.list` / `.detail` |
+| `/doctors` / `[id]`       | `doctorsApi.list` / `.detail` (with filters) |
+| `/appointments`           | `appointmentsApi.book` (guest patient creation flow) |
+| `/grievance`              | `grievanceApi.submit` |
+| `/staff-login`            | `staffAuthApi.login` |
+
+Aria chatbot widget is mounted at the `(public)/layout.tsx` level —
+available on every public page.
+
+---
+
+## 11. Admin / staff portals — page map
+
+| Page | Role guard | Status |
+|---|---|---|
+| `/operations`        | `<AdminGuard allow={["admin"]}>` | ✅ Live |
+| `/pharmacy`          | `<AdminGuard allow={["pharmacist"]}>` | ✅ Live |
+| `/nurse`             | `<AdminGuard allow={["nurse"]}>` | 🟡 UI only — backend pending |
+| `/admin/grievances`  | `<AdminGuard allow={["admin"]}>` | ✅ Live |
+| `/copilot`           | `<AdminGuard allow={["doctor","admin"]}>` | ✅ Live |
+| `/staff-portal`      | (any staff role) | ✅ Live — card grid linking to each portal |
+
+---
+
+## 12. Conventions reused across portals
+
+### Empty states
+Use `<PortalEmptyState icon={Icon} title="..." description="..." action={{label,href,icon}} />`
+from `components/patient/PortalEmptyState.tsx`. Consistent shape across
+prescriptions / reports / billing / notifications.
+
+### Page headers
+`<PortalPageHero title=".." subtitle=".." live actions={...} />` —
+gradient hero with optional live-indicator dot + custom CTA slot.
+
+### Toasts
+`useToast()` hook → `toast({ title, description, variant })`.
+Variants: `default`, `destructive`, `success`, `warning`.
+
+### Print
+Use `print:hidden` Tailwind utility on chrome elements + global
+`@media print` rules in `app/globals.css`. Print buttons call
+`window.print()` directly.
+
+---
+
+## 13. Adding a new portal (the future-portals list)
+
+For each upcoming portal (`employee`, `lab`, `inventory`,
+`front-desk`, `super-admin`):
+
+1. Run `/new-portal <name>` — bootstraps the folder + chrome +
+   `CLAUDE.md`.
+2. Add the role to `StaffRole` in `lib/store.ts`.
+3. Add a `PORTAL_ROLES.<name>` entry in `app/(public)/staff-login/page.tsx`.
+4. Add a card to `app/(admin)/staff-portal/page.tsx`.
+5. Add MSW handlers in `mocks/handlers/<name>.ts` if backend isn't ready.
+6. Backend: add `routers/<name>.py` + `services/<name>_service.py` once
+   the surface is settled — run `/add-endpoint <name>` to scaffold.
+
+---
+
+## 14. TypeScript notes
+
+- `tsconfig.json` `strict: true`. Implicit-any is an error.
+- Component prop types live in the same file as the component (no
+  separate `types.ts` per component).
+- API types are NOT split — they all live in `lib/api.ts` so MSW
+  handlers + UI use the same interfaces and contract drift = TS error.
+- `useQuery({ queryFn })` infers data type — let it; don't annotate
+  unless TS gets confused.

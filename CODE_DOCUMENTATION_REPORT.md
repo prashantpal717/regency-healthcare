@@ -1,324 +1,657 @@
 # Code Documentation Report — Regency Healthcare
 
-Generated: 2026-05-26
+**Last refreshed:** 2026-05-26
+**Companion:** [`Architecture.md`](./Architecture.md) — system design.
+This file = features delivered, API reference, data models, config,
+scripts, tests, known gaps, and a delivery changelog.
 
-## 1. Executive Summary
+---
 
-Two bug-fix sprints on top of the caregiver subsystem delivered the day
-before, plus a full documentation refresh:
+## 1. Features & Modules — Delivered to Date
 
-1. **Caregiver context-switching wiring** — the dropdown in the patient
-   header now actually swaps the data shown across every portal
-   surface. Adds an `X-Acting-For: <patient_uuid>` header on every API
-   call, a server-side `get_active_patient_id` dependency that
-   validates the relationship, and a sticky `ManagingBanner` so the
-   caregiver always knows whose records they're looking at.
-2. **Data-leak hotfix** (migration 0010 + auth/service hardening) —
-   resolves a critical bug where adding a dependent whose phone
-   matched the caregiver's own number produced two `Patient` rows
-   sharing one `user_id`, which then crashed `auth_service`'s 1:1
-   lookups and blanked out vitals / medications / appointments /
-   prescriptions in the caregiver's own portal.
-3. **Cache-slot-per-context** — every `["portal", *]` React Query key
-   now includes the active dependent id so switching profiles can
-   never replay the previous profile's data while the new fetch is
-   in-flight.
+Each row is a feature that exists, compiles, and is reachable in the
+running app today.
 
-Documentation: `Architecture.md` updated (§1 layout, §3 auth, §5
-state, §8 debugging, §19.2 schema, new §19.11 acting-for wiring),
-`README.md` rewritten to match the current stack and demo creds, and
-this report regenerated.
+### 1.1 Public marketing site
+- **What** — Landing site for unauthenticated visitors. Home / specialties / hospitals / doctor discovery / appointment intake / public grievance form / staff login portal.
+- **Files** — `frontend/app/(public)/*`, `backend/app/routers/hospitals.py`, `routers/specialties.py`, `routers/doctors.py`, `routers/grievance.py`.
+- **Usage** — Visit `http://localhost:3000/home`. No login required.
+- **Status** — Complete.
+- **Limitations** — Doctor list is paginated client-side only; backend supports `?page=&size=` but the UI doesn't expose paging controls yet on every list.
 
-No existing patient-portal, doctor-portal, Aria, or operations
-features were modified.
+### 1.2 Patient registration & address + DPDP consent
+- **What** — Self-service patient sign-up with mobile + password, structured Indian address fields, and three explicit DPDP-Act-2023 consents (data processing required; marketing + ABDM sharing optional).
+- **Files** — `backend/app/services/auth_service.register_patient`, `backend/app/models/patient.py` (address + consent columns), `frontend/app/(portal)/portal/register/page.tsx`.
+- **Status** — Complete; covered in Architecture §18.
 
-## 2. Areas Scanned
+### 1.3 Patient OTP login + JWT auth
+- **What** — Mobile + password → 6-digit OTP → JWT (access + refresh). Access lifetime 24 h, refresh 30 d. Single-flight token refresh on 401.
+- **Files** — `backend/app/routers/auth.py`, `services/auth_service.py`, `frontend/lib/api.ts` (`request()` retry logic), `frontend/lib/store.ts` (Zustand `persist`).
+- **Status** — Complete. Dev OTP surfaced in stdout + API response when `APP_ENV=development`.
 
-| Area | Path | Role | Status |
-|------|------|------|--------|
-| Backend | `backend/app/dependencies.py` | auth/security | Updated — added `get_active_patient_id` |
-| Backend | `backend/app/services/auth_service.py` | auth/security | Updated — 3 sites switched to "oldest patient wins" |
-| Backend | `backend/app/services/caregiver_service.py` | service | Updated — never reuse caregiver's User; phone in `emergency_contact`; OTP fallback |
-| Backend | `backend/app/routers/patients.py` | router/controller | Updated — `/me/*` now uses `get_active_patient_id` |
-| Backend | `backend/app/routers/appointments.py` | router/controller | Updated — `/mine` + `POST /` use `get_active_patient_id` |
-| Backend | `backend/app/models/patient.py` | model/schema | Updated — `user_id` nullable |
-| Backend | `backend/app/schemas/patient.py` | model/schema | Updated — `PatientProfile.user_id` nullable |
-| Backend | `backend/alembic/versions/0010_patient_user_id_nullable.py` | migration | Created |
-| Frontend | `frontend/lib/api.ts` | api-client | Updated — auto-attach `X-Acting-For` |
-| Frontend | `frontend/lib/store.ts` | store | Verified — `activeDependentId/Name` slice (no change today) |
-| Frontend | `frontend/components/caregiver/ProfileSwitcher.tsx` | component | Updated — `switchToDependent` with cross-cache invalidation |
-| Frontend | `frontend/components/patient/shell/PatientShell.tsx` | component | Updated — added `ManagingBanner` |
-| Frontend | `frontend/app/(portal)/portal/page.tsx` | route/page | Updated — `acting ?? selfPatientId` + cache-key suffix |
-| Frontend | `frontend/app/(portal)/portal/vitals/page.tsx` | route/page | Updated — cache-key suffix |
-| Frontend | `frontend/app/(portal)/portal/medications/page.tsx` | route/page | Updated — cache-key suffix |
-| Frontend | `frontend/app/(portal)/portal/appointments/page.tsx` | route/page | Updated — cache-key suffix |
-| Frontend | `frontend/app/(portal)/portal/records/page.tsx` | route/page | Updated — cache-key suffix |
-| Frontend | `frontend/app/(portal)/portal/prescriptions/page.tsx` | route/page | Updated — `acting ?? selfPatientId` for URL patientId |
-| Frontend | `frontend/app/(portal)/portal/billing/page.tsx` | route/page | Updated — `acting ?? selfPatientId` |
-| Frontend | `frontend/app/(portal)/portal/reports/page.tsx` | route/page | Updated — `acting ?? selfPatientId` |
-| Docs | `Architecture.md` | docs | Updated — §1, §3, §5, §8, §19.2 revised; new §19.11 added |
-| Docs | `README.md` | docs | Rewritten to reflect actual stack + caregiver subsystem + real OTP flow |
-| Docs | `CODE_DOCUMENTATION_REPORT.md` | docs | Regenerated (this file) |
+### 1.4 Patient portal dashboard
+- **What** — Composite landing for signed-in patients — health-score ring (LangGraph-backed), vitals snapshot, upcoming appointments, active medications, recent lab reports, active prescriptions, pending bills, notification badge, 8-tile quick-access grid.
+- **Files** — `frontend/app/(portal)/portal/page.tsx`, `backend/app/routers/patients.py` (`/me/dashboard`), `services/patient_service.get_dashboard`.
+- **Status** — Complete.
 
-## 3. Frontend Changes
+### 1.5 Vitals / Medications / Records (portal)
+- **What** — Vitals history (table + 4-vital sparkline), active + historical medications with refill-due flags, structured health records.
+- **Files** — `frontend/app/(portal)/portal/vitals/page.tsx`, `medications/page.tsx`, `records/page.tsx`. Backend: `services/patient_service.py`.
+- **Status** — Complete.
 
-### Components
-- `PatientShell.tsx` — new `ManagingBanner` sub-component. Sticky
-  amber strip rendered immediately under the header, but only when
-  `activeDependentId` is set. Two jobs: persistent visual reminder
-  that the data shown belongs to the dependent, and one-click exit
-  via "Back to my profile" (which also invalidates every portal
-  cache slot).
-- `ProfileSwitcher.tsx` — `switchToDependent()` helper centralises
-  the swap-context-then-invalidate pattern. Invalidates `["portal"]`,
-  `["billing"]`, `["lab-reports"]`, `["prescriptions"]`,
-  `["notifications"]`, `["appointments"]` then routes to `/portal`
-  so every page re-mounts in the new context.
+### 1.6 Appointment booking & management
+- **What** — Slot listing per doctor + date, 3-step booking wizard, list-by-status (upcoming/past/cancelled), cancel-with-reason. Caregiver-aware (`POST /api/appointments` honours `X-Acting-For`).
+- **Files** — `backend/app/routers/appointments.py`, `services/appointment_service.py`, `frontend/app/(portal)/portal/appointments/page.tsx` + `new/page.tsx`.
+- **Status** — Complete.
 
-### Hooks & State
-- `useAppStore` slice — `activeDependentId` + `activeDependentName`
-  (unchanged from yesterday). Verified: reset on `clearAuth()` and
-  *not* in `partialize`, so a tab close or sign-out wipes it.
+### 1.7 Lab Reports module
+- **What** — Patient view of panel-level lab reports with per-test result rows (LOINC-coded, color-coded vs reference range), AI summary card, critical-value indicators, trending chart per LOINC.
+- **Lifecycle** — `processing → results_entered → released → viewed` (auto on first open).
+- **Files** — `backend/app/routers/lab_reports.py`, `services/lab_report_service.py`, `frontend/app/(portal)/portal/reports/page.tsx`.
+- **Status** — Complete; covered in Architecture §14.2.
 
-### API, Streaming & Auth
-- `lib/api.ts` — both `request<T>()` and `requestWithMeta<T>()`
-  attach `X-Acting-For: <activeDependentId>` to every outbound
-  request. Header is suppressed for `/caregiver/*` paths so the
-  caregiver-management endpoints always run against the signed-in
-  user's own identity (not the dependent they're managing).
+### 1.8 Prescriptions + refills + pharmacy fulfilment
+- **What** — Patient list/detail, refill request, refill history. Pharmacy queue with fulfilment state machine.
+- **Lifecycle** — Prescription: `draft → active → expired | cancelled`. Fulfilment: `pending → dispensing → ready → collected`. Refill: `pending → approved | rejected`.
+- **Files** — `backend/app/routers/prescriptions.py`, `routers/pharmacy.py`, `services/prescription_service.py`, `frontend/app/(portal)/portal/prescriptions/page.tsx`, `frontend/app/(admin)/pharmacy/page.tsx`.
+- **Status** — Complete; covered in Architecture §14.3.
 
-### Cache-slot-per-context
-Every portal page query now embeds the active context in its React
-Query cache key:
+### 1.9 Billing & Payments
+- **What** — Per-patient invoice list, invoice detail with line items + payment history, summary (total billed/paid/outstanding). Print-friendly invoice view.
+- **Lifecycle** — `unpaid → partial → paid`.
+- **Files** — `backend/app/routers/billing.py`, `services/billing_service.py`, `frontend/app/(portal)/portal/billing/page.tsx`.
+- **Status** — Complete; covered in Architecture §14.4.
 
-```tsx
-const acting = useAppStore((s) => s.activeDependentId);
-useQuery({ queryKey: ["portal", "vitals", acting ?? "self"], … });
+### 1.10 Notifications (patient portal)
+- **What** — 12 event types (appointment / lab / prescription / refill / billing / discharge / general). List view, mark read / mark all, unread badge on header bell, 30-second polling.
+- **Files** — `backend/app/routers/notifications.py`, `services/notification_service.py`, `frontend/app/(portal)/portal/notifications/page.tsx`, `frontend/components/patient/shell/PatientHeader.tsx` (bell).
+- **Status** — Complete.
+
+### 1.11 AI health-score + insights (`/me/ai-insights/regenerate`)
+- **What** — LangGraph pipeline over real patient data: `gather_patient_snapshot → score_node → summarise_node`. Returns `{score, delta, summary, factors[], generated_at, model, ai_enabled}` in English or Hindi.
+- **Files** — `backend/app/ai/health_insights/*`, `services/health_insights_service.py`.
+- **Status** — Complete; deterministic fallback when `OPENAI_API_KEY` is empty.
+
+### 1.12 Caregiver subsystem
+- **What** — One account manages multiple dependents with DPDP-compliant OTP consent, 9-flag granular permissions, audit log, in-header `ProfileSwitcher`, sticky `ManagingBanner`, `X-Acting-For` request header that the backend validates against an active relationship.
+- **Files** — `backend/app/routers/caregivers.py`, `services/caregiver_service.py`, `models/caregiver.py`, `frontend/components/caregiver/ProfileSwitcher.tsx`, `frontend/app/(portal)/portal/caregiver/dependents/*`.
+- **Status** — Core flows complete; Aadhaar OTP, ABDM linking, document upload, DLT SMS, admin review panel are stubbed with `TODO` markers (Architecture §19.9).
+
+### 1.13 Aria AI chatbot
+- **What** — LangGraph + OpenAI GPT-4o-mini chatbot with vectorless BM25 RAG, voice (Whisper STT + TTS), DPDP consent gating, in-chat 3-step appointment booking. 8 endpoints.
+- **Files** — `backend/app/aria/*`, `routers/aria.py`, `services/aria_service.py`, `frontend/components/aria/*`.
+- **Status** — Complete; covered in Architecture §17.
+
+### 1.14 Doctor's portal
+- **What** — OPD queue (status machine), clinical canvas (vitals / meds / history tabs), SOAP authoring (manual / voice / AI-streaming HITL), e-prescriptions with AI drug-interaction checks, IPD admissions with AI discharge summaries, weekly schedule + block-time, notifications, 29 clinical templates across 17 specialties.
+- **Files** — `backend/app/routers/doctor_portal.py` (60+ endpoints), `services/doctor_service.py`, `frontend/app/(doctor)/doctor/*`, `frontend/components/doctor/*`.
+- **Status** — Complete; covered in Architecture §10-§13.
+
+### 1.15 Hospital operations dashboard
+- **What** — Live-looking KPI tiles, alerts list, department-load bars, facility selector, platform stats.
+- **Files** — `backend/app/routers/operations.py`, `services/operations_service.py`, `models/operations_metric.py`, `frontend/app/(admin)/operations/page.tsx`.
+- **Background** — `metrics_jitter` APScheduler job mutates baselines every 30 s for the demo (see Architecture §26).
+- **Status** — Complete.
+
+### 1.16 Pharmacy portal
+- **What** — Fulfilment queue with `pending / dispensing / ready / collected` tabs, status-transition mutation.
+- **Files** — `backend/app/routers/pharmacy.py`, `frontend/app/(admin)/pharmacy/page.tsx`.
+- **Status** — Complete.
+
+### 1.17 Nurse portal
+- **What** — Ward-centric dashboard with three tabs (Ward Overview / My Tasks / Vitals Log), four-metric header.
+- **Files** — `frontend/app/(admin)/nurse/page.tsx`, MSW handlers only.
+- **Status** — Frontend complete (MSW-mocked); **backend router not yet implemented** (Architecture §15.3).
+
+### 1.18 Grievance system
+- **What** — Public submission form + admin queue + status workflow.
+- **Files** — `backend/app/routers/grievance.py`, `models/grievance_ticket.py`, `frontend/app/(public)/grievance/page.tsx`, `frontend/app/(admin)/admin/grievances/page.tsx`.
+- **Status** — Complete; covered in Architecture §23.
+
+### 1.19 Staff hub (`/staff-portal`)
+- **What** — Card grid linking each staff role to its portal (doctor / pharmacist / nurse / admin).
+- **Files** — `frontend/app/(admin)/staff-portal/page.tsx`.
+- **Status** — Complete.
+
+### 1.20 Doctor CSV import script
+- **What** — One-shot CLI to bulk-load doctors from a CSV (real Regency dataset). Pushes to Postgres + Meili.
+- **Files** — `backend/scripts/import_doctors_csv.py`.
+- **Status** — Complete; idempotent on `registration_number`.
+
+---
+
+## 2. API Reference
+
+All routes are mounted under `/api`. Auth column: `Public` = no token,
+`Patient` = patient JWT, `Doctor` / `Admin` / `Nurse` / `Pharmacist`
+= staff JWT with that role, `Any` = any authenticated user.
+
+### 2.1 Auth (`routers/auth.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/auth/patient/register` | Public | Self-service patient sign-up (address + 3 consents) |
+| `POST` | `/api/auth/patient/login`    | Public | Mobile + password → dispatches OTP |
+| `POST` | `/api/auth/patient/change-password` | Patient | Change password |
+| `POST` | `/api/auth/staff/login`      | Public | Username + password → staff JWT |
+| `POST` | `/api/auth/otp/send`         | Public | (Re)send OTP for a mobile |
+| `POST` | `/api/auth/otp/verify`       | Public | OTP → access + refresh tokens |
+| `POST` | `/api/auth/refresh`          | Public | Refresh-token → new access token |
+| `POST` | `/api/auth/logout`           | Any    | Blacklist refresh token; 204 |
+
+### 2.2 Patient portal (`routers/patients.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`   | `/api/patients/me`                          | Patient | Active-patient profile |
+| `GET`   | `/api/patients/me/dashboard`                | Patient | Composite dashboard payload |
+| `GET`   | `/api/patients/me/vitals`                   | Patient | Vitals history (last 30) |
+| `GET`   | `/api/patients/me/medications?status=`      | Patient | Medication list (optional filter) |
+| `GET`   | `/api/patients/me/records`                  | Patient | Health records |
+| `GET`   | `/api/patients/me/appointments?status=&page=&size=` | Patient | Paginated appointments |
+| `PATCH` | `/api/patients/me/profile`                  | Patient | Partial update (caregiver perm-gated) |
+| `POST`  | `/api/patients/me/ai-insights/regenerate?language=en\|hi` | Patient | Regenerate health score + summary |
+| `GET`   | `/api/patients/{patient_id}/dashboard`      | Patient | Legacy id-in-URL dashboard |
+| `GET`   | `/api/patients/{patient_id}/vitals`         | Patient | Legacy vitals |
+| `GET`   | `/api/patients/{patient_id}/appointments?status=&page=&size=` | Patient | Legacy appointments |
+| `GET`   | `/api/patients/{patient_id}/medications?status=` | Patient | Legacy medications |
+| `GET`   | `/api/patients/{patient_id}/records`        | Patient | Legacy records |
+| `GET`   | `/api/patients/{patient_id}/reports`        | Patient | Legacy lab reports |
+| `GET`   | `/api/patients/{patient_id}/ai-summary?language=` | Patient | **Legacy** SSE text-stream summary |
+| `PATCH` | `/api/patients/{patient_id}/profile`        | Patient | Legacy profile update |
+
+Every `/me/*` endpoint resolves the target via `get_active_patient_id`
+so the same URL serves both the signed-in user and any dependent the
+caregiver is currently "acting for". See Architecture §3 and §19.11.
+
+### 2.3 Appointments (`routers/appointments.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`   | `/api/appointments/mine`                | Patient | Active patient's appointments (caregiver-aware) |
+| `GET`   | `/api/appointments/slots?doctor_id=&date=` | Public | Available slots |
+| `POST`  | `/api/appointments`                     | Patient | Book a slot (caregiver-aware) |
+| `GET`   | `/api/appointments/{id}`                | Any     | Appointment detail |
+| `PATCH` | `/api/appointments/{id}/cancel`         | Patient | Cancel with optional reason (204) |
+| `GET`   | `/api/appointments/{id}/soap-note`      | Doctor  | Fetch the Copilot SOAP note for an appointment |
+
+### 2.4 Public doctor / specialty / hospital (`routers/doctors.py`, `specialties.py`, `hospitals.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/doctors`                          | Public | List (filter `?specialty=`, `?city=`, `?sort=name\|rating\|experience`) |
+| `GET` | `/api/doctors/search?q=`                | Public | Meilisearch-backed typo-tolerant search |
+| `GET` | `/api/doctors/me/queue`                 | Doctor | Doctor's own appointment queue |
+| `GET` | `/api/doctors/{id}`                     | Public | Full profile |
+| `GET` | `/api/doctors/{id}/availability?date=`  | Public | Free slots on a date |
+| `GET` | `/api/doctors/{id}/slots?date=`         | Public | Alias of `/availability` (legacy) |
+| `GET` | `/api/specialties`                      | Public | All specialties + doctor count |
+| `GET` | `/api/specialties/{slug}`               | Public | Specialty detail |
+| `GET` | `/api/hospitals`                        | Public | All hospitals (now includes `address_en` on the list response) |
+| `GET` | `/api/hospitals/{slug}`                 | Public | Hospital detail |
+
+### 2.5 Lab Reports (`routers/lab_reports.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/lab-reports/patient/{patient_id}?status=` | Patient | List for patient |
+| `GET`  | `/api/lab-reports/{report_id}`          | Patient | Detail with result items + AI summary |
+| `POST` | `/api/lab-reports/{report_id}/viewed`   | Patient | Mark released → viewed (204) |
+| `GET`  | `/api/lab-reports/patient/{patient_id}/trending?loinc_code=` | Patient | Time-series for a LOINC code |
+
+### 2.6 Prescriptions (`routers/prescriptions.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/prescriptions/patient/{patient_id}?status=&page=&size=` | Patient | Prescription list |
+| `GET`  | `/api/prescriptions/{prescription_id}`  | Patient | Detail (items + fulfilments + refill history) |
+| `POST` | `/api/prescriptions/{prescription_id}/refill-request?patient_id=` | Patient | Submit refill request (201) |
+
+### 2.7 Pharmacy (`routers/pharmacy.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`   | `/api/pharmacy/queue`                              | Pharmacist | Fulfilment queue |
+| `PATCH` | `/api/pharmacy/fulfillments/{fulfillment_id}/status` | Pharmacist | Advance state machine (204) |
+
+### 2.8 Billing (`routers/billing.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/billing/patient/{patient_id}?status=`         | Patient | Invoice list |
+| `GET` | `/api/billing/patient/{patient_id}/summary`         | Patient | Total billed / paid / outstanding |
+| `GET` | `/api/billing/{invoice_id}`                         | Patient | Invoice detail + line items + payments |
+
+### 2.9 Notifications (`routers/notifications.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/notifications/{user_id}`               | Any | Notification list |
+| `GET`  | `/api/notifications/{user_id}/unread-count`  | Any | Unread badge value |
+| `POST` | `/api/notifications/{notification_id}/read`  | Any | Mark single read (204) |
+| `POST` | `/api/notifications/{user_id}/read-all`      | Any | Mark all read (204) |
+
+### 2.10 Caregiver (`routers/caregivers.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`    | `/api/caregiver/profile`                   | Patient | Idempotent get-or-create caregiver profile |
+| `GET`    | `/api/caregiver/dependents`                | Patient | List managed dependents |
+| `GET`    | `/api/caregiver/dependents/{patient_id}`   | Patient | Full dependent profile |
+| `PATCH`  | `/api/caregiver/dependents/{patient_id}`   | Patient | Update (gated on `can_update_profile`) |
+| `POST`   | `/api/caregiver/relationships`             | Patient | Add dependent (201) |
+| `DELETE` | `/api/caregiver/relationships/{id}`        | Patient | Revoke a relationship |
+| `POST`   | `/api/caregiver/consent/request-otp`       | Patient | Generate + cache OTP |
+| `POST`   | `/api/caregiver/consent/verify-otp`        | Patient | Verify → relationship active |
+| `POST`   | `/api/caregiver/session/switch-context`    | Patient | Validate a tab's active context |
+
+### 2.11 Aria (`routers/aria.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/aria/chat`             | Public | One LangGraph turn (+ optional TTS audio_base64) |
+| `POST` | `/api/aria/transcribe`       | Public | Whisper STT for an audio blob |
+| `GET`  | `/api/aria/health`           | Public | Readiness — `{chunks_loaded, model}` |
+| `POST` | `/api/aria/booking/search`   | Public | Doctor search for in-chat picker |
+| `GET`  | `/api/aria/booking/slots`    | Public | Slot list for doctor + date |
+| `POST` | `/api/aria/booking/confirm`  | Public | Create guest Patient + book |
+| `POST` | `/api/aria/chat-stream`      | Public | **Deprecated** — legacy SSE chat |
+| `POST` | `/api/aria/triage`           | Public | Rule-based triage (doctor portal) |
+
+### 2.12 Doctor portal (`routers/doctor_portal.py`)
+
+60+ endpoints under `/api/doctor/*` covering queue, patient canvas
+(vitals / meds / history), clinical notes (CRUD + amend + countersign),
+prescriptions (incl. sign), IPD (list / detail / discharge), schedule
+(grid + block-time), notifications, templates, and AI streaming (patient
+brief, SOAP, drug-interaction, discharge-summary). Architecture §10-§12
+covers the workflow shapes; the actual function definitions are
+the authoritative contract — read `routers/doctor_portal.py`.
+
+### 2.13 Copilot (`routers/copilot.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST`  | `/api/copilot/brief`                        | Doctor | SSE patient-brief stream |
+| `POST`  | `/api/copilot/soap`                         | Doctor | SSE SOAP note stream |
+| `PATCH` | `/api/copilot/soap/{note_id}/approve`       | Doctor | HITL accept |
+| `PATCH` | `/api/copilot/soap/{note_id}/reject`        | Doctor | HITL reject |
+
+### 2.14 Operations / Grievance / Records / Health
+
+See §21, §23, and §27 in `Architecture.md` for endpoint tables.
+
+### 2.15 Auto-attached request headers (frontend → backend)
+
+| Header | Source | Sent when |
+|---|---|---|
+| `Authorization: Bearer <jwt>` | Zustand `token` | Always when present |
+| `X-Acting-For: <patient_uuid>`| Zustand `activeDependentId` | Set + path does NOT start with `/caregiver/` |
+| `Content-Type: application/json` | Hard-coded | All requests |
+| `X-Request-ID` (response only) | `RequestIDMiddleware` | Every response — quote in bug reports |
+
+### 2.16 Example: book an appointment as a caregiver
+
+Request:
+```http
+POST /api/appointments
+Authorization: Bearer eyJ…
+X-Acting-For: 6984cd63-ad36-4dc0-a90f-0e8b7118fe78    # Vihan's patient_id
+Content-Type: application/json
+
+{
+  "slot_id": "f1c0a8e6-…",
+  "type": "opd",
+  "chief_complaint": "Persistent cough since 3 days"
+}
 ```
 
-Applied to: vitals, medications, appointments, records, dashboard.
-Pages that take `patient_id` in the URL (billing, lab reports,
-prescriptions) already keyed on `patientId` — updated to read
-`acting ?? selfPatientId` so the same key automatically pivots
-with the context.
+Response (`201 Created`):
+```jsonc
+{
+  "id": "8e2b…",
+  "patient_id": "6984cd63-ad36-4dc0-a90f-0e8b7118fe78",
+  "doctor_id":  "c40a…",
+  "doctor_name":"Dr. Arvind Patel",
+  "specialty_name_en": "Pulmonology",
+  "hospital_name_en":  "Regency Hospital, Kanpur",
+  "type":   "opd",
+  "status": "confirmed",
+  "appointment_date": "2026-06-03",
+  "appointment_time": "10:30:00",
+  "chief_complaint":  "Persistent cough since 3 days",
+  "slot": { "id": "f1c0a8e6-…", "start_time": "10:30:00", "end_time": "10:45:00", "is_booked": true }
+}
+```
 
-## 4. Backend Changes
+---
 
-### Routers
-- `routers/patients.py` — every `/me/*` endpoint now uses
-  `patient_id: UUID = Depends(get_active_patient_id)` instead of
-  reading `user.patient_id` directly. Touches `/me`, `/me/dashboard`,
-  `/me/vitals`, `/me/medications`, `/me/records`, `/me/appointments`,
-  `/me/profile`, `/me/ai-insights/regenerate`.
-- `routers/appointments.py` — `/appointments/mine` and
-  `POST /api/appointments` switched to the same dependency, so a
-  caregiver acting as a dependent books on the dependent's record.
+## 3. Data Models & Database Schema
 
-### Services
-- `services/auth_service.py` — three `Patient`-by-`user_id` lookups
-  (`verify_otp`, `refresh_access_token`, `_get_or_create_user`)
-  changed from `scalar_one_or_none()` to `order_by(Patient
-  .created_at.asc()).limit(1).scalars().first()`. The oldest
-  Patient always wins, which by construction is the caller's self-
-  Patient. Defends against legacy data where two Patient rows
-  shared one user_id before migration 0010.
-- `services/caregiver_service.py`
-  - `add_dependent` — never reuses the caregiver's User row for a
-    dependent. If the supplied phone matches the caregiver, the
-    dependent Patient is created with `user_id=NULL`. If the phone
-    matches a different existing User, that User is attached. If
-    the phone is brand new and distinct, a fresh User is minted.
-    The dependent's phone is always stored in
-    `Patient.emergency_contact["phone"]` so downstream flows can
-    reach them regardless of whether they own a `User`.
-  - `request_consent_otp` / `verify_consent_otp` — fall back to
-    `Patient.emergency_contact["phone"]` when the dependent has no
-    `User` row, so the consent OTP flow works for the
-    `user_id=NULL` dependents created post-fix.
+All models use portable SQLAlchemy types (`sa.Uuid`, `sa.JSON`,
+`sa.String`, `sa.Float`) so they run on both Postgres and SQLite.
+Definitions in `backend/app/models/`.
 
-### Models & Schemas
-- `models/patient.py` — `user_id: Mapped[Optional[uuid.UUID]] =
-  mapped_column(..., nullable=True, ...)`. Inline comment explains
-  the constraint relaxation and points at `caregiver_service` for
-  the prevention side.
-- `schemas/patient.py` — `PatientProfile.user_id: UUID | None =
-  None`. Required for `/me` responses to serialise dependents
-  pulled via X-Acting-For.
+### 3.1 Identity & access
 
-### Migrations
-- `alembic/versions/0010_patient_user_id_nullable.py` — `batch_
-  alter_table("patients")` to relax `user_id` to NULL-able on
-  SQLite + a follow-up `UPDATE patients SET user_id = NULL WHERE
-  id IN (SELECT dependent_patient_id FROM caregiver_relationships)`
-  to backfill every existing dependent. Downgrade re-tightens
-  NOT NULL — would fail if dependents are still null, by design.
+| Table | Key columns | Purpose |
+|---|---|---|
+| `users` | `id`, `mobile UNIQUE`, `email`, `role`, `is_active`, `password_hash`, `last_login_at` | One row per auth principal |
+| `patients` | `id`, `user_id NULL FK→users`, `full_name`, `date_of_birth`, `gender`, `blood_group`, `abha_id`, `conditions JSON`, `allergies JSON`, `emergency_contact JSON`, `ai_health_score`, `ai_score_delta`, `ai_score_updated_at`, `ai_summary`, address fields (`address_line1/2`, `landmark`, `city`, `district`, `state`, `country`, `pincode`), consent fields (`consent_data_processing`, `consent_marketing`, `consent_abdm_sharing` + each `_at`, `consent_policy_version`, `abdm_sharing_at`) | Clinical profile; `user_id` nullable since migration 0010 |
+| `consents` | `id`, `patient_id FK`, `purpose`, `version`, `granted_at`, `expires_at`, `withdrawn_at`, `ip_address` | HIPAA-style purpose-scoped consent |
+| `audit_logs` | `id`, `user_id`, `action`, `resource_type`, `resource_id`, `ip_address`, `user_agent`, `request_id`, `timestamp`, `metadata_ JSON` | Append-only audit trail |
 
-### AI / Auth / Cache / Jobs
-- `dependencies.py` — new `get_active_patient_id(request,
-  user=Depends(get_current_patient)) -> UUID` dependency.
-  - Header missing → returns `user.patient_id`.
-  - Header malformed → HTTP 400.
-  - Header equals caller's own patient_id → returns own (no-op).
-  - Otherwise → loads + validates an `active` caregiver
-    relationship via `_load_active_relationship_by_patient`;
-    returns the dependent's UUID. `PermissionError` → HTTP 403.
-- Local imports for `caregiver_service` to avoid a circular at
-  module load time. Documented inline.
+### 3.2 Caregiver subsystem (migration 0009 + 0010)
 
-## 5. Files Updated
+| Table | Purpose |
+|---|---|
+| `caregiver_profiles` | 1:1 with `users`; flags + `max_dependents_allowed` |
+| `caregiver_relationships` | (caregiver, dependent_patient) link + 9 permission flags + DPDP consent stamp + status + expiry |
+| `caregiver_audit_log` | Append-only mutation log |
+| `dependent_linked_devices` | Per-dependent phones for OTP routing |
 
-| File | Change | Notes |
-|------|--------|-------|
-| `backend/app/dependencies.py` | New `get_active_patient_id` DI | Validates caregiver relationship before returning dependent UUID |
-| `backend/app/services/auth_service.py` | 3 lookups hardened | `MultipleResultsFound`-proof; oldest patient wins |
-| `backend/app/services/caregiver_service.py` | `add_dependent` rewrite + OTP fallback | Never share User across self+dependent; phone in `emergency_contact` |
-| `backend/app/routers/patients.py` | `/me/*` switched to acting-for DI | 8 endpoints touched |
-| `backend/app/routers/appointments.py` | `/mine` + `POST /` switched | Caregiver can book on dependent |
-| `backend/app/models/patient.py` | `user_id` nullable | Comment explains why |
-| `backend/app/schemas/patient.py` | `PatientProfile.user_id` nullable | Allows dependent serialisation |
-| `backend/alembic/versions/0010_patient_user_id_nullable.py` | New migration | Relax NOT NULL + backfill |
-| `frontend/lib/api.ts` | Auto-attach `X-Acting-For` | Skips `/caregiver/*` paths |
-| `frontend/components/caregiver/ProfileSwitcher.tsx` | `switchToDependent` + cross-cache invalidation | Routes to `/portal` for clean re-mount |
-| `frontend/components/patient/shell/PatientShell.tsx` | `ManagingBanner` sub-component | Sticky reminder + exit affordance |
-| `frontend/app/(portal)/portal/page.tsx` | Acting-aware patientId + cache key | Dashboard now context-aware |
-| `frontend/app/(portal)/portal/vitals/page.tsx` | Cache key includes `acting ?? "self"` | |
-| `frontend/app/(portal)/portal/medications/page.tsx` | Same | |
-| `frontend/app/(portal)/portal/appointments/page.tsx` | Same | |
-| `frontend/app/(portal)/portal/records/page.tsx` | Same | |
-| `frontend/app/(portal)/portal/prescriptions/page.tsx` | `acting ?? selfPatientId` | Threaded through to refill mutation too |
-| `frontend/app/(portal)/portal/billing/page.tsx` | `acting ?? selfPatientId` | |
-| `frontend/app/(portal)/portal/reports/page.tsx` | `acting ?? selfPatientId` | |
-| `Architecture.md` | §1 / §3 / §5 / §8 revised; §19.2 expanded; new §19.11 | Aligned with current code |
-| `README.md` | Rewritten | Caregiver subsystem, real OTP, OpenAI+Anthropic split, SQLite-dev note |
-| `CODE_DOCUMENTATION_REPORT.md` | This file | Replaces prior 2026-05-25 report |
+### 3.3 Clinical & catalogue
 
-## 6. Assumptions Captured
+| Table | Purpose |
+|---|---|
+| `doctors` | Profile, specialty / hospital FK, fee, rating, languages JSON, available_days JSON, `registration_number` (since 0005) |
+| `specialties` | `name_en`, `name_hi`, `slug`, `icon_name` (Lucide), `description_en/hi`, `sort_order`, `doctor_count` |
+| `hospitals` | `name_en/hi`, `slug`, `city`, `address_en/hi`, `phone`, `emergency_phone`, `total_beds`, `icu_beds`, `nabh_accredited`, `established_year` |
+| `slots` | `doctor_id`, `date`, `start_time`, `end_time`, `is_booked` |
+| `appointments` | `patient_id`, `doctor_id`, `hospital_id`, `slot_id`, `appointment_date`, `appointment_time`, `type` enum, `status` enum, `chief_complaint`, `notes` |
+| `vitals` | `patient_id`, `recorded_at`, `bp_systolic/diastolic`, `blood_sugar`, `heart_rate`, `spo2`, `weight_kg`, `recorded_by` enum |
+| `medications` | `patient_id`, `name`, `generic_name`, `dose`, `frequency`, `with_food`, `status`, `refill_due bool`, `prescribed_at`, `valid_until`, `prescribed_by FK→doctors` |
+| `health_records` | `patient_id`, `record_type`, `title`, `file_url`, `recorded_date` |
 
-- The "oldest Patient wins" tiebreak in `auth_service` is safe
-  because a User row is always created before its self-Patient
-  (auth-service code path) and dependents are always added later
-  (caregiver-service code path). Verified by the migration 0010
-  backfill — after applying, no `user_id` is shared.
-- `X-Acting-For` is a per-request header, not a sticky session
-  attribute, so the same JWT can drive both self and dependent
-  views simultaneously from two browser tabs. Confirmed manually.
-- The header is *omitted* for `/api/caregiver/*` paths so the
-  caregiver management endpoints (list/add/revoke dependents) always
-  run against the caller's own identity. Documented inline in
-  `request()`.
-- Cache-key suffix `acting ?? "self"` is sufficient to prevent
-  cross-context bleed because Zustand subscribers re-fire on
-  `activeDependentId` change, which re-evaluates the cache key.
-- Pages embedding `patient_id` in the URL (billing / lab reports /
-  prescriptions) intentionally don't use the header — they get
-  context-switched by composing the URL from `acting ??
-  selfPatientId`. Eventually they should migrate to `/me/...` so the
-  whole portal uses one mechanism, but that's a follow-up.
+### 3.4 Patient lifecycle (migration 0002)
 
-## 7. Security Areas Documented
+| Table | Purpose |
+|---|---|
+| `encounters` | One row per visit — patient × doctor × hospital × date |
+| `consultation_notes` | SOAP notes (patient-visible summary) |
+| `diagnoses` | ICD-10 coded diagnoses per encounter |
+| `lab_reports` / `lab_result_items` / `lab_report_summaries` | Lab panels with per-test results + AI summary |
+| `prescriptions` / `prescription_items` / `prescription_fulfillments` / `refill_requests` | Digital Rx + pharmacy fulfilment pipeline |
+| `invoices` / `invoice_line_items` / `payments` | Billing |
+| `notifications` | Multi-channel notification log |
 
-- **Server-side relationship validation** — `get_active_patient_id`
-  loads the relationship via `_load_active_relationship_by_patient`
-  which JOINs through `caregiver_profiles.user_id`. A tampered
-  `X-Acting-For` value pointing at someone else's dependent yields
-  HTTP 403, not data.
-- **Header skipped for caregiver-mgmt endpoints** — `/api/caregiver/*`
-  must run as the caregiver themselves, never as a dependent.
-  Centralised in `request()` / `requestWithMeta()`.
-- **JWT remains the source of identity** — `get_active_patient_id`
-  still depends on `get_current_patient`, so the header alone
-  can't authenticate.
-- **No PII in URLs for the new path** — `/api/patients/me/*` carries
-  the dependent's id in a header, not the URL, so it doesn't end
-  up in browser history / access logs at the URL level. The
-  request_id stamped by `AuditMiddleware` captures the audit trail.
-- **Defensive read paths** — `auth_service` won't crash even with
-  stale duplicate-`user_id` data, so degraded states are
-  recoverable without dropping connections.
-- **DPDP §6 / §9 / §8(6)** — unchanged from yesterday's work. The
-  caregiver OTP consent flow now also works for dependents created
-  with `user_id=NULL` (phone read from `emergency_contact`).
+### 3.5 Doctor portal / IPD / Operations
 
-## 8. Architecture.md Updated
+| Table | Purpose |
+|---|---|
+| `soap_notes` | Doctor-portal SOAP notes (separate from `consultation_notes` for the AI-streaming HITL pipeline) |
+| `operations_metric` | Dashboard KPI baselines (jittered every 30 s) |
+| `grievance_tickets` | Public-grievance workflow |
+| `reports` | Generic structured reports table |
 
-- [x] §1 Repository layout — added `aria/`, `caregiver/`,
-      `health_insights/`, `patient/shell/`, `knowledge_base/`,
-      `scripts/`; updated migration count to 0001 → 0010
-- [x] §3 Authentication — documented `get_active_patient_id` + the
-      `X-Acting-For` header convention
-- [x] §5 Frontend conventions — new "Caregiver-context scoping"
-      subsection with the `["portal", *, acting ?? "self"]` pattern
-- [x] §8 Debugging table — added 3 new symptoms (dependent-shows-
-      caregiver-data, empty-on-good-account, OTP-no-phone-on-file)
-- [x] §19.2 Schema — added migration 0010 description + root-cause
-      narrative for the `MultipleResultsFound` crash and the layered
-      fix
-- [x] §19.11 (new) — Acting-for wiring with three-layer table
-      (store / API client / backend dependency), endpoint coverage
-      list, cache-slot pattern, UX affordances, and rationale
+### 3.6 Migration approach
 
-## 9. Follow-Up Recommendations
+- Tool: Alembic; `alembic/env.py` sets `render_as_batch=True` so
+  `ALTER TABLE` works on SQLite.
+- One migration per feature/fix. Current head: **`0010_patient_user_id_nullable`**.
+- Apply: `make migrate` (Docker) or `alembic upgrade head` (local).
+- Migration list:
 
-- **Migrate billing / lab-reports / prescriptions to `/me/*` URLs.**
-  They currently take `patient_id` in the URL and need explicit
-  `acting ?? selfPatientId` handling on the frontend. Moving them
-  to `/api/patients/me/billing/...` etc. would let them ride the
-  same `X-Acting-For` rail as everything else and remove a class
-  of "forgot to swap the id" bugs.
-- **Server-side cache-key safety net.** Even with the frontend
-  scoping fix in place, a future caller that forgets the cache-
-  key suffix could re-introduce the leak. Consider a
-  `useScopedPortalQuery(key, fn)` wrapper that bakes in `acting ??
-  "self"` so individual pages can't get it wrong.
-- **Audit log a context switch.** `caregiver_service.write_audit()`
-  currently logs `relationship.created`, `consent.granted`,
-  `profile.update`, `relationship.revoked`. Adding `context.entered`
-  (with `dependent_patient_id` + `caregiver_user_id` + IP) on every
-  `X-Acting-For`-bearing request would give a complete "who looked
-  at whose data when" trail for DPDP §8(6).
-- **APScheduler — minor-turns-18 + annual re-consent.** Carried over
-  from the 2026-05-25 report; still pending.
-- **Filter dependents from admin patient search.** Dependents are
-  real Patient rows, so they appear in `/api/doctors` search hits.
-  Add `WHERE NOT EXISTS (caregiver_relationships ...)` exclusion
-  to admin search when undesirable.
+  | # | Name | Purpose |
+  |---|---|---|
+  | 0001 | `initial_schema` | Core tables (users, patients, doctors, specialties, hospitals, slots, appointments, vitals, medications, health_records, consents, audit_logs) |
+  | 0002 | `patient_lifecycle_tables` | Encounters, lab reports, prescriptions, fulfilment, invoices, payments, notifications |
+  | 0003 | `user_password_hash` | Password hash column on users |
+  | 0004 | `staff_login_columns` | Email + display_name for staff JWTs |
+  | 0005 | `doctor_registration_number` | NMC reg-number column on doctors |
+  | 0006 | `patient_ai_summary` | Persisted AI summary + score delta |
+  | 0007 | `patient_address_and_consents` | Address columns + 3 DPDP consent flags |
+  | 0008 | `patient_district` | District column for facility routing |
+  | 0009 | `caregiver_tables` | 4 caregiver tables + partial unique index |
+  | 0010 | `patient_user_id_nullable` | Relax `patients.user_id` to NULL-able + backfill dependents |
 
-## 10. Verification Checklist
+---
 
-- [x] No existing business logic changed (only acting-for additions
-      to `/me/*` + auth-service hardening + dependent creation fix)
-- [x] No secrets in comments
-- [x] Comments explain intent (why-not-what) across every touched file
-- [x] All new public symbols documented (Python docstrings, TSDoc on
-      `ManagingBanner` + `switchToDependent`)
-- [x] `get_active_patient_id` security contract written into both
-      docstring and Architecture.md §3
-- [x] DPDP §6 / §9 / §8(6) gates still enforced (caregiver consent
-      flow unchanged at the contract level — only made compatible
-      with `user_id=NULL` dependents)
-- [x] LLM streaming + HITL unchanged
-- [x] i18n keys touched: none (no new user-facing strings — the
-      `ManagingBanner` strings live inside the component for now
-      and would be moved to `lib/i18n/*.ts` before localising the
-      caregiver UX in a follow-up)
-- [x] Architecture.md updated (§1, §3, §5, §8, §19.2, §19.11)
-- [x] README.md updated to match real stack + creds + caregiver
-      coverage
-- [x] Report reflects actual files changed (cross-checked against
-      `git status` of working tree)
-- [x] Alembic migration applied cleanly:
-      `0009_caregiver_tables → 0010_patient_user_id_nullable`
-      (verified via `alembic upgrade head`)
-- [x] End-to-end backend smoke test (httpx + ASGITransport)
-      confirms post-fix behaviour:
-      - **Self (Shivani)**: `/me` → Shivani; `/me/vitals` → 11;
-        `/me/medications` → 7; `/me/dashboard` → ok;
-        `/appointments/mine` → 4; `/prescriptions/patient/<shivani>`
-        → 3.
-      - **Acting-for (Rashi, fresh dependent)**: `/me` → Rashi;
-        `/me/vitals` → 0; `/me/medications` → 0;
-        `/me/dashboard` → ok; `/appointments/mine` → 0.
-- [x] `npx tsc --noEmit` — only the pre-existing 6 errors in
-      `portal/page.tsx` (implicit-any on render helpers) and the
-      Hindi-literal-type drift in `lib/i18n/hi.ts` remain. No new
-      TypeScript errors introduced by this work.
+## 4. Configuration & Environment Variables
+
+Loaded by `pydantic-settings` from `.env` (project root) or process
+env. Source of truth: `backend/app/config.py`. Frontend reads
+`NEXT_PUBLIC_*` at build time.
+
+### 4.1 Backend
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `DATABASE_URL`               | No  | `sqlite+aiosqlite:///./regency.db` | SQLAlchemy async URL. Set to `postgresql+asyncpg://…` in prod. |
+| `REDIS_URL`                  | No  | `` (empty)                         | Empty → in-memory `_MemoryRedis` fallback. Single-worker dev only. |
+| `MEILISEARCH_URL`            | No  | `http://localhost:7700`            | Meilisearch base URL |
+| `MEILISEARCH_KEY`            | No  | `regency_meili_dev`                | Master key |
+| `JWT_SECRET`                 | **Yes** in prod | `dev_secret_change_this_in_production_abcdef1234567890` | ≥ 32 chars; startup validator rejects shorter values |
+| `JWT_ALGORITHM`              | No  | `HS256` | |
+| `ACCESS_TOKEN_EXPIRE_MINUTES`| No  | `1440` (24 h) | Access JWT lifetime |
+| `REFRESH_TOKEN_EXPIRE_DAYS`  | No  | `30` | Refresh JWT lifetime |
+| `ANTHROPIC_API_KEY`          | No  | `` | Empty → `DemoClient` for doctor-portal AI flows |
+| `OPENAI_API_KEY`             | No  | `` | Empty → Aria + health-insights fall back to deterministic stubs |
+| `OPENAI_MODEL`               | No  | `gpt-4o-mini` | Aria + health-insights model |
+| `ARIA_MAX_TOKENS`            | No  | `200` | Per-turn cap |
+| `ARIA_TEMPERATURE`           | No  | `0.3` | Low for factual replies |
+| `ARIA_KNOWLEDGE_PATH`        | No  | `knowledge_base/regency_knowledge.md` | BM25 RAG source |
+| `APP_ENV`                    | No  | `development` | Controls log format + dev OTP visibility + CORS |
+| `LOG_LEVEL`                  | No  | `INFO` | `DEBUG` / `INFO` / `WARNING` … |
+| `CORS_ORIGINS`               | No  | `http://localhost:3000` | Comma-separated |
+| `EMERGENCY_PHONE`            | No  | `9228052805` (per `.env.example`); code default `0512-308111` | Surfaced to Aria + emergency banners |
+
+### 4.2 Frontend (build-time)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL`         | `http://localhost:8000` | Used by docker-compose only; local dev uses Next.js rewrites |
+| `API_URL`                     | (none — set in `frontend/.env.local` for local dev) | Backend target for `/api/*` rewrites |
+| `NEXT_PUBLIC_EMERGENCY_PHONE` | `9228052805` | Shown on emergency banners |
+| `NEXT_PUBLIC_APP_ENV`         | `development` | Toggles dev affordances |
+| `NEXT_PUBLIC_USE_MSW`         | `false` | `true` → frontend hits MSW mocks instead of the real backend |
+
+---
+
+## 5. Scripts & Commands
+
+### 5.1 Root Makefile
+
+| Command | What it does |
+|---|---|
+| `make dev`     | Copy `.env.example → .env` if missing, then `docker compose up --build` |
+| `make seed`    | `docker compose exec backend python seed.py` (idempotent) |
+| `make migrate` | `docker compose exec backend alembic upgrade head` |
+| `make test`    | `docker compose exec backend pytest -v --tb=short --cov=app --cov-report=term-missing` |
+| `make lint`    | Backend (`ruff check . && mypy .`) + frontend (`npm run lint && npm run typecheck`) |
+| `make logs`    | `docker compose logs -f backend frontend` |
+| `make shell`   | `docker compose exec backend bash` |
+| `make build`   | `docker compose build --no-cache` |
+| `make clean`   | Stop containers + remove volumes + delete `__pycache__`, `frontend/.next` |
+
+### 5.2 Frontend `package.json`
+
+| Command | What it does |
+|---|---|
+| `npm run dev`       | Next.js dev server (proxies `/api` to `API_URL`) |
+| `npm run dev:mock`  | Same as above but `NEXT_PUBLIC_USE_MSW=true` (MSW handlers serve `/api`) |
+| `npm run build`     | Production build (`next build`) |
+| `npm run start`     | Production server (`next start`) |
+| `npm run lint`      | ESLint via `next lint` |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm test`          | Jest (`--passWithNoTests` until tests exist) |
+| `npm run msw:init`  | One-off: copy MSW service worker to `public/` |
+
+### 5.3 Backend one-off scripts (`backend/scripts/`)
+
+| Script | What it does |
+|---|---|
+| `import_doctors_csv.py` | Bulk-import doctors from CSV. Idempotent on `registration_number`. Pushes to Postgres + Meili. Run from inside the container: `python scripts/import_doctors_csv.py path/to/file.csv` |
+| `seed_shivani_demo.py`  | Idempotent seed for the "Shivani Khanna" reference patient (vitals, meds, appointments, prescriptions, lab reports, invoices). Used in QA + the May 26 hotfix smoke test. |
+
+### 5.4 Local-dev quick-start (no Docker)
+
+```bash
+# Backend
+cd backend
+python -m venv venv && source venv/Scripts/activate   # Windows
+pip install -r requirements.txt
+alembic upgrade head
+python seed.py
+uvicorn app.main:app --reload --port 8000
+
+# Frontend (in a separate shell)
+cd frontend
+npm install
+echo "API_URL=http://localhost:8000" > .env.local
+npm run dev
+```
+
+---
+
+## 6. Testing Coverage
+
+### 6.1 Backend
+- Framework: `pytest` + `pytest-asyncio` (`asyncio_mode = "auto"`).
+- Coverage gate: `fail_under = 70` (configured in `pyproject.toml`,
+  enforced by `make test`).
+- Layout: 9 test modules under `backend/tests/` (see Architecture §27.1).
+- Run: `make test` or `pytest -v --cov=app --cov-report=term-missing`.
+
+### 6.2 Frontend
+- Jest is wired up (`npm test`) but **no unit-test suite exists yet**.
+- Quality bar today: `npm run typecheck` + `npm run lint` + manual
+  smoke through each route group.
+- MSW handlers (`frontend/mocks/handlers/*.ts`) provide repeatable
+  data for manual QA without a live backend.
+
+### 6.3 Known coverage gaps
+- Caregiver subsystem (`routers/caregivers.py`, `services/caregiver_service.py`) — no pytest module yet; covered manually via the May 26 httpx smoke test embedded in this report's changelog.
+- Health-insights LangGraph pipeline — no pytest module yet.
+- Notifications + Billing services — no pytest module yet.
+- Frontend — zero unit tests.
+
+---
+
+## 7. Known Issues, TODOs & Technical Debt
+
+### 7.1 TODO / FIXME comments found in the codebase
+
+| File | Line | Note |
+|---|---|---|
+| `backend/app/routers/caregivers.py` | ~42 | "TODO" — IP-address resolution will move behind a trusted-proxy helper (currently reads `X-Forwarded-For` directly). |
+| `frontend/app/(portal)/portal/profile/page.tsx` | ~140 | "TODO" — withdrawing data-processing consent must route through a dedicated account-deletion flow (not yet built). |
+
+### 7.2 Stubs / TODOs documented in `Architecture.md` §19.9 (caregiver out-of-scope)
+
+| Area | Production work owed |
+|---|---|
+| Aadhaar OTP for minors | UIDAI integration with last-4 masking |
+| ABDM / ABHA linking | Full ABDM gateway client + consent-artefact storage |
+| Document upload (court order / birth cert) | S3 presigned-URL pipeline |
+| Real DLT-registered SMS | MSG91 / Exotel + DLT template approval |
+| Admin review panel | Pending-relationship approval UI |
+| Minor-turns-18 cron | APScheduler job per spec §6.7 |
+| Annual re-consent ping | APScheduler reminder job |
+| `dependent_linked_devices` UI | Add / verify / remove screens |
+
+### 7.3 Implementation gaps vs documentation
+
+| Area | Gap |
+|---|---|
+| Nurse portal | UI complete, backend router (`/api/nurse/*`) **not implemented** — MSW mocks only |
+| Patient `ai-summary` SSE endpoint | Legacy `GET /api/patients/{id}/ai-summary` still present; new code should use `POST /me/ai-insights/regenerate` |
+| Grievance audit | Mutations log to `structlog` but not to `audit_logs` (path is not under `/api/patients/*`) |
+| Aria `chat-stream` | Deprecated SSE endpoint still mounted for back-compat |
+| Frontend Jest | Configured but zero suites — QA is `tsc --noEmit` + manual |
+
+### 7.4 Known limitations
+- Doctor listing pagination — backend supports it; UI omits paging controls on most surfaces.
+- Meilisearch sync — re-run `seed.py` after bulk DB inserts; no streaming sync.
+- Patient cache slot scoping (caregiver) — every page that hits `/api/patients/me/*` must include `acting ?? "self"` in its React Query key. Convention enforced by review; no lint rule.
+
+### 7.5 Pre-existing TypeScript drift (not introduced by recent work)
+- `frontend/app/(portal)/portal/page.tsx` — 6 implicit-`any` warnings on render helpers (lines 122, 156).
+- `frontend/lib/i18n/hi.ts` — literal-type drift across every Hindi string (the type model insists the Hindi value equal the English literal). Tracked; not blocking.
+
+---
+
+## 8. Delivery Summary / Changelog
+
+Organised by milestone. Each line names the feature, files of record,
+and the migration (if any) that landed it.
+
+### M1 — Public site + auth foundations
+- ✅ Specialties / hospitals / doctors / appointments public pages — `frontend/app/(public)/*`
+- ✅ Patient OTP login + JWT refresh — `routers/auth.py`, `services/auth_service.py`
+- ✅ Staff (doctor / admin / pharmacist / nurse) credential login — `routers/auth.py`
+- ✅ Initial schema — migration 0001
+
+### M2 — Patient portal core
+- ✅ Dashboard + vitals + medications + appointments + records — `frontend/app/(portal)/portal/*`, `routers/patients.py`
+- ✅ Patient lifecycle tables (encounters, lab reports, prescriptions, fulfilment, invoices, payments, notifications) — migration 0002
+
+### M3 — Doctor's portal
+- ✅ Queue / canvas / SOAP / prescriptions / IPD / schedule — `routers/doctor_portal.py`, `frontend/app/(doctor)/doctor/*`
+- ✅ AI streaming + HITL gates (patient brief, SOAP, drug interactions, discharge summary) — `routers/copilot.py`, `components/doctor/notes/AIOutputReview`
+- ✅ 29 clinical templates across 17 specialties — `routers/doctor_portal.py:/templates`
+- ✅ Notification bell with polling — `components/doctor/shell/NotificationBell.tsx`
+
+### M4 — Hospital operations + Search
+- ✅ Operations dashboard — `routers/operations.py`, `frontend/app/(admin)/operations/page.tsx`
+- ✅ Meilisearch doctor search — `services/search_service.py`
+- ✅ APScheduler metric jitter — `tasks/metrics_jitter.py`
+
+### M5 — Patient-lifecycle modules (May 2026)
+- ✅ Lab reports (with AI summary + trending) — `routers/lab_reports.py`, `services/lab_report_service.py`
+- ✅ Prescriptions + refills + pharmacy portal — `routers/prescriptions.py`, `routers/pharmacy.py`, `frontend/app/(admin)/pharmacy/page.tsx`
+- ✅ Billing + payments — `routers/billing.py`
+- ✅ Notifications — `routers/notifications.py`
+
+### M6 — Aria chatbot rebuild (May 2026)
+- ✅ LangGraph + OpenAI BM25 RAG — `backend/app/aria/*`, `routers/aria.py`
+- ✅ Voice (Whisper STT + TTS) — `aria/tts.py` + `useAriaVoice.ts`
+- ✅ DPDP consent gating + in-chat booking — `components/aria/*`
+
+### M7 — Doctor data backbone
+- ✅ Migration 0005 `doctor_registration_number` (NMC reg number)
+- ✅ Bulk CSV import — `backend/scripts/import_doctors_csv.py`
+- ✅ Frontend exposure of reg number on profile cards
+
+### M8 — Address + DPDP consent (May 2026)
+- ✅ 7 address columns + 3 consent flags + policy version — migration 0007 + 0008
+- ✅ Registration wizard + profile editor — `frontend/app/(portal)/portal/{register,profile}/page.tsx`
+- ✅ AI summary persistence — migration 0006 + `patient_service.update_profile`
+
+### M9 — Patient AI health-score pipeline
+- ✅ LangGraph `gather → score → summarise` — `app/ai/health_insights/*`
+- ✅ Dashboard regenerate button — `frontend/app/(portal)/portal/page.tsx`
+
+### M10 — Caregiver subsystem (May 25-26 2026)
+- ✅ 4 caregiver tables + 9 permission flags — migration 0009 + `models/caregiver.py`
+- ✅ Service + OTP cache + audit + permission helper — `services/caregiver_service.py`
+- ✅ 9 caregiver endpoints — `routers/caregivers.py`
+- ✅ `ProfileSwitcher` + `ManagingBanner` — `components/caregiver/*`, `components/patient/shell/PatientShell.tsx`
+- ✅ 4-step Add Dependent wizard + profile page — `frontend/app/(portal)/portal/caregiver/dependents/*`
+- ✅ X-Acting-For wiring end-to-end — `dependencies.get_active_patient_id`, `lib/api.ts` auto-header
+- ✅ React Query cache slot-per-context — every `["portal", *, acting ?? "self"]`
+- ✅ Data-leak hotfix + nullable `patients.user_id` — migration 0010 + `auth_service` oldest-Patient-wins + `caregiver_service.add_dependent` never reuses caregiver User
+
+### M11 — Documentation refresh (May 26 2026)
+- ✅ `Architecture.md` extended to 28 sections (added §20 public site, §21 operations, §22 compliance middleware, §23 grievance, §24 search, §25 health insights, §26 background jobs, §27 health probes, §28 testing)
+- ✅ `README.md` rewritten to match real stack + caregiver coverage + real OTP flow
+- ✅ `CODE_DOCUMENTATION_REPORT.md` regenerated as the deliverables / API / config / scripts / tests / TODO reference (this file)
+
+### Outstanding (next milestone candidates)
+- Nurse portal backend router
+- Admin review panel for `pending_consent` relationships
+- APScheduler jobs: minor-turns-18, annual re-consent ping
+- ABDM gateway client
+- Document-upload S3 pipeline
+- Real DLT-registered SMS gateway
+- Jest unit test suites (frontend)
+- pytest modules for caregiver / health-insights / billing / notifications
+
+---
+
+## 9. Cross-references
+
+- System design → [`Architecture.md`](./Architecture.md)
+- Quick-start + demo creds + Make commands → [`README.md`](./README.md)
+- Aria knowledge source → `backend/knowledge_base/regency_knowledge.md`
+- Customer-facing PRDs → project memory (not in-repo)
