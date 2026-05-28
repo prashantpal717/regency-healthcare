@@ -2059,6 +2059,517 @@ export const pharmacyPortalApi = {
     }),
 };
 
+// ── Pharmacy MVP — 3-lane queue, dispensing, invoice, token, tracking ─────
+//
+// Wire format matches backend/app/schemas/pharmacy.py. Keep types in sync
+// when the backend schemas change. Money fields are floats in rupees;
+// time deltas are seconds (int).
+
+export type PharmacyLaneCode = "p1" | "p2" | "p3";
+
+export interface PharmacyOrderCard {
+  fulfillment_id: string;
+  prescription_id: string;
+  patient_name: string;
+  doctor_name: string | null;
+  hospital_name: string | null;
+  lane: PharmacyLaneCode;
+  is_emergency: boolean;
+  priority_score: number;
+  status: string;                  // FulfillmentStatus value
+  validation_status: string;       // ValidationStatus value
+  item_count: number;
+  elapsed_seconds: number;
+  sla_target_seconds: number;
+  sla_breached: boolean;
+  patient_flags: string[];
+  flagged_reason: string | null;
+  queued_at: string | null;
+}
+
+export interface PharmacyLaneBucket {
+  lane: PharmacyLaneCode;
+  label_en: string;
+  label_hi: string;
+  sla_target_seconds: number;
+  color_hex: string;
+  orders: PharmacyOrderCard[];
+}
+
+export interface PharmacyLaneQueue {
+  p1: PharmacyLaneBucket;
+  p2: PharmacyLaneBucket;
+  p3: PharmacyLaneBucket;
+  has_emergency: boolean;
+  polled_at: string;
+}
+
+export interface PharmacyOrderItem {
+  item_id: string;
+  drug_id: string | null;
+  drug_code: string | null;
+  drug_name: string;
+  generic_name: string | null;
+  strength: string;
+  form: string;
+  dosage: string;
+  frequency: string;
+  duration_days: number | null;
+  quantity: number;
+  mrp_paise: number;
+  batch_id: string | null;
+  batch_number: string | null;
+  batch_expiry: string | null;
+  batch_quantity_available: number | null;
+  near_expiry: boolean;
+  verified: boolean;
+  verified_at: string | null;
+}
+
+export interface PharmacyOrderDetail {
+  fulfillment_id: string;
+  prescription_id: string;
+  patient_id: string;
+  patient_name: string;
+  doctor_name: string | null;
+  hospital_id: string | null;
+  hospital_name: string | null;
+  lane: PharmacyLaneCode;
+  is_emergency: boolean;
+  status: string;
+  validation_status: string;
+  validation_findings: Array<Record<string, unknown>>;
+  flagged_reason: string | null;
+  senior_review_required: boolean;
+  queued_at: string | null;
+  picked_at: string | null;
+  sla_target_seconds: number;
+  items: PharmacyOrderItem[];
+}
+
+export interface PharmacyVerifyItemRequest {
+  item_id: string;
+  barcode?: string;
+  drug_code?: string;
+  batch_id_override?: string;
+}
+
+export interface PharmacyVerifyItemResponse {
+  matched: boolean;
+  message_en: string | null;
+  message_hi: string | null;
+  item: PharmacyOrderItem | null;
+}
+
+export interface PharmacyInvoiceLine {
+  description: string;
+  quantity: number;
+  unit_price: number;
+  discount: number;
+  tax: number;
+  total: number;
+}
+
+export interface PharmacyInvoicePreview {
+  invoice_id: string;
+  invoice_number: string;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  line_items: PharmacyInvoiceLine[];
+}
+
+export interface PharmacyTokenPreview {
+  token_id: string;
+  token_code: string;
+  counter_label_en: string;
+  counter_label_hi: string | null;
+  daily_sequence: number;
+}
+
+export interface PharmacyCompleteOrderResponse {
+  fulfillment_id: string;
+  status: string;
+  ready_at: string;
+  invoice: PharmacyInvoicePreview;
+  token: PharmacyTokenPreview;
+}
+
+export interface PharmacyTrackingEvent {
+  step: "received" | "validated" | "preparing" | "ready" | "delivered";
+  label_en: string;
+  label_hi: string;
+  timestamp: string | null;
+  is_current: boolean;
+  is_complete: boolean;
+}
+
+export interface PharmacyPatientTracking {
+  fulfillment_id: string;
+  status: string;
+  is_emergency: boolean;
+  item_summaries: string[];
+  timeline: PharmacyTrackingEvent[];
+  eta_minutes: number | null;
+  token_code: string | null;
+  counter_label_en: string | null;
+  counter_label_hi: string | null;
+  invoice_total: number | null;
+  invoice_id: string | null;
+}
+
+export interface PharmacyCounter {
+  id: string;
+  hospital_id: string;
+  lane: PharmacyLaneCode;
+  counter_number: number;
+  label_en: string;
+  label_hi: string | null;
+}
+
+// ── B3 — validation + emergency fast-track ────────────────────────────────
+
+export type PharmacyValidationStep =
+  | "schema"
+  | "drug_master"
+  | "safe_quantity"
+  | "duplicate"
+  | "drug_interaction"
+  | "patient";
+
+export type PharmacyValidationResult = "pass" | "warn" | "fail";
+
+export interface PharmacyValidationFinding {
+  step: PharmacyValidationStep;
+  result: PharmacyValidationResult;
+  title_en: string;
+  title_hi: string;
+  message_en: string;
+  message_hi: string;
+  severity: "low" | "moderate" | "high" | "critical" | null;
+}
+
+export interface PharmacyValidationRun {
+  fulfillment_id: string;
+  validation_status: "passed" | "warned" | "flagged" | "invalid";
+  senior_review_required: boolean;
+  flagged_reason: string | null;
+  findings: PharmacyValidationFinding[];
+}
+
+export interface PharmacyEmergencyItem {
+  drug_code: string;
+  quantity: number;
+  dosage?: string;
+  frequency?: string;
+  duration_days?: number;
+  instructions?: string;
+}
+
+export interface PharmacyEmergencyRequest {
+  patient_id: string;
+  hospital_id: string;
+  doctor_id?: string;
+  note?: string;
+  items: PharmacyEmergencyItem[];
+}
+
+export const pharmacyMvpApi = {
+  /** 3-lane queue payload — poll every 5s from the dashboard. */
+  laneQueue: (hospitalId?: string) => {
+    const qs = hospitalId ? `?hospital_id=${hospitalId}` : "";
+    return get<PharmacyLaneQueue>(`/pharmacy/queue/lanes${qs}`);
+  },
+  /** Full order detail with FEFO-picked batch per item. */
+  orderDetail: (fulfillmentId: string) =>
+    get<PharmacyOrderDetail>(`/pharmacy/orders/${fulfillmentId}`),
+  /** Pharmacist picks the order; transitions to in_preparation. */
+  pickOrder: (fulfillmentId: string) =>
+    post<PharmacyOrderDetail>(`/pharmacy/orders/${fulfillmentId}/pick`, {}),
+  /** Verify a scanned/typed code against one item's expected drug. */
+  verifyItem: (fulfillmentId: string, body: PharmacyVerifyItemRequest) =>
+    post<PharmacyVerifyItemResponse>(
+      `/pharmacy/orders/${fulfillmentId}/verify-item`,
+      body,
+    ),
+  /** Finalise — stock decrement, invoice + token returned. */
+  completeOrder: (fulfillmentId: string) =>
+    post<PharmacyCompleteOrderResponse>(
+      `/pharmacy/orders/${fulfillmentId}/complete`,
+      {},
+    ),
+  /** Cancel with a reason; rolls back FEFO reservations. */
+  cancelOrder: (fulfillmentId: string, reason: string) =>
+    post<void>(`/pharmacy/orders/${fulfillmentId}/cancel`, { reason }),
+  /** Patient-facing tracking — open-access by UUID. Poll every 5s. */
+  tracking: (fulfillmentId: string) =>
+    get<PharmacyPatientTracking>(`/pharmacy/orders/${fulfillmentId}/tracking`),
+  /** Active counters at a hospital — used by the counter-display page (B3). */
+  counters: (hospitalId?: string) => {
+    const qs = hospitalId ? `?hospital_id=${hospitalId}` : "";
+    return get<PharmacyCounter[]>(`/pharmacy/counters${qs}`);
+  },
+  /** Re-run the 6-step validation pipeline on demand. */
+  runValidation: (fulfillmentId: string) =>
+    post<PharmacyValidationRun>(`/pharmacy/orders/${fulfillmentId}/validate`, {}),
+  /** Create a P1 emergency fast-track order — fires the red banner. */
+  createEmergency: (body: PharmacyEmergencyRequest) =>
+    post<PharmacyOrderDetail>(`/pharmacy/orders/emergency`, body),
+  /** Patient picker for the emergency-order modal. */
+  lookupPatients: (q?: string, limit = 12) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    params.set("limit", String(limit));
+    return get<PharmacyPatientLookup[]>(`/pharmacy/lookup/patients?${params}`);
+  },
+  /** Drug picker for the emergency-order modal. */
+  lookupDrugs: (q?: string, limit = 20) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    params.set("limit", String(limit));
+    return get<PharmacyDrugLookup[]>(`/pharmacy/lookup/drugs?${params}`);
+  },
+};
+
+export interface PharmacyPatientLookup {
+  id: string;
+  full_name: string;
+  mobile: string | null;
+  patient_flags: string[];
+}
+
+export interface PharmacyDrugLookup {
+  id: string;
+  drug_code: string;
+  name_en: string;
+  name_hi: string | null;
+  generic_name: string;
+  strength: string;
+  form: string;
+}
+
+// ── B4 — Inventory / Substitution / Counter Display / Audit ───────────────
+
+export interface PharmacyInventorySummary {
+  sku_count: number;
+  low_stock: number;
+  near_expiry: number;
+  out_of_stock: number;
+  pending_purchase_requests: number;
+}
+
+export type PharmacyAlertKind = "out_of_stock" | "near_expiry" | "low_stock";
+
+export interface PharmacyInventoryAlert {
+  kind: PharmacyAlertKind;
+  drug_id: string;
+  drug_code: string;
+  name_en: string;
+  name_hi: string | null;
+  strength: string;
+  available_qty: number;
+  reorder_point: number;
+  expiry_date: string | null;
+  days_to_expiry?: number;
+  batch_number: string | null;
+  actions: string[];
+}
+
+export interface PharmacyInventoryRow {
+  drug_id: string;
+  drug_code: string;
+  name_en: string;
+  name_hi: string | null;
+  generic_name: string;
+  strength: string;
+  form: string;
+  available_qty: number;
+  reserved_qty: number;
+  reorder_point: number;
+  earliest_expiry: string | null;
+  status: "ok" | "low" | "expiring" | "out_of_stock";
+}
+
+export interface PharmacySubstitutionSuggestion {
+  drug_id: string;
+  drug_code: string;
+  name_en: string;
+  name_hi: string | null;
+  generic_name: string;
+  brand_name: string | null;
+  strength: string;
+  available_qty: number;
+  covers_required_qty: boolean;
+  mrp_paise: number;
+  price_delta_inr: number;
+  sub_type: "generic" | "therapeutic" | "brand";
+  bioequivalent: boolean;
+  doctor_review_required: boolean;
+}
+
+export interface PharmacySubstitutionDetail {
+  id: string;
+  fulfillment_id: string;
+  prescription_item_id: string | null;
+  original_drug_id: string;
+  substitute_drug_id: string;
+  original_drug_name: string | null;
+  substitute_drug_name: string | null;
+  sub_type: string;
+  status: string;
+  reason: string | null;
+  doctor_review_required: boolean;
+  proposed_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_at: string | null;
+}
+
+export interface PharmacyProposeSubstitutionRequest {
+  prescription_item_id: string;
+  substitute_drug_id: string;
+  reason?: string;
+}
+
+export interface PharmacyPurchaseRequestCreate {
+  drug_id: string;
+  hospital_id: string;
+  quantity_requested: number;
+  reason?: string;
+}
+
+export interface PharmacyPurchaseRequestDetail {
+  id: string;
+  drug_id: string;
+  drug_code: string;
+  drug_name_en: string;
+  drug_name_hi: string | null;
+  hospital_id: string;
+  quantity_requested: number;
+  trigger: string;
+  status: string;
+  reason: string | null;
+  notes: string | null;
+  raised_at: string;
+  raised_by: string | null;
+  approved_at: string | null;
+  approved_by: string | null;
+}
+
+export interface PharmacyCounterDisplayCounter {
+  counter_id: string;
+  counter_number: number;
+  lane: string;
+  label_en: string;
+  label_hi: string | null;
+  now_calling: string | null;
+  waiting: string[];
+  recently_served: string[];
+}
+
+export interface PharmacyCounterDisplayResponse {
+  polled_at: string;
+  counters: PharmacyCounterDisplayCounter[];
+}
+
+export interface PharmacyAuditEntry {
+  id: string;
+  timestamp: string;
+  user_id: string | null;
+  user_email: string | null;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface PharmacyAuditPage {
+  rows: PharmacyAuditEntry[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export const pharmacyMvpInventoryApi = {
+  summary: (hospitalId?: string) => {
+    const qs = hospitalId ? `?hospital_id=${hospitalId}` : "";
+    return get<PharmacyInventorySummary>(`/pharmacy/inventory/summary${qs}`);
+  },
+  alerts: (hospitalId?: string, limit = 30) => {
+    const params = new URLSearchParams();
+    if (hospitalId) params.set("hospital_id", hospitalId);
+    params.set("limit", String(limit));
+    return get<PharmacyInventoryAlert[]>(`/pharmacy/inventory/alerts?${params}`);
+  },
+  search: (q?: string, hospitalId?: string, limit = 50) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (hospitalId) params.set("hospital_id", hospitalId);
+    params.set("limit", String(limit));
+    return get<PharmacyInventoryRow[]>(`/pharmacy/inventory/search?${params}`);
+  },
+  raisePurchaseRequest: (body: PharmacyPurchaseRequestCreate) =>
+    post<PharmacyPurchaseRequestDetail>(`/pharmacy/purchase-requests`, body),
+  listPurchaseRequests: (hospitalId?: string, status?: string) => {
+    const params = new URLSearchParams();
+    if (hospitalId) params.set("hospital_id", hospitalId);
+    if (status) params.set("status", status);
+    const qs = params.toString();
+    return get<PharmacyPurchaseRequestDetail[]>(
+      `/pharmacy/purchase-requests${qs ? `?${qs}` : ""}`,
+    );
+  },
+};
+
+export const pharmacyMvpSubstitutionApi = {
+  suggest: (fulfillmentId: string, drugId: string, requiredQty = 1) => {
+    const params = new URLSearchParams();
+    params.set("drug_id", drugId);
+    params.set("required_qty", String(requiredQty));
+    return get<PharmacySubstitutionSuggestion[]>(
+      `/pharmacy/orders/${fulfillmentId}/substitutions/suggest?${params}`,
+    );
+  },
+  propose: (fulfillmentId: string, body: PharmacyProposeSubstitutionRequest) =>
+    post<PharmacySubstitutionDetail>(
+      `/pharmacy/orders/${fulfillmentId}/substitutions`, body,
+    ),
+  approve: (substitutionId: string) =>
+    post<PharmacySubstitutionDetail>(
+      `/pharmacy/substitutions/${substitutionId}/approve`, {},
+    ),
+  reject: (substitutionId: string) =>
+    post<PharmacySubstitutionDetail>(
+      `/pharmacy/substitutions/${substitutionId}/reject`, {},
+    ),
+};
+
+export const pharmacyMvpDisplayApi = {
+  counters: (hospitalId?: string) => {
+    const qs = hospitalId ? `?hospital_id=${hospitalId}` : "";
+    return get<PharmacyCounterDisplayResponse>(`/pharmacy/counter-display${qs}`);
+  },
+};
+
+export const pharmacyMvpAuditApi = {
+  list: (params: {
+    user_id?: string;
+    entity_id?: string;
+    action_prefix?: string;
+    page?: number;
+    size?: number;
+  } = {}) => {
+    const q = new URLSearchParams();
+    if (params.user_id) q.set("user_id", params.user_id);
+    if (params.entity_id) q.set("entity_id", params.entity_id);
+    if (params.action_prefix) q.set("action_prefix", params.action_prefix);
+    if (params.page) q.set("page", String(params.page));
+    if (params.size) q.set("size", String(params.size));
+    return get<PharmacyAuditPage>(`/pharmacy/audit?${q}`);
+  },
+};
+
 // ── Nurse Portal ───────────────────────────────────────────────────────────
 
 export interface NurseWardPatient {

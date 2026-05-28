@@ -294,8 +294,18 @@ PATIENTS_DATA = [
 
 async def clear_tables(db: AsyncSession) -> None:
     # Delete in reverse dependency order. Lifecycle tables (0002 migration)
-    # have to be wiped before patients/users or the FKs fail.
+    # have to be wiped before patients/users or the FKs fail. Pharmacy MVP
+    # tables (0011) added at the top — they FK into drug_master / hospitals
+    # / prescription_fulfillments / users so they wipe first.
     tables = [
+        # Pharmacy MVP leafs (0011) — children of FKs first
+        "pharmacy_tokens",
+        "prescription_substitutions",
+        "purchase_requests",
+        "inventory_batches",
+        "pharmacy_counters",
+        "drug_interactions",
+        "drug_master",
         # Patient lifecycle leafs (0002)
         "notifications",
         "payments", "invoice_line_items", "invoices",
@@ -430,9 +440,12 @@ SEEDED_DOCTOR_CREDENTIALS: list[tuple[str, str, str]] = []
 # Non-doctor staff accounts — shared logins for admin / pharmacist / nurse.
 # Mirrors the per-doctor pattern but keeps a single account per role.
 STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
-    (UserRole.admin,      "admin@regencyhealth.co.in",      "Admin@4321"),
-    (UserRole.nurse,      "nurse@regencyhealth.co.in",      "Nurse@4321"),
-    (UserRole.pharmacist, "pharmacist@regencyhealth.co.in", "Pharmacist@4321"),
+    (UserRole.admin,             "admin@regencyhealth.co.in",             "Admin@4321"),
+    (UserRole.nurse,             "nurse@regencyhealth.co.in",             "Nurse@4321"),
+    (UserRole.pharmacist,        "pharmacist@regencyhealth.co.in",        "Pharmacist@4321"),
+    # Pharmacy-MVP escalation + inventory roles (see app/models/user.UserRole).
+    (UserRole.senior_pharmacist, "senior.pharmacist@regencyhealth.co.in", "SrPharm@4321"),
+    (UserRole.inventory_manager, "inventory@regencyhealth.co.in",         "Inventory@4321"),
 ]
 
 
@@ -1123,6 +1136,10 @@ async def main() -> None:
 
         print("\nSeeding operations data...")
         await seed_operations(db, hospitals)
+
+        print("\nSeeding pharmacy MVP data (drugs, interactions, batches, counters)...")
+        from seed_pharmacy import seed_pharmacy
+        await seed_pharmacy(db, hospitals)
 
         await db.commit()
         print("\n✓ All data committed to database")

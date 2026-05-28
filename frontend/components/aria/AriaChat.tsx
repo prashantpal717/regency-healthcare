@@ -18,11 +18,12 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Send, CalendarClock, Loader2 } from "lucide-react";
+import { Send, CalendarClock, Loader2, Volume2, VolumeX } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/hooks/useI18n";
+import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 import { useAriaChat } from "./useAriaChat";
@@ -47,6 +48,12 @@ export function AriaChat({ greeting }: AriaChatProps) {
   const [pendingConsent, setPendingConsent] = useState(false);
   const [showBooking, setShowBooking] = useState(false);
 
+  // Site-level "Book Appointment" CTAs open Aria with this queued intent.
+  // We consume it once on mount, gate it through consent, then clear it
+  // so a subsequent open of Aria doesn't auto-trigger the flow again.
+  const ariaInitialAction = useAppStore((s) => s.ariaInitialAction);
+  const clearAriaInitialAction = useAppStore((s) => s.clearAriaInitialAction);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -56,6 +63,33 @@ export function AriaChat({ greeting }: AriaChatProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [greeting]);
 
+  // Consume the one-shot intent queued by a "Book Appointment" CTA.
+  // Two branches:
+  //   · Consent already given  → jump straight into BookingFlow.
+  //   · Consent not given      → show the inline ConsentDialog FIRST.
+  //     The dialog's onAccept flips `chat.consentGiven` and the second
+  //     effect below picks it up to open BookingFlow.
+  useEffect(() => {
+    if (ariaInitialAction !== "booking") return;
+    if (chat.consentGiven) {
+      setShowBooking(true);
+    } else {
+      setPendingConsent(true);
+    }
+    clearAriaInitialAction();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ariaInitialAction]);
+
+  // If consent is granted while a booking intent is in flight, advance
+  // to the BookingFlow step. Lets the user accept consent and proceed
+  // without an extra click.
+  useEffect(() => {
+    if (chat.consentGiven && pendingConsent && !showBooking) {
+      setPendingConsent(false);
+      setShowBooking(true);
+    }
+  }, [chat.consentGiven, pendingConsent, showBooking]);
+
   // Auto-scroll on every new message / overlay change.
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -64,19 +98,33 @@ export function AriaChat({ greeting }: AriaChatProps) {
   const voice = useAriaVoice({
     language: chat.language,
     onTranscriptComplete: async (text) => {
-      const res = await chat.sendMessage(text, { voice: true });
-      if (res?.audio_base64) voice.playAudio(res.audio_base64);
+      // Don't force `voice: true` here — let the global mute preference
+      // win. If the user explicitly muted, they don't want sudden audio
+      // just because they happened to dictate this turn. The auto-play
+      // effect below still triggers when audio comes back.
+      await chat.sendMessage(text);
     },
   });
 
   // Auto-play TTS for any newly-arrived Aria message that carries audio.
+  // Honour the user's mute preference — when muted we don't even play the
+  // audio the backend sent (though the backend should have skipped TTS
+  // entirely once it saw `voice_response: false`).
   useEffect(() => {
     const last = chat.messages[chat.messages.length - 1];
-    if (last && last.role === "aria" && last.audioBase64) {
+    if (last && last.role === "aria" && last.audioBase64 && !chat.voiceMuted) {
       voice.playAudio(last.audioBase64);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chat.messages.length]);
+  }, [chat.messages.length, chat.voiceMuted]);
+
+  // Single handler for the speaker icon — stops any in-flight playback and
+  // flips the persistent mute preference. Clicking while Aria is speaking
+  // acts as an immediate "shut up" without losing the toggle's mute role.
+  const handleVoiceToggle = () => {
+    if (voice.isSpeaking) voice.stopAudio();
+    chat.toggleVoiceMuted();
+  };
 
   // Surface inline consent dialog when Aria's reply hints DPDP is needed.
   useEffect(() => {
@@ -125,6 +173,44 @@ export function AriaChat({ greeting }: AriaChatProps) {
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <LanguageSelector value={chat.language} onChange={chat.setLanguage} />
+          {/* Speaker toggle — single icon does double duty:
+              · idle  + unmuted →  Volume2  (click to mute future replies)
+              · idle  + muted   →  VolumeX  (click to unmute)
+              · speaking         →  Volume2 with cyan pulse (click stops + mutes)
+              The button is always rendered so layout stays stable. */}
+          <button
+            type="button"
+            onClick={handleVoiceToggle}
+            aria-label={
+              voice.isSpeaking
+                ? t.aria.stopSpeaking
+                : chat.voiceMuted
+                ? t.aria.unmuteVoice
+                : t.aria.muteVoice
+            }
+            title={
+              voice.isSpeaking
+                ? t.aria.stopSpeaking
+                : chat.voiceMuted
+                ? t.aria.unmuteVoice
+                : t.aria.muteVoice
+            }
+            aria-pressed={chat.voiceMuted}
+            className={cn(
+              "h-5 w-5 rounded-full flex items-center justify-center transition-colors",
+              voice.isSpeaking
+                ? "text-cyan-600 motion-safe:animate-pulse"
+                : chat.voiceMuted
+                ? "text-muted-foreground hover:text-foreground"
+                : "text-cyan-600 hover:text-cyan-700",
+            )}
+          >
+            {chat.voiceMuted ? (
+              <VolumeX className="h-3 w-3" aria-hidden />
+            ) : (
+              <Volume2 className="h-3 w-3" aria-hidden />
+            )}
+          </button>
           {chat.messages.length > 1 && (
             <button
               type="button"

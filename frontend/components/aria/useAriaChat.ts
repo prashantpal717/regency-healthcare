@@ -34,6 +34,10 @@ export interface AriaMessage {
 const SESSION_KEY = "aria_session_id";
 const CONSENT_KEY = "aria_consent";
 const LANG_KEY = "aria_lang";
+// Persisted across the session — when "1", the chat header speaker icon
+// shows the muted state and Aria sends `voice_response: false` so the
+// backend doesn't waste tokens generating TTS audio the user won't hear.
+const MUTED_KEY = "aria_voice_muted";
 
 function loadOrCreateSessionId(): string {
   if (typeof window === "undefined") return "ssr-placeholder";
@@ -50,6 +54,18 @@ export interface UseAriaChatReturn {
   language: string;
   consentGiven: boolean;
   requiresHandoff: boolean;
+  /**
+   * Voice playback master switch. When `true`, Aria's replies are *not*
+   * spoken aloud — the chat still works in text-only mode. Toggled by the
+   * speaker icon in the chat header; persisted in sessionStorage.
+   */
+  voiceMuted: boolean;
+  /** Toggle the persisted voice-mute preference. */
+  toggleVoiceMuted: () => void;
+  /**
+   * Send a chat turn. `opts.voice` forces audio on/off for this turn;
+   * if omitted, follows the global `voiceMuted` preference (default ON).
+   */
   sendMessage: (text: string, opts?: { voice?: boolean }) => Promise<AriaChatResponse | null>;
   setLanguage: (lang: string) => void;
   grantConsent: () => void;
@@ -67,6 +83,9 @@ export function useAriaChat(): UseAriaChatReturn {
   const [language, setLanguageState] = useState<string>("en");
   const [consentGiven, setConsentGiven] = useState<boolean>(false);
   const [requiresHandoff, setRequiresHandoff] = useState<boolean>(false);
+  // Default voice ON — Aria speaks every reply unless the user mutes via
+  // the speaker icon in the header. Hydrated from sessionStorage below.
+  const [voiceMuted, setVoiceMuted] = useState<boolean>(false);
 
   // ── Hydrate from sessionStorage once on mount (client-only). ─────────────
   useEffect(() => {
@@ -75,6 +94,18 @@ export function useAriaChat(): UseAriaChatReturn {
     if (storedLang) setLanguageState(storedLang);
     const storedConsent = window.sessionStorage.getItem(CONSENT_KEY);
     if (storedConsent === "1") setConsentGiven(true);
+    const storedMuted = window.sessionStorage.getItem(MUTED_KEY);
+    if (storedMuted === "1") setVoiceMuted(true);
+  }, []);
+
+  const toggleVoiceMuted = useCallback(() => {
+    setVoiceMuted((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(MUTED_KEY, next ? "1" : "0");
+      }
+      return next;
+    });
   }, []);
 
   const setLanguage = useCallback((lang: string) => {
@@ -154,12 +185,19 @@ export function useAriaChat(): UseAriaChatReturn {
 
       setMessages((prev) => [...prev, userMsg]);
 
+      // Default voice ON unless caller opted out OR the user has muted via
+      // the speaker icon. `opts.voice` (when explicitly provided) always wins
+      // — e.g. mic-driven turns can force audio even when muted, callers can
+      // suppress audio on a per-message basis.
+      const wantsVoice =
+        opts?.voice !== undefined ? Boolean(opts.voice) : !voiceMuted;
+
       try {
         const res = await mutation.mutateAsync({
           message: trimmed,
           session_id: sessionId,
           language,
-          voice_response: Boolean(opts?.voice),
+          voice_response: wantsVoice,
           consent_given: consentGiven,
           conversation_history: history,
         });
@@ -194,7 +232,7 @@ export function useAriaChat(): UseAriaChatReturn {
         return null;
       }
     },
-    [messages, mutation, sessionId, language, consentGiven, setLanguage],
+    [messages, mutation, sessionId, language, consentGiven, voiceMuted, setLanguage],
   );
 
   const clearChat = useCallback(() => {
@@ -209,6 +247,8 @@ export function useAriaChat(): UseAriaChatReturn {
       language,
       consentGiven,
       requiresHandoff,
+      voiceMuted,
+      toggleVoiceMuted,
       sendMessage,
       setLanguage,
       grantConsent,
@@ -221,6 +261,7 @@ export function useAriaChat(): UseAriaChatReturn {
     }),
     [
       messages, mutation.isPending, language, consentGiven, requiresHandoff,
+      voiceMuted, toggleVoiceMuted,
       sendMessage, setLanguage, grantConsent, declineConsent, resetConsent,
       clearChat, sessionId, pushGreeting, pushAriaMessage,
     ],

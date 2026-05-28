@@ -89,6 +89,11 @@ const WHY_ITEMS = [
 function HeroSection() {
   const { t, isHindi } = useI18n();
   const setAriaOpen = useAppStore((s) => s.setAriaOpen);
+  // Primary "Book Appointment" CTA now opens Aria with the booking flow
+  // queued (consent dialog first, then BookingFlow). Replaces the old
+  // navigation to /appointments so every booking entry point goes through
+  // a single DPDP-gated path.
+  const openAriaWithBooking = useAppStore((s) => s.openAriaWithBooking);
 
   const titleLines = t.home.hero.title.split("\n");
 
@@ -153,11 +158,13 @@ function HeroSection() {
             className="mt-8 flex flex-wrap items-center gap-3 animate-in fade-in slide-in-from-bottom-5 duration-700"
             style={{ animationDelay: "240ms" }}
           >
-            <Button size="lg" className="h-12 px-6 text-base shadow-lg shadow-blue-500/20 hover:shadow-blue-500/30 transition-shadow" asChild>
-              <Link href="/appointments">
-                <Calendar className="h-5 w-5 mr-2" aria-hidden />
-                {t.home.hero.cta}
-              </Link>
+            <Button
+              size="lg"
+              className="h-12 px-6 text-base shadow-lg shadow-blue-500/20 hover:shadow-blue-500/30 transition-shadow"
+              onClick={openAriaWithBooking}
+            >
+              <Calendar className="h-5 w-5 mr-2" aria-hidden />
+              {t.home.hero.cta}
             </Button>
             <Button
               size="lg"

@@ -93,7 +93,7 @@ async def list_doctors(
     city: str | None = None,
     name: str | None = None,
     page: int = 1,
-    size: int = 20,
+    size: int = 1000,
     sort: str = "name",
 ) -> list[dict[str, Any]]:
     q = (

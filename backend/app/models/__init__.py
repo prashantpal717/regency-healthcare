@@ -53,6 +53,33 @@ from app.models.prescription import (
     FulfillmentStatus,
     RefillRequest,
     RefillStatus,
+    ValidationStatus,
+)
+# Pharmacy MVP: drug catalogue + interactions
+from app.models.drug import (
+    DrugMaster,
+    DrugForm,
+    ControlledSchedule,
+    DrugInteraction,
+    InteractionSeverity,
+)
+# Pharmacy MVP: physical stock (batches, FEFO)
+from app.models.inventory import (
+    InventoryBatch,
+    BatchStatus,
+)
+# Pharmacy MVP: workflow rows (counters, tokens, substitutions, PRs)
+from app.models.pharmacy import (
+    PharmacyCounter,
+    PharmacyLane,
+    PharmacyToken,
+    TokenStatus,
+    PrescriptionSubstitution,
+    SubstitutionType,
+    SubstitutionStatus,
+    PurchaseRequest,
+    PurchaseRequestStatus,
+    PurchaseRequestTrigger,
 )
 from app.models.invoice import (
     Invoice,
@@ -118,6 +145,25 @@ __all__ = [
     "FulfillmentStatus",
     "RefillRequest",
     "RefillStatus",
+    "ValidationStatus",
+    # Pharmacy MVP
+    "DrugMaster",
+    "DrugForm",
+    "ControlledSchedule",
+    "DrugInteraction",
+    "InteractionSeverity",
+    "InventoryBatch",
+    "BatchStatus",
+    "PharmacyCounter",
+    "PharmacyLane",
+    "PharmacyToken",
+    "TokenStatus",
+    "PrescriptionSubstitution",
+    "SubstitutionType",
+    "SubstitutionStatus",
+    "PurchaseRequest",
+    "PurchaseRequestStatus",
+    "PurchaseRequestTrigger",
     "Invoice",
     "InvoiceStatus",
     "InvoiceLineItem",

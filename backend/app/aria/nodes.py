@@ -203,25 +203,45 @@ def classify_intent_node(state: AriaConversationState) -> dict:
 
 
 def _keyword_intent_fallback(text: str) -> str:
-    """Cheap keyword classifier used when OpenAI is unavailable."""
+    """Cheap keyword classifier used when OpenAI is unavailable, or when
+    the LLM's label can't be normalised. Defaults to ``regency_info`` for
+    ambiguous-but-platform-shaped inputs so the RAG path still runs and
+    the user gets a real answer instead of the scope-guard fallback.
+
+    Order matters — more specific intents must be checked first.
+    """
     t = text.lower()
     if any(w in t for w in ("emergency", "ambulance", "heart attack", "stroke",
                             "unconscious", "bleeding", "112", "1337")):
         return "emergency"
-    if any(w in t for w in ("appointment", "book", "consult", "opd", "schedule")):
+    if any(w in t for w in ("appointment", "book", "consult", "opd", "schedule",
+                            "slot", "reschedule", "cancel")):
         return "appointment"
-    if any(w in t for w in ("report", "lab", "test result", "blood report")):
+    if any(w in t for w in ("report", "lab", "test result", "blood report",
+                            "loinc", "panel")):
         return "lab_report"
-    if any(w in t for w in ("bill", "fee", "cost", "payment", "insurance", "cashless")):
+    if any(w in t for w in ("bill", "fee", "cost", "payment", "insurance",
+                            "cashless", "invoice", "outstanding")):
         return "billing"
-    if any(w in t for w in ("hi", "hello", "hey", "namaste", "namaskar")):
+    # Only flag pure greetings — avoid catching "hi, can you find a doctor".
+    short = t.strip()
+    if short in ("hi", "hello", "hey", "namaste", "namaskar", "yo"):
         return "greeting"
-    if any(w in t for w in ("yes", "no", "haan", "nahi", "हाँ", "नहीं")):
+    # Consent_response only fires on isolated yes/no — full sentences
+    # should not be misread as a consent reply (covered below).
+    if short in ("yes", "no", "haan", "nahi", "हाँ", "नहीं", "ok", "agree", "decline"):
         return "consent_response"
+    # Anything else that mentions a platform noun → regency_info.
     if any(w in t for w in ("regency", "hospital", "doctor", "specialty",
-                            "department", "kanpur", "lucknow", "gorakhpur")):
+                            "department", "kanpur", "lucknow", "gorakhpur",
+                            "portal", "dashboard", "vitals", "prescription",
+                            "medication", "caregiver", "dependent", "register",
+                            "sign up", "login", "account", "aria", "help",
+                            "what can you", "how do i", "how to")):
         return "regency_info"
-    return "off_scope"
+    # Default — keep the RAG path warm. The retriever + scope-guard rule
+    # in ARIA_SYSTEM will still bounce truly unrelated queries.
+    return "regency_info"
 
 
 def consent_node(state: AriaConversationState) -> dict:

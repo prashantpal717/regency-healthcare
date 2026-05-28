@@ -513,24 +513,26 @@ async def wipe_dependent_data(db: AsyncSession) -> None:
     # Tables that reference doctors directly OR transitively.
     # Order matters: leaves first.
     statements = [
+        # Break links from invoices before deleting encounters
+        "UPDATE invoices SET encounter_id = NULL WHERE encounter_id IS NOT NULL",
         # Prescription chain (leaves → root)
         "DELETE FROM prescription_fulfillments",
         "DELETE FROM prescription_items",
         "DELETE FROM refill_requests",
         "DELETE FROM prescriptions",
-        # Encounter chain
-        "DELETE FROM diagnoses",
-        "DELETE FROM consultation_notes",
-        "DELETE FROM encounters",
         # Lab reports (ordered_by → doctor)
         "DELETE FROM lab_report_summaries",
         "DELETE FROM lab_result_items",
         "DELETE FROM lab_reports",
+        # SOAP notes
+        "DELETE FROM soap_notes",
         # Appointment chain
         "DELETE FROM appointments",
         "DELETE FROM slots",
-        # SOAP notes
-        "DELETE FROM soap_notes",
+        # Encounter chain
+        "DELETE FROM diagnoses",
+        "DELETE FROM consultation_notes",
+        "DELETE FROM encounters",
     ]
     for stmt in statements:
         try:
@@ -543,6 +545,15 @@ async def wipe_dependent_data(db: AsyncSession) -> None:
     await db.execute(
         text("UPDATE medications SET prescribed_by = NULL WHERE prescribed_by IS NOT NULL")
     )
+    await db.execute(
+        text("UPDATE health_records SET recorded_by = NULL WHERE recorded_by IS NOT NULL")
+    )
+    await db.execute(
+        text("UPDATE reports SET ordered_by = NULL WHERE ordered_by IS NOT NULL")
+    )
+
+    # Delete from doctors first to satisfy foreign key constraints.
+    await db.execute(text("DELETE FROM doctors"))
 
     # Doctor-portal user accounts (role=doctor). Delete by role enum value
     # so we don't accidentally remove patient / admin users.
@@ -550,9 +561,6 @@ async def wipe_dependent_data(db: AsyncSession) -> None:
         text("DELETE FROM users WHERE role = :role"),
         {"role": UserRole.doctor.value},
     )
-
-    # Finally the doctors table itself.
-    await db.execute(text("DELETE FROM doctors"))
     await db.commit()
     print("  • dependent tables cleared")
 

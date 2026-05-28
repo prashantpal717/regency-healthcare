@@ -65,7 +65,7 @@ async def list_doctors(
     city: str | None = Query(None),
     name: str | None = Query(None),
     page: int = Query(1, ge=1),
-    size: int = Query(20, ge=1, le=100),
+    size: int = Query(1000, ge=1, le=1000),
     sort: str = Query("name", regex="^(name|rating|experience)$"),
     db: AsyncSession = Depends(get_db),
 ) -> list[DoctorSummary]:

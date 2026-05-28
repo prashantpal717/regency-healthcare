@@ -84,6 +84,9 @@ class AriaChatRequest(BaseModel):
         Client hint. Will be overridden by ``langdetect`` on the server.
     voice_response
         When true, the response includes a base64 MP3 of the reply.
+        Defaults to true so every Aria turn is spoken aloud by default;
+        the frontend can opt out per-message when the user has muted
+        audio via the speaker toggle in the chat header.
     consent_given
         Latched in the frontend after the user accepts the DPDP modal.
         Required before PII-touching intents (appointment / billing) hit
@@ -95,7 +98,7 @@ class AriaChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     session_id: str = Field(..., min_length=8, max_length=64)
     language: str = "en"
-    voice_response: bool = False
+    voice_response: bool = True
     consent_given: bool = False
     conversation_history: list[AriaHistoryTurn] = Field(default_factory=list, max_length=8)
 
