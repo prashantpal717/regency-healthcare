@@ -78,6 +78,8 @@ from app.models.prescription import (
     PrescriptionFulfillment,
     PrescriptionItem,
     PrescriptionStatus,
+    RefillRequest,
+    RefillStatus,
     ValidationStatus,
 )
 
@@ -2414,4 +2416,121 @@ async def list_audit_log(
         "total": int(total),
         "page": page,
         "size": size,
+    }
+
+
+# ── Legacy summary (drives the top KPI strip on /pharmacy) ───────────────
+
+
+async def get_legacy_summary(
+    db: AsyncSession, hospital_id: Optional[UUID] = None
+) -> dict[str, Any]:
+    """Top-strip KPI summary for the legacy pharmacy dashboard.
+
+    Returns the shape the original UI expects::
+
+        {
+          "sku_count":       int,
+          "pending_refills": int,
+          "dispensed_today": int,
+          "low_stock":       int,
+          "expiring_30d":    int,
+          "inventory":       [PharmacyInventoryItem...],
+          "refill_queue":    [PharmacyRefillRequest...],
+        }
+
+    Reuses :func:`get_inventory_summary` for the SKU / low / near-expiry
+    counts so a single change to the FEFO accounting touches one place.
+    The endpoint exists because the front-end ``/pharmacy`` page renders
+    the KPI strip at the top of every tab — losing it during the B2
+    rewrite made the strip skeleton-spin forever.
+    """
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    thirty_days_from_now = (today_start + timedelta(days=30)).date()
+
+    # ── KPIs ────────────────────────────────────────────────────────────
+    # Reuse the FEFO-aware inventory summary; gives us sku_count + low_stock + near_expiry.
+    inv = await get_inventory_summary(db, hospital_id)
+
+    pending_refills = (
+        await db.execute(
+            select(func.count(RefillRequest.id)).where(RefillRequest.status == RefillStatus.pending)
+        )
+    ).scalar_one()
+
+    dispensed_today_stmt = (
+        select(func.count(PrescriptionFulfillment.id))
+        .where(
+            PrescriptionFulfillment.status.in_([FulfillmentStatus.ready, FulfillmentStatus.collected]),
+            PrescriptionFulfillment.ready_at >= today_start,
+        )
+    )
+    if hospital_id is not None:
+        dispensed_today_stmt = dispensed_today_stmt.where(
+            PrescriptionFulfillment.hospital_id == hospital_id
+        )
+    dispensed_today = (await db.execute(dispensed_today_stmt)).scalar_one()
+
+    # ── Inventory rows (top 30 active drugs with status) ────────────────
+    # Reuse the inventory search service for the row shape, then map to
+    # the legacy PharmacyInventoryItem shape (name / category / stock /
+    # expires / status). Status maps: out_of_stock → "critical", low →
+    # "low", expiring → "expiring", ok → "ok".
+    rows = await search_inventory(db, q=None, hospital_id=hospital_id, limit=30)
+    inventory = [
+        {
+            "id":       r["drug_id"],
+            "name":     r["name_en"],
+            "category": r.get("form") or "—",
+            "stock":    r["available_qty"],
+            "expires":  r.get("earliest_expiry") or "",
+            "status":   "critical" if r["status"] == "out_of_stock" else r["status"],
+        }
+        for r in rows
+    ]
+
+    # ── Refill queue (top 20 pending) ───────────────────────────────────
+    refill_rows = (
+        await db.execute(
+            select(RefillRequest, Patient, PrescriptionItem)
+            .join(Patient, Patient.id == RefillRequest.patient_id)
+            .join(Prescription, Prescription.id == RefillRequest.prescription_id)
+            .join(
+                PrescriptionItem,
+                PrescriptionItem.prescription_id == Prescription.id,
+                isouter=True,
+            )
+            .where(RefillRequest.status == RefillStatus.pending)
+            .order_by(RefillRequest.requested_at.desc())
+            .limit(20)
+        )
+    ).all()
+
+    # Deduplicate by refill id (the outer join can multiply rows when a
+    # prescription has multiple items — we keep the first item's name).
+    seen: set[str] = set()
+    refill_queue: list[dict[str, Any]] = []
+    for refill, patient, item in refill_rows:
+        rid = str(refill.id)
+        if rid in seen:
+            continue
+        seen.add(rid)
+        refill_queue.append({
+            "id":           rid,
+            "patient":      patient.full_name if patient else "—",
+            "medication":   (item.drug_name if item else None) or "Prescription refill",
+            "requested_at": refill.requested_at.isoformat(),
+        })
+
+    # `expiring_30d` is the count of distinct drugs with any active batch
+    # expiring within 30 days. `get_inventory_summary.near_expiry` already
+    # gives this in the FEFO-aware sense.
+    return {
+        "sku_count":       int(inv["sku_count"]),
+        "pending_refills": int(pending_refills),
+        "dispensed_today": int(dispensed_today),
+        "low_stock":       int(inv["low_stock"]),
+        "expiring_30d":    int(inv["near_expiry"]),
+        "inventory":       inventory,
+        "refill_queue":    refill_queue,
     }

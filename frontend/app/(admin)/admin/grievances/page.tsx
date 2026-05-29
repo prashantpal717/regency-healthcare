@@ -13,7 +13,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/lib/hooks/useToast";
 import { formatDateTime } from "@/lib/utils/format";
 import { AdminGuard } from "@/components/layout/AdminGuard";
-import { PortalHeader } from "@/components/layout/PortalHeader";
 import { cn } from "@/lib/utils";
 
 const STATUS_VARIANT: Record<GrievanceStatus, "secondary" | "warning" | "success" | "outline"> = {
@@ -148,8 +147,6 @@ function AdminGrievancesInner() {
 
   return (
     <div className="space-y-6">
-      <PortalHeader portal="grievance" />
-
       <div>
         <p className="text-[11px] sm:text-xs font-bold tracking-[0.2em] text-primary mb-3">
           GRIEVANCE MANAGEMENT

@@ -338,6 +338,17 @@ export interface StaffLoginResponse {
 export const staffAuthApi = {
   login: (username: string, password: string) =>
     post<StaffLoginResponse>("/auth/staff/login", { username, password }),
+
+  /**
+   * Staff member rotates their own password from the in-portal /staff/profile
+   * page. Same payload shape as the patient flow; routes through a
+   * separate URL so audit + structlog entries differentiate the two.
+   */
+  changePassword: (oldPassword: string, newPassword: string) =>
+    post<{ message: string }>("/auth/staff/change-password", {
+      old_password: oldPassword,
+      new_password: newPassword,
+    }),
 };
 
 export const doctorPortalApi = {
@@ -848,12 +859,6 @@ export const operationsApi = {
     ),
 };
 
-// ── Co-Pilot ─── streaming responses, caller handles SSE directly ─────────────
-export const copilotApi = {
-  briefUrl: "/api/copilot/brief",
-  soapUrl: "/api/copilot/soap",
-};
-
 // ── Grievance ─────────────────────────────────────────────────────────────────
 export const grievanceApi = {
   submit: (body: GrievanceRequest) =>
@@ -927,6 +932,18 @@ export interface AriaBookingSlotsResponse {
   slots: AriaBookingSlot[];
 }
 
+/** One day's availability summary for the voice-booking date picker. */
+export interface AriaBookingAvailableDate {
+  date:       string;   // ISO YYYY-MM-DD
+  weekday:    string;   // "Mon" / "Tue" / ... — English short form
+  slot_count: number;
+}
+
+export interface AriaBookingAvailableDatesResponse {
+  doctor_id: string;
+  dates:     AriaBookingAvailableDate[];
+}
+
 export interface AriaBookingRequest {
   doctor_id: string;
   slot_id: string;
@@ -965,9 +982,39 @@ export const ariaApi = {
     post<AriaBookingSearchResponse>("/aria/booking/search", body),
   bookingSlots: (doctorId: string, date: string) =>
     get<AriaBookingSlotsResponse>(`/aria/booking/slots?doctor_id=${doctorId}&date=${date}`),
+  /** Days within the next ``days`` window where the doctor has at least
+   *  one bookable slot. Used by the voice-booking date picker so the
+   *  patient sees only valid choices (M19.6). */
+  bookingAvailableDates: (doctorId: string, days = 14) =>
+    get<AriaBookingAvailableDatesResponse>(
+      `/aria/booking/available-dates?doctor_id=${doctorId}&days=${days}`,
+    ),
   bookingConfirm: (body: AriaBookingRequest) =>
     post<AriaBookingResponse>("/aria/booking/confirm", body),
+  /** Extract a single booking slot from a voice utterance. Used by the
+   *  `useVoiceBooking` state machine — see `components/aria/useVoiceBooking.ts`. */
+  bookingExtract: (body: BookingExtractRequest) =>
+    post<BookingExtractResponse>("/aria/booking/extract", body),
 };
+
+export type VoiceBookingField =
+  | "specialty" | "city" | "date" | "phone"
+  | "name" | "complaint" | "yes_no" | "index";
+
+export interface BookingExtractRequest {
+  field: VoiceBookingField;
+  text: string;
+  locale: "en" | "hi";
+  candidates?: string[];
+}
+
+export interface BookingExtractResponse {
+  field: VoiceBookingField;
+  value: string | null;
+  confidence: number;
+  alternatives: string[];
+  message: string | null;
+}
 
 // ── Search ────────────────────────────────────────────────────────────────────
 export const searchApi = {

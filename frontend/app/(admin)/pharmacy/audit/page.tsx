@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 
 import { AdminGuard } from "@/components/layout/AdminGuard";
-import { PortalHeader } from "@/components/layout/PortalHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -167,8 +166,6 @@ function AuditInner() {
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      <PortalHeader portal="pharmacy" />
-
       {/* Title */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>

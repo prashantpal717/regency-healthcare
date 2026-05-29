@@ -251,6 +251,30 @@ async def change_password(
     return ChangePasswordResponse()
 
 
+@router.post("/staff/change-password", response_model=ChangePasswordResponse)
+async def staff_change_password(
+    body: ChangePasswordRequest,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ChangePasswordResponse:
+    """Staff member (admin / doctor / pharmacist / nurse / senior_pharmacist /
+    inventory_manager) rotates their own password from the in-portal
+    profile page.
+
+    Same service call as the patient flow — ``auth_service.change_password``
+    is role-agnostic; it verifies the old password, bcrypt-hashes the new
+    one, and persists. The split route exists so staff calls show up in
+    audit + logs under a distinct path.
+    """
+    try:
+        await auth_service.change_password(
+            user.user_id, body.old_password, body.new_password, db
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    return ChangePasswordResponse()
+
+
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(body: LogoutRequest, redis=Depends(get_redis)) -> None:
     """Revoke a refresh token by removing it and adding it to the blacklist.

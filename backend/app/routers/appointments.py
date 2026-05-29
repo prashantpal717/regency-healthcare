@@ -4,7 +4,6 @@
 - ``POST  /api/appointments``                     — book an appointment.
 - ``GET   /api/appointments/{id}``                — single appointment detail.
 - ``PATCH /api/appointments/{id}/cancel``          — cancel with optional reason.
-- ``GET   /api/appointments/{id}/soap-note``       — fetch the copilot SOAP note.
 
 Business logic (slot validation, double-booking checks) lives in
 ``appointment_service``.
@@ -27,7 +26,6 @@ from app.schemas.appointment import (
     CancelAppointmentRequest,
     SlotInfo,
 )
-from app.schemas.copilot import SOAPNoteDetail
 from app.services import appointment_service, patient_service
 
 router = APIRouter(prefix="/api/appointments", tags=["appointments"])
@@ -115,12 +113,3 @@ async def cancel_appointment(
     await appointment_service.cancel_appointment(appointment_id, body.reason, db)
 
 
-@router.get("/{appointment_id}/soap-note", response_model=SOAPNoteDetail)
-async def get_soap_note(
-    appointment_id: UUID,
-    db: AsyncSession = Depends(get_db),
-) -> SOAPNoteDetail:
-    note = await appointment_service.get_soap_note_for_appointment(appointment_id, db)
-    if not note:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "SOAP note not found")
-    return SOAPNoteDetail.model_validate(note)

@@ -67,6 +67,27 @@ router = APIRouter(prefix="/api/pharmacy", tags=["pharmacy"])
 # ── Legacy endpoints (kept) ──────────────────────────────────────────────
 
 
+@router.get("/summary")
+async def pharmacy_summary(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Top-strip KPI summary for the legacy pharmacy dashboard.
+
+    The MVP rewrite removed this route by accident — the front-end
+    ``/pharmacy`` page still polls it every 30 s to populate the
+    SKUs / pending-refills / dispensed-today / low-stock / expiring-30d
+    cards across all tabs (Live Queue / Inventory / Refills / Legacy
+    Queue). Without it the cards spin forever. See ``CODE_DOCUMENTATION_REPORT.md
+    §M16`` for the bug history.
+
+    The implementation reuses :func:`pharmacy_service.get_inventory_summary`
+    for the FEFO-aware counts (SKU / low / near-expiry) so a single
+    accounting change propagates everywhere.
+    """
+    return await pharmacy_service.get_legacy_summary(db, hospital_id)
+
+
 @router.get("/queue")
 async def pharmacy_queue(
     hospital_id: UUID | None = Query(None),

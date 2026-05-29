@@ -35,7 +35,6 @@ import {
 } from "lucide-react";
 
 import { AdminGuard } from "@/components/layout/AdminGuard";
-import { PortalHeader } from "@/components/layout/PortalHeader";
 import { SubstitutionPanel } from "@/components/pharmacy/SubstitutionPanel";
 import { ValidationFindings } from "@/components/pharmacy/ValidationFindings";
 import { Button } from "@/components/ui/button";
@@ -666,7 +665,6 @@ export default function DispensePage({ params }: PageProps) {
   return (
     <AdminGuard allow={["pharmacist", "admin"]} portal="pharmacy">
       <div className="space-y-6 sm:space-y-8">
-        <PortalHeader portal="pharmacy" />
         <DispensePageInner fulfillmentId={params.id} />
       </div>
     </AdminGuard>

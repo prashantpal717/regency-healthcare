@@ -17,7 +17,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AdminGuard } from "@/components/layout/AdminGuard";
-import { PortalHeader } from "@/components/layout/PortalHeader";
 import { cn } from "@/lib/utils";
 
 const REFETCH_MS = 30_000;
@@ -396,8 +395,6 @@ function OperationsDashboardInner() {
 
   return (
     <div className="space-y-6 sm:space-y-8 pb-10">
-      <PortalHeader portal="operations" />
-
       {/* ── Header ──────────────────────────────────────────────────────────── */}
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-2xl">

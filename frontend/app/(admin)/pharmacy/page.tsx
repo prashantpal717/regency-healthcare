@@ -24,7 +24,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import { AdminGuard } from "@/components/layout/AdminGuard";
-import { PortalHeader } from "@/components/layout/PortalHeader";
 import { LaneQueueBoard } from "@/components/pharmacy/LaneQueueBoard";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/utils/format";
@@ -567,8 +566,6 @@ function PharmacyInner() {
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      <PortalHeader portal="pharmacy" />
-
       {/* Title block */}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-2xl">

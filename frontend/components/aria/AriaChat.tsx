@@ -18,12 +18,11 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Send, CalendarClock, Loader2, Volume2, VolumeX } from "lucide-react";
+import { Send, CalendarClock, Loader2, Volume2, VolumeX, Mic as MicIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/hooks/useI18n";
-import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 import { useAriaChat } from "./useAriaChat";
@@ -33,6 +32,7 @@ import { AriaVoiceButton } from "./AriaVoiceButton";
 import { ConsentDialog } from "./ConsentDialog";
 import { LanguageSelector } from "./LanguageSelector";
 import { BookingFlow } from "./BookingFlow";
+import { VoiceBookingPanel } from "./VoiceBookingPanel";
 import { AriaIcon } from "./AriaIcon";
 
 interface AriaChatProps {
@@ -47,12 +47,11 @@ export function AriaChat({ greeting }: AriaChatProps) {
   const [input, setInput] = useState("");
   const [pendingConsent, setPendingConsent] = useState(false);
   const [showBooking, setShowBooking] = useState(false);
-
-  // Site-level "Book Appointment" CTAs open Aria with this queued intent.
-  // We consume it once on mount, gate it through consent, then clear it
-  // so a subsequent open of Aria doesn't auto-trigger the flow again.
-  const ariaInitialAction = useAppStore((s) => s.ariaInitialAction);
-  const clearAriaInitialAction = useAppStore((s) => s.clearAriaInitialAction);
+  // Separate flag — voice booking and form booking are mutually
+  // exclusive but tracked independently so the fallback transition
+  // ("voice failed → form") doesn't have to thread through one shared
+  // state.
+  const [showVoiceBooking, setShowVoiceBooking] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -62,33 +61,6 @@ export function AriaChat({ greeting }: AriaChatProps) {
     chat.pushGreeting(greeting);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [greeting]);
-
-  // Consume the one-shot intent queued by a "Book Appointment" CTA.
-  // Two branches:
-  //   · Consent already given  → jump straight into BookingFlow.
-  //   · Consent not given      → show the inline ConsentDialog FIRST.
-  //     The dialog's onAccept flips `chat.consentGiven` and the second
-  //     effect below picks it up to open BookingFlow.
-  useEffect(() => {
-    if (ariaInitialAction !== "booking") return;
-    if (chat.consentGiven) {
-      setShowBooking(true);
-    } else {
-      setPendingConsent(true);
-    }
-    clearAriaInitialAction();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ariaInitialAction]);
-
-  // If consent is granted while a booking intent is in flight, advance
-  // to the BookingFlow step. Lets the user accept consent and proceed
-  // without an extra click.
-  useEffect(() => {
-    if (chat.consentGiven && pendingConsent && !showBooking) {
-      setPendingConsent(false);
-      setShowBooking(true);
-    }
-  }, [chat.consentGiven, pendingConsent, showBooking]);
 
   // Auto-scroll on every new message / overlay change.
   useEffect(() => {
@@ -256,6 +228,47 @@ export function AriaChat({ greeting }: AriaChatProps) {
           />
         )}
 
+        {showVoiceBooking && (
+          <VoiceBookingPanel
+            language={chat.language === "hi" ? "hi" : "en"}
+            onCancel={() => setShowVoiceBooking(false)}
+            onSwitchToForm={() => {
+              // M19 fallback path — after 3 mis-extractions the panel
+              // pops the manual form. Voice panel closes, form panel
+              // opens, voice slots are discarded (the form's
+              // user-friendly dropdowns are a different mental model).
+              setShowVoiceBooking(false);
+              setShowBooking(true);
+            }}
+            onBooked={(msg) => {
+              chat.pushAriaMessage(msg);
+              // Leave the success state visible for 4 s so the patient
+              // can see + hear the confirmation, then dismiss.
+              window.setTimeout(() => setShowVoiceBooking(false), 4000);
+            }}
+            onSpeak={(text) => {
+              // Speak via browser TTS, honouring the user's global mute
+              // preference.
+              //
+              // M19.1 — we used to call `speechSynthesis.cancel()` before
+              // every `.speak()`, which killed acks mid-stream when the
+              // next step prompt fired 250 ms later. Now we queue
+              // utterances back-to-back, so a "Got it — Cardiology" plays
+              // in full before "Which city?" starts. The audio gets
+              // flushed automatically when the panel unmounts (cancel
+              // call in the unmount effect below).
+              if (chat.voiceMuted) return;
+              voice.stopAudio();
+              if (typeof window !== "undefined" && "speechSynthesis" in window) {
+                const utter = new SpeechSynthesisUtterance(text);
+                utter.lang = chat.language === "hi" ? "hi-IN" : "en-IN";
+                utter.rate = 0.95;
+                window.speechSynthesis.speak(utter);
+              }
+            }}
+          />
+        )}
+
         {chat.isLoading && !pendingConsent && !showBooking && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] text-muted-foreground">
             <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
@@ -268,7 +281,12 @@ export function AriaChat({ greeting }: AriaChatProps) {
       <div className="px-2.5 py-1 flex flex-wrap gap-1 border-t border-cyan-200/30 dark:border-cyan-800/30 bg-white/40 dark:bg-slate-900/40 backdrop-blur-sm shrink-0">
         <button
           type="button"
-          onClick={() => setShowBooking((v) => !v)}
+          onClick={() => {
+            // Mutually exclusive with the voice panel — clicking the
+            // form chip while voice is open closes voice and opens form.
+            setShowVoiceBooking(false);
+            setShowBooking((v) => !v);
+          }}
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
             "bg-gradient-to-r from-cyan-500/15 to-violet-500/15 text-cyan-700",
@@ -278,6 +296,25 @@ export function AriaChat({ greeting }: AriaChatProps) {
         >
           <CalendarClock className="h-2.5 w-2.5" aria-hidden />
           {t.aria.quickBook}
+        </button>
+
+        {/* New voice-booking entrypoint — large clear label so semi-
+            literate patients can spot it without reading the form chip. */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowBooking(false);
+            setShowVoiceBooking((v) => !v);
+          }}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+            "bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 text-emerald-700",
+            "ring-1 ring-emerald-300/50 hover:from-emerald-500/30 hover:to-cyan-500/30",
+            "dark:text-emerald-300 transition-colors",
+          )}
+        >
+          <MicIcon className="h-2.5 w-2.5" aria-hidden />
+          {t.aria.booking.voice.startButton}
         </button>
       </div>
 

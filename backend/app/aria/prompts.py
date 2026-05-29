@@ -181,17 +181,17 @@ SCOPE_GUARD: dict[str, str] = {
 # in distress get an instant, correctly-localised callout to the helpline.
 EMERGENCY_RESPONSE: dict[str, str] = {
     "en": (
-        "🚑 **Call 0512-308111 immediately** — Regency 24×7 toll-free emergency line.\n\n"
-        "• Ambulance dispatched on call (Kanpur · Lucknow · Gorakhpur)\n"
-        "• 24×7 trauma & ICU at Tower 1 Kanpur and Lucknow centre\n"
-        "• Or dial **112** for national emergency services\n\n"
+        "🚑 **Call 9228052805 immediately** — Regency 24×7 emergency + appointments helpline.\n\n"
+        "• **Toll-free ambulance: 1800 123 1337**\n"
+        "• 24×7 trauma & ICU at every Regency hospital (Kanpur Tower-1 · Tower-2 · Govind Nagar · Lucknow · Gorakhpur)\n"
+        "• National emergency: **112**\n\n"
         "Do NOT wait — go to the nearest emergency room now."
     ),
     "hi": (
-        "🚑 **तुरंत 0512-308111 पर कॉल करें** — Regency 24×7 आपातकालीन हेल्पलाइन।\n\n"
-        "• कॉल पर एम्बुलेंस (कानपुर · लखनऊ · गोरखपुर)\n"
-        "• Tower 1 कानपुर और लखनऊ केंद्र में 24×7 ट्रॉमा और ICU\n"
-        "• या राष्ट्रीय आपातकाल के लिए **112** डायल करें\n\n"
+        "🚑 **तुरंत 9228052805 पर कॉल करें** — Regency 24×7 आपातकालीन + अपॉइंटमेंट हेल्पलाइन।\n\n"
+        "• **टोल-फ़्री एम्बुलेंस: 1800 123 1337**\n"
+        "• हर Regency अस्पताल में 24×7 ट्रॉमा और ICU (कानपुर Tower-1 · Tower-2 · गोविन्द नगर · लखनऊ · गोरखपुर)\n"
+        "• राष्ट्रीय आपातकाल: **112**\n\n"
         "बिल्कुल देर न करें — तुरंत नज़दीकी आपातकालीन कक्ष जाएँ।"
     ),
 }

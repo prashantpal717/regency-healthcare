@@ -1,6 +1,6 @@
 /**
- * Shared portal header for staff-facing pages (Operations, Co-Pilot,
- * Pharmacy, Grievance, Staff Hub).
+ * Shared portal header for staff-facing pages (Operations, Pharmacy,
+ * Grievance, Staff Hub).
  *
  * Used by every page inside the `(admin)` route group to provide:
  *   - A "← Staff Portal" back-link (hidden via `hideBackLink` when the
@@ -11,14 +11,14 @@
  *     `/staff-login`.
  *
  * Selecting the right icon is done via the `portal` prop key (one of
- * `"operations" | "copilot" | "pharmacy" | "grievance" | "hub"`).
+ * `"operations" | "pharmacy" | "grievance" | "hub"`).
  */
 
 "use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, LogOut, Shield, Stethoscope, Pill, MessageSquareWarning, BarChart3, HeartPulse } from "lucide-react";
+import { ArrowLeft, LogOut, Shield, Pill, MessageSquareWarning, BarChart3, HeartPulse } from "lucide-react";
 
 import { useAppStore } from "@/lib/store";
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -27,7 +27,6 @@ import { cn } from "@/lib/utils";
 
 const PORTAL_ICONS = {
   operations: BarChart3,
-  copilot: Stethoscope,
   pharmacy: Pill,
   grievance: MessageSquareWarning,
   nurse: HeartPulse,

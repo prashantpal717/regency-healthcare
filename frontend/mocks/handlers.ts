@@ -4,7 +4,7 @@
  *
  * This file defines handlers for the public-facing API domains (auth,
  * hospitals, specialties, doctors, appointments, patient portal,
- * operations, pharmacy, grievance, copilot, Aria, search, staff auth).
+ * operations, pharmacy, grievance, Aria, search, staff auth).
  *
  * Doctor-portal handlers live in `handlers/doctor.ts` and are merged in
  * via the `doctorHandlers` import at the bottom of the exported array.
@@ -412,38 +412,6 @@ export const handlers = [
           await new Promise((r) => setTimeout(r, 100));
         }
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "triage", severity: "routine", specialty: "General Medicine", confidence: 0.82, suggested_doctors: [DOCTORS[2]] })}\n\n`));
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done" })}\n\n`));
-        controller.close();
-      },
-    });
-    return new HttpResponse(stream, { headers: { "Content-Type": "text/event-stream" } });
-  }),
-
-  // Co-pilot SSE — streaming mock
-  http.post("/api/copilot/brief", () => {
-    const encoder = new TextEncoder();
-    const stream = new ReadableStream({
-      async start(controller) {
-        const tokens = ["Patient presents with ", "chief complaint. ", "Clinical assessment suggests ", "further investigation needed."];
-        for (const t of tokens) {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "token", content: t })}\n\n`));
-          await new Promise((r) => setTimeout(r, 80));
-        }
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "differential", condition: "Hypertension", probability: 0.75, reasoning: "Elevated BP readings consistent with this diagnosis", investigations: ["CBC", "LFT", "ECG"] })}\n\n`));
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "differential", condition: "Anxiety Disorder", probability: 0.45, reasoning: "Symptoms may be stress-related", investigations: ["Thyroid Panel"] })}\n\n`));
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done" })}\n\n`));
-        controller.close();
-      },
-    });
-    return new HttpResponse(stream, { headers: { "Content-Type": "text/event-stream" } });
-  }),
-
-  http.post("/api/copilot/soap", () => {
-    const encoder = new TextEncoder();
-    const stream = new ReadableStream({
-      async start(controller) {
-        await new Promise((r) => setTimeout(r, 200));
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "soap", subjective: "Patient reports chest discomfort and mild breathlessness for 2 days.", objective: "BP: 138/88 mmHg. HR: 82 bpm. SpO2: 97%. Mild tachycardia noted.", assessment: "Possible hypertensive episode with anxiety component. Rule out cardiac cause.", plan: "1. ECG and cardiac enzymes. 2. Start Amlodipine 5mg OD. 3. Follow up in 3 days. 4. Lifestyle modification counseling." })}\n\n`));
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done" })}\n\n`));
         controller.close();
       },

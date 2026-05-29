@@ -7,13 +7,21 @@
 
   Scope contract
   --------------
-  This KB describes ONLY what the Regency Healthcare *demo platform*
-  delivers — i.e. the features that ship in this repo (patient portal,
-  caregiver subsystem, doctor portal, ops dashboard, pharmacy queue,
-  etc.). It does NOT describe real-world hospital procedures, real OPD
-  call-centre scripts, real telemedicine SOPs, or real cashless / TPA
-  protocols. If a user asks about something Aria can't actually do in
-  the demo, the scope-guard fallback fires.
+  This KB covers two things:
+
+  1. **Real Regency network facts** — facility names, addresses,
+     phones, accreditations, specialties offered. Sourced from
+     regencyhealthcare.in (see the RH-IDENTITY-001 / RH-FACILITY-* /
+     RH-SPECIALTIES-001 chunks). Last verified May 2026. Update these
+     chunks if the website changes.
+  2. **Platform features delivered in this repo** — what the patient
+     portal, caregiver subsystem, doctor portal, ops dashboard,
+     pharmacy queue, etc. actually do.
+
+  Aria does NOT describe real-world clinical procedures, OPD call-
+  centre scripts, telemedicine SOPs, or cashless / TPA protocols. If
+  a user asks something outside these two scopes, the scope-guard
+  fallback fires.
 
   Chunk frontmatter contract
   --------------------------
@@ -34,21 +42,27 @@
 ---
 CHUNK_ID: RH-IDENTITY-001
 INTENT: greeting, regency_info
-KEYWORDS: regency healthcare, about, overview, what is, who are you, platform, demo, hospital network, kanpur, lucknow, gorakhpur
-TRIGGERS: "what is regency", "tell me about regency", "who are you", "about regency", "what is this", "what is this platform", "what can you do"
-LANG_ALIASES: रीजेंसी, परिचय, अस्पताल, क्या है, आप कौन हैं
+KEYWORDS: regency healthcare, about, overview, what is, who are you, platform, hospital network, kanpur, lucknow, gorakhpur, kannauj, founded, 1995, dr atul kapoor, founder, partner in health
+TRIGGERS: "what is regency", "tell me about regency", "who are you", "about regency", "founded", "founder", "history", "since when", "how old is regency"
+LANG_ALIASES: रीजेंसी, परिचय, अस्पताल, क्या है, आप कौन हैं, स्थापना, संस्थापक
 ---
 
 ## About Regency Healthcare
 
-Regency Healthcare is a multi-specialty hospital network with facilities across **Kanpur**, **Lucknow** and **Gorakhpur** in Uttar Pradesh. This platform is the digital front door — a unified patient experience built around four ideas:
+**Regency Healthcare** is a multi-specialty hospital network operating across **Kanpur**, **Lucknow**, **Gorakhpur** and **Kannauj** in Uttar Pradesh. The network was founded in **1995** by **Dr. Atul Kapoor** (Founder & Managing Director) and remains family-led 30+ years on.
 
-1. **One account, your whole care journey** — register once, then track appointments, vitals, lab reports, prescriptions, and bills in one place.
-2. **AI that helps without replacing your doctor** — Aria (me) for chat and booking, AI-generated lab summaries you can read in plain English or Hindi, and an AI health-score that updates as your vitals change.
-3. **Caregivers built in** — one account can manage multiple dependents (a child, an elderly parent) with proper consent and audit.
-4. **Privacy by design** — every consent is timestamped, every action on patient data is audit-logged, no information leaves India.
+At a glance (from regencyhealthcare.in):
 
-I'm **Aria**, your AI companion. I can answer questions about the platform, find doctors, book appointments inside this chat, and help you understand your reports — all in English or Hindi.
+- **1,000+ beds** across the network
+- **200+ super-specialists** + **4,000+ committed staff**
+- **6 hospitals + 1 satellite clinic** across 4 cities
+- **First multi-specialty tertiary care corporate hospital in Uttar Pradesh**
+- **60 lakh+ lives touched** since founding
+- Tagline: **"Your Partner In Health For Life"**
+
+This platform is the digital front door for the network — one account for the whole care journey: book appointments, track vitals, read lab reports, manage prescriptions, pay bills. All AI features (lab summary, health-score, Aria booking) are designed to assist, never to replace, your doctor.
+
+I'm **Aria**, your AI companion. I speak English and Hindi, can find a doctor at any Regency hospital, book inside this chat, and answer questions about the network's facilities, specialties, and services.
 
 ---
 CHUNK_ID: RH-ARIA-CAPABILITIES
@@ -74,8 +88,8 @@ I speak **English** and **Hindi** (plus basic Tamil / Telugu / Bengali / Marathi
 ---
 CHUNK_ID: RH-EMERGENCY-001
 INTENT: emergency
-KEYWORDS: emergency, ambulance, urgent, critical, chest pain, stroke, accident, bleeding, unconscious, heart attack, trauma, 112
-TRIGGERS: "emergency", "ambulance", "heart attack", "stroke", "chest pain", "unconscious", "bleeding", "accident", "i need help now", "urgent help"
+KEYWORDS: emergency, ambulance, urgent, critical, chest pain, stroke, accident, bleeding, unconscious, heart attack, trauma, 112, 1800 123 1337, 9228052805
+TRIGGERS: "emergency", "ambulance", "heart attack", "stroke", "chest pain", "unconscious", "bleeding", "accident", "i need help now", "urgent help", "ambulance number"
 LANG_ALIASES: आपातकाल, एम्बुलेंस, तत्काल, दिल का दौरा, बेहोश, खून बह रहा, मदद चाहिए
 ---
 
@@ -83,54 +97,253 @@ LANG_ALIASES: आपातकाल, एम्बुलेंस, तत्क�
 
 If you or someone with you is having an emergency — **chest pain, stroke symptoms, severe bleeding, unconsciousness, or a serious accident** — stop reading and act:
 
-1. **Call 92 2805 2805** (Regency 24×7 emergency line) or **112** (national emergency).
-2. The nearest Regency 24×7 trauma centre is in **Kanpur** (Sarvodaya Nagar). Lucknow and Gorakhpur facilities also operate emergency rooms round the clock.
-3. While help is on the way: keep the patient still, keep the airway clear, do not give food or water if they're unconscious or vomiting.
+1. **Regency 24×7 helpline: 9228052805** (network-wide emergency + appointments).
+2. **Ambulance: 1800 123 1337** (Regency toll-free).
+3. **National Emergency: 112**.
 
-I am an AI assistant — for emergencies, please use the phone. Don't wait for me.
+All Regency hospitals operate **round-the-clock emergency and trauma services**: Kanpur (Sarvodaya Nagar flagship + Govind Nagar + Cancer & Gastro Tower-2), Lucknow (Khurram Nagar) and Gorakhpur (Medical College Road).
+
+While help is on the way: keep the patient still, keep the airway clear, do not give food or water if they're unconscious or vomiting.
+
+I am an AI assistant — for emergencies, please use the phone. **Don't wait for me.**
 
 ---
 CHUNK_ID: RH-FACILITIES-001
 INTENT: regency_info
-KEYWORDS: hospitals, facilities, locations, branches, centres, kanpur, lucknow, gorakhpur, address, where, network
-TRIGGERS: "where are you located", "hospital locations", "regency hospitals", "branches", "facilities", "centres", "which cities"
-LANG_ALIASES: अस्पताल कहाँ है, शाखाएँ, स्थान, पते, कानपुर, लखनऊ, गोरखपुर
+KEYWORDS: hospitals, facilities, locations, branches, centres, kanpur, lucknow, gorakhpur, kannauj, address, where, network, list of hospitals
+TRIGGERS: "where are you located", "hospital locations", "regency hospitals", "branches", "facilities", "centres", "which cities", "list hospitals", "all hospitals"
+LANG_ALIASES: अस्पताल कहाँ है, शाखाएँ, स्थान, पते, कानपुर, लखनऊ, गोरखपुर, कन्नौज
 ---
 
-## Hospital network
+## Hospital network overview
 
-Regency operates across three Uttar Pradesh cities in this demo:
+Regency Healthcare operates **6 hospitals + 1 satellite clinic** across **4 Uttar Pradesh cities**. Every facility runs 24×7 emergency. The single helpline **9228052805** reaches all of them; local landlines are listed in the per-hospital chunks below.
 
-- **Kanpur** — flagship multi-specialty centre with 24×7 emergency, ICU, and most super-specialty departments.
-- **Lucknow** — multi-specialty centre with emergency, surgery, and outpatient clinics.
-- **Gorakhpur** — multi-specialty centre serving eastern UP.
+**Kanpur (headquarters — 5 facilities)**
+1. **Regency Hospital, Tower-1** — A2, Sarvodaya Nagar — multi-specialty flagship (1995).
+2. **Regency Cancer & Gastro Care Centre, Tower-2** — A4, Sarvodaya Nagar — oncology + GI.
+3. **Regency Renal Sciences Hospital** — 113/104A, Swaroop Nagar — nephrology, dialysis, kidney transplant.
+4. **Regency Superspeciality Clinic** — 14/122, Opp. PPN Market — outpatient super-specialty.
+5. **Regency Hospital, Govind Nagar** — 16/17, Block K, Govind Nagar — community multi-specialty.
 
-You can browse the full list with addresses and bed capacity on the **Hospitals** page of the public site, or ask me "show me hospitals in Lucknow" and I'll narrow the list. When you book an appointment, the hospital is set automatically based on the doctor you pick.
+**Lucknow**
+6. **Regency Superspeciality Hospital** — Khurram Nagar Ring Road (2003).
+
+**Gorakhpur**
+7. **Regency Hospital** — Medical College Road (2010).
+
+**Kannauj (satellite OPD)**
+8. **Regency Clinic** — Kazi Tola, Kannauj 209725.
+
+Ask me "where is Regency Lucknow" / "phone for Regency Gorakhpur" / "address of Tower-2 Kanpur" and I'll read back the exact details. You can also browse all hospitals on the **Hospitals** page of the public site.
+
+---
+CHUNK_ID: RH-FACILITY-KANPUR-T1
+INTENT: regency_info
+KEYWORDS: kanpur, tower 1, tower-1, sarvodaya nagar, flagship, main hospital, regency hospital kanpur, address, phone, beds, nabh, 0512 3501111
+TRIGGERS: "regency kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is regency kanpur"
+LANG_ALIASES: कानपुर अस्पताल, सर्वोदय नगर, मुख्य अस्पताल
+---
+
+## Regency Hospital, Tower-1 — Kanpur (flagship)
+
+The original Regency facility, opened in **1995** in central Kanpur.
+
+- **Address:** A2, Sarvodaya Nagar, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** (24×7 helpline) · **0512 3501111** (Tower-1 reception).
+- **Email:** info@regencyhealthcare.in
+- **Capacity:** ~350 beds, ICU, 24×7 emergency + trauma.
+- **Accreditation:** NABH accredited.
+- **Specialties on site:** Cardiology, Cardiac surgery, Neurology, Neurosurgery, Orthopedics, Pulmonology, ENT, Internal Medicine, Pediatrics, OB-GYN, Dermatology, Ophthalmology, Endocrinology, Rheumatology, Plastic surgery, Pathology, Radiology, Blood Bank, Dental.
+
+This is the network's flagship — most major surgeries, ICU admissions, and tertiary referrals route here.
+
+---
+CHUNK_ID: RH-FACILITY-KANPUR-T2
+INTENT: regency_info
+KEYWORDS: kanpur, tower 2, tower-2, cancer care, oncology, gastro, gastroenterology, sarvodaya nagar, 0512 3502525, cancer hospital kanpur
+TRIGGERS: "tower 2", "tower-2", "cancer care kanpur", "oncology kanpur", "gastro kanpur", "where to go for cancer", "gi surgery kanpur"
+LANG_ALIASES: कैंसर अस्पताल कानपुर, ऑन्कोलॉजी, जठरांत्र विज्ञान कानपुर
+---
+
+## Regency Hospital — Cancer & Gastro Care Centre (Tower-2), Kanpur
+
+A dedicated super-specialty wing focused on oncology and gastrointestinal disease, alongside Tower-1.
+
+- **Address:** A4, Sarvodaya Nagar, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **0512 3502525** (Tower-2 reception).
+- **Email:** info@regencyhealthcare.in
+- **Focus:** medical and surgical oncology (chemotherapy, radiation referral, PET-CT), gastroenterology (endoscopy, ERCP), surgical gastroenterology (HPB, colorectal).
+- One of the **first-of-its-kind cancer centres in Uttar Pradesh**.
+
+---
+CHUNK_ID: RH-FACILITY-KANPUR-RENAL
+INTENT: regency_info
+KEYWORDS: kanpur, renal, nephrology, kidney, dialysis, hemodialysis, peritoneal dialysis, transplant, kidney transplant, dialysis center, dialysis kanpur, kidney hospital, swaroop nagar, regency renal sciences, 0512 3501616
+TRIGGERS: "renal hospital kanpur", "kidney hospital", "dialysis kanpur", "where can i do dialysis", "where is dialysis", "nephrology kanpur", "regency renal sciences", "kidney transplant kanpur", "dialysis centre", "dialysis center kanpur", "where to get dialysis"
+LANG_ALIASES: किडनी अस्पताल कानपुर, गुर्दा रोग, डायलिसिस, डायलिसिस कानपुर, नेफ्रोलॉजी, गुर्दा प्रत्यारोपण
+---
+
+## Regency Renal Sciences Hospital — Kanpur
+
+A super-specialty hospital dedicated entirely to kidney care — the **first kidney-dedicated hospital in Uttar Pradesh**. This is where Regency does **dialysis** (hemodialysis + peritoneal), **kidney transplant** workup, and all nephrology + dialysis-access surgery.
+
+- **Address:** 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **0512 3501616** (Renal Sciences direct line).
+- **Email:** info@regencyhealthcare.in
+- **Services on site:**
+  - **Hemodialysis** (HD) — outpatient + inpatient
+  - **Peritoneal dialysis** (CAPD / APD)
+  - **Kidney transplant** — donor + recipient workup, surgery, post-transplant follow-up
+  - Nephrology consultation, dialysis-access creation (AV fistula / catheter), urology referrals.
+
+If you or a family member needs dialysis in Kanpur, this is the Regency facility to go to. Call **0512 3501616** to schedule.
+
+---
+CHUNK_ID: RH-FACILITY-KANPUR-SUPER
+INTENT: regency_info
+KEYWORDS: kanpur, superspeciality clinic, opd, outpatient, ppn market, 14/122, 0512 3501818
+TRIGGERS: "superspeciality clinic kanpur", "ppn market kanpur", "regency clinic kanpur", "opd clinic kanpur"
+LANG_ALIASES: सुपरस्पेशियलिटी क्लिनिक कानपुर, ओपीडी
+---
+
+## Regency Superspeciality Clinic — Kanpur
+
+A dedicated outpatient (OPD) facility offering super-specialty consultations without the overhead of an inpatient hospital.
+
+- **Address:** 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **0512 3501818**.
+- **Email:** info@regencyhealthcare.in
+- **Best for:** specialist follow-ups, second opinions, diagnostic consultations.
+
+---
+CHUNK_ID: RH-FACILITY-KANPUR-GOVIND
+INTENT: regency_info
+KEYWORDS: govind nagar, kanpur, community hospital, 0512 3502222, block k, 16/17
+TRIGGERS: "regency govind nagar", "kanpur govind nagar hospital", "address govind nagar kanpur"
+LANG_ALIASES: गोविन्द नगर अस्पताल कानपुर
+---
+
+## Regency Hospital — Govind Nagar, Kanpur
+
+A community multi-specialty hospital serving south-west Kanpur.
+
+- **Address:** 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **0512 3502222**.
+- **Email:** info@regencyhealthcare.in
+- **Best for:** primary + secondary care, emergency, routine surgery, OPD for the Govind Nagar catchment.
+
+---
+CHUNK_ID: RH-FACILITY-LUCKNOW
+INTENT: regency_info
+KEYWORDS: lucknow, regency hospital lucknow, superspeciality hospital lucknow, khurram nagar, ring road, 0522 3503232, mahanagar, address lucknow
+TRIGGERS: "regency lucknow", "address lucknow hospital", "phone lucknow", "where is regency in lucknow", "lucknow hospital"
+LANG_ALIASES: लखनऊ अस्पताल, खुर्रम नगर, महानगर
+---
+
+## Regency Superspeciality Hospital — Lucknow
+
+The network's Lucknow flagship, established **2003**.
+
+- **Address:** Khurram Nagar Ring Road, Lucknow, Uttar Pradesh.
+- **Phone:** **9228052805** · **0522 3503232**.
+- **Email:** info@regencyhealthcare.in
+- **Capacity:** ~250 beds, ICU, 24×7 emergency.
+- **Accreditation:** NABH accredited.
+- **Specialties:** Cardiology + cardiac surgery, Neurology + neurosurgery, Orthopedics, Oncology, GI sciences, Nephrology + dialysis, Pulmonology, Pediatrics, OB-GYN, Critical Care, Endocrinology, Urology, Plastic surgery, Ophthalmology, ENT, Internal Medicine.
+
+---
+CHUNK_ID: RH-FACILITY-GORAKHPUR
+INTENT: regency_info
+KEYWORDS: gorakhpur, regency hospital gorakhpur, medical college road, 08090578811, eastern up, address gorakhpur
+TRIGGERS: "regency gorakhpur", "address gorakhpur hospital", "phone gorakhpur", "where is regency in gorakhpur", "gorakhpur hospital"
+LANG_ALIASES: गोरखपुर अस्पताल, मेडिकल कॉलेज रोड
+---
+
+## Regency Hospital — Gorakhpur
+
+The network's eastern UP flagship, established **2010**.
+
+- **Address:** Medical College Road, Gorakhpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **08090578811** (Gorakhpur reception).
+- **Email:** info.gkp@regencyhealthcare.in
+- **Capacity:** ~180 beds, ICU, 24×7 emergency.
+- **Specialties:** Cardiology, Neurology, Orthopedics, Oncology, Gastroenterology, Nephrology, Pulmonology, Pediatrics, OB-GYN, Critical Care, Internal Medicine, Urology, ENT, Ophthalmology, Dermatology.
+
+Serves Gorakhpur city + the surrounding eastern Uttar Pradesh region.
+
+---
+CHUNK_ID: RH-FACILITY-KANNAUJ
+INTENT: regency_info
+KEYWORDS: kannauj, regency clinic kannauj, kazi tola, satellite, 209725, 08381833324
+TRIGGERS: "regency kannauj", "address kannauj", "phone kannauj"
+LANG_ALIASES: कन्नौज क्लिनिक
+---
+
+## Regency Clinic — Kannauj
+
+A satellite OPD clinic that extends Regency's reach to the Kannauj region for routine consultations and specialist follow-ups.
+
+- **Address:** Kazi Tola, Kannauj, Uttar Pradesh 209725.
+- **Phone:** **9228052805** · **08381833324**.
+- **Email:** info.rck@regencyhealthcare.in
+- **Best for:** OPD consultations, prescription refills, lab sample collection, follow-ups for patients treated at the main Kanpur facilities.
 
 ---
 CHUNK_ID: RH-SPECIALTIES-001
 INTENT: regency_info, appointment
-KEYWORDS: specialties, departments, cardiology, oncology, neurology, orthopaedics, paediatrics, gynaecology, nephrology, services
-TRIGGERS: "what specialties", "departments", "what do you treat", "list of specialties", "which doctors", "services offered"
+KEYWORDS: specialties, departments, cardiology, oncology, neurology, orthopaedics, paediatrics, gynaecology, nephrology, services, urology, ent, dental, dermatology, list of specialties
+TRIGGERS: "what specialties", "departments", "what do you treat", "list of specialties", "which doctors", "services offered", "what specialties do you have"
 LANG_ALIASES: विभाग, स्पेशलिटी, क्या इलाज, सेवाएँ
 ---
 
-## Specialties and departments
+## Specialties available across the Regency network
 
-You can search and book across these specialties in the demo:
+The network offers **23 medical specialties**. Live doctor counts shown are from the appointment system today.
 
-- **Cardiology** — heart, blood pressure, chest pain workup
-- **Oncology** — cancer screening, chemotherapy follow-up
-- **Neurology** — stroke, epilepsy, headaches, nerve disorders
-- **Orthopaedics** — bones, joints, fractures, sports injuries
-- **Paediatrics** — children's healthcare from newborn onwards
-- **Gynaecology & Obstetrics** — women's health, pregnancy
-- **Nephrology** — kidney disease, dialysis
-- **General Medicine** — primary care, fever, diabetes follow-up
-- **General Surgery** — laparoscopic and open procedures
-- **ENT, Dermatology, Ophthalmology, Pulmonology, Psychiatry**
+**Cardiac + Vascular**
+- Cardiology — heart conditions, blood pressure, chest pain.
+- Cardiothoracic / Cardiac Surgery — bypass, valve replacement (Kanpur, Lucknow).
 
-To see live doctor availability ask me "find a cardiologist in Kanpur" or open the **Find a Doctor** page. The full specialty grid is also on the public home page.
+**Cancer Care**
+- Oncology — medical oncology, chemotherapy. PET-CT available at Kanpur Tower-2.
+
+**Brain + Nerves**
+- Neurology — stroke, epilepsy, headache, nerve disorders.
+- Neurosurgery — brain + spine surgery.
+
+**Bones + Joints**
+- Orthopedics — fractures, joint replacement, sports injuries.
+- Rheumatology — arthritis, autoimmune joint disease.
+
+**Kidney + Urology**
+- Nephrology — kidney disease, dialysis, transplant (Regency Renal Sciences specialty hospital in Kanpur).
+- Urology — bladder, prostate, stones.
+
+**Digestive**
+- Gastroenterology — endoscopy, ERCP, liver disease.
+- Surgical Gastroenterology / GI Surgery — HPB, colorectal (Kanpur Tower-2 focus).
+
+**Lungs + Chest**
+- Pulmonology — asthma, COPD, TB.
+
+**Hormones + Metabolism**
+- Endocrinology — diabetes, thyroid, hormonal disorders.
+
+**Women + Children**
+- Gynecology / Obstetrics — women's health, pregnancy.
+- Pediatrics — newborn to adolescent care.
+
+**Skin / Eye / ENT / Dental**
+- Dermatology · Ophthalmology · ENT · Dentistry.
+
+**Surgery + Reconstruction**
+- General Medicine · Plastic Surgery.
+
+**Diagnostics + Support**
+- Pathology · Radiology (incl. PET-CT, MRI, CT) · Blood Bank · Emergency Medicine + Critical Care.
+
+To find a doctor in any specialty at any city ask me "find a cardiologist in Lucknow" or "ENT in Gorakhpur" — I'll list matches with ratings, fees, and next available slot.
 
 ---
 CHUNK_ID: RH-PATIENT-REGISTRATION

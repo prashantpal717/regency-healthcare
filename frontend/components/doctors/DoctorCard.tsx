@@ -20,7 +20,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useI18n } from "@/lib/hooks/useI18n";
-import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { DoctorCard as DoctorCardType } from "@/lib/api";
 
@@ -32,10 +31,11 @@ interface Props {
 
 export function DoctorCard({ doctor, index = 0 }: Props) {
   const { t, isHindi } = useI18n();
-  // "Book Appointment" routes through Aria so the DPDP consent dialog
-  // appears inline in the chat before the booking form. Replaces the
-  // old in-page anchor (`#book`) which skipped the consent step.
-  const openAriaWithBooking = useAppStore((s) => s.openAriaWithBooking);
+  // "Book Appointment" routes to the doctor's profile page, which
+  // hosts the slot picker + booking form. Intentionally NOT through
+  // Aria — Aria is a separate chatbot service and its DPDP consent
+  // gate fires when the user opens the chat, not as a precondition
+  // for the formal booking flow.
 
   const initials = doctor.name
     .replace(/^Dr\.?\s+/i, "")
@@ -162,11 +162,13 @@ export function DoctorCard({ doctor, index = 0 }: Props) {
               </Button>
               <Button
                 size="sm"
+                asChild
                 className="shadow-md shadow-blue-500/15 group/cta"
-                onClick={openAriaWithBooking}
               >
-                {t.doctors.bookAppointment}
-                <ArrowRight className="h-3.5 w-3.5 ml-1 group-hover/cta:translate-x-0.5 transition-transform" aria-hidden />
+                <Link href={`/doctors/${doctor.id}#book`}>
+                  {t.doctors.bookAppointment}
+                  <ArrowRight className="h-3.5 w-3.5 ml-1 group-hover/cta:translate-x-0.5 transition-transform" aria-hidden />
+                </Link>
               </Button>
             </div>
           </div>

@@ -1,19 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, BarChart3, Stethoscope, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse } from "lucide-react";
+import { ArrowRight, BarChart3, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import type { StaffRole } from "@/lib/store";
 import { Card, CardContent } from "@/components/ui/card";
 import { AdminGuard } from "@/components/layout/AdminGuard";
-import { PortalHeader } from "@/components/layout/PortalHeader";
 import { cn } from "@/lib/utils";
 
 interface PortalCardConfig {
   href: string;
-  key: "doctor" | "operations" | "copilot" | "pharmacy" | "grievance" | "nurse";
+  key: "doctor" | "operations" | "pharmacy" | "grievance" | "nurse";
   icon: typeof BarChart3;
   allow: StaffRole[];
   accent: string;
@@ -33,13 +32,6 @@ const PORTALS: PortalCardConfig[] = [
     icon: BarChart3,
     allow: ["admin"],
     accent: "from-blue-500/15 to-primary/10 ring-blue-500/20",
-  },
-  {
-    href: "/copilot",
-    key: "copilot",
-    icon: Stethoscope,
-    allow: ["doctor"],
-    accent: "from-emerald-500/15 to-emerald-500/5 ring-emerald-500/20",
   },
   {
     href: "/pharmacy",
@@ -71,8 +63,6 @@ function StaffPortalInner() {
 
   return (
     <div>
-      <PortalHeader portal="hub" hideBackLink />
-
       {/* Welcome */}
       <div className="mb-8 sm:mb-10">
         <p className="text-[11px] sm:text-xs font-bold tracking-[0.2em] text-primary mb-3">

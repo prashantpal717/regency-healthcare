@@ -33,6 +33,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.schemas.aria import (
+    AriaBookingAvailableDate,
+    AriaBookingAvailableDatesResponse,
     AriaBookingRequest,
     AriaBookingResponse,
     AriaBookingSearchRequest,
@@ -42,10 +44,13 @@ from app.schemas.aria import (
     AriaChatResponse,
     AriaHealthResponse,
     AriaTranscribeResponse,
+    BookingExtractRequest,
+    BookingExtractResponse,
     ChatRequest,
     TriageRequest,
     TriageResponse,
 )
+from app.aria import booking_voice
 from app.services import aria_service
 
 router = APIRouter(prefix="/api/aria", tags=["aria"])
@@ -124,6 +129,27 @@ async def booking_slots(
     )
 
 
+@router.get("/booking/available-dates", response_model=AriaBookingAvailableDatesResponse)
+async def booking_available_dates(
+    doctor_id: UUID = Query(...),
+    days: int = Query(14, ge=1, le=60),
+    db: AsyncSession = Depends(get_db),
+) -> AriaBookingAvailableDatesResponse:
+    """List the next ``days`` days where the doctor has at least one
+    bookable slot, with weekday name + slot count.
+
+    Powers the voice-booking date picker. Without this, the patient has
+    to guess dates (Monday? Tuesday?) and the panel says "no slots"
+    until they hit a working day. With it, the panel renders only the
+    actual working days as tappable chips.
+    """
+    rows = await aria_service.list_available_dates_for_aria(db, doctor_id, days)
+    return AriaBookingAvailableDatesResponse(
+        doctor_id=doctor_id,
+        dates=[AriaBookingAvailableDate(**r) for r in rows],
+    )
+
+
 @router.post("/booking/confirm", response_model=AriaBookingResponse)
 async def booking_confirm(
     body: AriaBookingRequest,
@@ -136,6 +162,36 @@ async def booking_confirm(
     re-render the consent dialog rather than show an error.
     """
     return await aria_service.book_via_aria(db, body)
+
+
+@router.post("/booking/extract", response_model=BookingExtractResponse)
+async def booking_extract(
+    body: BookingExtractRequest,
+    db: AsyncSession = Depends(get_db),
+) -> BookingExtractResponse:
+    """Extract a single booking slot from a raw voice utterance.
+
+    Called once per turn by the frontend ``useVoiceBooking`` state
+    machine. Stateless — the conversation state lives on the client; we
+    just answer "given this text and the field I'm filling, what's the
+    canonical value?". See ``app/aria/booking_voice.py`` for the per-
+    field logic.
+
+    Used by the voice-driven booking pipeline introduced in M19 so
+    semi-literate patients can complete an appointment booking via
+    conversation only, without filling any form.
+    """
+    try:
+        result = await booking_voice.extract(
+            field=body.field,
+            text=body.text,
+            locale=body.locale,
+            db=db,
+            candidates=body.candidates,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return BookingExtractResponse.model_validate(result)
 
 
 # ── Legacy endpoints (deprecated; kept for the doctor portal) ─────────────

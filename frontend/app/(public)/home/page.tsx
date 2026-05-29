@@ -89,11 +89,11 @@ const WHY_ITEMS = [
 function HeroSection() {
   const { t, isHindi } = useI18n();
   const setAriaOpen = useAppStore((s) => s.setAriaOpen);
-  // Primary "Book Appointment" CTA now opens Aria with the booking flow
-  // queued (consent dialog first, then BookingFlow). Replaces the old
-  // navigation to /appointments so every booking entry point goes through
-  // a single DPDP-gated path.
-  const openAriaWithBooking = useAppStore((s) => s.openAriaWithBooking);
+  // Primary "Book Appointment" CTA links to the public doctor directory
+  // so the visitor picks a doctor first and books an on-page slot.
+  // Intentionally NOT through Aria — Aria is a separate chatbot service
+  // and routing the formal booking flow through it conflates two
+  // different DPDP consents.
 
   const titleLines = t.home.hero.title.split("\n");
 
@@ -160,11 +160,13 @@ function HeroSection() {
           >
             <Button
               size="lg"
+              asChild
               className="h-12 px-6 text-base shadow-lg shadow-blue-500/20 hover:shadow-blue-500/30 transition-shadow"
-              onClick={openAriaWithBooking}
             >
-              <Calendar className="h-5 w-5 mr-2" aria-hidden />
-              {t.home.hero.cta}
+              <Link href="/doctors">
+                <Calendar className="h-5 w-5 mr-2" aria-hidden />
+                {t.home.hero.cta}
+              </Link>
             </Button>
             <Button
               size="lg"

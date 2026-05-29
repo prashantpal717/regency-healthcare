@@ -22,11 +22,11 @@ multiple portals that will be deployed independently in production:
 
 | Audience | Portal | Live? |
 |---|---|---|
-| Visitors  | Public marketing + appointment + grievance | ✅ |
-| Patients  | Patient portal (incl. caregiver subsystem) | ✅ |
+| Visitors  | Public marketing + appointment + grievance + in-chat Aria booking | ✅ |
+| Patients  | Patient portal (incl. caregiver subsystem + pharmacy order tracking) | ✅ |
 | Doctors   | Doctor portal (queue, canvas, SOAP, e-Rx, IPD, schedule) | ✅ |
-| Pharmacy  | Fulfilment queue | ✅ |
-| Admin     | Operations dashboard, grievance queue, staff hub, copilot | ✅ |
+| Pharmacy  | 3-lane queue · validation pipeline · FEFO dispensing · emergency · inventory · substitution · token display · audit (MVP B1–B4) | ✅ |
+| Admin     | Operations dashboard, grievance queue, staff hub | ✅ |
 | Nursing   | Ward overview, tasks, vitals log | 🟡 UI only — backend pending |
 | Employee / Lab / Inventory / Front-desk / Super-admin | Planned | ⬜ |
 
@@ -124,6 +124,7 @@ context.
 | Operations dashboard + metrics jitter | [`backend/ARCHITECTURE.md §8`](./backend/ARCHITECTURE.md#8-background-jobs-apptasks) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
 | Grievance system | [`backend/ARCHITECTURE.md §4`](./backend/ARCHITECTURE.md#4-routers-18-total-mounted-in-mainpy) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
 | Search backend (Meilisearch) | [`backend/ARCHITECTURE.md §9`](./backend/ARCHITECTURE.md#9-search-backend-meilisearch) |
+| Pharmacy MVP (3-lane queue · FEFO · validation · emergency · inventory · substitution · token display · audit) | [`backend/ARCHITECTURE.md §12`](./backend/ARCHITECTURE.md#12-pharmacy-mvp) + [`CODE_DOCUMENTATION_REPORT.md §1.16`](./CODE_DOCUMENTATION_REPORT.md#116-pharmacy-portal--mvp-b1b4) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
 | Testing strategy | [`backend/ARCHITECTURE.md §10`](./backend/ARCHITECTURE.md#10-testing) + [`CODE_DOCUMENTATION_REPORT.md §6`](./CODE_DOCUMENTATION_REPORT.md#6-testing-coverage) |
 | DPDP / IT Act compliance | Root [`CLAUDE.md`](./CLAUDE.md) hard rules + [`backend/ARCHITECTURE.md §11`](./backend/ARCHITECTURE.md#11-cross-cutting-concerns) |
 
@@ -163,6 +164,7 @@ For each upcoming portal in
 
 ---
 
-*Last refreshed: 2026-05-26. This file is intentionally short — drift
+*Last refreshed: 2026-05-29 (pharmacy MVP B1–B4 + Aria booking-consent
+flow + backend infra fixes). This file is intentionally short — drift
 checks come from re-running `/audit-portal` and `/doc-feature`, not
 from re-reading.*

@@ -88,22 +88,6 @@ interface AppState extends AuthState {
   setAriaOpen: (open: boolean) => void;
 
   /**
-   * Optional one-shot intent to perform when Aria opens. Set by site CTAs
-   * (e.g. "Book Appointment") that want Aria to land directly in a flow
-   * instead of the default chat surface. Consumed and cleared by
-   * `AriaChat` on mount so the next open starts fresh.
-   *
-   * - `"booking"` → show the inline DPDP consent (if not yet given) and
-   *   then the in-chat BookingFlow.
-   * - `null`      → default chat surface.
-   */
-  ariaInitialAction: "booking" | null;
-  /** Open Aria and queue the booking flow (with consent gate first). */
-  openAriaWithBooking: () => void;
-  /** Clear the queued intent — `AriaChat` calls this after consuming it. */
-  clearAriaInitialAction: () => void;
-
-  /**
    * Caregiver "acting-for" context — `null` means the user is acting as
    * themselves. When non-null, every caregiver-aware page renders the
    * dependent's data and the header chip shows "Managing X".
@@ -140,7 +124,6 @@ export const useAppStore = create<AppState>()(
       language: "en",
       ...EMPTY_AUTH,
       isAriaOpen: false,
-      ariaInitialAction: null,
       activeDependentId: null,
       activeDependentName: null,
 
@@ -151,10 +134,6 @@ export const useAppStore = create<AppState>()(
       // the previous user's "acting for" state).
       clearAuth: () => set({ ...EMPTY_AUTH, activeDependentId: null, activeDependentName: null }),
       setAriaOpen: (open) => set({ isAriaOpen: open }),
-      // One-shot setter — opens Aria AND queues the booking intent so the
-      // chat panel renders consent first, then BookingFlow.
-      openAriaWithBooking: () => set({ isAriaOpen: true, ariaInitialAction: "booking" }),
-      clearAriaInitialAction: () => set({ ariaInitialAction: null }),
       setActiveDependent: (dep) => set({
         activeDependentId: dep?.id ?? null,
         activeDependentName: dep?.name ?? null,
