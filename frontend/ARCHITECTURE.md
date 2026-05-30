@@ -210,7 +210,7 @@ The largest feature set. Lives in `app/(doctor)/doctor/*` +
 | SOAP Notes        | (within canvas)             | `SOAPEditor` with 3 modes: manual / `VoiceDictation` / `AISOAPStream` → wrapped in `AIOutputReview` |
 | Prescriptions     | `/doctor/prescriptions/*`   | `PrescriptionBuilder`, `DrugSearchInput`, `DrugRow`, `InteractionResultCard`, `PrescriptionPDFButton` |
 | IPD               | `/doctor/ipd/[admissionId]` | `IPDPatientList`, `IPDCanvas`, `DischargePanel` (AI-generated discharge summary HITL) |
-| Schedule          | `/doctor/schedule`          | `SlotGrid`, `WeekStrip`, `ScheduleStats`, `BlockTimeModal`, `BookedListPanel` |
+| Schedule          | `/doctor/schedule`          | Two tabs (M19.9): **Week View** (`SlotGrid`, `WeekStrip`, `ScheduleStats`, `BlockTimeModal`, `BookedListPanel`) + **My Availability** (`AvailabilityEditor` — weekly OPD/Teleconsult window editor, `availabilityApi`) |
 
 AI flows always go through `AIOutputReview` — no AI mutation
 auto-saves. See `app/(doctor)/CLAUDE.md`.

@@ -204,6 +204,10 @@ const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: JSON.stringify(body) });
 const patch = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+// DELETE helper. Backend returns 204 No Content → request() resolves to
+// undefined, so callers type this as `del<void>(...)`.
+const del = <T>(path: string) =>
+  request<T>(path, { method: "DELETE" });
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 //
@@ -1425,6 +1429,71 @@ export const scheduleApi = {
     patch<ScheduleSlot>(`/doctor/schedule/slots/${slotId}`, body),
   blockRange: (body: BlockRangeRequest) =>
     post<{ blocked_slot_ids: string[] }>(`/doctor/schedule/block`, body),
+};
+
+// ── Doctor availability editor (M19.9 P2A — dual-mode scheduling) ──────────────
+export type AvailabilityMode = "OPD" | "TELECONSULT";
+
+export interface AvailabilityRule {
+  id: string;
+  weekday: number;            // 0=Mon … 6=Sun
+  mode: AvailabilityMode;
+  start_time: string;         // "HH:MM"
+  end_time: string;           // "HH:MM"
+  slot_duration_minutes: number | null;  // Teleconsult only
+  max_capacity: number | null;           // OPD only — doctor's token cap
+  is_active: boolean;
+}
+
+export interface AvailabilityRuleInput {
+  weekday: number;
+  mode: AvailabilityMode;
+  start_time: string;
+  end_time: string;
+  slot_duration_minutes?: number | null;
+  max_capacity?: number | null;
+}
+
+export interface AvailabilityOverride {
+  id: string;
+  override_date: string;      // ISO "YYYY-MM-DD"
+  action: "CANCEL_ALL" | "ADD_WINDOW";
+  mode: AvailabilityMode | null;
+  start_time: string | null;
+  end_time: string | null;
+  slot_duration_minutes: number | null;
+  max_capacity: number | null;
+  reason: string | null;
+}
+
+export interface AvailabilityOverrideInput {
+  override_date: string;
+  action: "CANCEL_ALL" | "ADD_WINDOW";
+  mode?: AvailabilityMode | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  slot_duration_minutes?: number | null;
+  max_capacity?: number | null;
+  reason?: string | null;
+}
+
+export interface AvailabilityListResponse {
+  rules: AvailabilityRule[];
+  overrides: AvailabilityOverride[];
+}
+
+export const availabilityApi = {
+  list: () => get<AvailabilityListResponse>("/doctor/me/availability"),
+  addRule: (body: AvailabilityRuleInput) =>
+    post<AvailabilityRule>("/doctor/me/availability", body),
+  updateRule: (id: string, body: AvailabilityRuleInput) =>
+    patch<AvailabilityRule>(`/doctor/me/availability/${id}`, body),
+  deleteRule: (id: string) =>
+    del<void>(`/doctor/me/availability/${id}`),
+  addOverride: (body: AvailabilityOverrideInput) =>
+    post<AvailabilityOverride>("/doctor/me/availability/overrides", body),
+  deleteOverride: (id: string) =>
+    del<void>(`/doctor/me/availability/overrides/${id}`),
 };
 
 export const doctorApi = {

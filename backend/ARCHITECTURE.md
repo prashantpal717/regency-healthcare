@@ -105,7 +105,7 @@ the §19.2 narrative in the root index for full root-cause.
 | `auth.py`            | `/api/auth` | Patient + staff sign-in, OTP, refresh, logout |
 | `patients.py`        | `/api/patients` | `/me/*` + legacy `/{patient_id}/*` |
 | `doctors.py`         | `/api/doctors` | Public directory + search + per-doctor queue |
-| `doctor_portal.py`   | `/api/doctor` | 60+ endpoints — queue, canvas, notes, prescriptions, IPD, schedule, AI, templates |
+| `doctor_portal.py`   | `/api/doctor` | 60+ endpoints — queue, canvas, notes, prescriptions, IPD, schedule (real-DB M19.9-P1), availability editor (`/me/availability/*` M19.9-P2A), AI, templates |
 | `specialties.py`     | `/api/specialties` | Public list + detail |
 | `hospitals.py`       | `/api/hospitals` | Public list + detail |
 | `appointments.py`    | `/api/appointments` | Slots, booking, cancel |
@@ -125,7 +125,7 @@ Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAU
 
 ---
 
-## 5. Services (16 total)
+## 5. Services (18 total)
 
 | File | Owns |
 |---|---|
@@ -145,6 +145,8 @@ Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAU
 | `search_service.py`         | Meilisearch indexing + querying |
 | `pharmacy_service.py`       | 3-lane queue + priority scoring + FEFO + dispensing state machine + auto-invoice + auto-token + patient tracking + emergency creation + inventory summary/alerts/search + purchase requests + substitution suggestion/proposal/approval + counter-display + audit-log query. ~1800 LOC — the largest service. |
 | `pharmacy_validation.py`    | 6-check validation pipeline (schema → drug-catalogue → safe-quantity → duplicate → drug-drug interaction → patient profile). Persists JSON findings to `prescription_fulfillments.validation_findings`. |
+| `doctor_service.py`         | Public doctor list/search/profile + the doctor-portal schedule (real-DB slot view, slot block/unblock, range-block) added in M19.9-P1. |
+| `doctor_availability_service.py` | M19.9-P2A — doctor weekly availability template + overrides: CRUD, non-overlap validation (across OPD/Teleconsult), capacity-shrink guard, delete-with-bookings block. |
 
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
@@ -152,10 +154,14 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-28 SQLAlchemy models in `app/models/`. Migration head: **0011**.
+31 SQLAlchemy models in `app/models/`. Migration head: **0013**.
 
 Full field-by-field catalogue: [`CODE_DOCUMENTATION_REPORT.md §3`](../CODE_DOCUMENTATION_REPORT.md#3-data-models--database-schema).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
+
+Recent migrations:
+- **0012** `slot_block_columns` — `slots.is_blocked` + `block_reason` (doctor-schedule M19.9-P1).
+- **0013** `dual_mode_scheduling` — 4 tables (`doctor_availability`, `availability_override`, `opd_session`, `doctor_analytics`) + `slots.mode` + 7 `appointments` token/queue columns + `ck_appt_session_xor_slot` CHECK. See `docs/dual-mode-scheduling-design.md`.
 
 ### Migration discipline
 
@@ -164,6 +170,7 @@ Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.
 - Hand-edit autogenerate output to remove noise (whitespace-only column changes, etc.).
 - Backfills go in the same migration file's `upgrade()` as raw SQL.
 - **Boolean defaults**: `sa.text("true")` / `sa.text("false")` — NOT `"1"`/`"0"`. The integer form is silently accepted by SQLite but rejected by Postgres at apply time. The 0001 migration was retroactively fixed for this on May 27 2026.
+- **Timestamp columns**: always `server_default=sa.func.now()` on `created_at`/`updated_at` (the `TimestampMixin` expects a DB-side default — omitting it makes ORM inserts violate NOT NULL). M19.9-P2A hit this.
 - **Revision IDs ≤ 32 chars** — `alembic_version.version_num` is `VARCHAR(32)`. Pick short slugs; rename the file rather than abbreviate the date prefix.
 
 ---

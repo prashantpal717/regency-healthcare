@@ -780,6 +780,103 @@ and the migration (if any) that landed it.
 - ✅ Full English + Hindi i18n parity under `pharmacyMvp.*` (lanes / dispense / tracking / validation / emergency / inventory / substitution / counterDisplay / audit) — `lib/i18n/{en,hi}.ts`
 - ✅ `get_optional_user` dependency added — returns `CurrentUser | None` so pharmacy endpoints work with or without a token while still attributing audit rows when authenticated — `app/dependencies.py`
 
+### M19.9-P2A — Dual-mode scheduling: availability foundation (May 30 2026)
+
+**Phase 2A of the dual-mode scheduling roadmap** (`docs/dual-mode-scheduling-design.md`). Ships the data foundation + the doctor self-service availability editor. OPD token booking (P2B), queue orchestrator (P2C), live tracker (P2D), and analytics (P2E) follow in subsequent PRs.
+
+**Migration 0013** (`0013_dual_mode_scheduling.py`) — applied; head is now `0013`.
+- 4 new tables: `doctor_availability`, `availability_override`, `opd_session`, `doctor_analytics`.
+- `slots.mode` (ENUM, backfilled `TELECONSULT`); `appointments` gains `session_id`, `token_number`, `estimated_visit_time`, `actual_start_time`, `actual_end_time`, `no_show_at`, `is_walk_in`, and a `ck_appt_session_xor_slot` CHECK constraint (every appointment is OPD-token XOR Teleconsult-slot). `appointments.slot_id` relaxed to nullable (OPD appts have no slot).
+- All timestamp columns use `server_default=sa.func.now()` (the P2A bug that initially 500'd inserts — fixed by matching the pharmacy-migration pattern).
+
+**Models** — `models/doctor_availability.py` (DoctorAvailability + AvailabilityOverride + AvailabilityMode/AvailabilityOverrideAction enums), `models/opd_session.py` (OpdSession + OpdSessionStatus), `models/doctor_analytics.py` (DoctorAnalytics). `Slot.mode` + Appointment token/queue columns + `AppointmentStatus.{waiting, in_consultation}` added. `models/__init__.py` exports all 7 new symbols.
+
+**Schemas** — `schemas/doctor_availability.py` with mode-aware validation: OPD requires `max_capacity ≥ 1` + null `slot_duration_minutes`; Teleconsult requires `slot_duration_minutes` + null `max_capacity`. The capacity invariant (doctor's number = token count) is enforced at the schema boundary.
+
+**Service** — `services/doctor_availability_service.py`: `list_availability`, `add_rule` (non-overlap across modes), `update_rule` (rejects lowering OPD capacity below already-issued tokens), `delete_rule` (409 if future bookings on that weekday), `add_override`, `delete_override`. Cross-doctor access → 404.
+
+**Routes** — 6 new under `/api/doctor/me/availability/*` in `doctor_portal.py` (GET/POST/PATCH/DELETE rules + POST/DELETE overrides), all `get_current_doctor`-gated.
+
+**Seed** — `seed.py:seed_doctor_availability_and_analytics()` (fans `available_days` → OPD 09-11 cap 30 + Teleconsult 16-18 15-min, materialises 14 days of OPD sessions, cold-start analytics). Plus a standalone idempotent `backfill_doctor_availability.py` (matches the `seed_pharmacy.py` pattern) that ran against the 245 real doctors **without** wiping: created 245 analytics rows, 1,860 availability windows, 1,860 OPD sessions. Re-run adds 0.
+
+**Frontend** — `lib/api.ts` `availabilityApi` block + types + a new `del()` DELETE helper. New `components/doctor/schedule/AvailabilityEditor.tsx` — weekly grid + add-window form where **OPD shows a required "Patients to screen (max tokens)" input** and Teleconsult shows "Slot length (min)". `/doctor/schedule` now has a "Week View / My Availability" tab toggle. Full `t.doctor.schedule.availability.*` i18n in en + hi.
+
+**Smoke-tested live** (signed in as Dr. Pooja Yadav, `available_days=['Tue','Thu','Sat']`):
+| Action | Result |
+|---|---|
+| GET availability | 6 rules (Tue/Thu/Sat × OPD+Teleconsult) — **matches her public profile** |
+| Add OPD window with capacity | 201, returns the rule |
+| Add overlapping window | **400** "overlaps an existing OPD window" |
+| PATCH lower capacity (no issued tokens) | 200 |
+| DELETE window | 204 |
+| Cross-doctor PATCH on Pooja's rule | **404** |
+| Add OPD missing capacity | **422** (schema) |
+
+**The discrepancy this fixes** — M19.9-P1 synced the doctor portal's *schedule view* to the real slot table. P2A gives the doctor *control* over that schedule: they now declare their own working windows + OPD capacity, which (in P2B) will drive session materialisation + token caps end-to-end.
+
+**Outstanding (next PRs)** — P2B OPD token booking + public booking split + Aria branch; P2C queue orchestrator; P2D SSE tracker; P2E analytics.
+
+### M19.9-P2-PLAN — Dual-mode scheduling design locked (May 30 2026)
+
+**What this is** — A planning artifact, not application code. The full 4-5-week roadmap for **dual-mode scheduling** (OPD predictive token queue + Teleconsult fixed slots) has been spec'd, reviewed, and locked. Implementation will land as **5 separate PRs** (P2A → P2E) over the next 4-5 weeks.
+
+**Deliverables in this turn**
+1. **`docs/dual-mode-scheduling-design.md`** (~21 KB, 10 sections) — the source of truth for the next 4-5 weeks. Covers: goals + non-goals, data model (4 new tables + Slot/Appointment extensions), state machines, API contract, frontend surfaces, ETA + analytics algorithm, edge cases (walk-in / no-show / late doctor / caregiver), migration story for existing demo data, phased rollout breakdown, risks + mitigations.
+2. **`backend/alembic/versions/0013_DRAFT_dual_mode_scheduling.py.draft`** — full draft migration with the four new tables (`doctor_availability`, `availability_override`, `opd_session`, `doctor_analytics`) + column extensions on `slots` and `appointments`. **Marked `.draft` so `alembic upgrade head` does not pick it up.** Rename to `0013_dual_mode_scheduling.py` when P2A starts.
+3. **Migration head still `0012`** — verified with `alembic heads`.
+
+**Locked design decisions** (from the May 30 questionnaire)
+| Question | Answer |
+|---|---|
+| Data-model split | `Slot` = Teleconsult only (existing rows backfill to `mode='TELECONSULT'`); new `OpdSession` table for OPD with atomic token counters. |
+| Walk-ins / no-shows | Walk-ins go to **end** of queue. No-shows skip cleanly, don't count toward rolling avg. |
+| Sessions per day | **Multiple** OPD sessions per day, each with its own token sequence (e.g. Mon morning #1-30, Mon evening #1-20). |
+| **OPD capacity** | **Doctor-controlled.** The doctor sets `max_capacity` (how many patients they'll screen) per OPD session — that number is the single source of truth for how many tokens can be issued. No auto-computed capacity. Online/Aria booking can never exceed it (409 "session full"); only front-desk walk-ins can, as a conscious override. Doctor can raise/lower the cap mid-session (can't lower below tokens already issued). Captured as the ⭐ **INVARIANT** callout at the top of the design doc. |
+| Commit level | **Plan + draft migration**, no app code. Await sign-off before P2A. |
+
+**Phase breakdown** (each is a separate PR; each ends with a working app)
+- **P2A** (~1 week) — apply migration 0013, models + schemas, `doctor_availability_service` (CRUD + non-overlap validation), 6 doctor endpoints, "Availability" tab on `/doctor/schedule` editor, seed extensions.
+- **P2B** (~1 week) — `OpdSession` materialisation worker, `opd_booking_service` (token issuance with `SELECT FOR UPDATE`), public booking UI split into OPD / Teleconsult tabs, Aria voice flow branch.
+- **P2C** (~1 week) — doctor queue orchestrator routes + `/doctor/queue/today` UI; prescription-on-Complete; state machine end-to-end.
+- **P2D** (~3-5 days) — SSE live tracker (`/api/sessions/{id}/stream`), patient portal `/portal/appointments/[id]` tracker page, 5-min keepalive recompute.
+- **P2E** (~3-5 days) — `DoctorAnalytics` rolling-window computation, cold-start handling, ETA push pipeline.
+
+**Status today** — Waiting on green light to start P2A. No app behaviour changes in this turn — the design doc + draft migration are pure documentation.
+
+### M19.9-P1 — Doctor portal schedule synced to real DB (Phase 1 of self-service availability) (May 30 2026)
+
+**Symptom** — Dr. Pooja Yadav's profile page (public) said "Available Days: Tue · Thu · Sat" and only allowed booking on those days. But her doctor portal `/schedule` showed slots **every weekday** (Mon-Fri 9 AM-5 PM). Same person, two different views — the kind of inconsistency that breaks patient trust.
+
+**Root cause** — the schedule endpoints (`GET /api/doctor/schedule`, `PATCH /schedule/slots/{id}`, `POST /schedule/block`) were backed by an in-memory `_SCHEDULE_SLOTS` dict that auto-filled every weekday from a `_slot_template()` helper, with a hard-coded `_DOCTOR_ID = "d-drsharma"`. It was a demo playground built when the doctor portal first shipped; it never connected to the real `slots` table or read `Doctor.available_days`. Two completely independent sources of truth.
+
+**Phase 1 fix (this PR)** — swap the in-memory mock for the real DB.
+
+- **Migration 0012** — `slots.is_blocked BOOLEAN` + `slots.block_reason VARCHAR(200)` so the schedule state machine has a place to persist BLOCKED (separate from BOOKED which uses `is_booked` + `appointment_id`). Mutually exclusive at the service layer.
+- **`Slot` model** — added the two columns + docstring documenting the AVAILABLE / BOOKED / BLOCKED state machine.
+- **`doctor_service.py`** — three new functions:
+  - `get_my_schedule(doctor_id, doctor_name, start_iso, db)` — Mon→Sun view; single `SELECT … LEFT JOIN appointments LEFT JOIN patients … WHERE doctor_id = ? AND date BETWEEN ? AND ?` (no N+1).
+  - `toggle_slot_block(slot_id, doctor_id, status, reason, db)` — flip a slot AVAILABLE↔BLOCKED; raises `LookupError` if the slot doesn't belong to the signed-in doctor (cross-doctor auth defence), `PermissionError` if BOOKED.
+  - `block_time_range(doctor_id, date, start, end, reason, db)` — bulk-block every AVAILABLE slot in `[start_time, end_time)`. Booked slots skipped silently.
+- **`doctor_portal.py`** — replaced the three route bodies. Each now uses `get_current_doctor` + `get_db` and resolves the signed-in doctor's `Doctor` row before calling the service. Dropped the now-unused helpers `_SCHEDULE_SLOTS`, `_ensure_week_seeded`, `_bind_today_bookings`, `_slot_template`, `_WEEKDAY_SHORT`, `_start_of_week_monday`. Schemas (`DoctorSchedule`, `ScheduleDay`, `ScheduleSlot`, `ScheduleTotals`, `ToggleSlotRequest`, `BlockRangeRequest`, `BlockResult`) kept intact — the frontend response shape is unchanged, so `/doctor/schedule/page.tsx` needs zero updates.
+- **Cross-doctor authorization** — every mutation looks up the slot by id AND verifies `slot.doctor_id == user.doctor_id`. Another doctor probing a sibling's slot id gets a 404, not a 200.
+
+**Smoke-test (live, signed in as Dr. Pooja Yadav, `available_days=['Tue','Thu','Sat']`):**
+
+| Endpoint | Result |
+|---|---|
+| `GET /schedule` | Doctor Pooja Yadav. Range 2026-05-25 → 2026-05-31. Mon=0 slots, Tue=10, Wed=0, Thu=10 (1 booked), Fri=0, Sat=10, Sun=0. **Matches the public profile page.** |
+| `PATCH /schedule/slots/{id}` (block Tue 09:00 as "Lunch") | 200 — `is_blocked=true`, `block_reason="Lunch"` persisted in DB. |
+| `POST /schedule/block` (Thu 14:00–15:00 as "Conference") | 200 — 2 slot IDs returned, blocked count for Thu went 0 → 2. |
+| `PATCH /schedule/slots/{poojaSlotId}` while signed in as Dr. Pandey | **404** — defence-in-depth working. |
+
+**The 3 follow-up phases** (planned but NOT shipped here):
+
+- **Phase 2 — Doctor availability editor** (~1 week). New `doctor_weekly_templates` table per doctor. Editor UI on `/doctor/schedule` for picking working days, OPD vs Teleconsult time-blocks within each day, and slot length. Background job regenerates `slots` rows for week+1 onward when the template changes. Removing a day blocked if existing bookings exist on it.
+- **Phase 3 — Approval workflow** (~1 week). New `doctor_availability_requests` table. Sensitive edits (adding days, extending hours, enabling teleconsult) flow through `pending → admin approval → live`. Removals + shrinking auto-approved. Notifications to the requesting doctor.
+- **Phase 4 — Facility admin role + portal** (~3-5 days). New `facility_admin` UserRole scoped per hospital. Admin queue at `/admin/facility/availability-requests` with approve/reject + reason. Reuses the Phase 3 model.
+
+Locked design decisions for those phases (per the user's M19.9 questionnaire): per-time-block OPD/Teleconsult granularity, sensitive-fields-only approval, block-removal-if-bookings-exist.
+
 ### M19.8 — Public Navbar shows real patient identity + nested logout (May 29 2026)
 
 **Symptom** — when a patient was signed in and visited a public page (home, doctors, hospitals, specialties), the Navbar showed a generic "Patient Portal" link plus a standalone logout icon next to it. Looked nothing like the in-portal `PatientHeader` (which shows the patient's actual name chip with a dropdown containing My Profile + Logout).
