@@ -97,7 +97,7 @@ the §19.2 narrative in the root index for full root-cause.
 
 ---
 
-## 4. Routers (18 total, mounted in `main.py`)
+## 4. Routers (17 total, mounted in `main.py`)
 
 | File | Prefix | Purpose |
 |---|---|---|
@@ -105,20 +105,19 @@ the §19.2 narrative in the root index for full root-cause.
 | `auth.py`            | `/api/auth` | Patient + staff sign-in, OTP, refresh, logout |
 | `patients.py`        | `/api/patients` | `/me/*` + legacy `/{patient_id}/*` |
 | `doctors.py`         | `/api/doctors` | Public directory + search + per-doctor queue |
-| `doctor_portal.py`   | `/api/doctor` | 60+ endpoints — queue, canvas, notes, prescriptions, IPD, schedule, AI, templates |
+| `doctor_portal.py`   | `/api/doctor` | 60+ endpoints — queue, canvas, notes, prescriptions, IPD, schedule (real-DB M19.9-P1), availability editor (`/me/availability/*` M19.9-P2A), AI, templates |
 | `specialties.py`     | `/api/specialties` | Public list + detail |
 | `hospitals.py`       | `/api/hospitals` | Public list + detail |
-| `appointments.py`    | `/api/appointments` | Slots, booking, cancel, SOAP fetch |
+| `appointments.py`    | `/api/appointments` | Slots, booking, cancel |
 | `records.py`         | `/api/records` | Generic health record + report fetch |
 | `aria.py`            | `/api/aria` | Chat, STT, TTS, booking flow |
 | `operations.py`      | `/api/operations` | Dashboard metrics + alerts + facilities |
-| `copilot.py`         | `/api/copilot` | SSE brief / SOAP + HITL accept/reject |
 | `grievance.py`       | `/api/grievance` | Public submit + admin queue |
 | `lab_reports.py`     | `/api/lab-reports` | Patient list / detail / trending / mark-viewed |
 | `prescriptions.py`   | `/api/prescriptions` | Patient list / detail / refill request |
 | `billing.py`         | `/api/billing` | Invoice list / detail / summary |
 | `notifications.py`   | `/api/notifications` | List / unread-count / mark read |
-| `pharmacy.py`        | `/api/pharmacy` | Fulfilment queue + status transitions |
+| `pharmacy.py`        | `/api/pharmacy` | 3-lane queue, dispensing state machine, validation pipeline, emergency, inventory, substitution, counter-display, audit (B1–B4 MVP). See §12 below. |
 | `caregivers.py`      | `/api/caregiver` | Profile + dependents + relationships + consent OTP |
 
 Full endpoint tables: [`CODE_DOCUMENTATION_REPORT.md §2`](../CODE_DOCUMENTATION_REPORT.md#2-api-reference).
@@ -126,7 +125,7 @@ Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAU
 
 ---
 
-## 5. Services (16 total)
+## 5. Services (18 total)
 
 | File | Owns |
 |---|---|
@@ -138,13 +137,16 @@ Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAU
 | `aria_service.py`           | LangGraph orchestrator entry point, session management, voice pipeline |
 | `health_insights_service.py`| LangGraph `gather → score → summarise` pipeline runner |
 | `lab_report_service.py`     | List/detail/trending/AI summary |
-| `prescription_service.py`   | List/detail/refill, fulfilment state machine on pharmacy side |
+| `prescription_service.py`   | List/detail/refill, legacy refill-queue handlers |
 | `billing_service.py`        | Invoice list/detail, summary aggregation, payment recording |
 | `notification_service.py`   | Multi-channel notification creation + read tracking |
 | `operations_service.py`     | Metrics card assembly, alert prioritisation, facility metadata |
-| `copilot_service.py`        | SSE stream orchestrator for doctor-portal AI flows |
 | `record_service.py`         | Generic health record + report fetch |
 | `search_service.py`         | Meilisearch indexing + querying |
+| `pharmacy_service.py`       | 3-lane queue + priority scoring + FEFO + dispensing state machine + auto-invoice + auto-token + patient tracking + emergency creation + inventory summary/alerts/search + purchase requests + substitution suggestion/proposal/approval + counter-display + audit-log query. ~1800 LOC — the largest service. |
+| `pharmacy_validation.py`    | 6-check validation pipeline (schema → drug-catalogue → safe-quantity → duplicate → drug-drug interaction → patient profile). Persists JSON findings to `prescription_fulfillments.validation_findings`. |
+| `doctor_service.py`         | Public doctor list/search/profile + the doctor-portal schedule (real-DB slot view, slot block/unblock, range-block) added in M19.9-P1. |
+| `doctor_availability_service.py` | M19.9-P2A — doctor weekly availability template + overrides: CRUD, non-overlap validation (across OPD/Teleconsult), capacity-shrink guard, delete-with-bookings block. |
 
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
@@ -152,10 +154,14 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-21 SQLAlchemy models in `app/models/`. Migration head: **0010**.
+31 SQLAlchemy models in `app/models/`. Migration head: **0013**.
 
 Full field-by-field catalogue: [`CODE_DOCUMENTATION_REPORT.md §3`](../CODE_DOCUMENTATION_REPORT.md#3-data-models--database-schema).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
+
+Recent migrations:
+- **0012** `slot_block_columns` — `slots.is_blocked` + `block_reason` (doctor-schedule M19.9-P1).
+- **0013** `dual_mode_scheduling` — 4 tables (`doctor_availability`, `availability_override`, `opd_session`, `doctor_analytics`) + `slots.mode` + 7 `appointments` token/queue columns + `ck_appt_session_xor_slot` CHECK. See `docs/dual-mode-scheduling-design.md`.
 
 ### Migration discipline
 
@@ -163,6 +169,9 @@ Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.
 - Always use `render_as_batch=True` (set in `alembic/env.py`) — required for `ALTER TABLE` on SQLite.
 - Hand-edit autogenerate output to remove noise (whitespace-only column changes, etc.).
 - Backfills go in the same migration file's `upgrade()` as raw SQL.
+- **Boolean defaults**: `sa.text("true")` / `sa.text("false")` — NOT `"1"`/`"0"`. The integer form is silently accepted by SQLite but rejected by Postgres at apply time. The 0001 migration was retroactively fixed for this on May 27 2026.
+- **Timestamp columns**: always `server_default=sa.func.now()` on `created_at`/`updated_at` (the `TimestampMixin` expects a DB-side default — omitting it makes ORM inserts violate NOT NULL). M19.9-P2A hit this.
+- **Revision IDs ≤ 32 chars** — `alembic_version.version_num` is `VARCHAR(32)`. Pick short slugs; rename the file rather than abbreviate the date prefix.
 
 ---
 
@@ -180,7 +189,9 @@ app/ai/
 └── health_insights/    LangGraph pipeline (see 7.3)
 ```
 
-Used by: `copilot_service`, `services/aria_service` (legacy fallback path),
+Used by: `services/doctor_service` (clinical AI flows on the doctor
+portal — patient brief, SOAP, drug-interaction check, discharge
+summary), `services/aria_service` (legacy fallback path),
 `services/health_insights_service`.
 
 Streaming protocol: Server-Sent Events over POST. Event types:
@@ -245,7 +256,7 @@ Pending jobs documented in `CODE_DOCUMENTATION_REPORT.md §7.2`:
 
 ## 10. Testing
 
-9 pytest modules in `backend/tests/`. Coverage gate: `fail_under = 70`.
+8 pytest modules in `backend/tests/`. Coverage gate: `fail_under = 70`.
 
 | Module | Covers |
 |---|---|
@@ -254,7 +265,6 @@ Pending jobs documented in `CODE_DOCUMENTATION_REPORT.md §7.2`:
 | `test_appointments.py` | Slots, booking, conflict 409, cancel |
 | `test_doctors.py`      | List, filter, 404 |
 | `test_aria.py`         | Chat streaming, emergency hard-route, Hindi parity, triage |
-| `test_copilot.py`      | Brief / SOAP SSE, HITL accept/reject, grievance |
 | `test_operations.py`   | Metrics / alerts / facilities shape |
 | `test_health.py`       | `/api/health`, `/live`, `/ready` |
 | `conftest.py`          | Async client fixture, `FakeRedis`, isolated DB per test |
@@ -283,3 +293,152 @@ Every consent capture pins `consent_policy_version` (currently
 `"2026-05-v1"` from `app/schemas/patient.py:DPDP_POLICY_VERSION`).
 Bumping the version requires shipping the new copy + retaining the old
 for "what did I agree to" requests.
+
+---
+
+## 12. Pharmacy MVP
+
+The largest non-doctor service surface. Replaces the legacy single-tab
+refill queue with a 10-feature end-to-end pipeline. See
+[`CODE_DOCUMENTATION_REPORT.md §1.16`](../CODE_DOCUMENTATION_REPORT.md#116-pharmacy-portal--mvp-b1b4)
+for the feature-by-feature breakdown and
+[`§2.7`](../CODE_DOCUMENTATION_REPORT.md#27-pharmacy-routerspharmacypy)
+for the full endpoint reference.
+
+### 12.1 Module map
+
+```
+app/models/
+├── drug.py         DrugMaster, DrugInteraction
+├── inventory.py    InventoryBatch (FEFO source)
+└── pharmacy.py     PharmacyCounter, PharmacyToken,
+                    PrescriptionSubstitution, PurchaseRequest
+
+app/schemas/pharmacy.py    Wire-format DTOs (~30 schemas grouped by feature)
+app/services/
+├── pharmacy_service.py    Queue / FEFO / state-machine / invoice / token /
+│                          tracking / emergency / inventory / substitution / audit
+└── pharmacy_validation.py 6-check validation pipeline
+app/routers/pharmacy.py    Thin transport — preserves legacy /queue + PATCH .../status
+```
+
+### 12.2 Priority scoring (F1)
+
+Deterministic, testable, no LLM:
+
+```
+priority_score = LANE_BASE[lane]
+               + (elapsed_seconds // 5)
+               + sum(PATIENT_FLAG_BONUS[flag] for flag in patient.patient_flags)
+```
+
+- `LANE_BASE`: P1 = 100000 (emergency always first), P2 = 50000, P3 = 0
+- `PATIENT_FLAG_BONUS`: `senior_citizen +50`, `paediatric +75`, `post_surgery +200`
+- Emergency orders get an additional flat boost (`priority_score = 99999` at insertion + recomputed every poll)
+
+### 12.3 FEFO batch picker
+
+```python
+async def _pick_fefo_batch(drug_id, hospital_id, required_qty, db) -> InventoryBatch | None:
+    return (await db.execute(
+        select(InventoryBatch)
+        .where(
+            InventoryBatch.drug_id == drug_id,
+            InventoryBatch.hospital_id == hospital_id,
+            InventoryBatch.status == BatchStatus.active,
+            (InventoryBatch.quantity_available - InventoryBatch.quantity_reserved) >= required_qty,
+        )
+        .order_by(InventoryBatch.expiry_date.asc())
+        .limit(1)
+    )).scalars().first()
+```
+
+Always `.scalars().first()` — never `.scalar_one_or_none()`. Multiple
+brands per generic name make uniqueness assumptions unsafe (this
+caused the May 28 `MultipleResultsFound` regression — see
+`CODE_DOCUMENTATION_REPORT.md §M14`).
+
+### 12.4 Validation pipeline (F2)
+
+Six checks run in this order; each appends a `ValidationFinding` to a
+list that gets persisted as JSON on `prescription_fulfillments.validation_findings`:
+
+1. `schema` — required fields present (patient, doctor, items, qty)
+2. `drug_master` — every item's `drug_code` resolves to an active drug
+3. `safe_quantity` — `qty ≤ DrugMaster.max_single_dispense_qty`
+4. `duplicate` — no active fulfilment for the same patient + drug in the last 24 h (unless `DrugMaster.allow_duplicate`)
+5. `drug_interaction` — pairwise lookup in `drug_interactions` for every pair of items
+6. `patient` — patient profile present, allergies vs prescribed drugs
+
+Severity rules: `INFO`/`WARN` proceed (status → `validated` / `flagged_warned`); `FAIL` flags for senior review; `CRITICAL` blocks completely. Auto-runs on the first queue poll for any `pending` row.
+
+### 12.5 Dispensing state machine (F3)
+
+```
+pending → (auto-validate) → queued | flagged   → in_preparation → quality_check → ready
+                                                         ↓ (cancel)
+                                                     cancelled
+```
+
+`pick` reserves FEFO batches (`quantity_reserved += qty`). `complete`
+consumes them (`quantity_available -= qty; quantity_reserved -= qty`) +
+generates invoice + assigns token. `cancel` rolls back reservations.
+
+### 12.6 Auto-token allocation (F8)
+
+```python
+counter = (await db.execute(
+    select(PharmacyCounter)
+    .where(PharmacyCounter.hospital_id == hospital_id, PharmacyCounter.lane == lane, PharmacyCounter.is_active == True)
+    .order_by(<count of tokens issued today asc>)
+    .limit(1)
+)).scalars().first()
+```
+
+`daily_sequence` = process-local counter (resets on backend restart;
+fine for MVP demo). `token_code` format: `<LANE>-<COUNTER_LETTER>-<3-digit-seq>` e.g. `P3-A-007`.
+
+### 12.7 Auto-invoice (F9)
+
+Built from prescription items + drug-master prices + per-drug
+`gst_rate` + senior/employee discount stub. All money in **integer
+paise** until rendered. Invoice number format: `INV-YYYYMMDD-<3-digit-seq>` (process-local sequence).
+
+### 12.8 Audit + `metadata_` gotcha
+
+`pharmacy_service._audit()` is the only place pharmacy code writes to
+`audit_logs`. **The AuditLog model's Python attribute is `metadata_`**
+(trailing underscore, because `metadata` is a SQLAlchemy `Base`
+attribute) — the DB column is named `metadata`. So:
+
+```python
+db.add(AuditLog(
+    user_id=user_id,                # may be None when get_optional_user returned None
+    action="pharmacy.complete",
+    resource_type="prescription_fulfillment",
+    resource_id=fulfillment.id,
+    metadata_=metadata or {},       # ← trailing underscore
+))
+```
+
+### 12.9 Optional-auth pattern
+
+Pharmacy endpoints use `get_optional_user` (new in `app/dependencies.py`)
+which returns `CurrentUser | None` instead of raising 401. This lets
+the dispensing PWA work on shared kiosks while still attributing audit
+rows whenever a token is present. Lookup endpoints, queue/lanes, and
+counter-display all rely on this.
+
+### 12.10 Polling cadences (frontend → these endpoints)
+
+| Endpoint | Cadence | Why |
+|---|---|---|
+| `GET /queue/lanes` | 5 s | Pharmacist needs near-real-time view |
+| `GET /orders/{id}` | on-demand | Pharmacist drives state via clicks |
+| `GET /orders/{id}/tracking` | 5 s | Patient-side gentler than pharmacist-side but ≤ 5 s ETA accuracy |
+| `GET /counter-display` | 3 s | TV display flash-on-change wants snappy updates |
+| `GET /inventory/{summary,alerts,search}` | 60 s | Inventory churns slowly |
+| `GET /audit` | 30 s | Audit grows append-only — refresh is for backfilling new rows, not animations |
+
+No WebSocket. Polling is sufficient at MVP scale and avoids the
+multi-process sticky-session pain Redis pub/sub would introduce.

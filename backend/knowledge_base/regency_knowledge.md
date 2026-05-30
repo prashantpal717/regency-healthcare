@@ -1,596 +1,723 @@
 <!--
-  REGENCY HEALTHCARE — ARIA AI KNOWLEDGE BASE
-  ============================================
-  Optimised for Vectorless RAG (BM25 / TF-IDF / LangChain BM25Retriever).
+  REGENCY HEALTHCARE — ARIA KNOWLEDGE BASE
+  =========================================
+  This file powers Aria's vectorless BM25 RAG retriever
+  (backend/app/aria/retriever.py). Every section between `---` delimiters
+  is a self-contained, independently retrievable chunk.
 
-  CHUNK DESIGN CONTRACT
-  ─────────────────────
-  Every section between --- delimiters is one retrievable chunk.
-  Each chunk is FULLY SELF-CONTAINED — no pronoun references to other chunks.
-  Each chunk carries:
-    · CHUNK_ID     : stable unique key for deterministic lookup
-    · INTENT       : one or more LangGraph intent labels it satisfies
-    · KEYWORDS     : comma-separated high-signal BM25 terms
-    · TRIGGERS     : exact user phrasings that should surface this chunk
-    · LANG_ALIASES : Hindi / regional keyword equivalents for multilingual BM25
-  Retriever config (LangChain):
-    BM25Retriever.from_documents(docs, k=3)
-    Each ## section → one Document(page_content=body, metadata=frontmatter)
+  Scope contract
+  --------------
+  This KB covers two things:
+
+  1. **Real Regency network facts** — facility names, addresses,
+     phones, accreditations, specialties offered. Sourced from
+     regencyhealthcare.in (see the RH-IDENTITY-001 / RH-FACILITY-* /
+     RH-SPECIALTIES-001 chunks). Last verified May 2026. Update these
+     chunks if the website changes.
+  2. **Platform features delivered in this repo** — what the patient
+     portal, caregiver subsystem, doctor portal, ops dashboard,
+     pharmacy queue, etc. actually do.
+
+  Aria does NOT describe real-world clinical procedures, OPD call-
+  centre scripts, telemedicine SOPs, or cashless / TPA protocols. If
+  a user asks something outside these two scopes, the scope-guard
+  fallback fires.
+
+  Chunk frontmatter contract
+  --------------------------
+  Every chunk MUST start with:
+      ---
+      CHUNK_ID:     <UNIQUE-ID>
+      INTENT:       <comma-separated subset of INTENT_LABELS>
+      KEYWORDS:     <free-form search keywords>
+      TRIGGERS:     "quoted, phrase, list"
+      LANG_ALIASES: <hindi/hinglish synonyms>
+      ---
+
+  Valid INTENT values (see backend/app/aria/state.py):
+      greeting · regency_info · appointment · emergency ·
+      lab_report · billing · consent_response · off_scope
 -->
 
 ---
 CHUNK_ID: RH-IDENTITY-001
-INTENT: greeting, regency_info, general
-KEYWORDS: regency healthcare, hospital, kanpur, lucknow, gorakhpur, uttar pradesh, north india, superspeciality, multi-specialty, bharose ka specialist, 29 years, 240 doctors, 7 centres
-TRIGGERS: "what is regency", "tell me about regency", "who are you", "regency hospital", "regency healthcare", "about regency", "regency kya hai"
-LANG_ALIASES: रीजेंसी हेल्थकेयर, अस्पताल, कानपुर, लखनऊ, गोरखपुर, भरोसे का स्पेशलिस्ट
+INTENT: greeting, regency_info
+KEYWORDS: regency healthcare, about, overview, what is, who are you, platform, hospital network, kanpur, lucknow, gorakhpur, kannauj, founded, 1995, dr atul kapoor, founder, partner in health
+TRIGGERS: "what is regency", "tell me about regency", "who are you", "about regency", "founded", "founder", "history", "since when", "how old is regency"
+LANG_ALIASES: रीजेंसी, परिचय, अस्पताल, क्या है, आप कौन हैं, स्थापना, संस्थापक
 ---
 
 ## About Regency Healthcare
 
-Regency Healthcare is a multi-superspeciality hospital network — one of North India's most trusted healthcare institutions with 29+ years of excellence. It operates 7 centres across Kanpur, Lucknow, and Gorakhpur in Uttar Pradesh.
+**Regency Healthcare** is a multi-specialty hospital network operating across **Kanpur**, **Lucknow**, **Gorakhpur** and **Kannauj** in Uttar Pradesh. The network was founded in **1995** by **Dr. Atul Kapoor** (Founder & Managing Director) and remains family-led 30+ years on.
 
-- **Tagline**: "Bharose Ka Specialist" — The Trusted Specialist
-- **Doctors**: 240+ specialists across 29 medical departments
-- **Cities**: Kanpur (5 centres), Lucknow (1 centre), Gorakhpur (1 centre)
-- **Emergency (24×7 Toll-Free)**: 0512-308111
-- **Appointment Helpline**: 92 2805 2805
-- **Website**: https://regencyhealthcare.in
+At a glance (from regencyhealthcare.in):
 
-Regency Healthcare is NABH-accredited and complies with India's DPDP Act 2023 for patient data privacy.
+- **1,000+ beds** across the network
+- **200+ super-specialists** + **4,000+ committed staff**
+- **6 hospitals + 1 satellite clinic** across 4 cities
+- **First multi-specialty tertiary care corporate hospital in Uttar Pradesh**
+- **60 lakh+ lives touched** since founding
+- Tagline: **"Your Partner In Health For Life"**
+
+This platform is the digital front door for the network — one account for the whole care journey: book appointments, track vitals, read lab reports, manage prescriptions, pay bills. All AI features (lab summary, health-score, Aria booking) are designed to assist, never to replace, your doctor.
+
+I'm **Aria**, your AI companion. I speak English and Hindi, can find a doctor at any Regency hospital, book inside this chat, and answer questions about the network's facilities, specialties, and services.
+
+---
+CHUNK_ID: RH-ARIA-CAPABILITIES
+INTENT: greeting, regency_info
+KEYWORDS: aria, capabilities, what can you do, help, features, voice, hindi, english, ai assistant, chatbot
+TRIGGERS: "what can you do", "what can aria do", "aria capabilities", "what do you help with", "how can you help me", "aria features"
+LANG_ALIASES: आरिया क्या कर सकती है, मदद, सहायता, क्या मदद कर सकती हो
+---
+
+## What Aria can help with
+
+Things I can do for you right now, inside this chat:
+
+- **Find a doctor** — tell me the specialty (cardiology, paediatrics, orthopaedics…) and the city, I'll show the best matches with ratings, languages, and fees.
+- **Book an appointment** — pick a doctor + date + slot, confirm with your name and phone. Done in under a minute.
+- **Explain a lab report or prescription** — once you've opened it in the portal, I can translate the medical terms into plain English or Hindi.
+- **Walk you through the patient portal** — registration, OTP login, dashboard, vitals, medications, records, billing.
+- **Caregiver questions** — how to add a dependent, how the "Managing X" mode works, how consent renews.
+- **Emergencies** — I'll route you straight to the emergency number (92 2805 2805) and call out the nearest 24×7 trauma centre.
+
+I speak **English** and **Hindi** (plus basic Tamil / Telugu / Bengali / Marathi). You can **type** or **press the mic** to dictate. I'll speak my reply aloud by default — tap the speaker icon at the top of this panel to mute.
 
 ---
 CHUNK_ID: RH-EMERGENCY-001
 INTENT: emergency
-KEYWORDS: emergency, ambulance, urgent care, accident, trauma, heart attack, stroke, unconscious, bleeding, critical, 0512-308111, 24x7, emergency helpline
-TRIGGERS: "emergency", "ambulance", "urgent", "heart attack", "stroke", "accident", "not breathing", "unconscious", "bleeding", "critical condition", "help fast", "jaldi doctor chahiye"
-LANG_ALIASES: आपातकाल, एम्बुलेंस, दुर्घटना, हार्ट अटैक, स्ट्रोक, जरूरी, इमरजेंसी
+KEYWORDS: emergency, ambulance, urgent, critical, chest pain, stroke, accident, bleeding, unconscious, heart attack, trauma, 112, 1800 123 1337, 9228052805
+TRIGGERS: "emergency", "ambulance", "heart attack", "stroke", "chest pain", "unconscious", "bleeding", "accident", "i need help now", "urgent help", "ambulance number"
+LANG_ALIASES: आपातकाल, एम्बुलेंस, तत्काल, दिल का दौरा, बेहोश, खून बह रहा, मदद चाहिए
 ---
 
-## Emergency & Ambulance Services
+## Emergency
 
-⚠️ **FOR ANY MEDICAL EMERGENCY — CALL IMMEDIATELY:**
+If you or someone with you is having an emergency — **chest pain, stroke symptoms, severe bleeding, unconsciousness, or a serious accident** — stop reading and act:
 
-**🚑 0512-308111** (24×7 · Toll-Free · Ambulance + Trauma)
+1. **Regency 24×7 helpline: 9228052805** (network-wide emergency + appointments).
+2. **Ambulance: 1800 123 1337** (Regency toll-free).
+3. **National Emergency: 112**.
 
-- Ambulance service: available 24 hours, 7 days, all 365 days
-- Trauma and emergency care centres: Tower 1 Kanpur, Lucknow centre
-- ICU and ventilator support available on arrival
-- Do NOT attempt to self-diagnose — call the helpline immediately
+All Regency hospitals operate **round-the-clock emergency and trauma services**: Kanpur (Sarvodaya Nagar flagship + Govind Nagar + Cancer & Gastro Tower-2), Lucknow (Khurram Nagar) and Gorakhpur (Medical College Road).
 
-Emergency departments are equipped with:
-- 4 fully equipped operation theatres (24×7)
-- Cardiac care unit, neurological emergency response
-- Blood bank on-site (24×7)
-- Critical care specialists on call round-the-clock
+While help is on the way: keep the patient still, keep the airway clear, do not give food or water if they're unconscious or vomiting.
+
+I am an AI assistant — for emergencies, please use the phone. **Don't wait for me.**
 
 ---
-CHUNK_ID: RH-LOCATION-KANPUR-001
-INTENT: regency_info, location
-KEYWORDS: kanpur, location, address, centre, hospital address, tower 1, tower 2, govind nagar, renal, kakadeo, kanpur centre, how to reach, directions
-TRIGGERS: "kanpur", "where is regency", "address", "location", "how to reach", "hospital ka address", "kanpur centre", "tower 1", "tower 2", "govind nagar", "renal hospital"
-LANG_ALIASES: कानपुर, पता, स्थान, अस्पताल का पता, टॉवर
+CHUNK_ID: RH-FACILITIES-001
+INTENT: regency_info
+KEYWORDS: hospitals, facilities, locations, branches, centres, kanpur, lucknow, gorakhpur, kannauj, address, where, network, list of hospitals
+TRIGGERS: "where are you located", "hospital locations", "regency hospitals", "branches", "facilities", "centres", "which cities", "list hospitals", "all hospitals"
+LANG_ALIASES: अस्पताल कहाँ है, शाखाएँ, स्थान, पते, कानपुर, लखनऊ, गोरखपुर, कन्नौज
 ---
 
-## Hospital Locations — Kanpur (5 Centres)
+## Hospital network overview
 
-**1. Regency Hospital — Tower 1 (Main Campus)**
-- Address: A-2/39, Vinayak Nagar, Kakadeo, Kanpur – 208025
-- Services: Full multi-specialty, emergency, ICU, all OPDs, pharmacy
-- Parking: Dedicated parking available
+Regency Healthcare operates **6 hospitals + 1 satellite clinic** across **4 Uttar Pradesh cities**. Every facility runs 24×7 emergency. The single helpline **9228052805** reaches all of them; local landlines are listed in the per-hospital chunks below.
 
-**2. Regency Cancer & Gastro Care Centre — Tower 2**
-- Location: Adjacent to Tower 1, Kakadeo, Kanpur
-- Speciality: Oncology, Gastroenterology, PET CT Scan
+**Kanpur (headquarters — 5 facilities)**
+1. **Regency Hospital, Tower-1** — A2, Sarvodaya Nagar — multi-specialty flagship (1995).
+2. **Regency Cancer & Gastro Care Centre, Tower-2** — A4, Sarvodaya Nagar — oncology + GI.
+3. **Regency Renal Sciences Hospital** — 113/104A, Swaroop Nagar — nephrology, dialysis, kidney transplant.
+4. **Regency Superspeciality Clinic** — 14/122, Opp. PPN Market — outpatient super-specialty.
+5. **Regency Hospital, Govind Nagar** — 16/17, Block K, Govind Nagar — community multi-specialty.
 
-**3. Regency Superspeciality Clinic**
-- Focus: Outpatient consultations, specialist OPDs
+**Lucknow**
+6. **Regency Superspeciality Hospital** — Khurram Nagar Ring Road (2003).
 
-**4. Regency Renal Sciences Hospital**
-- Speciality: Nephrology, 24×7 dialysis, kidney transplant programme
+**Gorakhpur**
+7. **Regency Hospital** — Medical College Road (2010).
 
-**5. Regency Hospital, Govind Nagar**
-- Services: General medicine, surgery, emergency
+**Kannauj (satellite OPD)**
+8. **Regency Clinic** — Kazi Tola, Kannauj 209725.
 
-Appointment / directions helpline: **92 2805 2805**
-
----
-CHUNK_ID: RH-LOCATION-LUCKNOW-001
-INTENT: regency_info, location
-KEYWORDS: lucknow, location, address, lucknow centre, lucknow hospital, multi specialty lucknow
-TRIGGERS: "lucknow", "lucknow hospital", "regency lucknow", "lucknow centre", "lucknow address", "lucknow mein"
-LANG_ALIASES: लखनऊ, लखनऊ अस्पताल, लखनऊ केंद्र
----
-
-## Hospital Locations — Lucknow (1 Centre)
-
-**Regency Multi Super Speciality Hospital, Lucknow**
-- Full multi-specialty services including OPD, IPD, diagnostics
-- All major departments available
-- Emergency: 0512-308111
-
-For address and directions: Call **92 2805 2805**
+Ask me "where is Regency Lucknow" / "phone for Regency Gorakhpur" / "address of Tower-2 Kanpur" and I'll read back the exact details. You can also browse all hospitals on the **Hospitals** page of the public site.
 
 ---
-CHUNK_ID: RH-LOCATION-GORAKHPUR-001
-INTENT: regency_info, location
-KEYWORDS: gorakhpur, location, gorakhpur hospital, gorakhpur centre, oncology gorakhpur, new centre
-TRIGGERS: "gorakhpur", "gorakhpur hospital", "regency gorakhpur", "gorakhpur centre", "gorakhpur mein"
-LANG_ALIASES: गोरखपुर, गोरखपुर अस्पताल, गोरखपुर केंद्र
+CHUNK_ID: RH-FACILITY-KANPUR-T1
+INTENT: regency_info
+KEYWORDS: kanpur, tower 1, tower-1, sarvodaya nagar, flagship, main hospital, regency hospital kanpur, address, phone, beds, nabh, 0512 3501111
+TRIGGERS: "regency kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is regency kanpur"
+LANG_ALIASES: कानपुर अस्पताल, सर्वोदय नगर, मुख्य अस्पताल
 ---
 
-## Hospital Locations — Gorakhpur (1 Centre)
+## Regency Hospital, Tower-1 — Kanpur (flagship)
 
-**Regency Hospital, Gorakhpur**
-- Services: Oncology (newly launched), general medicine, surgery
-- Emergency: 0512-308111
+The original Regency facility, opened in **1995** in central Kanpur.
 
-For appointment and directions: Call **92 2805 2805**
+- **Address:** A2, Sarvodaya Nagar, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** (24×7 helpline) · **0512 3501111** (Tower-1 reception).
+- **Email:** info@regencyhealthcare.in
+- **Capacity:** ~350 beds, ICU, 24×7 emergency + trauma.
+- **Accreditation:** NABH accredited.
+- **Specialties on site:** Cardiology, Cardiac surgery, Neurology, Neurosurgery, Orthopedics, Pulmonology, ENT, Internal Medicine, Pediatrics, OB-GYN, Dermatology, Ophthalmology, Endocrinology, Rheumatology, Plastic surgery, Pathology, Radiology, Blood Bank, Dental.
 
----
-CHUNK_ID: RH-DEPT-CARDIAC-001
-INTENT: regency_info, department
-KEYWORDS: cardiology, cardiac surgery, heart, angioplasty, pacemaker, valve, bypass, CABG, ECG, echo, TMT, catheterization, angiography, heart disease, heart attack, chest pain, cardiologist, heart specialist
-TRIGGERS: "heart", "cardiology", "cardiac", "angioplasty", "pacemaker", "bypass surgery", "CABG", "chest pain", "heart specialist", "cardiologist", "dil ka doctor", "dil ki bimari"
-LANG_ALIASES: हृदय, दिल, कार्डियोलॉजी, कार्डियक सर्जरी, हार्ट अटैक, एंजियोप्लास्टी, पेसमेकर
----
-
-## Department — Cardiology & Cardiac Surgery
-
-Regency Healthcare provides complete end-to-end cardiac care under one roof.
-
-**Cardiology (Non-Surgical)**
-- ECG, 2D Echo, stress test (TMT), Holter monitoring
-- Cardiac catheterization and angiography
-- Pacemaker implantation and management
-- Heart failure management
-
-**Cardiac Surgery**
-- Coronary artery bypass (CABG)
-- Valve replacement and repair
-- Angioplasty and stenting
-- Congenital heart defect corrections
-
-Available at: Tower 1 Kanpur, Lucknow centre
-Book cardiac OPD: **92 2805 2805**
+This is the network's flagship — most major surgeries, ICU admissions, and tertiary referrals route here.
 
 ---
-CHUNK_ID: RH-DEPT-CANCER-001
-INTENT: regency_info, department
-KEYWORDS: cancer, oncology, chemotherapy, radiation, tumour, tumor, PET CT, biopsy, breast cancer, lung cancer, blood cancer, leukemia, lymphoma, cancer treatment, cancer specialist, oncologist
-TRIGGERS: "cancer", "oncology", "chemotherapy", "radiation", "tumor", "tumour", "PET CT", "cancer treatment", "cancer doctor", "cancer specialist", "cancer hospital", "cancer ki bimari"
-LANG_ALIASES: कैंसर, ऑन्कोलॉजी, कीमोथेरेपी, रेडिएशन, ट्यूमर, कैंसर का इलाज
+CHUNK_ID: RH-FACILITY-KANPUR-T2
+INTENT: regency_info
+KEYWORDS: kanpur, tower 2, tower-2, cancer care, oncology, gastro, gastroenterology, sarvodaya nagar, 0512 3502525, cancer hospital kanpur
+TRIGGERS: "tower 2", "tower-2", "cancer care kanpur", "oncology kanpur", "gastro kanpur", "where to go for cancer", "gi surgery kanpur"
+LANG_ALIASES: कैंसर अस्पताल कानपुर, ऑन्कोलॉजी, जठरांत्र विज्ञान कानपुर
 ---
 
-## Department — Cancer Care & Oncology
+## Regency Hospital — Cancer & Gastro Care Centre (Tower-2), Kanpur
 
-Regency Cancer & Gastro Care Centre (Tower 2, Kanpur) offers multidisciplinary, round-the-clock cancer management.
+A dedicated super-specialty wing focused on oncology and gastrointestinal disease, alongside Tower-1.
 
-**Services**
-- Medical oncology: chemotherapy, immunotherapy, targeted therapy
-- Radiation oncology: radiotherapy planning and delivery
-- Surgical oncology: tumour resection, reconstructive procedures
-- PET CT Scan: cancer staging, treatment response monitoring
-- Cancer screening packages (tumour markers + imaging)
-
-**Tumour types treated**: breast, lung, GI, blood cancers (leukaemia, lymphoma), gynaecological, head & neck, urological, neurological
-
-**Location**: Tower 2, Kakadeo, Kanpur + Gorakhpur (newly launched)
-Appointment: **92 2805 2805**
+- **Address:** A4, Sarvodaya Nagar, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **0512 3502525** (Tower-2 reception).
+- **Email:** info@regencyhealthcare.in
+- **Focus:** medical and surgical oncology (chemotherapy, radiation referral, PET-CT), gastroenterology (endoscopy, ERCP), surgical gastroenterology (HPB, colorectal).
+- One of the **first-of-its-kind cancer centres in Uttar Pradesh**.
 
 ---
-CHUNK_ID: RH-DEPT-NEURO-001
-INTENT: regency_info, department
-KEYWORDS: neurology, neurosurgery, brain, spine, stroke, epilepsy, headache, parkinson, migraine, brain tumour, brain tumor, spinal cord, micro neurosurgery, neurologist, neurosurgeon, MRI brain, CT scan brain
-TRIGGERS: "brain", "neurology", "neurosurgery", "stroke", "epilepsy", "seizure", "headache", "migraine", "parkinson", "brain tumor", "spine", "spinal", "neurologist", "dimaag", "brain ka doctor"
-LANG_ALIASES: मस्तिष्क, दिमाग, न्यूरोलॉजी, न्यूरोसर्जरी, स्ट्रोक, मिर्गी, सिरदर्द
+CHUNK_ID: RH-FACILITY-KANPUR-RENAL
+INTENT: regency_info
+KEYWORDS: kanpur, renal, nephrology, kidney, dialysis, hemodialysis, peritoneal dialysis, transplant, kidney transplant, dialysis center, dialysis kanpur, kidney hospital, swaroop nagar, regency renal sciences, 0512 3501616
+TRIGGERS: "renal hospital kanpur", "kidney hospital", "dialysis kanpur", "where can i do dialysis", "where is dialysis", "nephrology kanpur", "regency renal sciences", "kidney transplant kanpur", "dialysis centre", "dialysis center kanpur", "where to get dialysis"
+LANG_ALIASES: किडनी अस्पताल कानपुर, गुर्दा रोग, डायलिसिस, डायलिसिस कानपुर, नेफ्रोलॉजी, गुर्दा प्रत्यारोपण
 ---
 
-## Department — Neurology & Neuro Surgery
+## Regency Renal Sciences Hospital — Kanpur
 
-**Neurology (Medical)**
-- Stroke diagnosis and management (clot-busting, rehabilitation)
-- Epilepsy and seizure disorders
-- Parkinson's disease, movement disorders
-- Migraine and chronic headache management
-- Nerve conduction studies (NCS), EEG
-- In-house MRI and CT scan for rapid diagnosis
+A super-specialty hospital dedicated entirely to kidney care — the **first kidney-dedicated hospital in Uttar Pradesh**. This is where Regency does **dialysis** (hemodialysis + peritoneal), **kidney transplant** workup, and all nephrology + dialysis-access surgery.
 
-**Neuro Surgery**
-- Brain tumour resection (micro-neurosurgical techniques)
-- Spinal cord surgery: disc herniation, spinal stenosis
-- Vascular lesions: aneurysm clipping, AVM management
-- Deep brain stimulation (DBS)
+- **Address:** 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **0512 3501616** (Renal Sciences direct line).
+- **Email:** info@regencyhealthcare.in
+- **Services on site:**
+  - **Hemodialysis** (HD) — outpatient + inpatient
+  - **Peritoneal dialysis** (CAPD / APD)
+  - **Kidney transplant** — donor + recipient workup, surgery, post-transplant follow-up
+  - Nephrology consultation, dialysis-access creation (AV fistula / catheter), urology referrals.
 
-Available at: Tower 1 Kanpur, Lucknow centre
-Appointment: **92 2805 2805**
+If you or a family member needs dialysis in Kanpur, this is the Regency facility to go to. Call **0512 3501616** to schedule.
 
 ---
-CHUNK_ID: RH-DEPT-KIDNEY-001
-INTENT: regency_info, department
-KEYWORDS: nephrology, kidney, dialysis, renal, kidney transplant, kidney failure, kidney stone, PCNL, ESWL, lithotripsy, urology, urologist, UTI, prostate, bladder, urinary tract
-TRIGGERS: "kidney", "dialysis", "nephrology", "renal", "kidney stone", "kidney failure", "kidney transplant", "urology", "urologist", "UTI", "prostate", "bladder", "ESWL", "gurdeh", "kidney ki bimari"
-LANG_ALIASES: गुर्दा, किडनी, डायलिसिस, नेफ्रोलॉजी, किडनी ट्रांसप्लांट, पथरी, यूरोलॉजी
+CHUNK_ID: RH-FACILITY-KANPUR-SUPER
+INTENT: regency_info
+KEYWORDS: kanpur, superspeciality clinic, opd, outpatient, ppn market, 14/122, 0512 3501818
+TRIGGERS: "superspeciality clinic kanpur", "ppn market kanpur", "regency clinic kanpur", "opd clinic kanpur"
+LANG_ALIASES: सुपरस्पेशियलिटी क्लिनिक कानपुर, ओपीडी
 ---
 
-## Department — Kidney Care, Nephrology & Urology
+## Regency Superspeciality Clinic — Kanpur
 
-**Nephrology**
-- Chronic kidney disease (CKD) management
-- Glomerulonephritis, nephrotic syndrome
-- 24×7 haemodialysis at Regency Renal Sciences Hospital, Kanpur
-- Kidney transplant programme (donor + recipient workup, surgery)
+A dedicated outpatient (OPD) facility offering super-specialty consultations without the overhead of an inpatient hospital.
 
-**Urology**
-- Kidney and ureteric stones: ESWL (non-invasive), PCNL, URS
-- Prostate disorders (BPH, prostate cancer)
-- Bladder conditions, urinary incontinence
-- Urinary tract infections (UTI)
-- Robotic-assisted urological surgery
-
-**Dedicated Centre**: Regency Renal Sciences Hospital, Kanpur
-Dialysis bookings and transplant enquiries: **92 2805 2805**
+- **Address:** 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **0512 3501818**.
+- **Email:** info@regencyhealthcare.in
+- **Best for:** specialist follow-ups, second opinions, diagnostic consultations.
 
 ---
-CHUNK_ID: RH-DEPT-GYNAEC-001
-INTENT: regency_info, department
-KEYWORDS: gynaecology, obstetrics, IVF, fertility, pregnancy, delivery, fetal medicine, high risk pregnancy, IVF centre, SET IVF, AI IVF, female doctor, woman health, gynecologist, maternity, caesarean
-TRIGGERS: "pregnancy", "delivery", "IVF", "fertility", "gynaecology", "gynecology", "maternity", "caesarean", "C-section", "fetal", "infertility", "woman health", "mahila doctor", "garbh", "prasav"
-LANG_ALIASES: स्त्री रोग, प्रसूति, आईवीएफ, गर्भावस्था, प्रसव, बांझपन, महिला स्वास्थ्य, भ्रूण
+CHUNK_ID: RH-FACILITY-KANPUR-GOVIND
+INTENT: regency_info
+KEYWORDS: govind nagar, kanpur, community hospital, 0512 3502222, block k, 16/17
+TRIGGERS: "regency govind nagar", "kanpur govind nagar hospital", "address govind nagar kanpur"
+LANG_ALIASES: गोविन्द नगर अस्पताल कानपुर
 ---
 
-## Department — Gynaecology & Obstetrics
+## Regency Hospital — Govind Nagar, Kanpur
 
-**Obstetrics & Maternity**
-- Normal delivery and caesarean section (C-section)
-- High-risk pregnancy monitoring
-- Fetal medicine and anomaly scans
-- Postpartum care
+A community multi-specialty hospital serving south-west Kanpur.
 
-**IVF & Fertility**
-- Regency SET IVF Centre — UP's first AI-powered Single Embryo Transfer IVF (launched March 2026)
-- IUI, IVF, ICSI, embryo cryopreservation
-- Male and female infertility workup
-
-**Gynaecological Surgery**
-- Laparoscopic hysterectomy, myomectomy
-- Ovarian cysts, endometriosis management
-- Pediatric and adolescent gynaecology
-
-Available at: Kanpur Tower 1, Lucknow centre
-Appointment: **92 2805 2805**
+- **Address:** 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **0512 3502222**.
+- **Email:** info@regencyhealthcare.in
+- **Best for:** primary + secondary care, emergency, routine surgery, OPD for the Govind Nagar catchment.
 
 ---
-CHUNK_ID: RH-DEPT-ORTHO-001
-INTENT: regency_info, department
-KEYWORDS: orthopaedics, orthopedics, bone, joint, knee, hip, replacement, fracture, sports injury, spine, back pain, arthritis, orthopaedic surgeon, physiotherapy
-TRIGGERS: "bone", "joint", "knee", "hip replacement", "fracture", "ortho", "orthopaedic", "orthopedic", "sports injury", "back pain", "arthritis", "joint pain", "haddi", "joint ka dard"
-LANG_ALIASES: हड्डी, जोड़, घुटना, कूल्हा, फ्रैक्चर, आर्थराइटिस, ऑर्थोपेडिक्स
+CHUNK_ID: RH-FACILITY-LUCKNOW
+INTENT: regency_info
+KEYWORDS: lucknow, regency hospital lucknow, superspeciality hospital lucknow, khurram nagar, ring road, 0522 3503232, mahanagar, address lucknow
+TRIGGERS: "regency lucknow", "address lucknow hospital", "phone lucknow", "where is regency in lucknow", "lucknow hospital"
+LANG_ALIASES: लखनऊ अस्पताल, खुर्रम नगर, महानगर
 ---
 
-## Department — Orthopaedics & Physiotherapy
+## Regency Superspeciality Hospital — Lucknow
 
-**Orthopaedics**
-- Total knee replacement (TKR) and total hip replacement (THR)
-- Arthroscopic (keyhole) surgery for shoulder, knee, ankle
-- Sports injury management: ligament tears (ACL/PCL), meniscus
-- Fracture care: closed, open, complex pelvic and acetabular fractures
-- Spinal surgery: disc herniation, deformity correction, scoliosis
-- Paediatric orthopaedics
+The network's Lucknow flagship, established **2003**.
 
-**Physiotherapy & Rehabilitation**
-- Post-surgical rehabilitation (joint replacement, spine)
-- Neuro-rehabilitation (stroke, Parkinson's)
-- Sports rehabilitation
-- Pain management (TENS, ultrasound therapy)
-
-Available at: All Kanpur centres, Lucknow centre
-Appointment: **92 2805 2805**
+- **Address:** Khurram Nagar Ring Road, Lucknow, Uttar Pradesh.
+- **Phone:** **9228052805** · **0522 3503232**.
+- **Email:** info@regencyhealthcare.in
+- **Capacity:** ~250 beds, ICU, 24×7 emergency.
+- **Accreditation:** NABH accredited.
+- **Specialties:** Cardiology + cardiac surgery, Neurology + neurosurgery, Orthopedics, Oncology, GI sciences, Nephrology + dialysis, Pulmonology, Pediatrics, OB-GYN, Critical Care, Endocrinology, Urology, Plastic surgery, Ophthalmology, ENT, Internal Medicine.
 
 ---
-CHUNK_ID: RH-DEPT-PAEDS-001
-INTENT: regency_info, department
-KEYWORDS: pediatrics, paediatrics, child, children, baby, neonatal, NICU, newborn, vaccination, child health, children specialist, paediatrician, pediatrician
-TRIGGERS: "child", "baby", "children", "pediatric", "paediatric", "newborn", "NICU", "vaccination", "child doctor", "baccha", "bachcha doctor", "neonatal"
-LANG_ALIASES: बच्चा, शिशु, बाल रोग, बाल चिकित्सक, नवजात, टीकाकरण
+CHUNK_ID: RH-FACILITY-GORAKHPUR
+INTENT: regency_info
+KEYWORDS: gorakhpur, regency hospital gorakhpur, medical college road, 08090578811, eastern up, address gorakhpur
+TRIGGERS: "regency gorakhpur", "address gorakhpur hospital", "phone gorakhpur", "where is regency in gorakhpur", "gorakhpur hospital"
+LANG_ALIASES: गोरखपुर अस्पताल, मेडिकल कॉलेज रोड
 ---
 
-## Department — Paediatrics & Neonatology
+## Regency Hospital — Gorakhpur
 
-- Full paediatric OPD and IPD care for children (0–18 years)
-- Neonatal ICU (NICU): advanced care for premature and critically ill newborns
-- Well-baby clinics, growth monitoring, nutrition counselling
-- Vaccination programmes (all national + optional vaccines)
-- Paediatric surgery for congenital conditions
-- Child respiratory care, paediatric cardiology referrals
+The network's eastern UP flagship, established **2010**.
 
-Available at: Kanpur Tower 1, Lucknow centre
-Appointment: **92 2805 2805**
+- **Address:** Medical College Road, Gorakhpur, Uttar Pradesh.
+- **Phone:** **9228052805** · **08090578811** (Gorakhpur reception).
+- **Email:** info.gkp@regencyhealthcare.in
+- **Capacity:** ~180 beds, ICU, 24×7 emergency.
+- **Specialties:** Cardiology, Neurology, Orthopedics, Oncology, Gastroenterology, Nephrology, Pulmonology, Pediatrics, OB-GYN, Critical Care, Internal Medicine, Urology, ENT, Ophthalmology, Dermatology.
 
----
-CHUNK_ID: RH-DEPT-DIAGNOSTICS-001
-INTENT: regency_info, department, lab_report
-KEYWORDS: lab, pathology, blood test, MRI, CT scan, X-ray, ultrasound, PET CT, radiology, diagnostic, report, test, CBC, lipid profile, blood sugar, microbiology, culture
-TRIGGERS: "blood test", "MRI", "CT scan", "X-ray", "ultrasound", "lab test", "diagnostic", "pathology", "report", "test result", "scan", "khoon ki jaanch", "MRI kahan"
-LANG_ALIASES: खून की जांच, एमआरआई, सीटी स्कैन, एक्स-रे, अल्ट्रासाउंड, रिपोर्ट, डायग्नोस्टिक
----
-
-## Diagnostics — Lab, Radiology & Pathology
-
-**Pathology Laboratory**
-- CBC, liver function (LFT), kidney function (KFT), thyroid (TSH/T3/T4)
-- Lipid profile, blood sugar (fasting/PP/HbA1c)
-- Urine routine/microscopy, stool examination
-- Biopsy, cytology (FNAC), PAP smear
-
-**Radiology / Imaging**
-- MRI (1.5T and 3T), CT scan (multi-slice), X-ray (digital)
-- Ultrasound and colour Doppler, mammography
-- PET CT Scan (Tower 2, Kanpur) — cancer staging and neurological disorders
-- Fluoroscopy, IVP
-
-**Microbiology**
-- Blood culture, urine culture, wound swab
-- Sensitivity testing (antibiogram)
-- TB diagnostics, COVID-19 and respiratory panels
-
-**Online Reports**: labreport.regencyhealth.co.in
-**Home Sample Collection**: Call 92 2805 2805
+Serves Gorakhpur city + the surrounding eastern Uttar Pradesh region.
 
 ---
-CHUNK_ID: RH-LAB-REPORT-001
-INTENT: lab_report
-KEYWORDS: lab report, online report, download report, report download, lab result, test result, blood report, check report, view report, patient portal report
-TRIGGERS: "lab report", "check my report", "download report", "test result", "blood report", "where is my report", "report kahan milega", "report dekhna hai", "online report"
-LANG_ALIASES: लैब रिपोर्ट, रिपोर्ट डाउनलोड, टेस्ट रिजल्ट, रिपोर्ट देखना
+CHUNK_ID: RH-FACILITY-KANNAUJ
+INTENT: regency_info
+KEYWORDS: kannauj, regency clinic kannauj, kazi tola, satellite, 209725, 08381833324
+TRIGGERS: "regency kannauj", "address kannauj", "phone kannauj"
+LANG_ALIASES: कन्नौज क्लिनिक
 ---
 
-## Lab Reports — How to Access
+## Regency Clinic — Kannauj
 
-**Online Portal (Fastest)**
-- URL: **labreport.regencyhealth.co.in**
-- Login with your registered mobile number and OTP
-- Reports are typically available within 4–6 hours of sample collection
-- Critical values are flagged automatically
+A satellite OPD clinic that extends Regency's reach to the Kannauj region for routine consultations and specialist follow-ups.
 
-**Patient Portal**
-- Log in at regencyhealthcare.in → Patient Portal
-- Navigate to: Lab Reports section
-- Supports viewing, downloading, and sharing reports
-
-**In-Person / Helpline**
-- Visit the Pathology counter at any Regency centre
-- Call 92 2805 2805 and request report dispatch by SMS/WhatsApp
-
-**Home Sample Collection**
-- Call 92 2805 2805 to schedule a home collection
-- Reports delivered to portal and via SMS link
+- **Address:** Kazi Tola, Kannauj, Uttar Pradesh 209725.
+- **Phone:** **9228052805** · **08381833324**.
+- **Email:** info.rck@regencyhealthcare.in
+- **Best for:** OPD consultations, prescription refills, lab sample collection, follow-ups for patients treated at the main Kanpur facilities.
 
 ---
-CHUNK_ID: RH-APPOINTMENT-001
+CHUNK_ID: RH-SPECIALTIES-001
+INTENT: regency_info, appointment
+KEYWORDS: specialties, departments, cardiology, oncology, neurology, orthopaedics, paediatrics, gynaecology, nephrology, services, urology, ent, dental, dermatology, list of specialties
+TRIGGERS: "what specialties", "departments", "what do you treat", "list of specialties", "which doctors", "services offered", "what specialties do you have"
+LANG_ALIASES: विभाग, स्पेशलिटी, क्या इलाज, सेवाएँ
+---
+
+## Specialties available across the Regency network
+
+The network offers **23 medical specialties**. Live doctor counts shown are from the appointment system today.
+
+**Cardiac + Vascular**
+- Cardiology — heart conditions, blood pressure, chest pain.
+- Cardiothoracic / Cardiac Surgery — bypass, valve replacement (Kanpur, Lucknow).
+
+**Cancer Care**
+- Oncology — medical oncology, chemotherapy. PET-CT available at Kanpur Tower-2.
+
+**Brain + Nerves**
+- Neurology — stroke, epilepsy, headache, nerve disorders.
+- Neurosurgery — brain + spine surgery.
+
+**Bones + Joints**
+- Orthopedics — fractures, joint replacement, sports injuries.
+- Rheumatology — arthritis, autoimmune joint disease.
+
+**Kidney + Urology**
+- Nephrology — kidney disease, dialysis, transplant (Regency Renal Sciences specialty hospital in Kanpur).
+- Urology — bladder, prostate, stones.
+
+**Digestive**
+- Gastroenterology — endoscopy, ERCP, liver disease.
+- Surgical Gastroenterology / GI Surgery — HPB, colorectal (Kanpur Tower-2 focus).
+
+**Lungs + Chest**
+- Pulmonology — asthma, COPD, TB.
+
+**Hormones + Metabolism**
+- Endocrinology — diabetes, thyroid, hormonal disorders.
+
+**Women + Children**
+- Gynecology / Obstetrics — women's health, pregnancy.
+- Pediatrics — newborn to adolescent care.
+
+**Skin / Eye / ENT / Dental**
+- Dermatology · Ophthalmology · ENT · Dentistry.
+
+**Surgery + Reconstruction**
+- General Medicine · Plastic Surgery.
+
+**Diagnostics + Support**
+- Pathology · Radiology (incl. PET-CT, MRI, CT) · Blood Bank · Emergency Medicine + Critical Care.
+
+To find a doctor in any specialty at any city ask me "find a cardiologist in Lucknow" or "ENT in Gorakhpur" — I'll list matches with ratings, fees, and next available slot.
+
+---
+CHUNK_ID: RH-PATIENT-REGISTRATION
+INTENT: regency_info
+KEYWORDS: register, registration, sign up, signup, create account, new patient, otp, mobile, password
+TRIGGERS: "how do i register", "how do i sign up", "create an account", "new account", "how to register", "sign up", "register as patient"
+LANG_ALIASES: रजिस्टर, खाता बनाएँ, साइन अप, नया खाता
+---
+
+## Registering as a patient
+
+Self-service registration takes about 2 minutes:
+
+1. Open the **Patient Portal** (top-right of the site) and tap **Sign up**.
+2. Enter your **mobile number** and set a **password**. We use OTP for every login, but the password protects you from someone who briefly has your phone.
+3. Fill in **basic details** — full name, date of birth, gender, optional ABHA ID.
+4. Enter your **address** — house / street / landmark / city / state / pincode. If you're in UP we'll show a district dropdown.
+5. Read and accept the **DPDP consents** — *data processing* is required (so we can store your medical record); *marketing* and *ABDM sharing* are optional.
+6. Verify the **OTP** sent to your mobile.
+
+That's it. After registration you land on the patient dashboard with a health-score ring, vitals snapshot, upcoming appointments, and quick links.
+
+---
+CHUNK_ID: RH-PATIENT-LOGIN
+INTENT: regency_info
+KEYWORDS: login, sign in, otp, mobile login, password, forgot password, access account
+TRIGGERS: "how do i log in", "login", "sign in", "otp login", "how to login", "patient login"
+LANG_ALIASES: लॉगिन, साइन इन, ओटीपी, पासवर्ड भूल गए
+---
+
+## Logging in
+
+We use **mobile + password + OTP** in two short steps:
+
+1. Enter your registered **mobile** and **password**.
+2. We send a **6-digit OTP** to your mobile. Enter it within 5 minutes.
+
+The platform issues two tokens behind the scenes — a 24-hour access token and a 30-day refresh token — so you stay signed in across visits without re-entering OTP every time.
+
+If you forget your password, the **Forgot password** link sends a one-time reset code to your mobile.
+
+---
+CHUNK_ID: RH-PATIENT-DASHBOARD
+INTENT: regency_info
+KEYWORDS: dashboard, patient dashboard, health score, ai score, vitals snapshot, quick access, home page, my portal
+TRIGGERS: "what's on my dashboard", "patient dashboard", "what does the dashboard show", "what can i see"
+LANG_ALIASES: डैशबोर्ड, स्कोर, स्वास्थ्य स्कोर, मेरा पन्ना
+---
+
+## Inside the patient dashboard
+
+After login, your dashboard puts everything one click away:
+
+- **AI Health Score** (0–100) with a delta vs. last week. The score is generated by a LangGraph pipeline that reads your vitals, medications, and recent reports — explained in plain English or Hindi.
+- **Vitals snapshot** — BP, blood sugar, heart rate, SpO₂, weight, with a 30-day mini-chart.
+- **Upcoming appointments** — next visit + one-tap cancel.
+- **Active medications** — what to take, when, and a refill-due flag.
+- **Recent lab reports** — released / viewed status with AI summaries.
+- **Pending bills** — outstanding amount + a "Pay" button.
+- **Notification bell** — appointment / lab / prescription / billing events, mark-read.
+- **8-tile quick-access grid** — Vitals · Medications · Records · Reports · Prescriptions · Billing · Caregiver · Help.
+
+---
+CHUNK_ID: RH-APPOINTMENT-BOOKING
 INTENT: appointment
-KEYWORDS: appointment, book appointment, consult, doctor appointment, OPD, schedule, when to visit, how to book, consultation, doctor visit, book a slot
-TRIGGERS: "book appointment", "appointment", "consult a doctor", "see a doctor", "OPD", "book doctor", "appointment kaise lein", "appointment chahiye", "doctor se milna hai"
-LANG_ALIASES: अपॉइंटमेंट, डॉक्टर से मिलना, बुकिंग, परामर्श, ओपीडी
+KEYWORDS: book, appointment, schedule, slot, doctor visit, opd, consultation, booking, in chat booking
+TRIGGERS: "book appointment", "book an appointment", "i want to book", "schedule a visit", "see a doctor", "book a consultation", "find a doctor"
+LANG_ALIASES: अपॉइंटमेंट बुक करें, मिलना है, डॉक्टर से मिलूं, समय बुक करें
 ---
 
-## Appointment Booking
+## Booking an appointment
 
-**3 Ways to Book**
+You have two routes:
 
-1. **Call (Fastest)**: 92 2805 2805
-   - Available: Monday–Saturday, 8 AM – 8 PM
-   - Mention: department, preferred doctor (if known), preferred centre
+**Inside this chat (fastest)** — tap **Book Appointment** anywhere on the site, accept the one-time DPDP consent here in Aria, then:
 
-2. **Online**: https://regencyhealthcare.in
-   - Click "Book Appointment" → select city → department → doctor → date/time
+1. Pick a **specialty** and **city** (e.g. Cardiology · Kanpur).
+2. I show up to 6 doctors with rating, languages, fees, and next available slot.
+3. Choose a **date** and a **time slot**.
+4. Enter **your name, phone, and chief complaint**.
+5. Confirm — I send the booking reference into the chat.
 
-3. **Walk-in**: Available at all 7 centres. Token system at reception.
+**Inside the portal** — sign-in, then **New Appointment** → 3-step wizard with the same flow.
 
-**OPD Timings**: 9:00 AM – 6:00 PM, Monday to Saturday
-**Emergency OPD**: 24×7
-
-**What to Bring**
-- Photo ID (Aadhar / PAN / Passport)
-- Previous medical records, prescriptions, test reports
-- Insurance card (if claiming cashless)
-
-**Second Opinion**: Available — call 92 2805 2805
+You don't need an account to book through Aria — the platform creates a lightweight guest patient record from your phone, which you can upgrade to a full account later.
 
 ---
-CHUNK_ID: RH-BILLING-001
+CHUNK_ID: RH-APPOINTMENT-MANAGE
+INTENT: appointment
+KEYWORDS: manage appointment, cancel, reschedule, my appointments, upcoming, past, cancelled, list, status
+TRIGGERS: "cancel my appointment", "reschedule", "see my appointments", "appointment list", "past appointments", "upcoming appointments"
+LANG_ALIASES: अपॉइंटमेंट रद्द, बदलें, मेरे अपॉइंटमेंट, सूची
+---
+
+## Managing your appointments
+
+In the portal under **Appointments** you can:
+
+- See **upcoming / past / cancelled** tabs.
+- **Cancel** with an optional reason (frees the slot immediately).
+- View the SOAP note your doctor wrote after a past visit (when available).
+
+If you booked as a guest via Aria, the same actions are available — give me the booking reference or your phone number and I'll find your appointment.
+
+---
+CHUNK_ID: RH-VITALS
+INTENT: regency_info
+KEYWORDS: vitals, blood pressure, bp, sugar, heart rate, spo2, oxygen, weight, history, sparkline
+TRIGGERS: "see my vitals", "blood pressure", "vitals history", "log vitals", "where are my vitals"
+LANG_ALIASES: वाइटल्स, ब्लड प्रेशर, शुगर, धड़कन, ऑक्सीजन, वज़न
+---
+
+## Vitals tracking
+
+The **Vitals** page in your portal shows:
+
+- A 30-day history table — BP (systolic / diastolic), blood sugar, heart rate, SpO₂, weight.
+- A 4-vital **sparkline** so you can spot trends without reading numbers.
+- The recorder of each row — *self*, *device*, or *clinician* — so you know which vitals were measured at the hospital vs. logged at home.
+
+Your AI Health Score recomputes whenever a new vital is added.
+
+---
+CHUNK_ID: RH-LAB-REPORTS
+INTENT: lab_report
+KEYWORDS: lab report, report, blood test, result, loinc, ai summary, panel, critical, range, normal
+TRIGGERS: "see my lab report", "blood test result", "explain my report", "lab summary", "what does my report mean"
+LANG_ALIASES: लैब रिपोर्ट, रक्त जांच, नतीजा, सामान्य, असामान्य
+---
+
+## Lab reports
+
+Each report is a **panel** (e.g. Lipid Profile, CBC) with individual results that are LOINC-coded and colour-coded against the reference range:
+
+- **Green** = within range
+- **Amber** = borderline
+- **Red** = critical (also flagged on the report list)
+
+Every released report carries an **AI summary card** that explains what the numbers mean in plain English or Hindi — written under HITL review, never a raw model dump. You can also chart a single test's history over time to see if a value is trending up or down.
+
+Lifecycle: `processing → results_entered → released → viewed`. The "viewed" stamp is set the first time you open the report.
+
+---
+CHUNK_ID: RH-PRESCRIPTIONS-REFILLS
+INTENT: regency_info
+KEYWORDS: prescription, medication, refill, dispense, pharmacy, drug, medicine, dosage, frequency
+TRIGGERS: "my prescriptions", "refill", "request refill", "medications list", "pharmacy", "where do i pick up", "prescription"
+LANG_ALIASES: नुस्खा, दवा, रिफिल, फार्मेसी, दवाई
+---
+
+## Prescriptions and refills
+
+The **Prescriptions** page lists every script your doctor has issued, with status `draft → active → expired | cancelled` and per-item details (drug, dose, frequency, route, instructions in English + Hindi).
+
+For an active prescription you can:
+
+- **Request a refill** — goes into the pharmacy queue (`pending → approved | rejected`).
+- See **refill history** — every request, its outcome, and the dispensing pharmacist.
+
+Once approved, the pharmacy fulfilment moves through `pending → dispensing → ready → collected`, and you'll get a notification when it's ready for pickup.
+
+---
+CHUNK_ID: RH-BILLING-PAYMENTS
 INTENT: billing
-KEYWORDS: billing, payment, insurance, cashless, cost, fees, doctor fees, consultation fee, UPI, cash, EMI, Ayushman Bharat, invoice, bill, payment modes
-TRIGGERS: "billing", "payment", "fees", "how much", "cost", "insurance", "cashless", "EMI", "bill", "invoice", "Ayushman Bharat", "fees kitna", "payment kaise karein"
-LANG_ALIASES: बिलिंग, भुगतान, फीस, बीमा, कैशलेस, लागत, ईएमआई
+KEYWORDS: bill, billing, invoice, payment, pay, outstanding, paid, partial, balance, charges, fee, cost
+TRIGGERS: "my bills", "pending bill", "outstanding payment", "pay invoice", "billing history", "how much do i owe"
+LANG_ALIASES: बिल, भुगतान, बकाया, चालान, खर्च
 ---
 
-## Billing & Payments
+## Billing and payments
 
-**Payment Modes Accepted**
-- Cash, credit/debit card, UPI (Google Pay, PhonePe, Paytm)
-- Net banking, insurance (TPA cashless)
-- EMI available for major procedures and surgeries
+The **Billing** page shows every invoice with:
 
-**Insurance & Cashless**
-- Empanelled with major insurance companies (TPA cashless network)
-- Ayushman Bharat PMJAY — call 92 2805 2805 to verify current status
-- CGHS, ECHS also supported
+- **Line items** — consultation, lab, pharmacy, procedure (categorised).
+- **Summary** — total billed · paid · outstanding.
+- **Payment history** — date, method, amount.
+- A **print-friendly view** for each invoice.
 
-**For Billing Queries**
-- Billing helpline: 92 2805 2805 (Option for billing desk)
-- Billing counters: available at each centre, 8 AM – 8 PM
-- Itemised invoice available via Patient Portal: regencyhealthcare.in
+Status flow: `unpaid → partial → paid`. Outstanding bills also surface as a tile on your dashboard so they don't get lost.
 
-**Financial Counsellor**: Available for large procedures — request at admission desk
+For demo purposes the payment step is stubbed (no real money moves). In production this is where the gateway integration plugs in.
 
 ---
-CHUNK_ID: RH-HEALTH-PACKAGES-001
-INTENT: regency_info, appointment
-KEYWORDS: health package, health checkup, preventive checkup, full body checkup, executive checkup, wellness package, master health check, annual checkup, cardiac package, cancer screening, woman wellness
-TRIGGERS: "health package", "health checkup", "full body checkup", "preventive", "executive package", "annual checkup", "cancer screening", "cardiac package", "woman wellness", "health jaanch"
-LANG_ALIASES: हेल्थ पैकेज, स्वास्थ्य जांच, पूरे शरीर की जांच, वार्षिक जांच, कैंसर स्क्रीनिंग
+CHUNK_ID: RH-NOTIFICATIONS
+INTENT: regency_info
+KEYWORDS: notifications, alerts, bell, badge, unread, events, mark read
+TRIGGERS: "notifications", "alerts", "bell icon", "unread messages", "what notifications"
+LANG_ALIASES: सूचनाएँ, अलर्ट, घंटी, अनरीड
 ---
 
-## Health Packages — Preventive Checkups
+## Notifications
 
-| Package | Key Tests Included |
-|---|---|
-| **Basic Health Check** | CBC, lipid profile, blood sugar, ECG, urine routine |
-| **Comprehensive Executive** | Full body + cardiac screening + ultrasound abdomen |
-| **Woman Wellness** | Gynaecological exam + thyroid + breast screening + PAP smear |
-| **Cardiac Package** | Echo, TMT (stress test), lipid + cardiac enzymes, ECG |
-| **Cancer Screening** | Tumour markers (PSA, CA-125, CEA) + targeted imaging |
-| **Diabetic Care Pack** | HbA1c, kidney/liver function, eye check, foot assessment |
-| **Senior Citizen Pack** | Bone density, prostate/gynaecological screening + full labs |
+Twelve event types feed your bell badge: appointment booked / cancelled / reminder, lab report released, prescription issued, refill approved / rejected, billing posted / paid, discharge ready, plus general announcements. The bell polls every 30 seconds.
 
-Packages available at: All Kanpur centres, Lucknow centre
-To book: Call **92 2805 2805** or visit regencyhealthcare.in
+In the **Notifications** page you can mark individual items read or mark all read in one tap.
 
 ---
-CHUNK_ID: RH-ADVANCED-SERVICES-001
-INTENT: regency_info, department
-KEYWORDS: robotic surgery, robotic, laparoscopic, minimally invasive, PET CT, IVF AI, SET IVF, ESWL, lithotripsy, PCNL, URS, kidney stone treatment, home sample, teleconsultation
-TRIGGERS: "robotic surgery", "robotic", "minimally invasive", "PET CT", "AI IVF", "SET IVF", "ESWL", "kidney stone removal", "home sample", "teleconsultation", "advanced treatment"
-LANG_ALIASES: रोबोटिक सर्जरी, न्यूनतम इनवेसिव, पीईटी सीटी, एआई आईवीएफ, पथरी का इलाज
+CHUNK_ID: RH-AI-INSIGHTS
+INTENT: regency_info
+KEYWORDS: ai health score, insights, summary, score breakdown, factors, langgraph, explain my score, ai
+TRIGGERS: "what is my health score", "ai health score", "explain my score", "regenerate insights", "what does my score mean"
+LANG_ALIASES: स्वास्थ्य स्कोर, एआई स्कोर, मेरा स्कोर
 ---
 
-## Advanced & Special Services
+## AI health insights
 
-| Service | Details |
-|---|---|
-| **Robotic Surgery** | Urology, GI, gynaecology — smaller incisions, faster recovery |
-| **PET CT Scan** | Cancer staging + neurological workup (Tower 2, Kanpur) |
-| **AI-Powered SET IVF** | UP's first — Single Embryo Transfer with AI embryo selection (launched March 2026) |
-| **ESWL (Lithotripsy)** | Non-invasive kidney stone fragmentation |
-| **PCNL** | Percutaneous nephrolithotomy for complex kidney stones |
-| **URS** | Ureteroscopic stone removal |
-| **Home Sample Collection** | Lab samples collected at your home |
-| **Teleconsultation** | Follow-up consultations via video call |
-| **24×7 Pharmacy** | In-hospital pharmacy stocked for all inpatient needs |
-| **Blood Bank** | 24×7, all blood components available |
+Your **AI Health Score** (0–100) is generated by a LangGraph pipeline:
 
-For any of the above: Call **92 2805 2805**
+1. **Gather snapshot** — vitals, active medications, recent reports.
+2. **Score** — weighted by recency and severity (a critical lab result counts more than an older normal one).
+3. **Summarise** — a short narrative in English or Hindi explaining the score, plus 2–4 "factors" the user can act on (e.g. "BP slightly elevated this week", "missed refill on metformin").
+
+Tap **Regenerate** on the score ring to force a fresh run after you log new vitals. The pipeline degrades gracefully — even without an LLM key it returns a deterministic baseline so the score is always shown.
 
 ---
-CHUNK_ID: RH-PATIENT-PORTAL-001
-INTENT: lab_report, billing, regency_info
-KEYWORDS: patient portal, portal login, portal access, OTP login, portal features, view prescriptions, view reports, portal website, mobile OTP, portal kaise use karein
-TRIGGERS: "patient portal", "portal login", "how to use portal", "portal access", "view prescriptions online", "view reports online", "portal kaise chalayein"
-LANG_ALIASES: पेशेंट पोर्टल, पोर्टल लॉगिन, ऑनलाइन रिपोर्ट, ऑनलाइन पर्चा
+CHUNK_ID: RH-CAREGIVER-SUBSYSTEM
+INTENT: regency_info
+KEYWORDS: caregiver, dependent, family, child, parent, manage on behalf, acting for, otp consent, permissions
+TRIGGERS: "caregiver", "dependent", "add my child", "manage my parent", "family account", "manage someone else", "act on behalf"
+LANG_ALIASES: देखभाल, आश्रित, बच्चा, माता-पिता, की ओर से
 ---
 
-## Patient Portal — How to Use
+## Caregiver subsystem
 
-**URL**: regencyhealthcare.in → Patient Portal
+One account can manage multiple dependents — a minor child, an elderly parent without a smartphone, or any family member who needs someone else to coordinate their care.
 
-**Login Method**
-- Enter registered mobile number → receive OTP → login
-- No password required — OTP-only for security
+**How it works:**
 
-**Features Available in the Portal**
-- 📋 View and download lab reports
-- 📅 Track upcoming appointments
-- 💊 View active prescriptions and refill status
-- 🧾 Access billing invoices and payment history
-- 🔔 Notifications for reports ready, appointment reminders
-- 📂 Complete health history
+1. From your portal, **Add Dependent** — enter their basic details and their phone (if they have one).
+2. The dependent (or, for minors, the guardian) receives an **OTP consent request**. Consent is timestamped and bound to the DPDP-policy version current at the time.
+3. Once consented you can switch into **"Managing X" mode** via the header **ProfileSwitcher**. A sticky banner reminds you whose data you're seeing.
+4. Every action you take on the dependent's record is **audit-logged** with your user id, the dependent's id, the action, and the timestamp.
 
-**Separate Lab Report Portal**: labreport.regencyhealth.co.in
-
-**Support**: Call 92 2805 2805 if unable to login
+Permissions are granular — 9 flags covering booking, vitals view/edit, records, prescriptions, lab reports, billing, AI insights, profile edit, and consent revocation. The dependent (or guardian for minors) can **revoke** access at any time, which is also audited.
 
 ---
-CHUNK_ID: RH-COMPLIANCE-001
-INTENT: compliance, privacy, consent
-KEYWORDS: privacy, data protection, DPDP, NABH, consent, personal data, health data, patient rights, data privacy, data delete, DPDP Act 2023, digital personal data
-TRIGGERS: "privacy", "data protection", "consent", "DPDP", "personal data", "my data", "data delete", "NABH", "patient rights", "mera data", "privacy policy"
-LANG_ALIASES: गोपनीयता, डेटा सुरक्षा, सहमति, व्यक्तिगत डेटा, मरीज अधिकार
+CHUNK_ID: RH-DOCTOR-PORTAL-INTRO
+INTENT: regency_info
+KEYWORDS: doctor portal, clinical canvas, opd queue, soap note, prescription, ai copilot, hitl, encounter, ipd, schedule
+TRIGGERS: "doctor portal", "doctor app", "what does the doctor see", "doctor side", "clinical canvas", "opd queue"
+LANG_ALIASES: डॉक्टर पोर्टल, डॉक्टर पन्ना, क्लिनिकल
 ---
 
-## Data Privacy & Compliance
+## Doctor portal (clinician side)
 
-Regency Healthcare complies with:
-- **DPDP Act 2023** (India's Digital Personal Data Protection Act)
-- **NABH** patient privacy and confidentiality standards
-- **IT Act 2000** data security provisions
+Doctors get their own portal with:
 
-**Patient Rights**
-- Right to access your personal health data
-- Right to correction of inaccurate records
-- Right to erasure of data (subject to legal retention requirements)
-- Right to know how your data is used
+- **OPD queue** — today's patients with a state machine (waiting → in-room → done).
+- **Clinical canvas** — vitals / medications / past records tabs side-by-side with consult notes.
+- **SOAP authoring** — manual, voice-dictated, or AI-streamed with a Human-in-the-Loop accept/reject gate (the AI never auto-saves).
+- **e-Prescriptions** — drug picker with AI drug-interaction checks, also HITL.
+- **IPD admissions** — admission, daily progress notes, AI-drafted discharge summary.
+- **Weekly schedule + block-time** — manage own availability.
+- **29 clinical templates** across 17 specialties.
 
-**How Aria Uses Your Data**
-- Name and phone number are used ONLY for appointment booking and session purposes
-- Aria does NOT store health conversations beyond the current session
-- No data is shared with third parties without explicit patient consent
-- Consent is required before Aria collects any personal details
-
-**Contact for Data Requests**: 92 2805 2805 (ask for Data Privacy Officer)
+Patients don't see this portal. It's mentioned here so I can answer "what does my doctor see on their side" honestly.
 
 ---
-CHUNK_ID: RH-OPD-TIMINGS-001
-INTENT: regency_info, appointment
-KEYWORDS: OPD timing, OPD hours, when to visit, clinic timing, opening hours, what time, hospital timing, working hours, consultation hours
-TRIGGERS: "timing", "OPD timing", "what time", "when is OPD", "hospital open", "working hours", "clinic hours", "kab khulta hai", "OPD ka time"
-LANG_ALIASES: समय, ओपीडी समय, अस्पताल खुलने का समय, काम का समय
+CHUNK_ID: RH-OPERATIONS-PHARMACY-NURSE
+INTENT: regency_info
+KEYWORDS: operations, dashboard, pharmacy, nurse, admin, hospital ops, kpi, alerts, department load
+TRIGGERS: "operations dashboard", "pharmacy portal", "nurse portal", "admin", "hospital operations", "ops dashboard"
+LANG_ALIASES: संचालन, फार्मेसी, नर्स, प्रशासन
 ---
 
-## OPD Timings & Hospital Hours
+## Operations / Pharmacy / Nurse portals (staff side)
 
-| Service | Days | Hours |
-|---|---|---|
-| OPD (all departments) | Monday – Saturday | 9:00 AM – 6:00 PM |
-| Emergency & Trauma | All 7 days | 24 hours |
-| ICU / CCU | All 7 days | 24 hours |
-| Pharmacy | All 7 days | 24 hours |
-| Blood Bank | All 7 days | 24 hours |
-| Dialysis | All 7 days | 24 hours |
-| Pathology / Lab | All 7 days | 24 hours (urgent tests) |
+- **Operations dashboard** — live KPI tiles (bed occupancy, surgeries today, ER visits…), AI-generated alerts, department-load bars, facility selector. KPI values jitter every 30 s in the demo to simulate live data.
+- **Pharmacy portal** — fulfilment queue with `pending / dispensing / ready / collected` tabs; pharmacist advances state.
+- **Nurse portal** — ward overview, my-tasks, vitals log (UI complete; backend mocked for now).
+- **Admin / Grievance / Staff hub** — admin queue for grievances, role-based card grid landing the right staff in the right portal.
 
-**Sunday OPD**: Emergency OPD only on Sundays.
-**Public Holidays**: Emergency services fully operational. OPD may vary — call 92 2805 2805 to confirm.
+Patients don't see these directly. Aria can describe them but won't show their data.
 
 ---
-CHUNK_ID: RH-FAQ-GENERAL-001
-INTENT: regency_info, greeting, general
-KEYWORDS: FAQ, common questions, general queries, second opinion, parking, language, staff language, Hindi, English, doctor list, how many doctors
-TRIGGERS: "FAQ", "questions", "second opinion", "parking", "language support", "how many doctors", "doctor list", "staff speak hindi", "help"
-LANG_ALIASES: सामान्य प्रश्न, पार्किंग, दूसरी राय, डॉक्टरों की संख्या
+CHUNK_ID: RH-GRIEVANCE
+INTENT: regency_info
+KEYWORDS: grievance, complaint, feedback, issue, problem, report a problem, file complaint
+TRIGGERS: "file a complaint", "grievance", "complaint", "raise an issue", "feedback", "i have a problem"
+LANG_ALIASES: शिकायत, समस्या, फीडबैक, मुद्दा
 ---
 
-## Frequently Asked Questions
+## Filing a grievance
 
-**Q: How many doctors does Regency have?**
-A: 240+ specialist doctors across 29 medical departments.
+Public grievance submission lives on the **/grievance** page — no account required. Fill in your name, email, subject, and description. The ticket lands in the admin queue with status `open → in_progress → resolved | closed`. You'll be contacted on the email you provided.
 
-**Q: Can I get a second opinion?**
-A: Yes. Second opinion consultations are available. Call 92 2805 2805.
+If you're signed in, your ticket is linked to your patient record automatically and you can track it from the portal.
 
-**Q: Is parking available?**
-A: Yes — dedicated parking at Tower 1 (Kanpur) and the Lucknow centre.
+---
+CHUNK_ID: RH-LANGUAGES-VOICE
+INTENT: regency_info
+KEYWORDS: language, hindi, english, multilingual, voice, mic, dictation, tts, speak, listen, marathi, tamil, telugu, bengali
+TRIGGERS: "which languages", "do you speak hindi", "voice input", "mic", "can you speak", "languages supported", "talk to me in hindi"
+LANG_ALIASES: भाषा, हिंदी, अंग्रेज़ी, बोलें, सुनें, माइक
+---
 
-**Q: What languages do staff speak?**
-A: Hindi and English at all centres. Regional support available at city-specific locations.
+## Languages and voice
 
-**Q: Is dialysis available 24×7?**
-A: Yes, at Regency Renal Sciences Hospital, Kanpur.
+- **Primary languages:** English and Hindi. The whole UI plus my replies are mirrored in both.
+- **Hinglish:** I detect Roman-script Hindi ("doctor chahiye", "kaise ho") and reply in Hindi.
+- **Other Indian languages:** basic support for Tamil, Telugu, Bengali, Marathi (detected by script).
+- **Voice input:** tap the **mic** to dictate. Uses your browser's speech-recognition; works best in Chrome / Edge.
+- **Voice output:** I speak my replies aloud by default. Tap the **speaker icon** at the top of this panel to mute, tap again to unmute. The icon also doubles as a "stop" button while I'm speaking.
 
-**Q: Does Regency have a dedicated children's hospital?**
-A: Regency has a dedicated Paediatrics and Neonatology department with NICU.
+---
+CHUNK_ID: RH-PRIVACY-DPDP
+INTENT: regency_info
+KEYWORDS: privacy, dpdp, consent, data protection, india, security, audit, withdraw, rights, abdm, abha
+TRIGGERS: "privacy", "is my data safe", "dpdp", "data protection", "consent", "withdraw consent", "where is my data stored"
+LANG_ALIASES: गोपनीयता, डेटा सुरक्षा, सहमति, अधिकार
+---
 
-**Q: Is teleconsultation available?**
-A: Yes, for follow-up consultations. Call 92 2805 2805 to schedule.
+## Privacy, consent and your data
 
-**Q: Does Regency accept Ayushman Bharat?**
-A: Call 92 2805 2805 to confirm current insurance empanelment status.
+We follow India's **DPDP Act 2023** and the **IT Act 2000** by design:
 
-**Q: How long does it take to get lab reports?**
-A: Routine reports: 4–6 hours. Urgent (STAT): 1–2 hours. Culture reports: 48–72 hours.
+- **Three consents** at registration — *data processing* (required), *marketing* (optional), *ABDM sharing* (optional).
+- **Versioned consents** — your accept timestamp is bound to the policy version active that day.
+- **Aria session-only memory** — my chat history is held in your browser's *sessionStorage*, not on a server. Close the tab and it's gone. Inside Aria I also ask a one-time consent before touching your phone number or name for booking.
+- **Append-only audit log** — every mutating action on patient data writes an audit row (who · what · when · IP · request id). Nothing is deleted, only superseded.
+- **In-India storage** — patient data sits on infrastructure inside India.
+- **Your rights** — access, correction, erasure, grievance redress. Email `privacy@regencyhealthcare.in` or call 92 2805 2805.
 
-**Q: Is COVID vaccination available?**
-A: Yes. Call 92 2805 2805 for current slot availability.
+You can revoke any optional consent (and your caregiver permissions) from the portal at any time.
 
-**Q: What is the cost of consultation?**
-A: Fees vary by department and specialist. Call 92 2805 2805 for current fee details.
+---
+CHUNK_ID: RH-CONSENT-IN-CHAT
+INTENT: consent_response
+KEYWORDS: consent inside aria, accept consent, decline consent, yes no, dpdp prompt
+TRIGGERS: "i consent", "i agree", "yes", "no", "decline", "ok agree", "sahmat", "agree"
+LANG_ALIASES: सहमत, हाँ, नहीं, मना
+---
+
+## Consent inside Aria
+
+Some flows — appointment booking, anything where you share your name and phone — need a one-time DPDP consent that's separate from your account-level consents. I ask for it inline:
+
+> *"Before I help with your booking, I need consent to use your name and phone number for this session only — per India's DPDP Act 2023. Your data is never stored after our chat ends."*
+
+Tap **I consent** to continue. The consent latch is held only for this chat session; it resets when you close the tab. Decline and I'll switch to a "talk to a human" suggestion instead.
+
+---
+CHUNK_ID: RH-INTERACTION-RULES
+INTENT: regency_info
+KEYWORDS: how to ask, interact, conversational, examples, prompts, tips, ask aria
+TRIGGERS: "how do i ask", "give me examples", "what should i ask", "how to talk to you", "sample questions", "examples"
+LANG_ALIASES: कैसे पूछूं, उदाहरण, सवाल, नमूना
+---
+
+## How to talk to me — examples that work
+
+I respond best to direct, intent-loaded phrasing. A few examples:
+
+- *"Find a cardiologist in Lucknow available this week"*
+- *"Book a paediatric appointment in Kanpur tomorrow morning"*
+- *"What does my lipid profile mean?"* (after opening the report)
+- *"How do I add my mother as a dependent?"*
+- *"Show my pending bills"*
+- *"Cancel my appointment with Dr. Sharma on Friday"*
+- *"मेरी BP रीडिंग कैसी है?"* — yes, full Hindi works
+- *"doctor chahiye orthopaedics ka"* — Hinglish works too
+
+If I'm unsure I'll ask for one detail (city, specialty, date). If you ask something off-platform — recipes, news, sports — I'll redirect rather than guess.
+
+---
+CHUNK_ID: RH-OFF-SCOPE
+INTENT: off_scope
+KEYWORDS: off topic, unrelated, recipe, joke, weather, news, cricket, movies, generic chat
+TRIGGERS: "tell me a joke", "what's the weather", "news", "cricket score", "recipe", "movie", "song"
+LANG_ALIASES: मज़ाक, मौसम, खबर, क्रिकेट, फ़िल्म, गाना
+---
+
+## Out of scope
+
+I'm specialised for the Regency Healthcare platform — appointments, doctors, your medical record, prescriptions, lab reports, billing, caregivers. I won't try to be a general-purpose assistant; you'll get better answers from a model built for that.
+
+If you have a Regency-related question I haven't answered well, ask me again with one more detail, or **Call 92 2805 2805** to speak to a human.

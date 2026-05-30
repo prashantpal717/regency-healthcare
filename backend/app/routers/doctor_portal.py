@@ -264,6 +264,8 @@ from sqlalchemy.ext.asyncio import AsyncSession as _AsyncSession
 
 from app.database import get_db as _get_db
 from app.dependencies import CurrentUser as _CurrentUser, get_current_doctor as _get_current_doctor
+# M19.9 Phase 1 — schedule endpoints now hit the real DB via doctor_service
+from app.services import doctor_service as _doctor_service
 from app.models.appointment import Appointment as _Appointment, AppointmentStatus as _AppointmentStatus
 from app.models.doctor import Doctor as _Doctor
 from app.models.patient import Patient as _Patient
@@ -1385,137 +1387,85 @@ class BlockRangeRequest(BaseModel):
     reason: str = ""
 
 
-_WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+# M19.9 Phase 1 — Schedule endpoints
+#
+# The previous implementation used an in-memory `_SCHEDULE_SLOTS` dict
+# auto-filled every weekday and hard-coded `_DOCTOR_ID = "d-drsharma"`.
+# That made the doctor portal show "available every day" even when the
+# DB said the doctor only worked Tue/Thu/Sat — the exact discrepancy
+# reported in M19.9.
+#
+# These endpoints now:
+#   - resolve the signed-in doctor from JWT
+#   - read/write the real `slots` table (filtered by doctor_id + week)
+#   - respect `Doctor.available_days` (no slots seeded → day shows empty)
+#   - persist BLOCKED state via `slots.is_blocked` + `slots.block_reason`
+#     (migration 0012)
 
 
-def _start_of_week_monday(d: _date) -> _date:
-    # Monday=0..Sunday=6
-    return d - timedelta(days=d.weekday())
+async def _resolve_doctor_id_and_name(
+    user: _CurrentUser, db: _AsyncSession,
+) -> tuple[uuid.UUID, str]:
+    """Resolve the signed-in doctor's UUID + display name.
 
+    The JWT carries ``doctor_id`` only for accounts created via the
+    real staff-login flow. The demo-seed staff `drsharma` user maps to
+    a real Doctor row via the seeded data, so this lookup works for
+    both real and demo accounts.
 
-def _slot_template() -> list[tuple[str, str]]:
-    """9:00-17:00 in 30-min blocks → 16 slots."""
-    out: list[tuple[str, str]] = []
-    for h in range(9, 17):
-        out.append((f"{h:02d}:00", f"{h:02d}:30"))
-        out.append((f"{h:02d}:30", f"{h + 1:02d}:00"))
-    return out
-
-
-_SCHEDULE_SLOTS: dict[str, ScheduleSlot] = {}
-
-
-def _ensure_week_seeded(monday: _date) -> None:
-    template = _slot_template()
-    for i in range(7):
-        d = monday + timedelta(days=i)
-        iso = d.isoformat()
-        is_weekend = d.weekday() >= 5
-        for idx, (start, end) in enumerate(template):
-            sid = f"slot-{iso}-{idx}"
-            if sid in _SCHEDULE_SLOTS:
-                continue
-            status: ScheduleSlotStatus = "BLOCKED" if is_weekend else "AVAILABLE"
-            reason: str | None = "Off — weekend" if is_weekend else None
-            if not is_weekend and start in ("13:00", "13:30"):
-                status = "BLOCKED"
-                reason = "Lunch break"
-            _SCHEDULE_SLOTS[sid] = ScheduleSlot(
-                id=sid, date=iso, start_time=start, end_time=end,
-                status=status, block_reason=reason,
-            )
-
-
-def _bind_today_bookings() -> None:
-    today_iso = datetime.now(timezone.utc).date().isoformat()
-    # Reset
-    for s in _SCHEDULE_SLOTS.values():
-        if s.date == today_iso and s.status == "BOOKED":
-            s.status = "AVAILABLE"
-            s.appointment_id = None
-            s.patient_id = None
-            s.patient_name = None
-            s.chief_complaint = None
-            s.is_emergency = False
-    # Bind
-    for apt in _QUEUE:
-        sched_iso = apt.scheduled_at.date().isoformat()
-        if sched_iso != today_iso:
-            continue
-        time_str = apt.scheduled_at.strftime("%H:%M")
-        for s in _SCHEDULE_SLOTS.values():
-            if s.date == sched_iso and s.start_time == time_str:
-                s.status = "BOOKED"
-                s.appointment_id = apt.id
-                s.patient_id = apt.patient_id
-                s.patient_name = apt.patient_name
-                s.chief_complaint = apt.chief_complaint
-                s.is_emergency = apt.is_emergency
-                s.block_reason = None
-                break
+    Raises ``HTTPException 403`` when the principal isn't actually a
+    doctor (e.g. an admin role probing the route) — defence in depth
+    on top of ``get_current_doctor``.
+    """
+    if user.doctor_id is None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "This endpoint requires a doctor account.",
+        )
+    doctor = (
+        await db.execute(_select(_Doctor).where(_Doctor.id == user.doctor_id))
+    ).scalar_one_or_none()
+    if doctor is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Doctor record not found")
+    return doctor.id, doctor.full_name
 
 
 @router.get("/schedule", response_model=DoctorSchedule)
-async def get_schedule(start: str | None = None) -> DoctorSchedule:
-    base = _date.fromisoformat(start) if start else datetime.now(timezone.utc).date()
-    monday = _start_of_week_monday(base)
-    _ensure_week_seeded(monday)
-    _bind_today_bookings()
-
-    today_iso = datetime.now(timezone.utc).date().isoformat()
-    days: list[ScheduleDay] = []
-    total = available = booked = blocked = 0
-    for i in range(7):
-        d = monday + timedelta(days=i)
-        iso = d.isoformat()
-        slots = sorted(
-            (s for s in _SCHEDULE_SLOTS.values() if s.date == iso),
-            key=lambda s: s.start_time,
-        )
-        av = bk = bl = 0
-        for s in slots:
-            total += 1
-            if s.status == "AVAILABLE":
-                available += 1; av += 1
-            elif s.status == "BOOKED":
-                booked += 1; bk += 1
-            else:
-                blocked += 1; bl += 1
-        days.append(
-            ScheduleDay(
-                date=iso,
-                weekday_short=_WEEKDAY_SHORT[d.weekday()],
-                is_today=iso == today_iso,
-                is_weekend=d.weekday() >= 5,
-                slots=slots,
-                available_count=av, booked_count=bk, blocked_count=bl,
-            )
-        )
-
-    return DoctorSchedule(
-        doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
-        start_date=days[0].date, end_date=days[-1].date,
-        days=days,
-        totals=ScheduleTotals(
-            total=total, available=available, booked=booked, blocked=blocked,
-        ),
-    )
+async def get_schedule(
+    start: str | None = None,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> DoctorSchedule:
+    """7-day schedule view for the signed-in doctor (Mon → Sun)."""
+    doctor_id, doctor_name = await _resolve_doctor_id_and_name(user, db)
+    data = await _doctor_service.get_my_schedule(doctor_id, doctor_name, start, db)
+    return DoctorSchedule.model_validate(data)
 
 
 @router.patch("/schedule/slots/{slot_id}", response_model=ScheduleSlot)
-async def toggle_slot(slot_id: str, body: ToggleSlotRequest) -> ScheduleSlot:
-    slot = _SCHEDULE_SLOTS.get(slot_id)
-    if not slot:
-        raise HTTPException(404, "Slot not found")
-    if slot.status == "BOOKED":
-        raise HTTPException(409, "Cannot edit a booked slot. Cancel the appointment first.")
-    if body.status == "BLOCKED":
-        slot.status = "BLOCKED"
-        slot.block_reason = (body.block_reason or "Blocked").strip() or "Blocked"
-    else:
-        slot.status = "AVAILABLE"
-        slot.block_reason = None
-    return slot
+async def toggle_slot(
+    slot_id: uuid.UUID,
+    body: ToggleSlotRequest,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> ScheduleSlot:
+    """Toggle a slot between AVAILABLE and BLOCKED.
+
+    Booked slots can't be edited — the appointment has to be cancelled
+    first. Doctor can only mutate slots that belong to them.
+    """
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    try:
+        data = await _doctor_service.toggle_slot_block(
+            slot_id, doctor_id, body.status, body.block_reason, db,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return ScheduleSlot.model_validate(data)
 
 
 class BlockResult(BaseModel):
@@ -1523,22 +1473,150 @@ class BlockResult(BaseModel):
 
 
 @router.post("/schedule/block", response_model=BlockResult)
-async def block_range(body: BlockRangeRequest) -> BlockResult:
-    if body.end_time <= body.start_time:
-        raise HTTPException(400, "end_time must be after start_time")
-    reason = (body.reason or "Blocked").strip() or "Blocked"
-    blocked: list[str] = []
-    for slot in _SCHEDULE_SLOTS.values():
-        if (
-            slot.date == body.date
-            and slot.status != "BOOKED"
-            and slot.start_time >= body.start_time
-            and slot.start_time < body.end_time
-        ):
-            slot.status = "BLOCKED"
-            slot.block_reason = reason
-            blocked.append(slot.id)
+async def block_range(
+    body: BlockRangeRequest,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> BlockResult:
+    """Block every AVAILABLE slot inside a time range on a specific date.
+
+    Booked slots are skipped silently — patients keep their bookings.
+    """
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    try:
+        block_date = _date.fromisoformat(body.date)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid date") from exc
+    try:
+        blocked = await _doctor_service.block_time_range(
+            doctor_id, block_date, body.start_time, body.end_time, body.reason, db,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return BlockResult(blocked_slot_ids=blocked)
+
+
+# ── Doctor availability editor (M19.9 Phase 2A) ─────────────────────────────
+#
+# The recurring weekly template + one-off overrides that drive how OPD
+# sessions and Teleconsult slots get materialised. Mode invariants
+# (OPD→max_capacity, Teleconsult→slot_duration) are validated in the
+# Pydantic schemas; non-overlap + capacity-shrink + delete-with-bookings
+# rules live in doctor_availability_service.
+#
+# See docs/dual-mode-scheduling-design.md §3 for the full contract.
+
+from app.schemas.doctor_availability import (  # noqa: E402
+    AvailabilityListResponse as _AvailabilityListResponse,
+    AvailabilityOverrideCreate as _AvailabilityOverrideCreate,
+    AvailabilityOverrideDetail as _AvailabilityOverrideDetail,
+    AvailabilityRuleCreate as _AvailabilityRuleCreate,
+    AvailabilityRuleDetail as _AvailabilityRuleDetail,
+    AvailabilityRuleUpdate as _AvailabilityRuleUpdate,
+)
+from app.services import doctor_availability_service as _avail_service  # noqa: E402
+
+
+@router.get("/me/availability", response_model=_AvailabilityListResponse)
+async def list_availability(
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _AvailabilityListResponse:
+    """The signed-in doctor's weekly availability template + upcoming overrides."""
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    data = await _avail_service.list_availability(doctor_id, db)
+    return _AvailabilityListResponse.model_validate(data)
+
+
+@router.post(
+    "/me/availability",
+    response_model=_AvailabilityRuleDetail,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_availability(
+    body: _AvailabilityRuleCreate,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _AvailabilityRuleDetail:
+    """Add a weekly availability window. Validates non-overlap across modes."""
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    try:
+        data = await _avail_service.add_rule(doctor_id, body, db)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _AvailabilityRuleDetail.model_validate(data)
+
+
+@router.patch("/me/availability/{rule_id}", response_model=_AvailabilityRuleDetail)
+async def update_availability(
+    rule_id: uuid.UUID,
+    body: _AvailabilityRuleUpdate,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _AvailabilityRuleDetail:
+    """Replace an availability window. Rejects lowering OPD capacity below
+    already-issued tokens."""
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    try:
+        data = await _avail_service.update_rule(doctor_id, rule_id, body, db)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _AvailabilityRuleDetail.model_validate(data)
+
+
+@router.delete("/me/availability/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_availability(
+    rule_id: uuid.UUID,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> None:
+    """Remove an availability window. Blocked (409) if patients have
+    upcoming appointments on that weekday."""
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    try:
+        await _avail_service.delete_rule(doctor_id, rule_id, db)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+
+@router.post(
+    "/me/availability/overrides",
+    response_model=_AvailabilityOverrideDetail,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_override(
+    body: _AvailabilityOverrideCreate,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _AvailabilityOverrideDetail:
+    """Add a one-off date-specific override (cancel a day / add a window)."""
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    try:
+        data = await _avail_service.add_override(doctor_id, body, db)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _AvailabilityOverrideDetail.model_validate(data)
+
+
+@router.delete(
+    "/me/availability/overrides/{override_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_override(
+    override_id: uuid.UUID,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> None:
+    """Remove a date-specific override."""
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    try:
+        await _avail_service.delete_override(doctor_id, override_id, db)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
 
 # ── Notifications ─────────────────────────────────────────────────────────────

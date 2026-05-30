@@ -25,7 +25,10 @@ import {
   CheckCircle2, ArrowLeft, X, Shield, Check,
 } from "lucide-react";
 
-import { ariaApi, type AriaBookingDoctor, type AriaBookingSlot } from "@/lib/api";
+import {
+  ariaApi, specialtiesApi, hospitalsApi,
+  type AriaBookingDoctor, type AriaBookingSlot,
+} from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -80,6 +83,31 @@ export function BookingFlow({
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
   const [chiefComplaint, setChiefComplaint] = useState("");
+
+  // ── Dropdown option queries ──────────────────────────────────────────
+  // Specialties: backend already returns a sorted list with name_en / name_hi.
+  // The user picks one and we send the *English* canonical name through
+  // ariaApi.bookingSearch — the backend expects the canonical name regardless
+  // of the user's UI locale.
+  const specialtiesQuery = useQuery({
+    queryKey: ["aria-booking-specialties"],
+    queryFn: () => specialtiesApi.list(),
+    staleTime: 5 * 60_000, // catalogue doesn't change during a session
+  });
+
+  // Cities: derived from the hospitals list (Regency operates in Kanpur,
+  // Lucknow, Gorakhpur today, but we don't want to hard-code that —
+  // pulling from hospitals keeps the dropdown future-proof when a new
+  // facility lands).
+  const hospitalsQuery = useQuery({
+    queryKey: ["aria-booking-hospitals"],
+    queryFn: () => hospitalsApi.list(),
+    staleTime: 5 * 60_000,
+  });
+  const cityOptions = (hospitalsQuery.data ?? [])
+    .map((h) => h.city)
+    .filter((v, i, arr) => v && arr.indexOf(v) === i)
+    .sort((a, b) => a.localeCompare(b));
 
   // ── Doctor search query ──────────────────────────────────────────────
   const searchQuery = useQuery({
@@ -164,18 +192,57 @@ export function BookingFlow({
         {step === "search" && (
           <div className="space-y-1.5">
             <p className="text-[10px] text-muted-foreground">{b.searchHint}</p>
-            <Input
-              placeholder={b.specialtyPlaceholder}
-              value={specialty}
-              onChange={(e) => setSpecialty(e.target.value)}
-              className="h-7 text-[11px]"
-            />
-            <Input
-              placeholder={b.cityPlaceholder}
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              className="h-7 text-[11px]"
-            />
+
+            {/* Specialty dropdown — sourced from /api/specialties. Empty
+                string == "All specialties" so the backend search ignores
+                the filter and returns the top-rated doctors across the
+                catalogue. Falls back to a disabled placeholder while the
+                catalogue is loading so the user doesn't see an empty
+                select with no hint. */}
+            <label className="block">
+              <span className="sr-only">{b.specialtyLabel}</span>
+              <select
+                value={specialty}
+                onChange={(e) => setSpecialty(e.target.value)}
+                disabled={specialtiesQuery.isLoading}
+                className={cn(
+                  "w-full h-7 px-2 rounded-md border text-[11px] bg-white",
+                  "border-cyan-200/60 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30 outline-none",
+                  "disabled:opacity-60 disabled:cursor-not-allowed",
+                )}
+                aria-label={b.specialtyLabel}
+              >
+                <option value="">{b.specialtyAny}</option>
+                {(specialtiesQuery.data ?? []).map((s) => (
+                  <option key={s.id} value={s.name}>{s.name}</option>
+                ))}
+              </select>
+            </label>
+
+            {/* City dropdown — derived from /api/hospitals. We don't store a
+                separate cities table; the unique set of `hospital.city`
+                values is the truth (and we always have one hospital per
+                city today). */}
+            <label className="block">
+              <span className="sr-only">{b.cityLabel}</span>
+              <select
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                disabled={hospitalsQuery.isLoading}
+                className={cn(
+                  "w-full h-7 px-2 rounded-md border text-[11px] bg-white",
+                  "border-cyan-200/60 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30 outline-none",
+                  "disabled:opacity-60 disabled:cursor-not-allowed",
+                )}
+                aria-label={b.cityLabel}
+              >
+                <option value="">{b.cityAny}</option>
+                {cityOptions.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </label>
+
             <Button
               size="sm"
               className="w-full h-7 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"

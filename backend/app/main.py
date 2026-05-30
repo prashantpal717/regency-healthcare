@@ -226,7 +226,6 @@ def _mount_routers(app: FastAPI) -> None:
         records,
         aria,
         operations,
-        copilot,
         grievance,
         lab_reports,
         prescriptions,
@@ -247,7 +246,6 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(records.router)
     app.include_router(aria.router)
     app.include_router(operations.router)
-    app.include_router(copilot.router)
     app.include_router(grievance.router)
     app.include_router(lab_reports.router)
     app.include_router(prescriptions.router)

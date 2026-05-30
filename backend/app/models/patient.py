@@ -109,6 +109,18 @@ class Patient(Base, TimestampMixin):
     emergency_contact: Mapped[Optional[dict[str, Any]]] = mapped_column(
         JSON, nullable=True
     )
+    # Pharmacy-priority triage tags consumed by the queue scoring engine
+    # (see app/services/pharmacy_service._compute_priority_score). A JSON
+    # array of short strings — supported values today:
+    #   "senior_citizen"   → +50 priority points
+    #   "pediatric"        → +75
+    #   "post_surgery"     → +200
+    #   "immunocompromised" → +120
+    # Free-form so the demo can extend without a migration; the scoring
+    # function ignores unknown tags.
+    patient_flags: Mapped[list[Any]] = mapped_column(
+        JSON, server_default="[]", nullable=False
+    )
     ai_health_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     ai_score_delta: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     ai_score_updated_at: Mapped[Optional[datetime]] = mapped_column(

@@ -15,8 +15,18 @@ from app.models.specialty import Specialty
 from app.models.hospital import Hospital
 from app.models.patient import Patient, Vital, Gender, RecordedBy
 from app.models.doctor import Doctor
+# M19.9 P2A — dual-mode scheduling models. Imported BEFORE slot (which
+# references AvailabilityMode) so the enum is defined first.
+from app.models.doctor_availability import (
+    DoctorAvailability,
+    AvailabilityOverride,
+    AvailabilityMode,
+    AvailabilityOverrideAction,
+)
 from app.models.slot import Slot
 from app.models.appointment import Appointment, AppointmentType, AppointmentStatus
+from app.models.opd_session import OpdSession, OpdSessionStatus
+from app.models.doctor_analytics import DoctorAnalytics
 from app.models.medication import Medication, MedicationStatus
 from app.models.record import HealthRecord, RecordType
 from app.models.report import Report, ReportStatus
@@ -53,6 +63,33 @@ from app.models.prescription import (
     FulfillmentStatus,
     RefillRequest,
     RefillStatus,
+    ValidationStatus,
+)
+# Pharmacy MVP: drug catalogue + interactions
+from app.models.drug import (
+    DrugMaster,
+    DrugForm,
+    ControlledSchedule,
+    DrugInteraction,
+    InteractionSeverity,
+)
+# Pharmacy MVP: physical stock (batches, FEFO)
+from app.models.inventory import (
+    InventoryBatch,
+    BatchStatus,
+)
+# Pharmacy MVP: workflow rows (counters, tokens, substitutions, PRs)
+from app.models.pharmacy import (
+    PharmacyCounter,
+    PharmacyLane,
+    PharmacyToken,
+    TokenStatus,
+    PrescriptionSubstitution,
+    SubstitutionType,
+    SubstitutionStatus,
+    PurchaseRequest,
+    PurchaseRequestStatus,
+    PurchaseRequestTrigger,
 )
 from app.models.invoice import (
     Invoice,
@@ -68,6 +105,16 @@ from app.models.notification import (
     NotificationChannel,
     NotificationStatus,
 )
+
+_DUAL_MODE_SCHEDULING = [
+    "DoctorAvailability",
+    "AvailabilityOverride",
+    "AvailabilityMode",
+    "AvailabilityOverrideAction",
+    "OpdSession",
+    "OpdSessionStatus",
+    "DoctorAnalytics",
+]
 
 __all__ = [
     "User",
@@ -118,6 +165,25 @@ __all__ = [
     "FulfillmentStatus",
     "RefillRequest",
     "RefillStatus",
+    "ValidationStatus",
+    # Pharmacy MVP
+    "DrugMaster",
+    "DrugForm",
+    "ControlledSchedule",
+    "DrugInteraction",
+    "InteractionSeverity",
+    "InventoryBatch",
+    "BatchStatus",
+    "PharmacyCounter",
+    "PharmacyLane",
+    "PharmacyToken",
+    "TokenStatus",
+    "PrescriptionSubstitution",
+    "SubstitutionType",
+    "SubstitutionStatus",
+    "PurchaseRequest",
+    "PurchaseRequestStatus",
+    "PurchaseRequestTrigger",
     "Invoice",
     "InvoiceStatus",
     "InvoiceLineItem",
@@ -128,4 +194,5 @@ __all__ = [
     "NotificationEventType",
     "NotificationChannel",
     "NotificationStatus",
+    *_DUAL_MODE_SCHEDULING,
 ]

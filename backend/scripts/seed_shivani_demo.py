@@ -76,8 +76,38 @@ def main() -> None:
         (PATIENT_PHONE,),
     ).fetchone()
     if not row:
-        print(f"ERROR: no patient found with mobile {PATIENT_PHONE}")
-        sys.exit(1)
+        print(f"Patient with mobile {PATIENT_PHONE} not found. Creating user and patient profiles...")
+        new_uid = _new_id()
+        new_pid = _new_id()
+        # Default password '1234' hash
+        pwd_hash = "$2b$12$Prsu4mHei37QYdKigZtKDullMUZgq7vkHzwMzgMbcYanQ6POylH1C"
+        cur.execute(
+            """
+            INSERT INTO users (id, mobile, role, is_active, password_hash, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (new_uid, PATIENT_PHONE, "patient", 1, pwd_hash, NOW.isoformat(), NOW.isoformat())
+        )
+        cur.execute(
+            """
+            INSERT INTO patients (
+                id, user_id, full_name, date_of_birth, gender, blood_group,
+                conditions, allergies, emergency_contact, ai_health_score, ai_score_delta,
+                ai_score_updated_at, created_at, updated_at, consent_data_processing,
+                consent_data_processing_at, consent_policy_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                new_pid, new_uid, "Shivani Khanna", "1993-04-18", "female", "B+",
+                '["Type 2 Diabetes Mellitus","Hypothyroidism","Borderline Hypertension"]',
+                '["Sulfa drugs","Peanuts"]',
+                '{"name":"Rohit Khanna","relation":"Spouse","phone":"9450012345"}',
+                78, +3, NOW.isoformat(), NOW.isoformat(), NOW.isoformat(),
+                1, NOW.isoformat(), "1.0"
+            )
+        )
+        con.commit()
+        row = {"uid": new_uid, "pid": new_pid}
     uid, pid = row["uid"], row["pid"]
     print(f"Patient: Shivani Khanna · user_id={uid[:8]}… · patient_id={pid[:8]}…")
 
@@ -92,11 +122,11 @@ def main() -> None:
         "SELECT d.id, h.id AS hid FROM doctors d "
         "JOIN specialties s ON d.specialty_id = s.id "
         "JOIN hospitals h ON d.hospital_id = h.id "
-        "WHERE s.slug='general-medicine' AND h.city='Kanpur' "
+        "WHERE s.slug='general-medicine' "
         "ORDER BY d.full_name LIMIT 1"
     ).fetchone()
     if not (endo_doc and gp_doc):
-        print("ERROR: reference doctors missing (endocrinology / general-medicine in Kanpur)")
+        print("ERROR: reference doctors missing (endocrinology in Kanpur / general-medicine anywhere)")
         sys.exit(1)
     endo_doc_id, hospital_id = endo_doc["id"], endo_doc["hid"]
     gp_doc_id              = gp_doc["id"]

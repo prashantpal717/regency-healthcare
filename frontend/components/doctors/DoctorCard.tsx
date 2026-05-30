@@ -31,6 +31,11 @@ interface Props {
 
 export function DoctorCard({ doctor, index = 0 }: Props) {
   const { t, isHindi } = useI18n();
+  // "Book Appointment" routes to the doctor's profile page, which
+  // hosts the slot picker + booking form. Intentionally NOT through
+  // Aria — Aria is a separate chatbot service and its DPDP consent
+  // gate fires when the user opens the chat, not as a precondition
+  // for the formal booking flow.
 
   const initials = doctor.name
     .replace(/^Dr\.?\s+/i, "")
@@ -155,7 +160,11 @@ export function DoctorCard({ doctor, index = 0 }: Props) {
               <Button variant="outline" size="sm" asChild className="hover:border-blue-500/50">
                 <Link href={`/doctors/${doctor.id}`}>{t.doctors.viewProfile}</Link>
               </Button>
-              <Button size="sm" className="shadow-md shadow-blue-500/15 group/cta" asChild>
+              <Button
+                size="sm"
+                asChild
+                className="shadow-md shadow-blue-500/15 group/cta"
+              >
                 <Link href={`/doctors/${doctor.id}#book`}>
                   {t.doctors.bookAppointment}
                   <ArrowRight className="h-3.5 w-3.5 ml-1 group-hover/cta:translate-x-0.5 transition-transform" aria-hidden />

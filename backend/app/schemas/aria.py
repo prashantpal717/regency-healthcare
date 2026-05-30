@@ -84,6 +84,9 @@ class AriaChatRequest(BaseModel):
         Client hint. Will be overridden by ``langdetect`` on the server.
     voice_response
         When true, the response includes a base64 MP3 of the reply.
+        Defaults to true so every Aria turn is spoken aloud by default;
+        the frontend can opt out per-message when the user has muted
+        audio via the speaker toggle in the chat header.
     consent_given
         Latched in the frontend after the user accepts the DPDP modal.
         Required before PII-touching intents (appointment / billing) hit
@@ -95,7 +98,7 @@ class AriaChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     session_id: str = Field(..., min_length=8, max_length=64)
     language: str = "en"
-    voice_response: bool = False
+    voice_response: bool = True
     consent_given: bool = False
     conversation_history: list[AriaHistoryTurn] = Field(default_factory=list, max_length=8)
 
@@ -171,6 +174,31 @@ class AriaBookingSlotsResponse(BaseModel):
     slots: list[AriaBookingSlotOption]
 
 
+class AriaBookingAvailableDate(BaseModel):
+    """One day's availability projection for a doctor.
+
+    Exposes the date, the local weekday name (English short form —
+    "Mon", "Tue", …) so the front-end can render a labelled chip
+    without re-parsing ISO dates, and the slot count so the UI can show
+    "9 slots" / "3 left" without a second round-trip.
+    """
+    date: str            # YYYY-MM-DD
+    weekday: str         # "Mon" / "Tue" / ... — English short form
+    slot_count: int
+
+
+class AriaBookingAvailableDatesResponse(BaseModel):
+    """Response shape for ``GET /api/aria/booking/available-dates``.
+
+    Only days with at least one bookable slot are returned, sorted
+    chronologically. Used by the voice-booking panel's date picker so
+    the patient can SEE which days the doctor works instead of guessing
+    and getting "no slots, try another day" feedback loops.
+    """
+    doctor_id: UUID
+    dates: list[AriaBookingAvailableDate]
+
+
 class AriaBookingRequest(BaseModel):
     """Final booking payload — fired when the in-chat picker confirms."""
     doctor_id: UUID
@@ -188,3 +216,59 @@ class AriaBookingResponse(BaseModel):
     appointment_id: Optional[UUID] = None
     message: str
     booking_reference: Optional[str] = None
+
+
+# ── Voice-driven booking extractors ─────────────────────────────────────
+
+
+# Set of slots the voice-booking state machine on the frontend can ask
+# the backend to extract from a raw utterance. Keeping this as a Literal
+# means a misspelled `field` payload becomes a 422 at the router, not
+# a runtime branch we forgot to write.
+VoiceBookingField = Literal[
+    "specialty",
+    "city",
+    "date",
+    "phone",
+    "name",
+    "complaint",
+    "yes_no",
+    "index",     # "1" / "first" / "next" / "एक" — used to pick from a list
+]
+
+
+class BookingExtractRequest(BaseModel):
+    """Body of ``POST /api/aria/booking/extract``.
+
+    The frontend ``useVoiceBooking`` hook calls this once per voice turn
+    with the raw STT text + the slot it's currently filling. The
+    backend returns the canonical value (so the UI never has to ship
+    fuzzy-matching logic) or ``null`` to signal "could not extract,
+    please retry".
+    """
+    field: VoiceBookingField
+    text: str = Field(..., min_length=1, max_length=500)
+    locale: Literal["en", "hi"] = "en"
+    # Optional list of valid candidates when picking from a closed set
+    # (e.g. doctor names returned by booking/search or slot times).
+    # When provided, the extractor restricts its match to these.
+    candidates: Optional[list[str]] = None
+
+
+class BookingExtractResponse(BaseModel):
+    """Result of a slot extraction attempt.
+
+    - ``value``      — canonical string ready for the next API call
+                       (e.g. specialty name in English, ISO date,
+                       10-digit phone, index "0"/"1"/"2", "yes"/"no").
+    - ``confidence`` — 0.0 to 1.0 heuristic. The frontend treats <0.6
+                       as ambiguous and reads back for confirmation.
+    - ``alternatives`` — for partial matches, up to 3 other candidates
+                       the user might have meant. Useful for "did you
+                       mean…" disambiguation.
+    """
+    field: VoiceBookingField
+    value: Optional[str] = None
+    confidence: float = 0.0
+    alternatives: list[str] = Field(default_factory=list)
+    message: Optional[str] = None

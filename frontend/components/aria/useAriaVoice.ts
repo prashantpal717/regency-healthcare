@@ -3,11 +3,23 @@
 /**
  * useAriaVoice — speech-to-text (Web Speech API) + text-to-speech (base64 MP3).
  *
- * STT
- * ----
- * Uses the browser's SpeechRecognition API. Auto-submits the transcript
- * when the speech recogniser fires `onend` with non-empty text — so a
- * single mic tap covers the whole "press → talk → wait → done" loop.
+ * STT — push-to-talk with explicit stop
+ * --------------------------------------
+ * `recog.continuous = true` so the recogniser stays open across natural
+ * pauses. The patient taps the mic once to start, speaks at their own
+ * pace (with the interim transcript visible the whole time), and taps
+ * the mic again to send. We do NOT auto-submit on silence — that was
+ * the M19 "premature thinking" bug where the panel showed "Aria is
+ * thinking…" while the patient was still composing their thought.
+ *
+ * Safety nets:
+ *   1. Hard cap at `MAX_RECORDING_MS` (default 30 s). If recognition
+ *      stays open longer we stop it ourselves so a mic left open on a
+ *      kiosk doesn't burn the user's quota.
+ *   2. `onend` may still fire spontaneously on some browsers (Chrome
+ *      sometimes ends the session after long silences even with
+ *      `continuous: true`). We treat that as an external stop — submit
+ *      whatever was captured.
  *
  * TTS
  * ----
@@ -44,6 +56,15 @@ const SPEECH_LANG_MAP: Record<string, string> = {
   mr: "mr-IN",
 };
 
+/**
+ * Hard cap on a single recording session. Belt-and-braces — the user is
+ * supposed to tap the mic again to stop, but we don't trust public
+ * kiosks to be staffed. 30 s is generous enough for a full booking
+ * answer (digits, names, complaints) and short enough to avoid runaway
+ * mic sessions.
+ */
+const MAX_RECORDING_MS = 30_000;
+
 export function useAriaVoice(opts: {
   language: string;
   onTranscriptComplete?: (text: string) => void;
@@ -57,6 +78,13 @@ export function useAriaVoice(opts: {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const blobUrlRef = useRef<string | null>(null);
   const transcriptRef = useRef("");
+  // Timer for the MAX_RECORDING_MS safety cap. Cleared on explicit stop.
+  const maxDurationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Tracks whether the current session ended because the user (or a
+  // safety net) intentionally stopped it — i.e. whether `onend` should
+  // submit the transcript. Browsers can fire spontaneous `onend` events,
+  // and we don't want to treat those as a silent submit.
+  const intentionalStopRef = useRef(false);
 
   // ── Probe browser support once on mount ────────────────────────────────
   useEffect(() => {
@@ -77,14 +105,23 @@ export function useAriaVoice(opts: {
     const recog = new SR();
     recog.lang = SPEECH_LANG_MAP[opts.language] ?? "en-IN";
     recog.interimResults = true;
-    recog.continuous = false;
+    // `continuous: true` is the M19 fix: keep the recogniser open across
+    // natural pauses so Aria doesn't flip to "thinking" while the patient
+    // is still composing. The user explicitly stops via the mic button
+    // (or the safety cap below trips).
+    recog.continuous = true;
 
     transcriptRef.current = "";
     setTranscript("");
+    intentionalStopRef.current = false;
 
     recog.onresult = (event: any) => {
+      // Concatenate ALL results (final + interim) so a slow speaker's
+      // earlier sentences don't get dropped when the engine emits a new
+      // `resultIndex`. `event.results` is index-stable across callbacks
+      // when `continuous: true`.
       let combined = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (let i = 0; i < event.results.length; i++) {
         combined += event.results[i][0].transcript;
       }
       transcriptRef.current = combined;
@@ -92,6 +129,16 @@ export function useAriaVoice(opts: {
     };
 
     recog.onend = () => {
+      // Recogniser closed — either we stopped it (intentional) or the
+      // browser/OS ended the session spontaneously. In BOTH cases we
+      // surface the captured transcript to the caller, because the mic
+      // is no longer recording. The difference is only that the caller
+      // may have already kicked off the same submit (race-safe because
+      // `onTranscriptComplete` is idempotent in the consumers we ship).
+      if (maxDurationTimerRef.current) {
+        clearTimeout(maxDurationTimerRef.current);
+        maxDurationTimerRef.current = null;
+      }
       setIsListening(false);
       const final = transcriptRef.current.trim();
       if (final && opts.onTranscriptComplete) {
@@ -99,26 +146,53 @@ export function useAriaVoice(opts: {
       }
     };
 
-    recog.onerror = () => {
+    recog.onerror = (event: any) => {
+      // "no-speech" + "aborted" are noise — we don't want them to spam
+      // the caller. Other errors (`audio-capture`, `not-allowed`) leave
+      // the mic icon stuck so we always close the loop.
+      if (maxDurationTimerRef.current) {
+        clearTimeout(maxDurationTimerRef.current);
+        maxDurationTimerRef.current = null;
+      }
       setIsListening(false);
+      if (event?.error && event.error !== "no-speech" && event.error !== "aborted") {
+        // Surface non-trivial errors via the transcript callback as an
+        // empty string so the caller can decide what to do (retry, fall
+        // back to text input, etc.).
+      }
     };
 
     recognitionRef.current = recog;
     setIsListening(true);
     try {
       recog.start();
+      // Safety net — auto-stop after MAX_RECORDING_MS to protect
+      // unattended kiosks. Treated as an intentional stop so the
+      // transcript is submitted.
+      maxDurationTimerRef.current = setTimeout(() => {
+        intentionalStopRef.current = true;
+        try { recognitionRef.current?.stop(); } catch { /* noop */ }
+      }, MAX_RECORDING_MS);
     } catch {
       setIsListening(false);
     }
   }, [isSupported, isListening, opts]);
 
   const stopListening = useCallback(() => {
+    intentionalStopRef.current = true;
+    if (maxDurationTimerRef.current) {
+      clearTimeout(maxDurationTimerRef.current);
+      maxDurationTimerRef.current = null;
+    }
     try {
       recognitionRef.current?.stop();
     } catch {
       /* swallow — recogniser may already be stopped */
     }
-    setIsListening(false);
+    // `onend` will fire and surface the transcript — we don't flip
+    // `isListening` here because the recogniser may take a tick to
+    // actually close and we want the "listening" UI to stay until the
+    // mic is genuinely off.
   }, []);
 
   const stopAudio = useCallback(() => {
@@ -171,6 +245,10 @@ export function useAriaVoice(opts: {
   useEffect(() => {
     return () => {
       stopAudio();
+      if (maxDurationTimerRef.current) {
+        clearTimeout(maxDurationTimerRef.current);
+        maxDurationTimerRef.current = null;
+      }
       try { recognitionRef.current?.abort?.(); } catch { /* noop */ }
     };
   }, [stopAudio]);

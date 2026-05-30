@@ -9,10 +9,16 @@
  *   • Glass-frosted (backdrop-blur) header + footer bands.
  *   • Subtle grid pattern with radial mask for depth.
  *
- * Sizing — narrow vertical column with a 3:1 height-to-width ratio so
- * the panel sits unobtrusively along the right edge:
- *   • Desktop : 240 × 720 px (capped to viewport height), anchored bottom-right.
- *   • Mobile  : Full-width bottom sheet, 75vh height.
+ * Sizing — narrow vertical column with a 2:1 height-to-width ratio so
+ * the panel sits unobtrusively along the right edge without blocking
+ * the page's sticky top navigation:
+ *   • Desktop : 320 × 640 px target, capped at `100vh − 13 rem` so
+ *               the sticky emergency banner + navbar (~9 rem combined)
+ *               stays uncovered. Anchored bottom-right (`bottom-20`).
+ *   • Mobile  : Full-width bottom sheet, 55vh target, capped at
+ *               `100vh − 9 rem` so the patient portal `PatientHeader`
+ *               (or the public navbar + emergency cluster) stays
+ *               visible + tappable above the sheet.
  *
  * Visibility persists in sessionStorage (not localStorage) so reopening
  * the chat across page navigations feels stateful without violating the
@@ -105,11 +111,29 @@ export function AriaWidget() {
       <div
         className={cn(
           "fixed z-50 transition-all duration-300 ease-out",
-          // Mobile : full-width bottom sheet. Desktop : tall slim side panel.
+          // Mobile : full-width bottom sheet. Desktop : tall side panel.
           "bottom-0 right-0 left-0 sm:left-auto sm:bottom-20 sm:right-4",
-          // 3:1 height:width ratio — 240px wide × 720px tall on desktop.
-          "sm:w-[240px] sm:max-w-[calc(100vw-2rem)]",
-          "h-[75vh] sm:h-[720px] sm:max-h-[calc(100vh-6rem)]",
+          // M19.2 — bumped desktop width from 240 → 320 px so the voice
+          // booking panel's slot summary doesn't truncate doctor names
+          // or dates. Still narrow enough to live next to a page
+          // without dominating it, but readable.
+          "sm:w-[320px] sm:max-w-[calc(100vw-2rem)]",
+          // M19.3 / M19.4 — Top-of-screen clearance fix.
+          //
+          // The panel anchors at `bottom-0` (mobile) / `bottom-20` (desktop)
+          // and grows UPWARD. The cap value needs to subtract BOTH the
+          // bottom-anchor offset AND the height of the sticky top nav
+          // (emergency banner ~28 px + navbar ~56 px + safety margin =
+          // ~10 rem total). Using `100vh − 6 rem` (the original M19.2
+          // value) left only 16 px above the panel — the chat header
+          // covered the language toggle + patient login button at the
+          // top of the page.
+          //
+          // New rules: mobile bottom sheet stops 9 rem (~144 px) shy of
+          // the top; desktop side panel stops 13 rem (~208 px) shy of
+          // the top — leaves clear space above for both the sticky nav
+          // and a comfortable visual gap.
+          "h-[65vh] max-h-[calc(100vh-9rem)] sm:h-[640px] sm:max-h-[calc(100vh-13rem)]",
           "rounded-t-3xl sm:rounded-3xl",
           // Glass surface — translucent white over backdrop blur so the
           // mesh-gradient layer underneath shows through softly.

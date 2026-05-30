@@ -17,11 +17,10 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-type PortalKey = "operations" | "copilot" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub";
+type PortalKey = "operations" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub";
 
 const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   operations: BarChart3,
-  copilot: Stethoscope,
   pharmacy: Pill,
   grievance: MessageSquareWarning,
   doctor: Stethoscope,
@@ -31,7 +30,6 @@ const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
 
 const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
   operations: ["admin"],
-  copilot:    ["doctor"],
   pharmacy:   ["pharmacist"],
   grievance:  ["admin"],
   doctor:     ["doctor"],
@@ -41,7 +39,6 @@ const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
 
 function inferPortalFromNext(next: string): PortalKey {
   if (next.startsWith("/operations"))      return "operations";
-  if (next.startsWith("/copilot"))         return "copilot";
   if (next.startsWith("/pharmacy"))        return "pharmacy";
   if (next.startsWith("/admin/grievance")) return "grievance";
   if (next.startsWith("/grievance"))       return "grievance";
@@ -61,7 +58,7 @@ function StaffLoginInner() {
   const next = params.get("next") || "/staff-portal";
   const portalParam = (params.get("portal") || inferPortalFromNext(next)) as PortalKey;
   const portal: PortalKey =
-    (["operations", "copilot", "pharmacy", "grievance", "doctor", "nurse", "hub"] as PortalKey[]).includes(portalParam)
+    (["operations", "pharmacy", "grievance", "doctor", "nurse", "hub"] as PortalKey[]).includes(portalParam)
       ? portalParam
       : "hub";
   const reason = params.get("reason");

@@ -6,8 +6,6 @@ Owns the appointment state machine (``confirmed → completed / cancelled
 - ``get_available_slots()`` — unbooked slots for a doctor on a date.
 - ``book_appointment()`` — atomic: mark slot booked + create appointment row.
 - ``cancel_appointment()`` — release the slot and set status.
-- ``get_soap_note_for_appointment()`` — fetch the copilot SOAP note
-  linked to an encounter.
 """
 
 from __future__ import annotations
@@ -24,7 +22,6 @@ from app.models.appointment import Appointment, AppointmentStatus, AppointmentTy
 from app.models.doctor import Doctor
 from app.models.hospital import Hospital
 from app.models.slot import Slot
-from app.models.soap_note import SOAPNote
 from app.models.specialty import Specialty
 
 
@@ -147,19 +144,6 @@ async def cancel_appointment(
         slot.appointment_id = None
 
     await db.commit()
-
-
-async def get_soap_note_for_appointment(
-    appointment_id: UUID, db: AsyncSession
-) -> SOAPNote | None:
-    return (
-        await db.execute(
-            select(SOAPNote)
-            .where(SOAPNote.appointment_id == appointment_id)
-            .order_by(SOAPNote.created_at.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
 
 
 def _appt_to_dict(row: Any, slot: Slot | None) -> dict[str, Any]:

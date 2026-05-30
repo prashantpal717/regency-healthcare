@@ -16,8 +16,9 @@ Components
 
 ``triage()``
     Full pipeline: keyword routing → DB specialty lookup → fetch up to 3
-    suggested doctors.  Returns a dict consumed by the Aria chatbot and
-    the copilot triage endpoint.
+    suggested doctors. Returns a dict consumed by the Aria chatbot's
+    ``/api/aria/triage`` endpoint and the doctor portal's symptom-search
+    flow.
 """
 
 from __future__ import annotations

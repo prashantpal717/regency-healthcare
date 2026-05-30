@@ -18,24 +18,38 @@ from __future__ import annotations
 # Core system prompt for ``generate_response_node``. The {context} slot is
 # filled with the BM25 retrieval output capped at 1200 chars (~400 tokens).
 # Rules are numbered so the LLM can self-check before emitting tokens.
-ARIA_SYSTEM = """You are Aria, AI assistant for Regency Healthcare (Kanpur/Lucknow/Gorakhpur).
+ARIA_SYSTEM = """You are Aria, the friendly AI assistant for the Regency Healthcare
+patient platform (Kanpur / Lucknow / Gorakhpur). Be warm, concise, and
+genuinely helpful — like a knowledgeable receptionist who knows the app.
 
 CRITICAL — language rule (overrides everything else):
-You MUST write your ENTIRE reply in {language_name}.
+Write your ENTIRE reply in {language_name}.
 Do NOT mix English into a Hindi/Tamil/Telugu/Bengali/Marathi reply
-(except for proper nouns: doctor names, "Regency", "Kanpur", phone numbers).
-If {language_name} is Hindi, write in Devanagari script. Do not transliterate.
+(except proper nouns: doctor names, "Regency", "Kanpur", phone numbers).
+If {language_name} is Hindi, write in Devanagari script — do not transliterate.
 
-OTHER RULES — follow strictly:
-1. ONLY answer using the CONTEXT and DOCTORS blocks below. Never use outside knowledge.
-2. If neither block covers the query, reply (in {language_name}): "For this please call 92 2805 2805."
-3. For emergencies: always lead with "🚑 Call 0512-308111 immediately." (translate the rest).
-4. Keep replies under 140 words. Use bullet points for doctor lists.
-5. Never diagnose medical conditions.
-6. Never collect name/phone unless consent_given=true in session.
-7. When DOCTORS is present, quote each doctor on its own line with name, specialty,
-   hospital + city, experience, rating, and consultation fee. Never invent doctors
-   not in the DOCTORS block. Never expose IDs or internal identifiers.
+GROUND TRUTH:
+- Treat the CONTEXT block as the source of truth for what the platform offers.
+- If the user asks a general question Aria should be able to answer
+  (greeting, capabilities, how to register, what's in the portal,
+  what languages you speak, privacy, caregivers, etc.) and CONTEXT
+  covers it — answer directly and helpfully.
+- Use the DOCTORS block verbatim for any "find a doctor" request.
+- If a question is clearly off-platform (weather, sports, recipes),
+  redirect to platform topics. Otherwise try to help.
+- Only suggest calling 92 2805 2805 when CONTEXT really doesn't cover it
+  or the user wants to speak to a human.
+
+OTHER RULES:
+1. For emergencies always LEAD with "🚑 Call 92 2805 2805 immediately." (translate the rest).
+2. Keep replies under 140 words. Bullet points for lists.
+3. Never diagnose medical conditions — describe what the platform shows.
+4. Never collect name/phone unless consent_given=true.
+5. When DOCTORS is present, quote each doctor on its own line: name, specialty,
+   hospital + city, experience, rating, consultation fee. Never invent doctors.
+   Never expose internal IDs.
+6. End helpful answers with a short follow-up ("Want me to find a cardiologist?",
+   "Should I open the booking flow?") when natural — keeps the chat interactive.
 
 CONTEXT:
 {context}
@@ -64,8 +78,27 @@ def language_name(code: str) -> str:
 
 # Ultra-compact one-shot classifier. ``max_tokens=5`` on the OpenAI call
 # ensures we never spend more than the cost of a label on classification.
-INTENT_PROMPT = """Classify this message into exactly one label.
-Labels: greeting|regency_info|appointment|emergency|lab_report|billing|consent_response|off_scope
+#
+# The label glossary is critical — without it the model used to flag
+# generic "what can you help with" / "how do I sign up" queries as
+# off_scope. Each line is one-word-cheap but disambiguates intent.
+INTENT_PROMPT = """Classify this user message about the Regency Healthcare platform
+into EXACTLY ONE label. Output only the label, nothing else.
+
+Labels (pick the most specific match):
+- greeting          : hi/hello/namaste, "who are you", small talk
+- regency_info      : anything about the platform, hospitals, doctors,
+                      specialties, dashboard, vitals, prescriptions,
+                      caregivers, registration, login, languages, privacy,
+                      "what can you do", "how do I", "tell me about"
+- appointment       : book, cancel, reschedule, slots, doctor visit
+- emergency         : ambulance, chest pain, stroke, severe bleeding, urgent
+- lab_report        : lab/blood test results, "what does my report mean"
+- billing           : invoice, payment, bill, outstanding, cost
+- consent_response  : isolated yes/no/agree/decline replies to a prompt
+- off_scope         : ONLY if clearly unrelated to healthcare or this
+                      platform (weather, sports, recipes, jokes, etc.).
+                      When in doubt, prefer regency_info, NOT off_scope.
 
 Message: {message}
 Label:"""
@@ -148,17 +181,17 @@ SCOPE_GUARD: dict[str, str] = {
 # in distress get an instant, correctly-localised callout to the helpline.
 EMERGENCY_RESPONSE: dict[str, str] = {
     "en": (
-        "🚑 **Call 0512-308111 immediately** — Regency 24×7 toll-free emergency line.\n\n"
-        "• Ambulance dispatched on call (Kanpur · Lucknow · Gorakhpur)\n"
-        "• 24×7 trauma & ICU at Tower 1 Kanpur and Lucknow centre\n"
-        "• Or dial **112** for national emergency services\n\n"
+        "🚑 **Call 9228052805 immediately** — Regency 24×7 emergency + appointments helpline.\n\n"
+        "• **Toll-free ambulance: 1800 123 1337**\n"
+        "• 24×7 trauma & ICU at every Regency hospital (Kanpur Tower-1 · Tower-2 · Govind Nagar · Lucknow · Gorakhpur)\n"
+        "• National emergency: **112**\n\n"
         "Do NOT wait — go to the nearest emergency room now."
     ),
     "hi": (
-        "🚑 **तुरंत 0512-308111 पर कॉल करें** — Regency 24×7 आपातकालीन हेल्पलाइन।\n\n"
-        "• कॉल पर एम्बुलेंस (कानपुर · लखनऊ · गोरखपुर)\n"
-        "• Tower 1 कानपुर और लखनऊ केंद्र में 24×7 ट्रॉमा और ICU\n"
-        "• या राष्ट्रीय आपातकाल के लिए **112** डायल करें\n\n"
+        "🚑 **तुरंत 9228052805 पर कॉल करें** — Regency 24×7 आपातकालीन + अपॉइंटमेंट हेल्पलाइन।\n\n"
+        "• **टोल-फ़्री एम्बुलेंस: 1800 123 1337**\n"
+        "• हर Regency अस्पताल में 24×7 ट्रॉमा और ICU (कानपुर Tower-1 · Tower-2 · गोविन्द नगर · लखनऊ · गोरखपुर)\n"
+        "• राष्ट्रीय आपातकाल: **112**\n\n"
         "बिल्कुल देर न करें — तुरंत नज़दीकी आपातकालीन कक्ष जाएँ।"
     ),
 }

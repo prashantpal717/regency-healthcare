@@ -17,7 +17,7 @@ nothing to the URL — to get `/doctor/dashboard` you place files at
 | `(public)` | `/`, `/home`, `/doctors`, `/hospitals`, `/specialties`, `/appointments`, `/grievance`, `/staff-login` | Navbar + Footer + Aria widget | None | [`app/(public)/CLAUDE.md`](./app/(public)/CLAUDE.md) |
 | `(portal)` | `/portal/*` | `PatientShell` (sidebar + header + `ManagingBanner` + mobile nav) | Patient JWT | [`app/(portal)/CLAUDE.md`](./app/(portal)/CLAUDE.md) |
 | `(doctor)` | `/doctor/*` | `DoctorShell` (sidebar + header + notification bell) | Doctor JWT | [`app/(doctor)/CLAUDE.md`](./app/(doctor)/CLAUDE.md) |
-| `(admin)`  | `/operations`, `/pharmacy`, `/nurse`, `/admin/grievances`, `/copilot`, `/staff-portal` | Navbar; each page wraps `<AdminGuard>` | Staff role-specific | [`app/(admin)/CLAUDE.md`](./app/(admin)/CLAUDE.md) |
+| `(admin)`  | `/operations`, `/pharmacy`, `/nurse`, `/admin/grievances`, `/staff-portal`, `/staff/profile` | Navbar; each page wraps `<AdminGuard>` | Staff role-specific | [`app/(admin)/CLAUDE.md`](./app/(admin)/CLAUDE.md) |
 
 When adding a new portal (`employee`, `lab`, `inventory`,
 `front-desk`, `super-admin`) run `/new-portal <name>` — it creates the
@@ -35,7 +35,7 @@ between patient / doctor / admin). The shells:
 |---|---|---|
 | `PatientShell`  | `components/patient/shell/PatientShell.tsx` | Sidebar + `PatientHeader` + `ManagingBanner` + mobile drawer + portal-route prefetch on mount |
 | `DoctorShell`   | `components/doctor/shell/DoctorShell.tsx`   | Sidebar + `DoctorHeader` + `NotificationBell` + scrollable main |
-| `AdminGuard` + `<Navbar>` | `components/layout/`, `components/guards/AdminGuard.tsx` | Public navbar reused; per-page guards do role gating |
+| `AdminGuard` + `PortalLogoBar` | `components/layout/`, `components/guards/AdminGuard.tsx` | `PortalLogoBar` is the sticky top bar shared by every `(admin)/*` page — Regency logo on the left, `LanguageToggle` + `StaffUserMenu` (name+role chip → dropdown with Edit Profile + Sign Out) on the right. Per-page `AdminGuard` does role gating. The legacy in-page `PortalHeader` (back-link + duplicate chip) was retired in M16 — file kept in the codebase but no longer imported. |
 
 ### `ManagingBanner` (caregiver-only)
 
@@ -69,6 +69,25 @@ partialize: (s) => ({
 persisted — a tab close resets caregiver context. `clearAuth()`
 wipes them too so a new login can't inherit a previous user's
 "acting-for".
+
+### Booking-flow entry points (Aria is intentionally NOT one)
+
+Public "Book Appointment" CTAs go directly to the doctor profile slot
+picker:
+- `(public)/home/page.tsx` hero → `/doctors` (pick a doctor first)
+- `components/doctors/DoctorCard.tsx` per-card button → `/doctors/{id}#book`
+
+Aria has its own in-chat `BookingFlow`, reachable by typing a booking
+intent into the chat once the user is already in an Aria conversation.
+The Aria booking has its own DPDP consent gate that fires when Aria is
+opened — this is intentionally separate from the formal booking flow's
+consent (captured at registration / per-appointment).
+
+> An earlier iteration (M13) routed `/home` + `/doctors` "Book
+> Appointment" CTAs through `openAriaWithBooking()` so consent + booking
+> shared one gate. **Reverted in M18** — see
+> `CODE_DOCUMENTATION_REPORT.md §M18`. Don't reintroduce; routing the
+> formal booking through a chatbot's consent gate confuses users.
 
 ### Caregiver-aware cache keys
 
@@ -151,6 +170,9 @@ components/
 ├── patient/        Patient-portal chrome — shell/, PortalEmptyState, PortalPageHero, VitalsTrendChart
 ├── caregiver/      ProfileSwitcher dropdown
 ├── aria/           AriaChat, AriaIcon, AriaBubble, AriaVoiceButton, ConsentDialog, LanguageSelector, BookingFlow + hooks
+├── pharmacy/       LaneQueueBoard (3-lane priority board + WebAudio emergency beep),
+│                   ValidationFindings (6-check pipeline UI), SubstitutionPanel (F7),
+│                   EmergencyOrderModal (F5 patient + multi-drug picker)
 ├── doctors/        Public doctor cards (DoctorCard, DoctorFilters)
 └── specialty/      Specialty grid pieces
 ```
@@ -188,7 +210,7 @@ The largest feature set. Lives in `app/(doctor)/doctor/*` +
 | SOAP Notes        | (within canvas)             | `SOAPEditor` with 3 modes: manual / `VoiceDictation` / `AISOAPStream` → wrapped in `AIOutputReview` |
 | Prescriptions     | `/doctor/prescriptions/*`   | `PrescriptionBuilder`, `DrugSearchInput`, `DrugRow`, `InteractionResultCard`, `PrescriptionPDFButton` |
 | IPD               | `/doctor/ipd/[admissionId]` | `IPDPatientList`, `IPDCanvas`, `DischargePanel` (AI-generated discharge summary HITL) |
-| Schedule          | `/doctor/schedule`          | `SlotGrid`, `WeekStrip`, `ScheduleStats`, `BlockTimeModal`, `BookedListPanel` |
+| Schedule          | `/doctor/schedule`          | Two tabs (M19.9): **Week View** (`SlotGrid`, `WeekStrip`, `ScheduleStats`, `BlockTimeModal`, `BookedListPanel`) + **My Availability** (`AvailabilityEditor` — weekly OPD/Teleconsult window editor, `availabilityApi`) |
 
 AI flows always go through `AIOutputReview` — no AI mutation
 auto-saves. See `app/(doctor)/CLAUDE.md`.
@@ -209,6 +231,7 @@ auto-saves. See `app/(doctor)/CLAUDE.md`.
 | Notifications   | `/portal/notifications` | `notificationsApi.*` |
 | Profile         | `/portal/profile`       | `portalApi.updateProfile` (incl. DPDP consent flips) |
 | Caregiver mgmt  | `/portal/caregiver/dependents/*` | `caregiverApi.*` |
+| Pharmacy order  | `/portal/pharmacy-orders/[id]` | `pharmacyMvpApi.patientTracking` — 5-step stepper + token + invoice when ready, ETA when in-flight, 5-s polling |
 | Register        | `/portal/register`      | `patientAuthApi.register` (address + 3 consents) |
 
 Page-specific conventions (cache keys, paging, hero usage): see
@@ -237,12 +260,22 @@ available on every public page.
 
 | Page | Role guard | Status |
 |---|---|---|
-| `/operations`        | `<AdminGuard allow={["admin"]}>` | ✅ Live |
-| `/pharmacy`          | `<AdminGuard allow={["pharmacist"]}>` | ✅ Live |
-| `/nurse`             | `<AdminGuard allow={["nurse"]}>` | 🟡 UI only — backend pending |
-| `/admin/grievances`  | `<AdminGuard allow={["admin"]}>` | ✅ Live |
-| `/copilot`           | `<AdminGuard allow={["doctor","admin"]}>` | ✅ Live |
-| `/staff-portal`      | (any staff role) | ✅ Live — card grid linking to each portal |
+| `/operations`              | `<AdminGuard allow={["admin"]}>` | ✅ Live |
+| `/pharmacy`                | `<AdminGuard allow={["pharmacist","admin"]}>` — 4 tabs: Live Queue / Inventory / Refills (legacy) / Legacy Queue | ✅ Live |
+| `/pharmacy/dispense/[id]`  | `<AdminGuard allow={["pharmacist","admin"]}>` — 3-panel guided dispense | ✅ Live |
+| `/pharmacy/counter-display`| **No guard** — public TV display, 3-s polling, flash-on-change | ✅ Live |
+| `/pharmacy/audit`          | `<AdminGuard allow={["admin","pharmacist"]}>` — filter bar + paginated audit log | ✅ Live |
+| `/portal/pharmacy-orders/[id]` | Patient JWT — 5-step tracking, token, invoice | ✅ Live |
+| `/nurse`                   | `<AdminGuard allow={["nurse"]}>` | 🟡 UI only — backend pending |
+| `/admin/grievances`        | `<AdminGuard allow={["admin"]}>` | ✅ Live |
+| `/staff-portal`            | (any staff role) | ✅ Live — card grid linking to each portal |
+| `/staff/profile`           | (any staff role) | ✅ Live — read-only identity + change-password form. Linked from the `StaffUserMenu` dropdown in `PortalLogoBar`. |
+
+> `StaffRole` (`lib/store.ts`) still types `"admin" | "doctor" | "pharmacist" | "nurse"`.
+> Backend seed already mints `senior_pharmacist` + `inventory_manager`
+> accounts; the frontend enum needs updating before role-aware UI
+> (senior approval inbox) lands. Tracked in `CODE_DOCUMENTATION_REPORT.md §M14`
+> Outstanding.
 
 ---
 
@@ -265,6 +298,30 @@ Variants: `default`, `destructive`, `success`, `warning`.
 Use `print:hidden` Tailwind utility on chrome elements + global
 `@media print` rules in `app/globals.css`. Print buttons call
 `window.print()` directly.
+
+---
+
+## 12.5 Pharmacy MVP — frontend map
+
+The pharmacy MVP spans **3 portals** with different chrome:
+
+| Surface | Path | Polling | Auth | Notes |
+|---|---|---|---|---|
+| Staff main page (4 tabs) | `/pharmacy` | 30 s (KPIs) · per-tab below | `AdminGuard["pharmacist","admin"]` | "Live Queue" tab is the default — drops the legacy refill view in front of pharmacists who haven't migrated their muscle memory yet |
+| Lane queue (tab content) | `LaneQueueBoard` inside `/pharmacy` | 5 s | (same) | P1/P2/P3 columns with SLA progress bars, emergency banner, WebAudio beep on new emergencies |
+| Inventory dashboard (tab content) | `InventoryDashboard` inside `/pharmacy` | 60 s | (same) | 5 KPI cards + alert feed (Raise PR button) + searchable stock table |
+| Guided dispense | `/pharmacy/dispense/[id]` | on-demand | (same) | 3-panel: header / scan / checklist. Auto-picks the order if status ∈ {pending, queued, validated, flagged}. SubstitutionPanel inlines when `!batch_id` |
+| Counter display | `/pharmacy/counter-display` | 3 s | **public** | Dark gradient TV layout, flash-on-change, live clock. Designed for full-screen unattended display |
+| Audit viewer | `/pharmacy/audit` | 30 s | `AdminGuard["admin","pharmacist"]` | Filter bar (user / entity / action prefix), paginated table, expandable JSON metadata cells |
+| Patient tracking | `/portal/pharmacy-orders/[id]` | 5 s | Patient JWT | 5-step horizontal stepper. Token + counter card when ready, ETA countdown when in-flight |
+
+### Pharmacy-only conventions
+
+- **Money** — backend gives integer paise; render with `formatRupees(paise)` (`paise / 100` with 2-decimal locale formatting). Never `Number(x).toFixed(2)` directly on a paise value.
+- **WebAudio beep** — `LaneQueueBoard.playEmergencyBeep()` synthesises a two-tone sine sweep, gated by `prefers-reduced-motion`. Tracks new emergency IDs via `useRef<Set<string>>` so the same order doesn't beep twice during polling.
+- **Cache keys** — `["pharmacy-mvp", "queue", "lanes"]`, `["pharmacy-mvp", "order", id]`, `["pharmacy-mvp", "inventory", "summary", hospitalId]`, etc. Always namespace with `"pharmacy-mvp"` so legacy `["pharmacy-queue"]` keys can coexist.
+- **i18n** — every string lives under `t.pharmacyMvp.*` in both `en.ts` and `hi.ts`. Sub-namespaces: `lanes`, `dispense`, `tracking`, `validation`, `emergency`, `inventory`, `substitution`, `counterDisplay`, `audit`.
+- **TanStack Query v5** — no `onSuccess`/`onError` on `useQuery` (removed in v5). Use `useEffect(() => …, [data])` patterns or move side effects to `useMutation` (still supports both).
 
 ---
 

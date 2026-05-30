@@ -16,6 +16,8 @@ import { ScheduleStats } from "@/components/doctor/schedule/ScheduleStats";
 import { WeekStrip } from "@/components/doctor/schedule/WeekStrip";
 import { SlotGrid } from "@/components/doctor/schedule/SlotGrid";
 import { BookedListPanel } from "@/components/doctor/schedule/BookedListPanel";
+// M19.9 P2A — doctor self-service availability editor tab.
+import { AvailabilityEditor } from "@/components/doctor/schedule/AvailabilityEditor";
 import { BlockTimeModal } from "@/components/doctor/schedule/BlockTimeModal";
 
 function todayIso(): string {
@@ -55,6 +57,9 @@ export default function DoctorSchedulePage() {
   );
   const [selectedDate, setSelectedDate] = useState<string>(() => todayIso());
   const [blockModalOpen, setBlockModalOpen] = useState(false);
+  // M19.9 P2A — "week" = the existing day-grid view; "availability" = the
+  // new weekly-template editor.
+  const [view, setView] = useState<"week" | "availability">("week");
 
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["doctor", "schedule", weekStart],
@@ -116,25 +121,51 @@ export default function DoctorSchedulePage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            aria-label="Refresh"
-          >
-            <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} aria-hidden />
-          </Button>
-          <Button
-            onClick={() => setBlockModalOpen(true)}
-            className="bg-rose-600 hover:bg-rose-700"
-          >
-            <Lock className="h-4 w-4 mr-1.5" aria-hidden />
-            {t.doctor.schedule.blockTime}
-          </Button>
-        </div>
+        {view === "week" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => refetch()}
+              disabled={isFetching}
+              aria-label="Refresh"
+            >
+              <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} aria-hidden />
+            </Button>
+            <Button
+              onClick={() => setBlockModalOpen(true)}
+              className="bg-rose-600 hover:bg-rose-700"
+            >
+              <Lock className="h-4 w-4 mr-1.5" aria-hidden />
+              {t.doctor.schedule.blockTime}
+            </Button>
+          </div>
+        )}
       </header>
+
+      {/* View tabs — Week grid vs Availability editor (M19.9 P2A) */}
+      <div className="inline-flex rounded-lg border bg-muted/40 p-1">
+        {(["week", "availability"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => setView(v)}
+            className={cn(
+              "px-3 sm:px-4 py-1.5 rounded-md text-sm font-medium transition-colors",
+              view === v
+                ? "bg-background shadow-sm text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {v === "week" ? t.doctor.schedule.tabWeek : t.doctor.schedule.tabAvailability}
+          </button>
+        ))}
+      </div>
+
+      {view === "availability" && <AvailabilityEditor />}
+
+      {view === "week" && (
+        <>{/* ── Week-grid view ────────────────────────────────────── */}
 
       {/* Week navigation */}
       <Card>
@@ -229,6 +260,8 @@ export default function DoctorSchedulePage() {
           </div>
         )}
       </div>
+      </>
+      )}
 
       <BlockTimeModal
         open={blockModalOpen}

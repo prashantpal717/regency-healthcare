@@ -2,13 +2,13 @@
 
 A fully functional, locally runnable MVP of Regency Healthcare's AI platform covering:
 
-- **Public website** — home, specialties, hospitals, doctor discovery, in-page Aria chatbot.
-- **Patient portal** — dashboard, appointments, vitals, medications, prescriptions, lab reports, billing, notifications, profile, AI health-score regeneration.
+- **Public website** — home, specialties, hospitals, doctor discovery, in-page Aria chatbot. "Book Appointment" CTAs route into Aria → DPDP consent → in-chat booking.
+- **Patient portal** — dashboard, appointments, vitals, medications, prescriptions, lab reports, billing, notifications, profile, AI health-score regeneration, pharmacy-order tracking (5-step status + token + invoice).
 - **Caregiver subsystem** — one account can manage multiple dependents (minors, elders, spouses, wards) with DPDP-Act-2023-compliant OTP consent, 9-flag granular permissions, audit log, and a profile-switcher in the header.
-- **Aria AI chatbot** — LangGraph + OpenAI GPT-4o-mini with BM25 RAG, voice (STT/TTS), DPDP consent gating, and an in-chat doctor-appointment booking flow.
+- **Aria AI chatbot** — LangGraph + OpenAI GPT-4o-mini with BM25 RAG, always-on voice dictation (TTS) with header mute toggle, Whisper STT, DPDP consent gating, in-chat doctor-appointment booking. Project-grounded knowledge base (25 chunks covering real platform features).
 - **Doctor's portal** — OPD queue, clinical canvas, SOAP authoring (manual / voice / AI), e-prescriptions with drug-interaction checks, IPD with AI discharge summaries, weekly schedule.
 - **Hospital operations dashboard** — real-time bed/OPD/ICU/surgery metrics.
-- **Pharmacy portal** — prescription fulfilment pipeline (pending → dispensing → ready → collected).
+- **Pharmacy portal (MVP B1–B4)** — 3-lane priority queue (P1 Emergency ≤ 5 min · P2 IPD ≤ 20 min · P3 OPD ≤ 45 min) with deterministic scoring, 6-check validation pipeline, guided dispensing (scan → verify → complete), FEFO inventory accounting, emergency fast-track with WebAudio alert, smart inventory dashboard + one-click purchase requests, drug substitution suggester (generic/therapeutic/brand), auto-invoice with GST, auto-token allocation, public TV counter-display, paginated audit-log viewer.
 - **Nurse portal** — ward overview, task list, vitals log.
 - **Admin** — grievance queue, consent management, staff hub.
 
@@ -50,10 +50,16 @@ for quick iteration on a laptop without a container runtime.
 | Doctor portal        | Staff login (`/staff-login`) — username `drsharma`, password `doctor123`. |
 | Admin / Operations   | Staff login — username `admin`, password `admin123`. |
 | Pharmacy             | Staff login — username `pharma`, password `pharma123`. |
+| Senior pharmacist    | Email login — `senior.pharmacist@regencyhealth.co.in`, password `SrPharm@4321` (seeded by `seed_pharmacy.py`; senior-approval UI shipping in a follow-up). |
+| Inventory manager    | Email login — `inventory@regencyhealth.co.in`, password `Inventory@4321`. |
 | Nurse                | Staff login — username `nurse`, password `nurse123`. |
+| Counter display (TV) | Open `http://localhost:3000/pharmacy/counter-display` — **no auth**, polls every 3 s, designed for an unattended waiting-area TV. |
 
 Aria works in deterministic-stub mode without any API key. Set
-`OPENAI_API_KEY` in `.env` for live chat + STT (Whisper) + TTS.
+`OPENAI_API_KEY` in the project-root `.env` for live chat + STT
+(Whisper) + TTS. After editing `.env`, run
+`docker compose up -d --force-recreate backend` — a plain `restart`
+won't re-read `env_file`.
 
 ## Make commands
 
@@ -61,7 +67,7 @@ Aria works in deterministic-stub mode without any API key. Set
 |----------------|------------------------------------------------------------|
 | `make dev`     | Start the full stack with hot reload (Docker)              |
 | `make seed`    | Seed the database with demo doctors, patients, slots, etc. |
-| `make migrate` | Run Alembic migrations (currently up to **0010**)          |
+| `make migrate` | Run Alembic migrations (currently up to **0011**)          |
 | `make test`    | Run the backend test suite with coverage                   |
 | `make lint`    | Lint backend (Ruff + mypy) and frontend                    |
 | `make logs`    | Tail backend + frontend logs                               |

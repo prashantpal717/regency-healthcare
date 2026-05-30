@@ -39,6 +39,10 @@ from app.models.report import Report, ReportStatus
 from app.models.slot import Slot
 from app.models.specialty import Specialty
 from app.models.user import User, UserRole
+# M19.9 P2A — dual-mode scheduling
+from app.models.doctor_availability import DoctorAvailability, AvailabilityMode
+from app.models.doctor_analytics import DoctorAnalytics
+from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.services.auth_service import hash_password
 
 # Default password baked into every seeded patient. Documented to the user
@@ -294,8 +298,18 @@ PATIENTS_DATA = [
 
 async def clear_tables(db: AsyncSession) -> None:
     # Delete in reverse dependency order. Lifecycle tables (0002 migration)
-    # have to be wiped before patients/users or the FKs fail.
+    # have to be wiped before patients/users or the FKs fail. Pharmacy MVP
+    # tables (0011) added at the top — they FK into drug_master / hospitals
+    # / prescription_fulfillments / users so they wipe first.
     tables = [
+        # Pharmacy MVP leafs (0011) — children of FKs first
+        "pharmacy_tokens",
+        "prescription_substitutions",
+        "purchase_requests",
+        "inventory_batches",
+        "pharmacy_counters",
+        "drug_interactions",
+        "drug_master",
         # Patient lifecycle leafs (0002)
         "notifications",
         "payments", "invoice_line_items", "invoices",
@@ -306,7 +320,12 @@ async def clear_tables(db: AsyncSession) -> None:
         # Original schema (0001)
         "ai_alerts", "department_loads", "operations_metrics",
         "soap_notes", "reports", "health_records",
-        "medications", "appointments", "slots",
+        # `appointments` FKs into `opd_session` (session_id) + `slots`, so
+        # it must be DELETEd before both. Dual-mode tables (0013) follow.
+        "medications", "appointments",
+        "opd_session",
+        "availability_override", "doctor_availability", "doctor_analytics",
+        "slots",
         "vitals", "consents", "audit_logs",
         "grievance_tickets", "patients", "doctors",
         "specialties", "hospitals", "users",
@@ -430,9 +449,12 @@ SEEDED_DOCTOR_CREDENTIALS: list[tuple[str, str, str]] = []
 # Non-doctor staff accounts — shared logins for admin / pharmacist / nurse.
 # Mirrors the per-doctor pattern but keeps a single account per role.
 STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
-    (UserRole.admin,      "admin@regencyhealth.co.in",      "Admin@4321"),
-    (UserRole.nurse,      "nurse@regencyhealth.co.in",      "Nurse@4321"),
-    (UserRole.pharmacist, "pharmacist@regencyhealth.co.in", "Pharmacist@4321"),
+    (UserRole.admin,             "admin@regencyhealth.co.in",             "Admin@4321"),
+    (UserRole.nurse,             "nurse@regencyhealth.co.in",             "Nurse@4321"),
+    (UserRole.pharmacist,        "pharmacist@regencyhealth.co.in",        "Pharmacist@4321"),
+    # Pharmacy-MVP escalation + inventory roles (see app/models/user.UserRole).
+    (UserRole.senior_pharmacist, "senior.pharmacist@regencyhealth.co.in", "SrPharm@4321"),
+    (UserRole.inventory_manager, "inventory@regencyhealth.co.in",         "Inventory@4321"),
 ]
 
 
@@ -486,6 +508,71 @@ async def seed_slots(db: AsyncSession, doctors: list[Doctor]) -> list[Slot]:
     await db.flush()
     print(f"✓ Seeded {len(slots)} slots (14-day window)")
     return slots
+
+
+# M19.9 P2A — dual-mode scheduling seed.
+#
+# Backfills the new tables from each doctor's existing `available_days`
+# JSON list so the doctor portal's Availability editor + the OPD/
+# Teleconsult split have realistic data on a fresh seed:
+#
+#   - DoctorAvailability: per working weekday, one OPD window
+#     (09:00-11:00, cap 30) + one Teleconsult window (16:00-18:00, 15-min
+#     slots). This mirrors what a typical OPD doctor's day looks like.
+#   - OpdSession: materialise the OPD windows for the next 14 days so
+#     P2B token booking + the queue tracker have sessions to point at.
+#   - DoctorAnalytics: one cold-start row per doctor (avg 10 min, n=0).
+_DAY_NAME_TO_WEEKDAY = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5, "Sun": 6}
+
+
+async def seed_doctor_availability_and_analytics(
+    db: AsyncSession, doctors: list[Doctor]
+) -> None:
+    avail_count = 0
+    session_count = 0
+    today = date.today()
+
+    for doc in doctors:
+        # Cold-start analytics row.
+        db.add(DoctorAnalytics(doctor_id=doc.id))
+
+        working_weekdays = sorted(
+            _DAY_NAME_TO_WEEKDAY[d_]
+            for d_ in (doc.available_days or [])
+            if d_ in _DAY_NAME_TO_WEEKDAY
+        )
+        for wd in working_weekdays:
+            # OPD window — doctor's capacity is the binding token cap.
+            db.add(DoctorAvailability(
+                doctor_id=doc.id, weekday=wd, mode=AvailabilityMode.OPD,
+                start_time=t(9, 0), end_time=t(11, 0),
+                slot_duration_minutes=None, max_capacity=30, is_active=True,
+            ))
+            # Teleconsult window — fixed 15-min slots.
+            db.add(DoctorAvailability(
+                doctor_id=doc.id, weekday=wd, mode=AvailabilityMode.TELECONSULT,
+                start_time=t(16, 0), end_time=t(18, 0),
+                slot_duration_minutes=15, max_capacity=None, is_active=True,
+            ))
+            avail_count += 2
+
+        # Materialise OPD sessions for the next 14 days on working weekdays.
+        for offset in range(14):
+            sdate = today + timedelta(days=offset)
+            if sdate.weekday() in working_weekdays:
+                db.add(OpdSession(
+                    doctor_id=doc.id, session_date=sdate,
+                    start_time=t(9, 0), end_time=t(11, 0),
+                    max_capacity=30, tokens_issued=0, tokens_completed=0,
+                    status=OpdSessionStatus.SCHEDULED,
+                ))
+                session_count += 1
+
+    await db.flush()
+    print(
+        f"✓ Seeded {avail_count} availability windows + {session_count} OPD sessions "
+        f"+ {len(doctors)} analytics rows"
+    )
 
 
 async def seed_patients(db: AsyncSession) -> list[Patient]:
@@ -1108,6 +1195,8 @@ async def main() -> None:
         print("\nSeeding doctors and slots...")
         doctors = await seed_doctors(db, specs, hospitals)
         slots = await seed_slots(db, doctors)
+        # M19.9 P2A — availability template + OPD sessions + analytics.
+        await seed_doctor_availability_and_analytics(db, doctors)
 
         print("\nSeeding staff accounts...")
         await seed_staff_accounts(db)
@@ -1123,6 +1212,10 @@ async def main() -> None:
 
         print("\nSeeding operations data...")
         await seed_operations(db, hospitals)
+
+        print("\nSeeding pharmacy MVP data (drugs, interactions, batches, counters)...")
+        from seed_pharmacy import seed_pharmacy
+        await seed_pharmacy(db, hospitals)
 
         await db.commit()
         print("\n✓ All data committed to database")

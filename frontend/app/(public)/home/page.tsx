@@ -89,6 +89,11 @@ const WHY_ITEMS = [
 function HeroSection() {
   const { t, isHindi } = useI18n();
   const setAriaOpen = useAppStore((s) => s.setAriaOpen);
+  // Primary "Book Appointment" CTA links to the public doctor directory
+  // so the visitor picks a doctor first and books an on-page slot.
+  // Intentionally NOT through Aria — Aria is a separate chatbot service
+  // and routing the formal booking flow through it conflates two
+  // different DPDP consents.
 
   const titleLines = t.home.hero.title.split("\n");
 
@@ -153,8 +158,12 @@ function HeroSection() {
             className="mt-8 flex flex-wrap items-center gap-3 animate-in fade-in slide-in-from-bottom-5 duration-700"
             style={{ animationDelay: "240ms" }}
           >
-            <Button size="lg" className="h-12 px-6 text-base shadow-lg shadow-blue-500/20 hover:shadow-blue-500/30 transition-shadow" asChild>
-              <Link href="/appointments">
+            <Button
+              size="lg"
+              asChild
+              className="h-12 px-6 text-base shadow-lg shadow-blue-500/20 hover:shadow-blue-500/30 transition-shadow"
+            >
+              <Link href="/doctors">
                 <Calendar className="h-5 w-5 mr-2" aria-hidden />
                 {t.home.hero.cta}
               </Link>

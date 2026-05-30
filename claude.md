@@ -85,7 +85,8 @@ you navigate into them.
 | Caregiver subsystem (in patient portal) | ✅ Live | `frontend/app/(portal)/portal/caregiver/` |
 | Doctor portal                 | ✅ Live | `frontend/app/(doctor)/doctor/` |
 | Operations dashboard          | ✅ Live | `frontend/app/(admin)/operations/` |
-| Pharmacy portal               | ✅ Live | `frontend/app/(admin)/pharmacy/` |
+| Pharmacy portal (MVP B1–B4)   | ✅ Live | `frontend/app/(admin)/pharmacy/` — main + `dispense/[id]` + `counter-display` (public) + `audit` |
+| Patient pharmacy tracking     | ✅ Live | `frontend/app/(portal)/portal/pharmacy-orders/[id]/` |
 | Nurse portal                  | 🟡 UI only (backend pending) | `frontend/app/(admin)/nurse/` |
 | Admin / grievance / staff hub | ✅ Live | `frontend/app/(admin)/admin/`, `staff-portal/` |
 | Employee portal               | ⬜ Planned | — |

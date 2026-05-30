@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AdminGuard } from "@/components/layout/AdminGuard";
-import { PortalHeader } from "@/components/layout/PortalHeader";
 import { cn } from "@/lib/utils";
 
 const REFETCH_MS = 30_000;
@@ -247,8 +246,6 @@ function NursePortalInner() {
 
   return (
     <div>
-      <PortalHeader portal="nurse" />
-
       <div className="mb-6">
         <p className="text-[11px] sm:text-xs font-bold tracking-[0.2em] text-primary mb-2">
           {t.nurse.eyebrow}

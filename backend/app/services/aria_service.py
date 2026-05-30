@@ -292,6 +292,59 @@ async def list_slots_for_aria(
     ]
 
 
+async def list_available_dates_for_aria(
+    db: AsyncSession,
+    doctor_id: UUID,
+    days: int = 14,
+) -> list[dict]:
+    """Return the days within the next ``days`` window where a doctor
+    has at least one bookable slot.
+
+    Why this exists
+    ---------------
+    Without it, the voice-booking panel's date step is guess-and-check:
+    the patient says "Monday" → backend returns 0 slots → Aria says
+    "no slots, try another day" → patient says "Tuesday" → repeat.
+    Surfacing the calendar up front means the patient picks from valid
+    options only, no retry loop.
+
+    Implementation
+    --------------
+    Single ``GROUP BY date`` aggregation over the ``slots`` table —
+    cheap, no per-day round-trip. Weekday name is computed in Python
+    rather than SQL for cross-dialect compatibility (SQLite + Postgres
+    expose different strftime conventions).
+    """
+    from sqlalchemy import select, func
+    from app.models.slot import Slot
+
+    today = date_cls.today()
+    horizon = date_cls.fromordinal(today.toordinal() + days)
+
+    rows = (
+        await db.execute(
+            select(Slot.date, func.count(Slot.id).label("slot_count"))
+            .where(
+                Slot.doctor_id == doctor_id,
+                Slot.is_booked == False,  # noqa: E712 — SQLAlchemy column expr
+                Slot.date >= today,
+                Slot.date <= horizon,
+            )
+            .group_by(Slot.date)
+            .order_by(Slot.date.asc())
+        )
+    ).all()
+
+    return [
+        {
+            "date":       row.date.isoformat() if hasattr(row.date, "isoformat") else str(row.date),
+            "weekday":    (row.date if hasattr(row.date, "strftime") else date_cls.fromisoformat(str(row.date))).strftime("%a"),
+            "slot_count": int(row.slot_count),
+        }
+        for row in rows
+    ]
+
+
 def _generate_booking_reference() -> str:
     """Short human-readable booking reference for the patient.
 
@@ -327,38 +380,79 @@ async def book_via_aria(
     from app.models.user import User, UserRole
     from app.services.appointment_service import book_appointment as svc_book
 
-    # Find or create the auth identity first — Patient rows are bound 1:1
-    # to a User via ``user_id``. We mirror the OTP sign-in path used by
-    # ``auth_service._get_or_create_user`` so Aria-originated patients can
-    # later be claimed by the same mobile number on the portal.
     phone = body.patient_phone.strip()
-    user = (
-        await db.execute(select(User).where(User.mobile == phone))
-    ).scalar_one_or_none()
 
-    if user is None:
-        # No staff bcrypt — we leave password_hash as None so this guest
-        # cannot log in until they complete OTP self-registration.
-        user = User(mobile=phone, role=UserRole.patient, is_active=True)
-        db.add(user)
-        await db.flush()
+    # M19.5 — broaden the safety net. The previous code only wrapped the
+    # ``svc_book`` call in try/except. Anything that threw during the
+    # User/Patient lookup-or-create steps (DB constraint violation,
+    # MultipleResultsFound, network blip) bubbled up as raw HTTP 500.
+    # Now wrap the WHOLE flow so any error returns a clean
+    # ``success: false`` with the localized "please call us" message —
+    # the front-end's voice booking panel surfaces this directly so the
+    # patient sees a useful next step instead of "internal server error".
+    try:
+        # Find or create the auth identity first — Patient rows are bound
+        # to a User via ``user_id`` but NOT 1:1: the caregiver subsystem
+        # legitimately attaches dependents to the same User. We mirror
+        # the OTP sign-in path used by ``auth_service._get_or_create_user``
+        # so Aria-originated patients can later be claimed by the same
+        # mobile on the portal.
+        user = (
+            await db.execute(select(User).where(User.mobile == phone))
+        ).scalar_one_or_none()
 
-    patient = (
-        await db.execute(select(Patient).where(Patient.user_id == user.id))
-    ).scalar_one_or_none()
+        if user is None:
+            # No staff bcrypt — we leave password_hash as None so this guest
+            # cannot log in until they complete OTP self-registration.
+            user = User(mobile=phone, role=UserRole.patient, is_active=True)
+            db.add(user)
+            await db.flush()
 
-    if patient is None:
-        patient = Patient(
-            user_id=user.id,
-            full_name=body.patient_name.strip(),
-            ai_health_score=75,
-            ai_score_delta=0,
+        # M19.5 — use the "oldest-Patient-wins" pattern from
+        # ``auth_service`` instead of ``scalar_one_or_none``. A single
+        # User can legitimately own multiple Patient rows once the
+        # caregiver subsystem is in play (self + dependents whose phone
+        # matches), and ``scalar_one_or_none`` raises
+        # ``MultipleResultsFound`` → HTTP 500. Ordering by
+        # ``created_at`` picks the oldest, which is always the
+        # self-Patient because dependents are added later.
+        # See ``backend/CLAUDE.md`` anti-pattern list + ``auth_service``.
+        patient = (
+            await db.execute(
+                select(Patient)
+                .where(Patient.user_id == user.id)
+                .order_by(Patient.created_at.asc())
+                .limit(1)
+            )
+        ).scalars().first()
+
+        if patient is None:
+            patient = Patient(
+                user_id=user.id,
+                full_name=body.patient_name.strip(),
+                ai_health_score=75,
+                ai_score_delta=0,
+            )
+            db.add(patient)
+            await db.flush()
+        elif patient.full_name.startswith("Patient ") and body.patient_name.strip():
+            # Upgrade the placeholder name with the real one the user provided.
+            patient.full_name = body.patient_name.strip()
+    except Exception as exc:
+        # Last-resort safety net. The two most common DB failures here
+        # are unique-constraint races on ``users.mobile`` (two parallel
+        # voice bookings with the same phone) and orphan-Patient legacy
+        # rows. Either way the patient gets a clean human-readable
+        # message instead of HTTP 500, and we record the cause for
+        # backend triage.
+        log.warning("aria_booking_identity_failed", error=str(exc), phone=phone[-4:])
+        await db.rollback()
+        msg = (
+            "अपॉइंटमेंट दर्ज करने में दिक़्क़त है। कृपया 92 2805 2805 पर कॉल करें।"
+            if (body.language or "en") == "hi"
+            else "I couldn't save your details. Please call 92 2805 2805 for assistance."
         )
-        db.add(patient)
-        await db.flush()
-    elif patient.full_name.startswith("Patient ") and body.patient_name.strip():
-        # Upgrade the placeholder name with the real one the user provided.
-        patient.full_name = body.patient_name.strip()
+        return AriaBookingResponse(success=False, message=msg)
 
     try:
         appt = await svc_book(

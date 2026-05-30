@@ -130,6 +130,44 @@ async def get_current_user(
     )
 
 
+async def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> CurrentUser | None:
+    """Return the authenticated user when a valid token is present, else ``None``.
+
+    Mirrors :func:`get_current_user` but never raises 401 — used by routes
+    that work for both signed-in staff (so audit logs carry a user_id) and
+    anonymous demo callers. The pharmacy MVP queue + dispense endpoints
+    follow this pattern to match the existing admin-portal convention of
+    deferring RBAC enforcement to the frontend ``<AdminGuard>``.
+    """
+    if not credentials:
+        return None
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            settings.JWT_SECRET,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except JWTError:
+        return None
+    sub = payload.get("sub")
+    role = payload.get("role")
+    if not sub or not role:
+        return None
+    patient_id_raw = payload.get("patient_id")
+    doctor_id_raw = payload.get("doctor_id")
+    try:
+        return CurrentUser(
+            user_id=UUID(sub),
+            role=role,
+            patient_id=UUID(patient_id_raw) if patient_id_raw else None,
+            doctor_id=UUID(doctor_id_raw) if doctor_id_raw else None,
+        )
+    except Exception:
+        return None
+
+
 async def get_current_patient(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     """Ensure the caller is a patient with a linked profile.
 

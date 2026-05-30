@@ -57,7 +57,8 @@ Scoped rules live in:
 3. **Migrations are mandatory** for every model change. Use
    `alembic revision --autogenerate -m "<verb_noun>"` then hand-edit
    the generated file to remove autogenerate noise. Migration numbers
-   are zero-padded 4-digit prefixes (current head: **0010**).
+   are zero-padded 4-digit prefixes (current head: **0011**).
+   Boolean defaults must use `sa.text("true")` / `sa.text("false")` (not `"1"`/`"0"` — Postgres rejects the integer form). Revision IDs are capped at 32 chars (`version_num VARCHAR(32)`).
 4. **Portable types only.** Never `from sqlalchemy.dialects.postgresql import ...`.
    Use `sa.Uuid(as_uuid=True, native_uuid=True)`, `sa.JSON`, `sa.String`, `sa.Float`.
 5. **AI is pluggable.** Always go through `app.ai.get_llm_client()` so
@@ -98,6 +99,9 @@ Scoped rules live in:
 - ❌ Catching `Exception:` without re-raising or logging. Bare except masks bugs.
 - ❌ Direct OpenAI / Anthropic calls — go through `app.ai` for Anthropic, `app.aria` for OpenAI chat, `app.ai.health_insights` for the LangGraph pipeline.
 - ❌ Synchronous DB calls — every service is `async def`; use `await db.execute(...)`.
+- ❌ `AuditLog(metadata=…)` — the column's Python attribute is `metadata_` (trailing underscore — `metadata` collides with SQLAlchemy `Base`). DB column name is `metadata`. Use `metadata_=…`.
+- ❌ `scalar_one_or_none()` on `DrugMaster` / `InventoryBatch` lookups by generic name or drug_id — multiple brands per generic + multiple hospitals/batches make uniqueness unsafe. Use `.scalars().first()` with an explicit `ORDER BY`.
+- ❌ `get_current_user` on pharmacy endpoints that need to work on kiosks — use `get_optional_user` (returns `CurrentUser | None`) and degrade gracefully when the user is anonymous.
 
 ---
 

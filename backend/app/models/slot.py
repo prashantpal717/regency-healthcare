@@ -17,10 +17,11 @@ import uuid
 from datetime import date, time
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Boolean, Date, ForeignKey, Time, Uuid
+from sqlalchemy import Boolean, Date, Enum as SAEnum, ForeignKey, String, Time, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base, TimestampMixin
+from app.models.doctor_availability import AvailabilityMode
 
 if TYPE_CHECKING:
     from app.models.doctor import Doctor
@@ -40,6 +41,21 @@ class Slot(Base, TimestampMixin):
     start_time: Mapped[time] = mapped_column(Time, nullable=False)
     end_time: Mapped[time] = mapped_column(Time, nullable=False)
     is_booked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # M19.9 Phase 1 — distinguish "blocked by doctor" from "booked by
+    # patient". State machine: AVAILABLE (both false) | BOOKED
+    # (is_booked + appointment_id set) | BLOCKED (is_blocked +
+    # block_reason). The two flags are mutually exclusive — enforced in
+    # the doctor-schedule service.
+    is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    block_reason: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    # M19.9 P2A — Slots are Teleconsult-only going forward. Existing rows
+    # backfill to TELECONSULT. Legacy OPD-mode slots (if any) stay readable
+    # but new OPD bookings go through OpdSession tokens, not slots.
+    mode: Mapped[AvailabilityMode] = mapped_column(
+        SAEnum(AvailabilityMode, name="availabilitymode", native_enum=False),
+        nullable=False,
+        default=AvailabilityMode.TELECONSULT,
+    )
     # Circular FK resolved after appointments table exists
     appointment_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("appointments.id"), nullable=True

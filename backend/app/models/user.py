@@ -44,6 +44,12 @@ class UserRole(str, enum.Enum):
     admin = "admin"
     nurse = "nurse"
     pharmacist = "pharmacist"
+    # Pharmacy escalation tier — approves substitutions, FEFO overrides,
+    # and reviews flagged validations (drug interactions, dosage caps).
+    senior_pharmacist = "senior_pharmacist"
+    # Inventory-only role for the smart-inventory dashboard: views stock,
+    # near-expiry alerts, and raises purchase requests. Cannot dispense.
+    inventory_manager = "inventory_manager"
 
 
 class User(Base, TimestampMixin):

@@ -19,8 +19,10 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.appointment import Appointment
 from app.models.doctor import Doctor
 from app.models.hospital import Hospital
+from app.models.patient import Patient
 from app.models.slot import Slot
 from app.models.specialty import Specialty
 
@@ -93,7 +95,7 @@ async def list_doctors(
     city: str | None = None,
     name: str | None = None,
     page: int = 1,
-    size: int = 20,
+    size: int = 1000,
     sort: str = "name",
 ) -> list[dict[str, Any]]:
     q = (
@@ -226,3 +228,212 @@ async def get_doctor_queue(
         }
         for r in rows
     ]
+
+
+# ── Doctor portal schedule (M19.9 Phase 1) ──────────────────────────
+#
+# Replaces the in-memory `_SCHEDULE_SLOTS` mock that used to back the
+# `/api/doctor/schedule` endpoints. Now reads the real `slots` +
+# `appointments` tables filtered by the signed-in doctor.
+#
+# The slot state machine (see `models/slot.py`):
+#     AVAILABLE — is_booked=False, is_blocked=False
+#     BOOKED    — is_booked=True  (+ appointment_id set)
+#     BLOCKED   — is_blocked=True (+ block_reason)
+# is_booked and is_blocked are mutually exclusive at the service layer.
+
+
+_WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def _start_of_week_monday(d: date) -> date:
+    """Mon=0..Sun=6 → snap to the Monday of d's week."""
+    return d - timedelta(days=d.weekday())
+
+
+def _slot_to_dict(
+    slot: Slot, appt: Appointment | None = None, patient: Patient | None = None,
+) -> dict[str, Any]:
+    """Map a Slot row (and optional joined Appointment/Patient) to the
+    ScheduleSlot wire shape that the doctor portal UI already expects."""
+    if slot.is_booked and appt is not None:
+        status = "BOOKED"
+        block_reason = None
+    elif slot.is_blocked:
+        status = "BLOCKED"
+        block_reason = slot.block_reason
+    else:
+        status = "AVAILABLE"
+        block_reason = None
+
+    return {
+        "id":              str(slot.id),
+        "date":            slot.date.isoformat(),
+        "start_time":      slot.start_time.strftime("%H:%M"),
+        "end_time":        slot.end_time.strftime("%H:%M"),
+        "status":          status,
+        "appointment_id":  str(appt.id) if appt else None,
+        "patient_id":      str(patient.id) if patient else None,
+        "patient_name":    patient.full_name if patient else None,
+        "chief_complaint": appt.chief_complaint if appt else None,
+        "is_emergency":    False,  # AppointmentType doesn't track this; flag in M19.9-P2
+        "block_reason":    block_reason,
+    }
+
+
+async def get_my_schedule(
+    doctor_id: UUID, doctor_name: str, start_iso: str | None, db: AsyncSession,
+) -> dict[str, Any]:
+    """7-day schedule view for the signed-in doctor.
+
+    Returns the same shape the doctor portal UI was already consuming
+    (DoctorSchedule / ScheduleDay / ScheduleSlot / ScheduleTotals) so
+    the frontend doesn't change. The numbers now come from the real
+    ``slots`` + ``appointments`` tables instead of the M19.9-P0 in-
+    memory mock.
+
+    ``start_iso`` is any ISO date — we snap to its week's Monday and
+    return Mon → Sun.
+    """
+    base = date.fromisoformat(start_iso) if start_iso else date.today()
+    monday = _start_of_week_monday(base)
+    sunday = monday + timedelta(days=6)
+    today = date.today()
+
+    # Pull every slot for this doctor across the 7-day window, plus
+    # any joined appointment + patient so we can label booked slots
+    # with the patient's name without N+1 queries.
+    rows = (
+        await db.execute(
+            select(Slot, Appointment, Patient)
+            .outerjoin(Appointment, Slot.appointment_id == Appointment.id)
+            .outerjoin(Patient, Appointment.patient_id == Patient.id)
+            .where(
+                Slot.doctor_id == doctor_id,
+                Slot.date >= monday,
+                Slot.date <= sunday,
+            )
+            .order_by(Slot.date.asc(), Slot.start_time.asc())
+        )
+    ).all()
+
+    by_date: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        slot_dict = _slot_to_dict(row.Slot, row.Appointment, row.Patient)
+        by_date.setdefault(slot_dict["date"], []).append(slot_dict)
+
+    days = []
+    total = available = booked = blocked = 0
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        iso = d.isoformat()
+        slots = by_date.get(iso, [])
+        av = bk = bl = 0
+        for s in slots:
+            total += 1
+            if s["status"] == "AVAILABLE":
+                available += 1; av += 1
+            elif s["status"] == "BOOKED":
+                booked += 1; bk += 1
+            else:
+                blocked += 1; bl += 1
+        days.append({
+            "date":            iso,
+            "weekday_short":   _WEEKDAY_SHORT[d.weekday()],
+            "is_today":        iso == today.isoformat(),
+            "is_weekend":      d.weekday() >= 5,
+            "slots":           slots,
+            "available_count": av,
+            "booked_count":    bk,
+            "blocked_count":   bl,
+        })
+
+    return {
+        "doctor_id":   str(doctor_id),
+        "doctor_name": doctor_name,
+        "start_date":  days[0]["date"],
+        "end_date":    days[-1]["date"],
+        "days":        days,
+        "totals":      {
+            "total":     total,
+            "available": available,
+            "booked":    booked,
+            "blocked":   blocked,
+        },
+    }
+
+
+async def toggle_slot_block(
+    slot_id: UUID, doctor_id: UUID, status: str, block_reason: str | None, db: AsyncSession,
+) -> dict[str, Any]:
+    """Toggle a slot between AVAILABLE and BLOCKED.
+
+    Raises:
+        LookupError:    when the slot doesn't exist or doesn't belong to this doctor.
+        PermissionError: when the slot is BOOKED (cancel the appointment first).
+        ValueError:     when ``status`` isn't ``"AVAILABLE"`` or ``"BLOCKED"``.
+    """
+    slot = (
+        await db.execute(select(Slot).where(Slot.id == slot_id))
+    ).scalar_one_or_none()
+    if slot is None or slot.doctor_id != doctor_id:
+        raise LookupError("Slot not found")
+    if slot.is_booked:
+        raise PermissionError("Cannot edit a booked slot. Cancel the appointment first.")
+
+    if status == "BLOCKED":
+        slot.is_blocked = True
+        slot.block_reason = (block_reason or "Blocked").strip() or "Blocked"
+    elif status == "AVAILABLE":
+        slot.is_blocked = False
+        slot.block_reason = None
+    else:
+        raise ValueError(f"Invalid status: {status!r}")
+
+    await db.commit()
+    await db.refresh(slot)
+
+    # Re-fetch the joined appointment so the response matches /schedule's
+    # ScheduleSlot shape (defensive — booked slots can't be toggled here,
+    # so appt should be None, but the shared mapper handles both).
+    return _slot_to_dict(slot)
+
+
+async def block_time_range(
+    doctor_id: UUID, slot_date: date, start_time: str, end_time: str,
+    reason: str, db: AsyncSession,
+) -> list[str]:
+    """Block every AVAILABLE slot for this doctor inside the half-open
+    interval ``[start_time, end_time)`` on ``slot_date``.
+
+    Returns the list of newly-blocked slot IDs (as strings) so the UI
+    can refresh the affected cells.
+
+    Raises ``ValueError`` for bad time ranges. Booked slots are skipped
+    silently — patients keep their bookings.
+    """
+    if end_time <= start_time:
+        raise ValueError("end_time must be after start_time")
+
+    rows = (
+        await db.execute(
+            select(Slot).where(
+                Slot.doctor_id == doctor_id,
+                Slot.date == slot_date,
+                Slot.is_booked == False,  # noqa: E712 — SQLAlchemy column expr
+            )
+        )
+    ).scalars().all()
+
+    reason_clean = (reason or "Blocked").strip() or "Blocked"
+    blocked_ids: list[str] = []
+    for s in rows:
+        st = s.start_time.strftime("%H:%M")
+        if start_time <= st < end_time:
+            s.is_blocked = True
+            s.block_reason = reason_clean
+            blocked_ids.append(str(s.id))
+
+    if blocked_ids:
+        await db.commit()
+    return blocked_ids

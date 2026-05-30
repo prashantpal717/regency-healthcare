@@ -30,6 +30,11 @@ import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { LanguageToggle } from "./LanguageToggle";
+// M19.8 — shared "patient name + dropdown" widget so the public Navbar
+// shows the same chip pattern as the patient portal's PatientHeader,
+// with logout living inside the dropdown.
+import { PatientUserMenu, usePatientDisplayName } from "@/components/patient/PatientUserMenu";
+import { useSignOut } from "@/lib/hooks/useSignOut";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
@@ -47,7 +52,9 @@ export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
 
   const token = useAppStore((s) => s.token);
-  const clearAuth = useAppStore((s) => s.clearAuth);
+  // `clearAuth` removed in M19.8 — sign-out now goes through the
+  // shared <PatientUserMenu> / <MobilePatientMenu>'s `useSignOut`
+  // hook so the refresh token is revoked server-side too.
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
@@ -125,23 +132,12 @@ export function Navbar() {
           <LanguageToggle />
 
           {token ? (
-            <>
-              <Button variant="ghost" size="sm" asChild className="hidden sm:flex">
-                <Link href="/portal" aria-label={t.nav.portal}>
-                  <User className="h-4 w-4 mr-1.5" aria-hidden />
-                  {t.nav.portal}
-                </Link>
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={clearAuth}
-                aria-label={t.nav.logout}
-                className="hidden sm:flex"
-              >
-                <LogOut className="h-4 w-4" aria-hidden />
-              </Button>
-            </>
+            // M19.8 — signed-in patients see the same name-chip + dropdown
+            // (Open portal · My Profile · Logout) as the patient portal's
+            // PatientHeader, instead of a generic "Patient Portal" link +
+            // a standalone logout icon. Hidden on <sm — the mobile drawer
+            // below carries the same options.
+            <PatientUserMenu />
           ) : (
             <Button size="sm" asChild className="hidden sm:flex">
               <Link href="/portal/login">{t.nav.login}</Link>
@@ -189,24 +185,14 @@ export function Navbar() {
             </Link>
           ))}
 
-          <div className="pt-2 border-t flex flex-col gap-2">
+          {/* M19.8 — Mobile drawer footer mirrors the desktop chip's
+              dropdown: name header (real patient name from store /
+              dashboard query), then "Open portal" + "My Profile" +
+              "Logout" rows. The standalone "Patient Portal" link + free-
+              standing logout button were retired. */}
+          <div className="pt-2 border-t flex flex-col gap-1">
             {token ? (
-              <>
-                <Link
-                  href="/portal"
-                  className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md hover:bg-accent"
-                >
-                  <User className="h-4 w-4" aria-hidden />
-                  {t.nav.portal}
-                </Link>
-                <button
-                  onClick={clearAuth}
-                  className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md text-destructive hover:bg-destructive/10 text-left"
-                >
-                  <LogOut className="h-4 w-4" aria-hidden />
-                  {t.nav.logout}
-                </button>
-              </>
+              <MobilePatientMenu onNavigate={() => setMenuOpen(false)} />
             ) : (
               <Link
                 href="/portal/login"
@@ -219,5 +205,62 @@ export function Navbar() {
         </div>
       )}
     </header>
+  );
+}
+
+/**
+ * MobilePatientMenu — the contents of the public Navbar's mobile drawer
+ * when a patient is signed in. Mirrors the desktop `<PatientUserMenu>`
+ * dropdown (identity header + Open portal + My Profile + Logout) as
+ * flat stacked rows so the drawer reads top-to-bottom.
+ *
+ * Defined here rather than in `PatientUserMenu.tsx` because it's a
+ * drawer-shaped rendering of the same data, not a separate widget —
+ * the dropdown is what most users (desktop) see, this is just its
+ * mobile equivalent.
+ */
+function MobilePatientMenu({ onNavigate }: { onNavigate: () => void }) {
+  const { t } = useI18n();
+  const mobile = useAppStore((s) => s.mobile);
+  const nameLabel = usePatientDisplayName();
+  const signOut = useSignOut();
+  const showPhoneLine = !!mobile && !nameLabel.startsWith("+91 ");
+
+  return (
+    <>
+      {/* Identity header — same shape as the desktop dropdown header */}
+      <div className="px-3 pt-2 pb-1.5">
+        <p className="text-sm font-semibold truncate">{nameLabel}</p>
+        {showPhoneLine && (
+          <p className="text-[11px] text-muted-foreground">+91 {mobile}</p>
+        )}
+      </div>
+
+      <Link
+        href="/portal"
+        onClick={onNavigate}
+        className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md hover:bg-accent"
+      >
+        <User className="h-4 w-4 text-blue-600" aria-hidden />
+        {t.nav.portal}
+      </Link>
+
+      <Link
+        href="/portal/profile"
+        onClick={onNavigate}
+        className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md hover:bg-accent"
+      >
+        <User className="h-4 w-4 text-blue-600" aria-hidden />
+        {t.portal.profile}
+      </Link>
+
+      <button
+        onClick={() => { onNavigate(); void signOut(); }}
+        className="flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md text-destructive hover:bg-destructive/10 text-left"
+      >
+        <LogOut className="h-4 w-4" aria-hidden />
+        {t.nav.logout}
+      </button>
+    </>
   );
 }
