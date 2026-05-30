@@ -646,6 +646,95 @@ export const appointmentsApi = {
   list: () => get<AppointmentSummary[]>("/appointments/mine"),
   cancel: (id: string, reason?: string) =>
     patch<AppointmentSummary>(`/appointments/${id}/cancel`, { reason }),
+  // M19.9 P2B — OPD token booking (dual-mode scheduling).
+  bookOpdToken: (body: OpdBookingRequest) =>
+    post<OpdBookingResponse>("/appointments/opd", body),
+  // M19.9 P2D — one-shot live-tracker snapshot (then attach to SSE stream).
+  tracker: (id: string) => get<TrackerSnapshot>(`/appointments/${id}/tracker`),
+};
+
+// ── Dual-mode scheduling: live tracker (M19.9 P2D) ─────────────────────────────
+export interface TrackerSnapshot {
+  appointment_id: string;
+  is_opd: boolean;
+  status: "confirmed" | "completed" | "cancelled" | "no_show" | "waiting" | "in_consultation";
+  doctor_name: string;
+  token_number: number | null;
+  current_serving_token: number | null;
+  position_in_queue: number | null;
+  estimated_visit_time: string | null;   // ISO datetime
+  eta_minutes_remaining: number | null;
+  session_id: string | null;
+  session_status: "SCHEDULED" | "ACTIVE" | "CLOSED" | null;
+  session_date: string;
+}
+
+/** Live queue events pushed over the session SSE stream (P2D). */
+export type QueueStreamEvent =
+  | { type: "session_started"; session_id: string; at: string }
+  | { type: "token_called"; calling_token: number; called_at: string }
+  | { type: "token_completed"; completed_token: number; duration_minutes: number | null; new_avg: number }
+  | { type: "token_skipped"; skipped_token: number }
+  | { type: "eta_recomputed"; token_number: number; estimated_visit_time: string }
+  | { type: "session_ended"; session_id: string; at: string };
+
+// ── Dual-mode scheduling: OPD sessions + token booking (M19.9 P2B) ─────────────
+export interface OpdSessionOption {
+  id: string;
+  session_date: string;       // ISO "YYYY-MM-DD"
+  weekday: string;            // "Mon" …
+  start_time: string;         // "HH:MM"
+  end_time: string;           // "HH:MM"
+  max_capacity: number;
+  tokens_issued: number;
+  tokens_remaining: number;
+  is_full: boolean;
+  status: "SCHEDULED" | "ACTIVE" | "CLOSED";
+}
+
+export interface TeleconsultDay {
+  date: string;
+  weekday: string;
+  free_slots: number;
+}
+
+export interface DoctorSessionsResponse {
+  doctor_id: string;
+  opd_sessions: OpdSessionOption[];
+  teleconsult_days: TeleconsultDay[];
+}
+
+export interface OpdBookingRequest {
+  session_id: string;
+  patient_name?: string;
+  patient_phone?: string;
+  chief_complaint?: string;
+}
+
+export interface OpdBookingResponse {
+  appointment_id: string;
+  token_number: number;
+  estimated_visit_time: string;   // ISO datetime
+  queue_position: number;
+  session_date: string;
+  start_time: string;
+  doctor_name: string;
+  avg_consultation_minutes: number;
+}
+
+export const sessionsApi = {
+  /** OPD sessions + Teleconsult availability for a doctor over a window
+   *  (defaults to 14 days). Powers the dual-mode booking picker. */
+  forDoctor: (doctorId: string, from?: string, to?: string) => {
+    const qs = new URLSearchParams();
+    if (from) qs.set("from", from);
+    if (to) qs.set("to", to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return get<DoctorSessionsResponse>(`/doctors/${doctorId}/sessions${suffix}`);
+  },
+  /** Absolute URL for the live queue SSE stream (consumed via native
+   *  EventSource — events carry no PII so the stream needs no auth). */
+  streamUrl: (sessionId: string) => `${BASE}/sessions/${sessionId}/stream`,
 };
 
 // ── Patient portal ────────────────────────────────────────────────────────────
@@ -1496,6 +1585,79 @@ export const availabilityApi = {
     del<void>(`/doctor/me/availability/overrides/${id}`),
 };
 
+// ── Dual-mode scheduling: doctor OPD queue orchestrator (M19.9 P2C) ────────────
+export type QueueTokenStatus = "waiting" | "in_consultation" | "completed" | "no_show";
+
+export interface QueueTokenEntry {
+  appointment_id: string;
+  token_number: number;
+  patient_id: string;
+  patient_name: string;
+  patient_age: number;
+  patient_gender: "M" | "F" | "O";
+  chief_complaint: string;
+  status: QueueTokenStatus;
+  is_walk_in: boolean;
+  estimated_visit_time: string | null;   // ISO datetime
+  actual_start_time: string | null;       // ISO datetime
+}
+
+export interface QueueTodayResponse {
+  doctor_id: string;
+  doctor_name: string;
+  date: string;
+  session_id: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  status?: "SCHEDULED" | "ACTIVE" | "CLOSED" | null;
+  max_capacity: number;
+  tokens_issued: number;
+  tokens_completed: number;
+  current_serving_token: number | null;
+  walk_ins_beyond_cap: number;
+  avg_consultation_minutes: number;
+  now_serving: QueueTokenEntry | null;
+  waiting: QueueTokenEntry[];
+}
+
+export interface WalkInRequest {
+  patient_name: string;
+  patient_phone?: string;
+  chief_complaint?: string;
+}
+
+export interface WalkInResponse {
+  appointment_id: string;
+  token_number: number;
+  estimated_visit_time: string;
+  queue_position: number;
+  session_date: string;
+  start_time: string;
+  doctor_name: string;
+  avg_consultation_minutes: number;
+}
+
+export const doctorQueueApi = {
+  /** Today's OPD session + live token queue for the signed-in doctor. */
+  today: () => get<QueueTodayResponse>("/doctor/me/queue/today"),
+  /** Call the next waiting token into consultation. */
+  callNext: () => post<QueueTodayResponse>("/doctor/me/queue/call-next"),
+  /** Complete the token currently in consultation. */
+  complete: (notes?: string) =>
+    post<QueueTodayResponse>("/doctor/me/queue/complete", { notes }),
+  /** Mark the in-consultation token as a no-show. */
+  skip: () => post<QueueTodayResponse>("/doctor/me/queue/skip"),
+  /** Issue a walk-in token (the only over-capacity path). */
+  walkIn: (body: WalkInRequest) =>
+    post<WalkInResponse>("/doctor/me/queue/walk-in", body),
+  /** Raise/lower the live session cap. Lowering below issued tokens → 409. */
+  setCapacity: (sessionId: string, maxCapacity: number) =>
+    patch<QueueTodayResponse>(
+      `/doctor/me/queue/session/${sessionId}/capacity`,
+      { max_capacity: maxCapacity }
+    ),
+};
+
 export const doctorApi = {
   // Queue
   queue: () => get<DoctorQueue>("/doctor/queue"),
@@ -1622,9 +1784,13 @@ export interface AppointmentSummary {
   hospital_name_en: string;
   appointment_date: string;
   appointment_time: string;
-  status: "confirmed" | "completed" | "cancelled" | "no_show";
+  status: "confirmed" | "completed" | "cancelled" | "no_show" | "waiting" | "in_consultation";
   type: "opd" | "teleconsult" | "emergency";
   chief_complaint: string | null;
+  // M19.9 P2B — OPD token fields (null for Teleconsult / legacy).
+  token_number?: number | null;
+  estimated_visit_time?: string | null;
+  is_walk_in?: boolean;
   /** Aliases — populated by `withAppointmentAliases()` for legacy components. */
   specialty?: string;
   hospital?: string;

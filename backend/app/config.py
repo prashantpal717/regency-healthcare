@@ -103,6 +103,17 @@ class Settings(BaseSettings):
     # Path is resolved relative to the backend project root when not absolute.
     ARIA_KNOWLEDGE_PATH: str = "knowledge_base/regency_knowledge.md"
 
+    # ── Dual-mode scheduling (M19.9 P2) ───────────────────────────────────
+    # Rolling window (number of most-recent completed consultations) the
+    # OPD ETA engine averages to predict a token's visit time. Until a
+    # doctor has at least ETA_MIN_SAMPLES completions, the cold-start
+    # default (10 min, on doctor_analytics) is used instead of the average.
+    ETA_ROLLING_WINDOW: int = 50
+    ETA_MIN_SAMPLES: int = 5
+    ETA_DEFAULT_MINUTES: float = 10.0
+    # How many days ahead OPD sessions are materialised + bookable.
+    OPD_SESSION_WINDOW_DAYS: int = 14
+
     # ── App-wide ──────────────────────────────────────────────────────────
     APP_ENV: str = "development"
     LOG_LEVEL: str = "INFO"

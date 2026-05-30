@@ -115,7 +115,21 @@ Single file, ~2,000 lines, single source of truth for:
 - Every request/response TypeScript interface.
 - Every API function grouped by domain (`portalApi`, `appointmentsApi`,
   `caregiverApi`, `doctorAiApi`, `patientPrescriptionsApi`,
-  `billingApi`, `labReportsApi`, `notificationsApi`, etc.).
+  `billingApi`, `labReportsApi`, `notificationsApi`, `availabilityApi`,
+  `sessionsApi`, etc.).
+- M19.9-P2B OPD booking: `sessionsApi.forDoctor` (OPD sessions +
+  Teleconsult days) + `appointmentsApi.bookOpdToken` (token issuance,
+  409 on full session). `AppointmentSummary` carries `token_number` /
+  `estimated_visit_time` / `is_walk_in` + `waiting` / `in_consultation`
+  statuses. A `del()` DELETE helper sits alongside `get`/`post`/`patch`.
+- M19.9-P2C doctor queue orchestrator: `doctorQueueApi` (`today`,
+  `callNext`, `complete`, `skip`, `walkIn`, `setCapacity`) +
+  `QueueTodayResponse` / `QueueTokenEntry` types. Every mutation returns
+  the fresh queue snapshot (cache seeded from the response).
+- M19.9-P2D live tracker: `appointmentsApi.tracker` (one-shot snapshot) +
+  `sessionsApi.streamUrl` (absolute SSE URL for native `EventSource`) +
+  `TrackerSnapshot` / `QueueStreamEvent` types. The tracker page subscribes
+  to the session stream and refetches the snapshot on each event.
 - Transformer functions that map backend canonical shapes
   (`name_en` / `name_hi`) to UI-friendly shapes (`name`).
 
@@ -137,6 +151,10 @@ Handles:
 `streamSSE<T>(url, body, onEvent, signal)` — POST-based SSE for AI
 streaming. Used by every `AICopilot` component in the doctor portal
 and by Aria's legacy `/chat-stream`.
+
+The M19.9-P2D live tracker (`/portal/appointments/[id]`) instead uses the
+browser's **native `EventSource`** against `GET /api/sessions/{id}/stream`
+— the stream is no-auth + non-PII, so the simpler GET path applies.
 
 ---
 
@@ -173,7 +191,7 @@ components/
 ├── pharmacy/       LaneQueueBoard (3-lane priority board + WebAudio emergency beep),
 │                   ValidationFindings (6-check pipeline UI), SubstitutionPanel (F7),
 │                   EmergencyOrderModal (F5 patient + multi-drug picker)
-├── doctors/        Public doctor cards (DoctorCard, DoctorFilters)
+├── doctors/        Public doctor cards (DoctorCard, DoctorFilters) + OpdBookingPanel (M19.9-P2B OPD token picker + arrival window)
 └── specialty/      Specialty grid pieces
 ```
 
@@ -205,7 +223,8 @@ The largest feature set. Lives in `app/(doctor)/doctor/*` +
 | Feature | Page | Components |
 |---|---|---|
 | Dashboard         | `/doctor/dashboard`         | KPI cards, today's queue glance, pending notes |
-| OPD Queue         | `/doctor/queue`             | `QueueBoard`, `QueuePatientCard`, `StatusDropdown`, `EmergencyInsertModal` |
+| OPD Queue (legacy)| `/doctor/queue`             | `QueueBoard`, `QueuePatientCard`, `StatusDropdown`, `EmergencyInsertModal` |
+| Live OPD Queue    | `/doctor/queue/today`       | M19.9-P2C — token board: capacity stepper, Now-serving panel (Call Next / Complete / Skip), waiting list w/ live ETAs, walk-in dialog (`doctorQueueApi`) |
 | Patient Canvas    | `/doctor/patients/[id]`     | `PatientBanner`, `CanvasTabs`, `VitalsTable`, `MedicationsList`, `VisitHistory`, sticky `AICopilotSidebar` |
 | SOAP Notes        | (within canvas)             | `SOAPEditor` with 3 modes: manual / `VoiceDictation` / `AISOAPStream` → wrapped in `AIOutputReview` |
 | Prescriptions     | `/doctor/prescriptions/*`   | `PrescriptionBuilder`, `DrugSearchInput`, `DrugRow`, `InteractionResultCard`, `PrescriptionPDFButton` |
@@ -226,7 +245,8 @@ auto-saves. See `app/(doctor)/CLAUDE.md`.
 | Medications     | `/portal/medications`   | `portalApi.medications` |
 | Prescriptions   | `/portal/prescriptions` | `patientPrescriptionsApi.list` / `.detail` / `.requestRefill` |
 | Lab Reports     | `/portal/reports`       | `labReportsApi.list` / `.detail` / `.trending` |
-| Appointments    | `/portal/appointments`  | `appointmentsApi.list` / `.cancel` (+ `new/page.tsx` booking flow) |
+| Appointments    | `/portal/appointments`  | `appointmentsApi.list` / `.cancel` (+ `new/page.tsx` booking flow); OPD rows show token # + estimated-arrival strip, `waiting`/`in_consultation` count as upcoming (M19.9-P2B) |
+| Live tracker    | `/portal/appointments/[id]` | M19.9-P2D — `appointmentsApi.tracker` + session SSE (`EventSource`): your-token vs now-serving, position, ETA + arrival window, status banner |
 | Billing         | `/portal/billing`       | `billingApi.list` / `.summary` / `.detail` |
 | Notifications   | `/portal/notifications` | `notificationsApi.*` |
 | Profile         | `/portal/profile`       | `portalApi.updateProfile` (incl. DPDP consent flips) |
@@ -246,7 +266,7 @@ Page-specific conventions (cache keys, paging, hero usage): see
 | `/home`                   | `specialtiesApi.list` + `hospitalsApi.list` + `doctorsApi.list` |
 | `/specialties`            | `specialtiesApi.list` |
 | `/hospitals` / `[slug]`   | `hospitalsApi.list` / `.detail` |
-| `/doctors` / `[id]`       | `doctorsApi.list` / `.detail` (with filters) |
+| `/doctors` / `[id]`       | `doctorsApi.list` / `.detail` (with filters); `[id]` booking has **In-person (OPD) / Teleconsult** tabs — OPD = `OpdBookingPanel` (`sessionsApi` + `appointmentsApi.bookOpdToken`, M19.9-P2B), Teleconsult = slot picker |
 | `/appointments`           | `appointmentsApi.book` (guest patient creation flow) |
 | `/grievance`              | `grievanceApi.submit` |
 | `/staff-login`            | `staffAuthApi.login` |

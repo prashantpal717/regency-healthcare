@@ -14,18 +14,25 @@ All business logic is delegated to ``doctor_service`` and
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_doctor
 from app.schemas.appointment import AppointmentSummary, SlotInfo
 from app.schemas.doctor import DoctorProfile, DoctorSearchResult, DoctorSummary
-from app.services import doctor_service, search_service
+from app.schemas.opd_booking import DoctorSessionsResponse
+from app.services import (
+    doctor_service,
+    opd_booking_service,
+    opd_session_service,
+    search_service,
+)
 
 router = APIRouter(prefix="/api/doctors", tags=["doctors"])
 
@@ -114,3 +121,27 @@ async def get_slots(
 ) -> list[SlotInfo]:
     slots = await doctor_service.get_slots_for_date(doctor_id, slot_date, db)
     return [SlotInfo.model_validate(s) for s in slots]
+
+
+@router.get("/{doctor_id}/sessions", response_model=DoctorSessionsResponse)
+async def get_sessions(
+    doctor_id: UUID,
+    from_date: date | None = Query(None, alias="from"),
+    to_date: date | None = Query(None, alias="to"),
+    db: AsyncSession = Depends(get_db),
+) -> DoctorSessionsResponse:
+    """Dual-mode availability for the OPD/Teleconsult booking picker (M19.9 P2B).
+
+    Returns the doctor's bookable **OPD sessions** (with token capacity +
+    how many are left) and per-day **Teleconsult slot** counts within the
+    window. Defaults to a 14-day forward window when ``from``/``to`` are
+    omitted. On-demand session materialisation runs first so a doctor who
+    just set up availability has bookable sessions immediately.
+    """
+    today = date.today()
+    start = from_date or today
+    end = to_date or (today + timedelta(days=settings.OPD_SESSION_WINDOW_DAYS))
+    # On-demand top-up so newly-configured doctors aren't empty.
+    await opd_session_service.ensure_sessions_materialised(doctor_id, start, end, db)
+    data = await opd_booking_service.list_doctor_sessions(doctor_id, start, end, db)
+    return DoctorSessionsResponse(doctor_id=str(doctor_id), **data)

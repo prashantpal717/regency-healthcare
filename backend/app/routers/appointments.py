@@ -18,7 +18,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import CurrentUser, get_active_patient_id, get_current_patient
+from app.dependencies import (
+    CurrentUser,
+    get_active_patient_id,
+    get_current_patient,
+    get_optional_user,
+)
 from app.schemas.appointment import (
     AppointmentDetail,
     AppointmentSummary,
@@ -26,7 +31,13 @@ from app.schemas.appointment import (
     CancelAppointmentRequest,
     SlotInfo,
 )
-from app.services import appointment_service, patient_service
+from app.schemas.opd_booking import OpdBookingRequest, OpdBookingResponse, TrackerSnapshot
+from app.services import (
+    appointment_service,
+    opd_booking_service,
+    opd_tracker_service,
+    patient_service,
+)
 
 router = APIRouter(prefix="/api/appointments", tags=["appointments"])
 
@@ -91,6 +102,70 @@ async def book_appointment(
         db=db,
     )
     return AppointmentDetail.model_validate(appt)
+
+
+@router.post("/opd", response_model=OpdBookingResponse, status_code=status.HTTP_201_CREATED)
+async def book_opd_token(
+    body: OpdBookingRequest,
+    user: CurrentUser | None = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+) -> OpdBookingResponse:
+    """Issue an OPD token for a session (M19.9 P2B).
+
+    Works for both signed-in patients and public guests:
+      - **Authenticated patient** → the token is booked under their own
+        ``patient_id`` from the JWT.
+      - **Guest** (public site, no token) → ``patient_name`` +
+        ``patient_phone`` are required; a lightweight guest Patient is
+        found-or-created (claimable later by the same mobile).
+
+    The service issues the next token under a row lock on the session, so
+    concurrent bookings never exceed the doctor's capacity or collide on a
+    number. A full session returns **409** ("session full").
+
+    NOTE(prashant): caregiver "acting-for" OPD booking is a P2B follow-up —
+    this route books self-or-guest; the ``X-Acting-For`` dependent path
+    (which needs the relationship check from ``get_active_patient_id``)
+    will be threaded in when the patient-portal OPD booking UI lands.
+    """
+    patient_id = user.patient_id if (user and user.patient_id) else None
+    try:
+        result = await opd_booking_service.book_opd_token(
+            db,
+            body.session_id,
+            patient_id=patient_id,
+            patient_name=body.patient_name,
+            patient_phone=body.patient_phone,
+            chief_complaint=body.chief_complaint,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return OpdBookingResponse.model_validate(result)
+
+
+@router.get("/{appointment_id}/tracker", response_model=TrackerSnapshot)
+async def get_appointment_tracker(
+    appointment_id: UUID,
+    user: CurrentUser | None = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+) -> TrackerSnapshot:
+    """One-shot live-tracker snapshot for an OPD token (M19.9 P2D).
+
+    Public-or-authenticated (like the OPD booking route) so a guest who
+    booked via the public site can open their tracker link too. The
+    payload carries no PII beyond the doctor's name — position, ETA, and
+    the now-serving token. Live updates come from the SSE stream at
+    ``GET /api/sessions/{session_id}/stream``.
+    """
+    try:
+        snap = await opd_tracker_service.get_tracker_snapshot(appointment_id, db)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return TrackerSnapshot.model_validate(snap)
 
 
 @router.get("/{appointment_id}", response_model=AppointmentDetail)

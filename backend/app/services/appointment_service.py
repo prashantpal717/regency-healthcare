@@ -160,6 +160,10 @@ def _appt_to_dict(row: Any, slot: Slot | None) -> dict[str, Any]:
         "appointment_time": row.Appointment.appointment_time,
         "chief_complaint": row.Appointment.chief_complaint,
         "notes": row.Appointment.notes,
+        # M19.9 P2B — OPD token fields (null for Teleconsult/legacy).
+        "token_number": row.Appointment.token_number,
+        "estimated_visit_time": row.Appointment.estimated_visit_time,
+        "is_walk_in": row.Appointment.is_walk_in,
         "slot": {
             "id": slot.id,
             "doctor_id": slot.doctor_id,

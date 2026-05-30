@@ -55,7 +55,7 @@ convention from the portal's `CLAUDE.md` automatically.
 9. **Document:**
    - List the page in the portal's `CLAUDE.md` page-inventory table
    - List in `frontend/ARCHITECTURE.md` (§9 patient / §8 doctor / §11 admin / §10 public)
-   - Update `CODE_DOCUMENTATION_REPORT.md` §1 if it's a new feature
+   - Update `docs/features_delivered.md` (when requested) if it's a new feature
 
 ## Rules to honour
 

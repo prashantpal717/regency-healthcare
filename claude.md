@@ -36,8 +36,7 @@ you navigate into them.
 
 ## Workflow rules
 
-- **New feature work** → invoke `/document-fullstack-codebase` skill before coding.
-- **Bug fix / debugging** → skip the skill, fix directly.
+- **Development turn:** Do NOT proactively read, load, or edit documentation files (like `CODE_DOCUMENTATION_REPORT.md`, `ARCHITECTURE.md`, or anything in the `docs/` folder) to document edits on every turn. Document features inside PR / commit summaries. Update documentation only at the end when explicitly requested.
 - **Documentation work** → use `/doc-feature <feature>` slash command (writes to the right scoped doc, not a root file).
 
 ---
@@ -56,11 +55,12 @@ you navigate into them.
 | `frontend/app/(doctor)/**`    | `frontend/app/(doctor)/CLAUDE.md` | — |
 | `frontend/app/(admin)/**`     | `frontend/app/(admin)/CLAUDE.md` | — |
 
-### Top-level reference docs (read on demand, not on every turn)
+### Top-level reference docs (read ONLY on demand, not on every turn)
 
-- [`Architecture.md`](./Architecture.md) — 1-page system overview + portal index
-- [`CODE_DOCUMENTATION_REPORT.md`](./CODE_DOCUMENTATION_REPORT.md) — delivered features, full API reference, data models, env vars, scripts, tests, TODOs
-- [`README.md`](./README.md) — quick-start, demo credentials, Make commands
+- [`Architecture.md`](./Architecture.md) — 1-page system overview
+- [`CODE_DOCUMENTATION_REPORT.md`](./CODE_DOCUMENTATION_REPORT.md) — Index of features, API reference, schemas
+- [`docs/portals.md`](./docs/portals.md) — Portal status and paths list
+- [`README.md`](./README.md) — quick-start, demo credentials
 
 ---
 
@@ -68,45 +68,11 @@ you navigate into them.
 
 | Command | Use when |
 |---|---|
-| `/add-endpoint <domain>`      | Adding a backend route — scaffolds router + service + schema + tests + migration if needed |
-| `/add-portal-page <portal> <name>` | Adding a frontend page — scaffolds with all conventions baked in |
+| `/add-endpoint <domain>`      | Adding a backend route — scaffolds router + service + schema + tests |
+| `/add-portal-page <portal> <name>` | Adding a frontend page — scaffolds with conventions |
 | `/new-portal <name>`          | Bootstrapping a whole new portal folder |
-| `/doc-feature <feature>`      | Updating docs after a feature lands — writes to the right scoped file |
-| `/audit-portal <portal>`      | Verifying a portal follows its own CLAUDE.md (cache keys, AdminGuard, i18n parity) |
-
----
-
-## Active portal inventory
-
-| Portal | Status | Folder |
-|---|---|---|
-| Public marketing site         | ✅ Live | `frontend/app/(public)/` |
-| Patient portal                | ✅ Live | `frontend/app/(portal)/portal/` |
-| Caregiver subsystem (in patient portal) | ✅ Live | `frontend/app/(portal)/portal/caregiver/` |
-| Doctor portal                 | ✅ Live | `frontend/app/(doctor)/doctor/` |
-| Operations dashboard          | ✅ Live | `frontend/app/(admin)/operations/` |
-| Pharmacy portal (MVP B1–B4)   | ✅ Live | `frontend/app/(admin)/pharmacy/` — main + `dispense/[id]` + `counter-display` (public) + `audit` |
-| Patient pharmacy tracking     | ✅ Live | `frontend/app/(portal)/portal/pharmacy-orders/[id]/` |
-| Nurse portal                  | 🟡 UI only (backend pending) | `frontend/app/(admin)/nurse/` |
-| Admin / grievance / staff hub | ✅ Live | `frontend/app/(admin)/admin/`, `staff-portal/` |
-| Employee portal               | ⬜ Planned | — |
-| Lab & diagnostic portal       | ⬜ Planned | — |
-| Inventory portal              | ⬜ Planned | — |
-| Front-desk portal             | ⬜ Planned | — |
-| Super-admin portal            | ⬜ Planned | — |
-| Vendor / Supplier portal      | ⬜ Planned | — |
-| Blood Bank portal             | ⬜ Planned | — |
-| Analytics / BI Dashboard      | ⬜ Planned | — |
-| CSSD portal                   | ⬜ Planned | — |
-| Referral Management           | ⬜ Planned | — |
-| Dietitian / Nutrition portal  | ⬜ Planned | — |
-| Billing & Finance portal      | ⬜ Planned | — |
-| Insurance / TPA portal        | ⬜ Planned | — |
-| OT Management portal          | ⬜ Planned | — |
-
-When adding a planned portal, run `/new-portal <name>` — it scaffolds
-the folder + `CLAUDE.md` + layout + sample page following all
-established conventions.
+| `/doc-feature <feature>`      | Updating docs after a feature lands |
+| `/audit-portal <portal>`      | Verifying a portal follows its own CLAUDE.md |
 
 ---
 
@@ -115,4 +81,4 @@ established conventions.
 - Skip the per-folder `CLAUDE.md` and rely on root context alone.
 - Inline cross-cutting docs into a feature's `CLAUDE.md` (link to the deep doc instead).
 - Add a TODO without an owner: `TODO(prashant): reason` not bare `TODO`.
-- Write to `Architecture.md` directly — write to the scoped `backend/ARCHITECTURE.md` or `frontend/ARCHITECTURE.md`. The root is a 1-page index only.
+- Write to `Architecture.md` directly — write to the scoped `backend/ARCHITECTURE.md` or `frontend/ARCHITECTURE.md`.

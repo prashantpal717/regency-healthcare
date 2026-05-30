@@ -1,0 +1,247 @@
+## 2. API Reference
+
+All routes are mounted under `/api`. Auth column: `Public` = no token,
+`Patient` = patient JWT, `Doctor` / `Admin` / `Nurse` / `Pharmacist`
+= staff JWT with that role, `Any` = any authenticated user.
+
+### 2.1 Auth (`routers/auth.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/auth/patient/register` | Public | Self-service patient sign-up (address + 3 consents) |
+| `POST` | `/api/auth/patient/login`    | Public | Mobile + password → dispatches OTP |
+| `POST` | `/api/auth/patient/change-password` | Patient | Change password |
+| `POST` | `/api/auth/staff/login`      | Public | Username + password → staff JWT |
+| `POST` | `/api/auth/staff/change-password`   | Staff   | Rotate own password from `/staff/profile` (role-agnostic — same service as patient flow, split URL for audit) |
+| `POST` | `/api/auth/otp/send`         | Public | (Re)send OTP for a mobile |
+| `POST` | `/api/auth/otp/verify`       | Public | OTP → access + refresh tokens |
+| `POST` | `/api/auth/refresh`          | Public | Refresh-token → new access token |
+| `POST` | `/api/auth/logout`           | Any    | Blacklist refresh token; 204 |
+
+### 2.2 Patient portal (`routers/patients.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`   | `/api/patients/me`                          | Patient | Active-patient profile |
+| `GET`   | `/api/patients/me/dashboard`                | Patient | Composite dashboard payload |
+| `GET`   | `/api/patients/me/vitals`                   | Patient | Vitals history (last 30) |
+| `GET`   | `/api/patients/me/medications?status=`      | Patient | Medication list (optional filter) |
+| `GET`   | `/api/patients/me/records`                  | Patient | Health records |
+| `GET`   | `/api/patients/me/appointments?status=&page=&size=` | Patient | Paginated appointments |
+| `PATCH` | `/api/patients/me/profile`                  | Patient | Partial update (caregiver perm-gated) |
+| `POST`  | `/api/patients/me/ai-insights/regenerate?language=en\|hi` | Patient | Regenerate health score + summary |
+| `GET`   | `/api/patients/{patient_id}/dashboard`      | Patient | Legacy id-in-URL dashboard |
+| `GET`   | `/api/patients/{patient_id}/vitals`         | Patient | Legacy vitals |
+| `GET`   | `/api/patients/{patient_id}/appointments?status=&page=&size=` | Patient | Legacy appointments |
+| `GET`   | `/api/patients/{patient_id}/medications?status=` | Patient | Legacy medications |
+| `GET`   | `/api/patients/{patient_id}/records`        | Patient | Legacy records |
+| `GET`   | `/api/patients/{patient_id}/reports`        | Patient | Legacy lab reports |
+| `GET`   | `/api/patients/{patient_id}/ai-summary?language=` | Patient | **Legacy** SSE text-stream summary |
+| `PATCH` | `/api/patients/{patient_id}/profile`        | Patient | Legacy profile update |
+
+Every `/me/*` endpoint resolves the target via `get_active_patient_id`
+so the same URL serves both the signed-in user and any dependent the
+caregiver is currently "acting for". See Architecture §3 and §19.11.
+
+### 2.3 Appointments (`routers/appointments.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`   | `/api/appointments/mine`                | Patient | Active patient's appointments (caregiver-aware) |
+| `GET`   | `/api/appointments/slots?doctor_id=&date=` | Public | Available slots |
+| `POST`  | `/api/appointments`                     | Patient | Book a slot (caregiver-aware) |
+| `GET`   | `/api/appointments/{id}`                | Any     | Appointment detail |
+| `PATCH` | `/api/appointments/{id}/cancel`         | Patient | Cancel with optional reason (204) |
+
+### 2.4 Public doctor / specialty / hospital (`routers/doctors.py`, `specialties.py`, `hospitals.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/doctors`                          | Public | List (filter `?specialty=`, `?city=`, `?sort=name\|rating\|experience`) |
+| `GET` | `/api/doctors/search?q=`                | Public | Meilisearch-backed typo-tolerant search |
+| `GET` | `/api/doctors/me/queue`                 | Doctor | Doctor's own appointment queue |
+| `GET` | `/api/doctors/{id}`                     | Public | Full profile |
+| `GET` | `/api/doctors/{id}/availability?date=`  | Public | Free slots on a date |
+| `GET` | `/api/doctors/{id}/slots?date=`         | Public | Alias of `/availability` (legacy) |
+| `GET` | `/api/specialties`                      | Public | All specialties + doctor count |
+| `GET` | `/api/specialties/{slug}`               | Public | Specialty detail |
+| `GET` | `/api/hospitals`                        | Public | All hospitals (now includes `address_en` on the list response) |
+| `GET` | `/api/hospitals/{slug}`                 | Public | Hospital detail |
+
+### 2.5 Lab Reports (`routers/lab_reports.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/lab-reports/patient/{patient_id}?status=` | Patient | List for patient |
+| `GET`  | `/api/lab-reports/{report_id}`          | Patient | Detail with result items + AI summary |
+| `POST` | `/api/lab-reports/{report_id}/viewed`   | Patient | Mark released → viewed (204) |
+| `GET`  | `/api/lab-reports/patient/{patient_id}/trending?loinc_code=` | Patient | Time-series for a LOINC code |
+
+### 2.6 Prescriptions (`routers/prescriptions.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/prescriptions/patient/{patient_id}?status=&page=&size=` | Patient | Prescription list |
+| `GET`  | `/api/prescriptions/{prescription_id}`  | Patient | Detail (items + fulfilments + refill history) |
+| `POST` | `/api/prescriptions/{prescription_id}/refill-request?patient_id=` | Patient | Submit refill request (201) |
+
+### 2.7 Pharmacy (`routers/pharmacy.py`)
+
+Most B2+ endpoints use `get_optional_user` so they work with or
+without a token (audit attribution is best-effort). Legacy routes
+preserved for backward compat.
+
+**Legacy**
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`   | `/api/pharmacy/summary?hospital_id=`               | Optional   | Top-strip KPIs: `{sku_count, pending_refills, dispensed_today, low_stock, expiring_30d, inventory[], refill_queue[]}` — drives the cards above every tab on `/pharmacy` |
+| `GET`   | `/api/pharmacy/queue?status=&limit=`               | Pharmacist | Flat fulfilment queue (kept for the old refill UI) |
+| `PATCH` | `/api/pharmacy/fulfillments/{fulfillment_id}/status` | Pharmacist | Advance legacy state machine (204) |
+
+**B2 — Queue + dispensing state machine**
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/pharmacy/queue/lanes?hospital_id=`            | Optional | 3-lane grouped queue with priority scoring + emergency flag |
+| `GET`  | `/api/pharmacy/orders/{fulfillment_id}`             | Optional | Full order detail (header + items + batches + validation findings) |
+| `POST` | `/api/pharmacy/orders/{fulfillment_id}/pick`        | Optional | Reserve FEFO batches → status `in_preparation` |
+| `POST` | `/api/pharmacy/orders/{fulfillment_id}/verify-item` | Optional | Match a scanned barcode / drug code against a pending item |
+| `POST` | `/api/pharmacy/orders/{fulfillment_id}/complete`    | Optional | Consume reservations + auto-invoice + auto-token → status `ready` |
+| `POST` | `/api/pharmacy/orders/{fulfillment_id}/cancel`      | Optional | Roll back reservations + status `cancelled` (reason ≥ 3 chars) |
+| `GET`  | `/api/pharmacy/orders/{fulfillment_id}/tracking`    | Optional | 5-step timeline + ETA + token + invoice for the patient-facing screen |
+| `GET`  | `/api/pharmacy/counters?hospital_id=`               | Optional | Counter list for assignment debugging |
+
+**B3 — Validation + emergency**
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/pharmacy/orders/{fulfillment_id}/validate` | Optional | Re-run the 6-check validation pipeline; persists findings |
+| `POST` | `/api/pharmacy/orders/emergency`                 | Optional | Create a P1 fulfilment with priority_score=99999, 5-min SLA |
+
+**B4 — Inventory + substitution + display + audit**
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/pharmacy/inventory/summary?hospital_id=`                          | Optional | 5 KPIs: sku_count, low_stock, near_expiry, out_of_stock, pending_purchase_requests |
+| `GET`  | `/api/pharmacy/inventory/alerts?hospital_id=&limit=`                    | Optional | Mixed alert feed: out-of-stock + near-expiry + low-stock with suggested actions |
+| `GET`  | `/api/pharmacy/inventory/search?q=&hospital_id=&limit=`                 | Optional | Stock-search table rows |
+| `POST` | `/api/pharmacy/purchase-requests`                                       | Optional | Create a PR row; audits `pharmacy.pr_raise` |
+| `GET`  | `/api/pharmacy/purchase-requests?hospital_id=&status=`                  | Optional | PR list |
+| `GET`  | `/api/pharmacy/orders/{fulfillment_id}/substitutions/suggest?drug_id=&required_qty=` | Optional | Ranked substitutes (generic / therapeutic / brand) with stock + price delta + bioequivalence |
+| `POST` | `/api/pharmacy/orders/{fulfillment_id}/substitutions`                   | Optional | Propose a substitute for a prescription item |
+| `POST` | `/api/pharmacy/substitutions/{substitution_id}/approve`                 | Optional | Pharmacist or doctor approval (depending on `doctor_review_required`) |
+| `POST` | `/api/pharmacy/substitutions/{substitution_id}/reject`                  | Optional | Reject substitution proposal |
+| `GET`  | `/api/pharmacy/counter-display?hospital_id=`                            | **Public** | Counter board for the waiting-area TV (no auth, polled every 3 s) |
+| `GET`  | `/api/pharmacy/audit?user_id=&entity_id=&action_prefix=&page=&size=`    | Admin/Pharmacist | Paginated audit-log search |
+
+**Lookup helpers**
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/pharmacy/lookup/patients?q=`              | Optional | Type-ahead for the emergency-order modal |
+| `GET`  | `/api/pharmacy/lookup/drugs?q=&hospital_id=`    | Optional | Drug picker for emergency-order line items |
+
+### 2.8 Billing (`routers/billing.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/api/billing/patient/{patient_id}?status=`         | Patient | Invoice list |
+| `GET` | `/api/billing/patient/{patient_id}/summary`         | Patient | Total billed / paid / outstanding |
+| `GET` | `/api/billing/{invoice_id}`                         | Patient | Invoice detail + line items + payments |
+
+### 2.9 Notifications (`routers/notifications.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`  | `/api/notifications/{user_id}`               | Any | Notification list |
+| `GET`  | `/api/notifications/{user_id}/unread-count`  | Any | Unread badge value |
+| `POST` | `/api/notifications/{notification_id}/read`  | Any | Mark single read (204) |
+| `POST` | `/api/notifications/{user_id}/read-all`      | Any | Mark all read (204) |
+
+### 2.10 Caregiver (`routers/caregivers.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET`    | `/api/caregiver/profile`                   | Patient | Idempotent get-or-create caregiver profile |
+| `GET`    | `/api/caregiver/dependents`                | Patient | List managed dependents |
+| `GET`    | `/api/caregiver/dependents/{patient_id}`   | Patient | Full dependent profile |
+| `PATCH`  | `/api/caregiver/dependents/{patient_id}`   | Patient | Update (gated on `can_update_profile`) |
+| `POST`   | `/api/caregiver/relationships`             | Patient | Add dependent (201) |
+| `DELETE` | `/api/caregiver/relationships/{id}`        | Patient | Revoke a relationship |
+| `POST`   | `/api/caregiver/consent/request-otp`       | Patient | Generate + cache OTP |
+| `POST`   | `/api/caregiver/consent/verify-otp`        | Patient | Verify → relationship active |
+| `POST`   | `/api/caregiver/session/switch-context`    | Patient | Validate a tab's active context |
+
+### 2.11 Aria (`routers/aria.py`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/api/aria/chat`             | Public | One LangGraph turn (+ optional TTS audio_base64) |
+| `POST` | `/api/aria/transcribe`       | Public | Whisper STT for an audio blob |
+| `GET`  | `/api/aria/health`           | Public | Readiness — `{chunks_loaded, model}` |
+| `POST` | `/api/aria/booking/search`   | Public | Doctor search for in-chat picker |
+| `GET`  | `/api/aria/booking/slots`    | Public | Slot list for doctor + date |
+| `POST` | `/api/aria/booking/confirm`  | Public | Create guest Patient + book |
+| `POST` | `/api/aria/chat-stream`      | Public | **Deprecated** — legacy SSE chat |
+| `POST` | `/api/aria/triage`           | Public | Rule-based triage (doctor portal) |
+
+### 2.12 Doctor portal (`routers/doctor_portal.py`)
+
+60+ endpoints under `/api/doctor/*` covering queue, patient canvas
+(vitals / meds / history), clinical notes (CRUD + amend + countersign),
+prescriptions (incl. sign), IPD (list / detail / discharge), schedule
+(grid + block-time), notifications, templates, and AI streaming (patient
+brief, SOAP, drug-interaction, discharge-summary). Architecture §10-§12
+covers the workflow shapes; the actual function definitions are
+the authoritative contract — read `routers/doctor_portal.py`.
+
+### 2.13 Operations / Grievance / Records / Health
+
+See §21, §23, and §27 in `Architecture.md` for endpoint tables.
+
+### 2.14 Auto-attached request headers (frontend → backend)
+
+| Header | Source | Sent when |
+|---|---|---|
+| `Authorization: Bearer <jwt>` | Zustand `token` | Always when present |
+| `X-Acting-For: <patient_uuid>`| Zustand `activeDependentId` | Set + path does NOT start with `/caregiver/` |
+| `Content-Type: application/json` | Hard-coded | All requests |
+| `X-Request-ID` (response only) | `RequestIDMiddleware` | Every response — quote in bug reports |
+
+### 2.15 Example: book an appointment as a caregiver
+
+Request:
+```http
+POST /api/appointments
+Authorization: Bearer eyJ…
+X-Acting-For: 6984cd63-ad36-4dc0-a90f-0e8b7118fe78    # Vihan's patient_id
+Content-Type: application/json
+
+{
+  "slot_id": "f1c0a8e6-…",
+  "type": "opd",
+  "chief_complaint": "Persistent cough since 3 days"
+}
+```
+
+Response (`201 Created`):
+```jsonc
+{
+  "id": "8e2b…",
+  "patient_id": "6984cd63-ad36-4dc0-a90f-0e8b7118fe78",
+  "doctor_id":  "c40a…",
+  "doctor_name":"Dr. Arvind Patel",
+  "specialty_name_en": "Pulmonology",
+  "hospital_name_en":  "Regency Hospital, Kanpur",
+  "type":   "opd",
+  "status": "confirmed",
+  "appointment_date": "2026-06-03",
+  "appointment_time": "10:30:00",
+  "chief_complaint":  "Persistent cough since 3 days",
+  "slot": { "id": "f1c0a8e6-…", "start_time": "10:30:00", "end_time": "10:45:00", "is_booked": true }
+}
+```
+
+---
+

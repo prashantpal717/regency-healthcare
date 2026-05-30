@@ -1,0 +1,135 @@
+## 1. Features & Modules — Delivered to Date
+
+Each row is a feature that exists, compiles, and is reachable in the
+running app today.
+
+### 1.1 Public marketing site
+- **What** — Landing site for unauthenticated visitors. Home / specialties / hospitals / doctor discovery / appointment intake / public grievance form / staff login portal.
+- **Files** — `frontend/app/(public)/*`, `backend/app/routers/hospitals.py`, `routers/specialties.py`, `routers/doctors.py`, `routers/grievance.py`.
+- **Usage** — Visit `http://localhost:3000/home`. No login required.
+- **Status** — Complete.
+- **Limitations** — Doctor list is paginated client-side only; backend supports `?page=&size=` but the UI doesn't expose paging controls yet on every list.
+
+### 1.2 Patient registration & address + DPDP consent
+- **What** — Self-service patient sign-up with mobile + password, structured Indian address fields, and three explicit DPDP-Act-2023 consents (data processing required; marketing + ABDM sharing optional).
+- **Files** — `backend/app/services/auth_service.register_patient`, `backend/app/models/patient.py` (address + consent columns), `frontend/app/(portal)/portal/register/page.tsx`.
+- **Status** — Complete; covered in Architecture §18.
+
+### 1.3 Patient OTP login + JWT auth
+- **What** — Mobile + password → 6-digit OTP → JWT (access + refresh). Access lifetime 24 h, refresh 30 d. Single-flight token refresh on 401.
+- **Files** — `backend/app/routers/auth.py`, `services/auth_service.py`, `frontend/lib/api.ts` (`request()` retry logic), `frontend/lib/store.ts` (Zustand `persist`).
+- **Status** — Complete. Dev OTP surfaced in stdout + API response when `APP_ENV=development`.
+
+### 1.4 Patient portal dashboard
+- **What** — Composite landing for signed-in patients — health-score ring (LangGraph-backed), vitals snapshot, upcoming appointments, active medications, recent lab reports, active prescriptions, pending bills, notification badge, 8-tile quick-access grid.
+- **Files** — `frontend/app/(portal)/portal/page.tsx`, `backend/app/routers/patients.py` (`/me/dashboard`), `services/patient_service.get_dashboard`.
+- **Status** — Complete.
+
+### 1.5 Vitals / Medications / Records (portal)
+- **What** — Vitals history (table + 4-vital sparkline), active + historical medications with refill-due flags, structured health records.
+- **Files** — `frontend/app/(portal)/portal/vitals/page.tsx`, `medications/page.tsx`, `records/page.tsx`. Backend: `services/patient_service.py`.
+- **Status** — Complete.
+
+### 1.6 Appointment booking & management
+- **What** — Slot listing per doctor + date, 3-step booking wizard, list-by-status (upcoming/past/cancelled), cancel-with-reason. Caregiver-aware (`POST /api/appointments` honours `X-Acting-For`).
+- **Files** — `backend/app/routers/appointments.py`, `services/appointment_service.py`, `frontend/app/(portal)/portal/appointments/page.tsx` + `new/page.tsx`.
+- **Status** — Complete.
+
+### 1.7 Lab Reports module
+- **What** — Patient view of panel-level lab reports with per-test result rows (LOINC-coded, color-coded vs reference range), AI summary card, critical-value indicators, trending chart per LOINC.
+- **Lifecycle** — `processing → results_entered → released → viewed` (auto on first open).
+- **Files** — `backend/app/routers/lab_reports.py`, `services/lab_report_service.py`, `frontend/app/(portal)/portal/reports/page.tsx`.
+- **Status** — Complete; covered in Architecture §14.2.
+
+### 1.8 Prescriptions + refills + pharmacy fulfilment
+- **What** — Patient list/detail, refill request, refill history. Pharmacy queue with fulfilment state machine.
+- **Lifecycle** — Prescription: `draft → active → expired | cancelled`. Fulfilment: `pending → dispensing → ready → collected`. Refill: `pending → approved | rejected`.
+- **Files** — `backend/app/routers/prescriptions.py`, `routers/pharmacy.py`, `services/prescription_service.py`, `frontend/app/(portal)/portal/prescriptions/page.tsx`, `frontend/app/(admin)/pharmacy/page.tsx`.
+- **Status** — Complete; covered in Architecture §14.3.
+
+### 1.9 Billing & Payments
+- **What** — Per-patient invoice list, invoice detail with line items + payment history, summary (total billed/paid/outstanding). Print-friendly invoice view.
+- **Lifecycle** — `unpaid → partial → paid`.
+- **Files** — `backend/app/routers/billing.py`, `services/billing_service.py`, `frontend/app/(portal)/portal/billing/page.tsx`.
+- **Status** — Complete; covered in Architecture §14.4.
+
+### 1.10 Notifications (patient portal)
+- **What** — 12 event types (appointment / lab / prescription / refill / billing / discharge / general). List view, mark read / mark all, unread badge on header bell, 30-second polling.
+- **Files** — `backend/app/routers/notifications.py`, `services/notification_service.py`, `frontend/app/(portal)/portal/notifications/page.tsx`, `frontend/components/patient/shell/PatientHeader.tsx` (bell).
+- **Status** — Complete.
+
+### 1.11 AI health-score + insights (`/me/ai-insights/regenerate`)
+- **What** — LangGraph pipeline over real patient data: `gather_patient_snapshot → score_node → summarise_node`. Returns `{score, delta, summary, factors[], generated_at, model, ai_enabled}` in English or Hindi.
+- **Files** — `backend/app/ai/health_insights/*`, `services/health_insights_service.py`.
+- **Status** — Complete; deterministic fallback when `OPENAI_API_KEY` is empty.
+
+### 1.12 Caregiver subsystem
+- **What** — One account manages multiple dependents with DPDP-compliant OTP consent, 9-flag granular permissions, audit log, in-header `ProfileSwitcher`, sticky `ManagingBanner`, `X-Acting-For` request header that the backend validates against an active relationship.
+- **Files** — `backend/app/routers/caregivers.py`, `services/caregiver_service.py`, `models/caregiver.py`, `frontend/components/caregiver/ProfileSwitcher.tsx`, `frontend/app/(portal)/portal/caregiver/dependents/*`.
+- **Status** — Core flows complete; Aadhaar OTP, ABDM linking, document upload, DLT SMS, admin review panel are stubbed with `TODO` markers (Architecture §19.9).
+
+### 1.13 Aria AI chatbot
+- **What** — LangGraph + OpenAI GPT-4o-mini chatbot with vectorless BM25 RAG, voice (Whisper STT + TTS), DPDP consent gating, in-chat 3-step appointment booking. 8 endpoints.
+- **Files** — `backend/app/aria/*`, `routers/aria.py`, `services/aria_service.py`, `frontend/components/aria/*`.
+- **Status** — Complete; covered in Architecture §17.
+
+### 1.14 Doctor's portal
+- **What** — OPD queue (status machine), clinical canvas (vitals / meds / history tabs), SOAP authoring (manual / voice / AI-streaming HITL), e-prescriptions with AI drug-interaction checks, IPD admissions with AI discharge summaries, weekly schedule + block-time, notifications, 29 clinical templates across 17 specialties.
+- **Files** — `backend/app/routers/doctor_portal.py` (60+ endpoints), `services/doctor_service.py`, `frontend/app/(doctor)/doctor/*`, `frontend/components/doctor/*`.
+- **Status** — Complete; covered in Architecture §10-§13.
+
+### 1.15 Hospital operations dashboard
+- **What** — Live-looking KPI tiles, alerts list, department-load bars, facility selector, platform stats.
+- **Files** — `backend/app/routers/operations.py`, `services/operations_service.py`, `models/operations_metric.py`, `frontend/app/(admin)/operations/page.tsx`.
+- **Background** — `metrics_jitter` APScheduler job mutates baselines every 30 s for the demo (see Architecture §26).
+- **Status** — Complete.
+
+### 1.16 Pharmacy portal — MVP (B1–B4)
+
+Full 10-feature pipeline shipped May 2026 (migration **0011**). Replaces
+the legacy one-tab refill queue with a 3-lane priority dashboard,
+validation pipeline, guided dispensing, FEFO inventory accounting,
+emergency fast-track, substitution suggestions, public token display,
+and an append-only audit trail.
+
+| # | Feature | Where |
+|---|---|---|
+| F1 | **Live 3-lane queue** (P1 Emergency ≤ 5 min · P2 IPD ≤ 20 min · P3 OPD ≤ 45 min). Priority scoring = `lane_base + elapsed_seconds//5 + patient_flag_bonus` (senior +50, paediatric +75, post-surgery +200). Polls every 5 s. | `services/pharmacy_service.get_lane_grouped_queue`, `components/pharmacy/LaneQueueBoard.tsx` |
+| F2 | **Validation pipeline** — 6 sequential checks: schema, drug-catalogue, safe-quantity, duplicate, drug-drug interaction, patient profile. Findings persisted as JSON. `WARN` proceeds with flag; `FAIL` routes to senior review; `CRITICAL` blocks. Auto-runs on first queue poll for any `pending` row. | `services/pharmacy_validation.py`, `components/pharmacy/ValidationFindings.tsx` |
+| F3 | **Guided dispensing** — 3-panel layout: order header (left), barcode/code verify (centre), per-item checklist with batch + expiry (right). Auto-picks the order if status is still queued/validated/flagged. Reservation→consume FEFO accounting. | `app/(admin)/pharmacy/dispense/[id]/page.tsx` |
+| F4 | **Patient tracking** — 5-step horizontal stepper (Received → Validated → Preparing → Ready → Delivered) with token + counter + invoice when ready, ETA countdown when in-flight. Polls every 5 s. | `app/(portal)/portal/pharmacy-orders/[id]/page.tsx` |
+| F5 | **Emergency fast-track** — `POST /pharmacy/orders/emergency` lane=P1, `priority_score=99999`, SLA target 300 s. Red pulsing SLA countdown on dispense page; two-tone WebAudio beep on new emergency arrivals (respects `prefers-reduced-motion`). | `services/pharmacy_service.create_emergency_order`, `components/pharmacy/EmergencyOrderModal.tsx`, `LaneQueueBoard.playEmergencyBeep` |
+| F6 | **Smart inventory** — KPI dashboard (SKUs / low / near-expiry / out / pending PRs), alert feed with one-click Raise PR (writes `purchase_requests` row + audit), live stock search. | `services/pharmacy_service.{get_inventory_summary,get_inventory_alerts,search_inventory}`, `(admin)/pharmacy/page.tsx#InventoryDashboard` |
+| F7 | **Drug substitution** — when an item has no active batch, pharmacist sees ranked substitutes (generic / therapeutic / brand) with stock + price-delta + bioequivalence chips. Generic = pharmacist approves; therapeutic = `doctor_review_required=true`. | `services/pharmacy_service.{find_substitutes,propose_substitution}`, `components/pharmacy/SubstitutionPanel.tsx` |
+| F8 | **Token + counter system** — auto-issued on `complete` via load-balanced counter allocation (least tokens today wins). Public TV display at `/pharmacy/counter-display` polls every 3 s, no auth, flash-on-change. | `services/pharmacy_service._assign_token` + `get_counter_display`, `(admin)/pharmacy/counter-display/page.tsx` |
+| F9 | **Auto-invoice** — Invoice + InvoiceLineItem rows built from prescription items + drug-master prices + per-drug GST + senior/employee discount stub. Returned in the `complete` response. | `services/pharmacy_service._generate_invoice` |
+| F10 | **Audit trail** — every state transition, scan, validation run, substitution decision, emergency creation, PR raise, and override writes a `audit_logs` row via `_audit()` helper. Searchable viewer at `/pharmacy/audit` (admin + pharmacist) with filter bar + paginated table. | `services/pharmacy_service._audit`, `services/pharmacy_service.list_audit_log`, `(admin)/pharmacy/audit/page.tsx` |
+
+- **Files (additive)** — `backend/app/models/{drug,inventory,pharmacy}.py`, `backend/app/schemas/pharmacy.py`, `backend/app/services/{pharmacy_service,pharmacy_validation}.py`, `backend/app/routers/pharmacy.py` (rewritten — legacy `/queue` + `PATCH .../status` preserved), `backend/alembic/versions/0011_pharmacy_mvp_tables.py`, `backend/seed_pharmacy.py`, `frontend/components/pharmacy/{LaneQueueBoard,ValidationFindings,SubstitutionPanel,EmergencyOrderModal}.tsx`, `frontend/app/(admin)/pharmacy/{page,dispense/[id]/page,counter-display/page,audit/page}.tsx`, `frontend/app/(portal)/portal/pharmacy-orders/[id]/page.tsx`, `frontend/lib/api.ts` (4 new API blocks).
+- **New roles** — `UserRole.senior_pharmacist`, `UserRole.inventory_manager` (used in seeded staff accounts; frontend `StaffRole` enum still lists only `pharmacist` — multi-tier guards land when senior approval UI ships).
+- **Polling cadences** — queue 5 s · dispense order detail on-demand · patient tracking 5 s · counter-display 3 s · inventory 60 s · audit 30 s.
+- **Demo data** — 50 drugs across 12 therapeutic classes, 19 known interactions, 450 inventory batches (3 per drug × 3 hospitals), 12 counters. Edge cases: Atorvastatin Lipitor at Kanpur = 0 stock, Metformin low at one batch, Amoxicillin Syrup near-expiry.
+- **Status** — Complete. Frontend `StaffRole` typing update for senior_pharmacist + inventory_manager is the only follow-up.
+
+### 1.17 Nurse portal
+- **What** — Ward-centric dashboard with three tabs (Ward Overview / My Tasks / Vitals Log), four-metric header.
+- **Files** — `frontend/app/(admin)/nurse/page.tsx`, MSW handlers only.
+- **Status** — Frontend complete (MSW-mocked); **backend router not yet implemented** (Architecture §15.3).
+
+### 1.18 Grievance system
+- **What** — Public submission form + admin queue + status workflow.
+- **Files** — `backend/app/routers/grievance.py`, `models/grievance_ticket.py`, `frontend/app/(public)/grievance/page.tsx`, `frontend/app/(admin)/admin/grievances/page.tsx`.
+- **Status** — Complete; covered in Architecture §23.
+
+### 1.19 Staff hub (`/staff-portal`)
+- **What** — Card grid linking each staff role to its portal (doctor / pharmacist / nurse / admin).
+- **Files** — `frontend/app/(admin)/staff-portal/page.tsx`.
+- **Status** — Complete.
+
+### 1.20 Doctor CSV import script
+- **What** — One-shot CLI to bulk-load doctors from a CSV (real Regency dataset). Pushes to Postgres + Meili.
+- **Files** — `backend/scripts/import_doctors_csv.py`.
+- **Status** — Complete; idempotent on `registration_number`.
+
+---
+

@@ -37,10 +37,10 @@ Scaffold a new backend endpoint following the conventions in
    - `pytest tests/test_<domain>.py -v` (new tests pass)
    - If migration: `alembic upgrade head` succeeds; `alembic downgrade -1 && alembic upgrade head` round-trips
 
-4. **Document:**
+4. **Document (when requested):**
    - Add the endpoint to `backend/ARCHITECTURE.md` §4 router table
-   - Add to `CODE_DOCUMENTATION_REPORT.md` §2 in the relevant subsection
-   - If a new feature: add to §1 features-delivered
+   - Add to `docs/api_reference.md` in the relevant subsection
+   - If a new feature: add to `docs/features_delivered.md`
 
 ## Rules to honour
 

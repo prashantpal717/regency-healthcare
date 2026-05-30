@@ -63,7 +63,7 @@ portal PR or after a refactor.
    - `cd frontend && npm run typecheck 2>&1 | grep "(portal)"` (or relevant group)
    - Report any NEW errors (ignore the pre-existing drift in
      `portal/page.tsx` line 122/156 and `lib/i18n/hi.ts` per
-     `CODE_DOCUMENTATION_REPORT.md §7.5`)
+     `docs/known_issues.md` (§7.5))
 
 ## Output
 

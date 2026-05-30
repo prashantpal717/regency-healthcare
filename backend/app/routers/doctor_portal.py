@@ -1619,6 +1619,137 @@ async def delete_override(
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
 
+# ── OPD queue orchestrator (M19.9 Phase 2C) ─────────────────────────────────────
+#
+# The live OPD token queue the doctor works through on /doctor/queue/today.
+# Drives the appointment state machine (waiting → in_consultation →
+# completed / no_show) + the session lifecycle (SCHEDULED → ACTIVE → CLOSED).
+# All business logic lives in doctor_queue_service; routes are transport only.
+#
+# See docs/dual-mode-scheduling-design.md §3 ("Doctor queue orchestrator").
+
+from app.schemas.doctor_queue import (  # noqa: E402
+    CapacityUpdateRequest as _CapacityUpdateRequest,
+    CompleteRequest as _CompleteRequest,
+    QueueTodayResponse as _QueueTodayResponse,
+    WalkInRequest as _WalkInRequest,
+    WalkInResponse as _WalkInResponse,
+)
+from app.services import doctor_queue_service as _queue_service  # noqa: E402
+
+
+@router.get("/me/queue/today", response_model=_QueueTodayResponse)
+async def get_today_queue(
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _QueueTodayResponse:
+    """Today's OPD session + live token queue for the signed-in doctor."""
+    doctor_id, doctor_name = await _resolve_doctor_id_and_name(user, db)
+    data = await _queue_service.get_today_queue(doctor_id, doctor_name, db)
+    return _QueueTodayResponse.model_validate(data)
+
+
+@router.post("/me/queue/call-next", response_model=_QueueTodayResponse)
+async def queue_call_next(
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _QueueTodayResponse:
+    """Call the next waiting token into consultation."""
+    doctor_id, doctor_name = await _resolve_doctor_id_and_name(user, db)
+    try:
+        data = await _queue_service.call_next(doctor_id, doctor_name, db)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _QueueTodayResponse.model_validate(data)
+
+
+@router.post("/me/queue/complete", response_model=_QueueTodayResponse)
+async def queue_complete(
+    body: _CompleteRequest | None = None,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _QueueTodayResponse:
+    """Complete the token currently in consultation."""
+    doctor_id, doctor_name = await _resolve_doctor_id_and_name(user, db)
+    notes = body.notes if body is not None else None
+    try:
+        data = await _queue_service.complete_current(doctor_id, doctor_name, db, notes)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _QueueTodayResponse.model_validate(data)
+
+
+@router.post("/me/queue/skip", response_model=_QueueTodayResponse)
+async def queue_skip(
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _QueueTodayResponse:
+    """Mark the in-consultation token as a no-show (doesn't count toward avg)."""
+    doctor_id, doctor_name = await _resolve_doctor_id_and_name(user, db)
+    try:
+        data = await _queue_service.skip_current(doctor_id, doctor_name, db)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _QueueTodayResponse.model_validate(data)
+
+
+@router.post(
+    "/me/queue/walk-in",
+    response_model=_WalkInResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def queue_walk_in(
+    body: _WalkInRequest,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _WalkInResponse:
+    """Issue a walk-in token on today's session (the only over-capacity path)."""
+    doctor_id, doctor_name = await _resolve_doctor_id_and_name(user, db)
+    try:
+        data = await _queue_service.add_walk_in(
+            doctor_id, doctor_name, db,
+            patient_name=body.patient_name,
+            patient_phone=body.patient_phone,
+            chief_complaint=body.chief_complaint,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _WalkInResponse.model_validate(data)
+
+
+@router.patch(
+    "/me/queue/session/{session_id}/capacity",
+    response_model=_QueueTodayResponse,
+)
+async def queue_update_capacity(
+    session_id: uuid.UUID,
+    body: _CapacityUpdateRequest,
+    user: _CurrentUser = Depends(_get_current_doctor),
+    db: _AsyncSession = Depends(_get_db),
+) -> _QueueTodayResponse:
+    """Raise/lower the live session cap. Lowering below issued tokens → 409."""
+    doctor_id, _ = await _resolve_doctor_id_and_name(user, db)
+    try:
+        data = await _queue_service.update_capacity(
+            doctor_id, session_id, body.max_capacity, db
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return _QueueTodayResponse.model_validate(data)
+
+
 # ── Notifications ─────────────────────────────────────────────────────────────
 
 NotificationType = Literal["COUNTERSIGN_NEEDED", "QUEUE_ARRIVAL", "DISCHARGE_PENDING"]

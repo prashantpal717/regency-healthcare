@@ -9,7 +9,7 @@ Bootstrap a fresh portal — full folder, chrome, scoped `CLAUDE.md`,
 sample page, MSW handler stub, and all integration points.
 
 Use this for the planned-but-not-yet-built portals listed in the root
-`CLAUDE.md` (employee, lab, inventory, front-desk, super-admin) or any
+`claude.md` (employee, lab, inventory, front-desk, super-admin) or any
 future portal added later.
 
 ## Argument
@@ -57,13 +57,12 @@ future portal added later.
      the portal's `CLAUDE.md` and the MSW handler explaining the swap
    - Otherwise run `/add-endpoint <name>` for each surface needed
 
-7. **Document the new portal:**
-   - Update root `CLAUDE.md` portal inventory table — flip from
+7. **Document the new portal (when requested):**
+   - Update `docs/portals.md` portal inventory table — flip from
      ⬜ Planned to ✅ Live or 🟡 UI-only
    - Update `frontend/ARCHITECTURE.md` §1 route-groups table + the
      relevant feature-map section
-   - Update `CODE_DOCUMENTATION_REPORT.md` §1 features-delivered +
-     §8 delivery changelog
+   - Update `docs/features_delivered.md` + `docs/changelog.md`
 
 8. **Verify:**
    - `cd frontend && npm run typecheck && npm run lint`

@@ -122,8 +122,14 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     # Tiny APScheduler that jitters in-memory operations metrics so the
     # ops dashboard "feels alive" between manual refreshes.
     from app.tasks.metrics_jitter import start_scheduler, stop_scheduler
+    from app.tasks.opd_materialiser import register_opd_materialiser
+    from app.tasks.queue_keepalive import register_queue_keepalive
 
     scheduler = start_scheduler()  # noqa: F841 — kept in scope for lifetime
+    # M19.9 P2B — keep the OPD-session booking horizon rolling forward.
+    register_opd_materialiser(scheduler)
+    # M19.9 P2D — periodic ETA re-anchor for late-running ACTIVE sessions.
+    register_queue_keepalive(scheduler)
 
     # ── Aria knowledge base warm-up ───────────────────────────────────────
     # Parse the markdown chunks once at startup so the first user request
@@ -233,6 +239,7 @@ def _mount_routers(app: FastAPI) -> None:
         notifications,
         pharmacy,
         caregivers,
+        sessions,
     )
 
     app.include_router(health.router)
@@ -253,6 +260,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(notifications.router)
     app.include_router(pharmacy.router)
     app.include_router(caregivers.router)
+    app.include_router(sessions.router)  # M19.9 P2D — OPD live tracker SSE
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.

@@ -22,22 +22,22 @@ update to the **right scoped file** instead of the root monolith.
 
 2. **Route the updates to the right docs:**
 
-   | Change | Update |
-   |---|---|
-   | New backend endpoint | `backend/ARCHITECTURE.md §4` router table + `CODE_DOCUMENTATION_REPORT.md §2.x` |
-   | New service | `backend/ARCHITECTURE.md §5` services table |
-   | New model / column / migration | `backend/ARCHITECTURE.md §6` migration list + `CODE_DOCUMENTATION_REPORT.md §3.x` data-model table |
-   | New env var | `backend/app/config.py` docstring + `.env.example` + `CODE_DOCUMENTATION_REPORT.md §4.1` |
-   | New frontend page | The portal's scoped `CLAUDE.md` page-inventory + `frontend/ARCHITECTURE.md` (§8/9/10/11 by portal) |
-   | New shared component | `frontend/ARCHITECTURE.md §6` |
-   | New `xxxApi` block | `frontend/ARCHITECTURE.md §4` |
-   | New i18n namespace | Mention in scoped `CLAUDE.md`; verify parity in `en.ts` + `hi.ts` |
-   | New background job | `backend/ARCHITECTURE.md §8` |
-   | New compliance rule | Root `CLAUDE.md` hard rules + the relevant scoped `CLAUDE.md` |
-   | New portal | Root `CLAUDE.md` portal inventory + `CODE_DOCUMENTATION_REPORT.md §1` features-delivered + §8 changelog |
-   | Anything user-visible | `CODE_DOCUMENTATION_REPORT.md §1 features-delivered` |
+    | Change | Update |
+    |---|---|
+    | New backend endpoint | `backend/ARCHITECTURE.md §4` router table + `docs/api_reference.md` |
+    | New service | `backend/ARCHITECTURE.md §5` services table |
+    | New model / column / migration | `backend/ARCHITECTURE.md §6` migration list + `docs/database_schema.md` |
+    | New env var | `backend/app/config.py` docstring + `.env.example` + `docs/config_and_env.md` |
+    | New frontend page | The portal's scoped `CLAUDE.md` page-inventory + `frontend/ARCHITECTURE.md` (§8/9/10/11 by portal) |
+    | New shared component | `frontend/ARCHITECTURE.md §6` |
+    | New `xxxApi` block | `frontend/ARCHITECTURE.md §4` |
+    | New i18n namespace | Mention in scoped `CLAUDE.md`; verify parity in `en.ts` + `hi.ts` |
+    | New background job | `backend/ARCHITECTURE.md §8` |
+    | New compliance rule | Root `claude.md` hard rules + the relevant scoped `CLAUDE.md` |
+    | New portal | `docs/portals.md` + `docs/features_delivered.md` + `docs/changelog.md` |
+    | Anything user-visible | `docs/features_delivered.md` |
 
-3. **Always update `CODE_DOCUMENTATION_REPORT.md §8 Delivery Summary`** with a one-line entry under the right milestone (or create a new milestone if it's a substantial body of work).
+3. **Always update `docs/changelog.md`** with a one-line entry under the right milestone (or create a new milestone if it's a substantial body of work).
 
 4. **Never update root `Architecture.md`** unless cross-cutting plumbing genuinely changed. That file is a 1-page index — keep it pristine.
 
@@ -49,7 +49,7 @@ update to the **right scoped file** instead of the root monolith.
 
 ## Anti-patterns
 
-- ❌ Dumping everything into `CODE_DOCUMENTATION_REPORT.md`
+- ❌ Proactively updating docs on simple dev turns. Only update docs when explicitly requested or at milestone end.
 - ❌ Updating root `Architecture.md` for a feature-level change
 - ❌ Adding the same content to multiple files (use cross-links)
 - ❌ Writing positive rules in `CLAUDE.md` when an anti-pattern would be more useful
@@ -62,6 +62,7 @@ Print a summary table:
 |---|---|---|
 | `…/scoped/CLAUDE.md` | +12 | "Page inventory" |
 | `…/ARCHITECTURE.md` | +5 | §4 router table |
-| `CODE_DOCUMENTATION_REPORT.md` | +8 | §1.x + §8 changelog |
+| `docs/features_delivered.md` | +8 | §1.x |
+| `docs/changelog.md` | +2 | Milestone changelog |
 
 Total files touched: N.

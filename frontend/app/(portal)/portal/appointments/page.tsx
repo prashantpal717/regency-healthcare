@@ -20,11 +20,24 @@ import { PortalPageHero } from "@/components/patient/PortalPageHero";
 
 type Tab = "upcoming" | "past" | "cancelled";
 
+/** OPD ETA (ISO datetime, stored at UTC wall-clock) → "HH:MM". Reads UTC
+ *  parts directly so a 09:00-intended time doesn't shift by locale. */
+function formatOpdEta(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+// OPD token statuses that count as "upcoming" alongside Teleconsult "confirmed".
+const UPCOMING_STATUSES = new Set(["confirmed", "waiting", "in_consultation"]);
+
 const STATUS_VARIANT: Record<AppointmentSummary["status"], "default" | "secondary" | "destructive" | "success"> = {
   confirmed: "default",
   completed: "success",
   cancelled: "destructive",
   no_show: "secondary",
+  // M19.9 P2B — OPD token-queue statuses
+  waiting: "default",
+  in_consultation: "success",
 };
 
 function AppointmentCard({ apt, onCancel, cancelling }: {
@@ -77,8 +90,49 @@ function AppointmentCard({ apt, onCancel, cancelling }: {
                 "{apt.chief_complaint}"
               </p>
             )}
+            {/* M19.9 P2B — OPD token + estimated arrival window.
+                M19.9 P2D — links to the live tracker for waiting/in-consult tokens. */}
+            {apt.token_number != null && (
+              (apt.status === "waiting" || apt.status === "in_consultation") ? (
+                <Link
+                  href={`/portal/appointments/${apt.id}`}
+                  className="mt-2 flex items-center gap-2 rounded-lg bg-blue-50 border border-blue-200/70 px-3 py-1.5 w-fit hover:bg-blue-100 hover:border-blue-300 transition-colors group/track"
+                >
+                  <span className="text-[10px] uppercase tracking-wider text-blue-600 font-semibold">
+                    {t.appointments.opd.yourToken}
+                  </span>
+                  <span className="text-lg font-bold tabular-nums text-blue-700 leading-none">
+                    #{apt.token_number}
+                  </span>
+                  {apt.estimated_visit_time && (
+                    <span className="text-[11px] text-blue-700 flex items-center gap-1 border-l border-blue-300 pl-2">
+                      <Clock className="h-3 w-3" aria-hidden />
+                      {t.appointments.opd.estimatedTime}: {formatOpdEta(apt.estimated_visit_time)}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold text-blue-700 border-l border-blue-300 pl-2 group-hover/track:underline">
+                    {t.appointments.tracker.trackLive} →
+                  </span>
+                </Link>
+              ) : (
+                <div className="mt-2 flex items-center gap-2 rounded-lg bg-blue-50 border border-blue-200/70 px-3 py-1.5 w-fit">
+                  <span className="text-[10px] uppercase tracking-wider text-blue-600 font-semibold">
+                    {t.appointments.opd.yourToken}
+                  </span>
+                  <span className="text-lg font-bold tabular-nums text-blue-700 leading-none">
+                    #{apt.token_number}
+                  </span>
+                  {apt.estimated_visit_time && (
+                    <span className="text-[11px] text-blue-700 flex items-center gap-1 border-l border-blue-300 pl-2">
+                      <Clock className="h-3 w-3" aria-hidden />
+                      {t.appointments.opd.estimatedTime}: {formatOpdEta(apt.estimated_visit_time)}
+                    </span>
+                  )}
+                </div>
+              )
+            )}
           </div>
-          {apt.status === "confirmed" && onCancel && (
+          {(apt.status === "confirmed" || apt.status === "waiting") && onCancel && (
             <Button
               variant="ghost"
               size="sm"
@@ -138,7 +192,9 @@ export default function PortalAppointmentsPage() {
   const now = new Date();
   const filtered = data.filter((a) => {
     const d = new Date(a.appointment_date);
-    if (tab === "upcoming") return d >= now && a.status === "confirmed";
+    // M19.9 P2B — OPD tokens (waiting / in_consultation) count as upcoming
+    // alongside Teleconsult "confirmed".
+    if (tab === "upcoming") return d >= now && UPCOMING_STATUSES.has(a.status);
     if (tab === "past") return d < now || a.status === "completed";
     if (tab === "cancelled") return a.status === "cancelled" || a.status === "no_show";
     return false;
@@ -186,7 +242,7 @@ export default function PortalAppointmentsPage() {
               <span className="ml-1.5 text-xs text-muted-foreground">
                 ({data.filter((a) => {
                   const d = new Date(a.appointment_date);
-                  if (key === "upcoming") return d >= now && a.status === "confirmed";
+                  if (key === "upcoming") return d >= now && UPCOMING_STATUSES.has(a.status);
                   if (key === "past") return d < now || a.status === "completed";
                   return a.status === "cancelled" || a.status === "no_show";
                 }).length})

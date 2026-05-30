@@ -19,7 +19,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Users, ClipboardList, BedDouble, CalendarClock,
-  ChevronRight, FileSignature,
+  ChevronRight, FileSignature, Timer,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -28,7 +28,9 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/doctor/dashboard",     icon: LayoutDashboard, key: "dashboard"     as const },
-  { href: "/doctor/queue",         icon: ClipboardList,   key: "queue"         as const },
+  // Exact-match so the legacy board doesn't also highlight on /queue/today.
+  { href: "/doctor/queue",         icon: ClipboardList,   key: "queue"         as const, exact: true },
+  { href: "/doctor/queue/today",   icon: Timer,           key: "queueToday"    as const },
   { href: "/doctor/patients",      icon: Users,           key: "patients"      as const },
   { href: "/doctor/prescriptions", icon: FileSignature,   key: "prescriptions" as const },
   { href: "/doctor/ipd",           icon: BedDouble,       key: "ipd"           as const },
@@ -59,8 +61,10 @@ export function DoctorSidebar() {
 
       {/* Nav */}
       <nav className="flex-1 px-2 py-3 space-y-0.5">
-        {NAV.map(({ href, icon: Icon, key }) => {
-          const isActive = pathname === href || pathname.startsWith(href + "/");
+        {NAV.map(({ href, icon: Icon, key, exact }) => {
+          const isActive = exact
+            ? pathname === href
+            : pathname === href || pathname.startsWith(href + "/");
           return (
             <Link
               key={key}

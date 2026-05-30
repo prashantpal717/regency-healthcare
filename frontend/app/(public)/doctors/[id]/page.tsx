@@ -20,6 +20,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/lib/hooks/useToast";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
+// M19.9 P2B — OPD token booking panel (dual-mode scheduling).
+import { OpdBookingPanel } from "@/components/doctors/OpdBookingPanel";
 
 // ── Date strip ────────────────────────────────────────────────────────────────
 function buildDateStrip(days = 7) {
@@ -186,12 +188,16 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
   const router = useRouter();
   const { toast } = useToast();
   const token = useAppStore((s) => s.token);
-  const typeId = useId();
   const complaintId = useId();
+
+  // M19.9 P2B — dual-mode tab: OPD (token queue) vs Teleconsult (fixed slot).
+  const [mode, setMode] = useState<"opd" | "teleconsult">("opd");
 
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>("");
-  const [apptType, setApptType] = useState<ApptType>("opd");
+  // Teleconsult tab always books a teleconsult-type appointment; the OPD
+  // tab uses the separate token flow (OpdBookingPanel), so this is fixed.
+  const apptType: ApptType = "teleconsult";
   const [complaint, setComplaint] = useState("");
   const [booked, setBooked] = useState(false);
 
@@ -248,6 +254,35 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
 
   return (
     <div className="space-y-5">
+      {/* M19.9 P2B — mode tabs: in-person OPD (token) vs Teleconsult (slot) */}
+      <div className="inline-flex w-full rounded-lg border bg-muted/40 p-1">
+        {(["opd", "teleconsult"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => setMode(m)}
+            className={cn(
+              "flex-1 px-3 py-2 rounded-md text-sm font-medium transition-colors",
+              mode === m
+                ? "bg-background shadow-sm text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+            aria-pressed={mode === m}
+          >
+            {m === "opd" ? t.appointments.opd.tabOpd : t.appointments.opd.tabTele}
+          </button>
+        ))}
+      </div>
+
+      {/* OPD token flow */}
+      {mode === "opd" && (
+        <OpdBookingPanel doctorId={doctorId} doctorName={doctorName} />
+      )}
+
+      {/* Teleconsult slot flow (existing) */}
+      {mode === "teleconsult" && (
+      <>
+      <p className="text-xs text-muted-foreground">{t.appointments.opd.teleHelp}</p>
       {/* Slot picker */}
       <div>
         <h3 className="font-semibold mb-3 flex items-center gap-2">
@@ -271,28 +306,6 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
           </span>
         </div>
       )}
-
-      {/* Appointment type */}
-      <div>
-        <p className="text-sm font-medium mb-2" id={typeId}>Appointment Type</p>
-        <div className="flex gap-2" role="group" aria-labelledby={typeId}>
-          {(["opd", "teleconsult"] as ApptType[]).map((typ) => (
-            <button
-              key={typ}
-              onClick={() => setApptType(typ)}
-              className={cn(
-                "flex-1 py-2.5 rounded-lg border text-sm font-medium transition-colors",
-                apptType === typ
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "hover:bg-accent border-border"
-              )}
-              aria-pressed={apptType === typ}
-            >
-              {t.appointments.type[typ]}
-            </button>
-          ))}
-        </div>
-      </div>
 
       {/* Chief complaint */}
       <div>
@@ -344,6 +357,8 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
             Login required to confirm your appointment
           </p>
         </div>
+      )}
+      </>
       )}
     </div>
   );

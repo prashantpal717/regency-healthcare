@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, datetime, time
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -47,6 +47,11 @@ class AppointmentSummary(BaseModel):
     appointment_date: date
     appointment_time: time
     chief_complaint: str | None = None
+    # M19.9 P2B — OPD token fields. Null for Teleconsult / legacy slot
+    # appointments; set for OPD token bookings.
+    token_number: int | None = None
+    estimated_visit_time: datetime | None = None
+    is_walk_in: bool = False
 
 
 class AppointmentDetail(AppointmentSummary):

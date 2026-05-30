@@ -97,18 +97,18 @@ the §19.2 narrative in the root index for full root-cause.
 
 ---
 
-## 4. Routers (17 total, mounted in `main.py`)
+## 4. Routers (18 total, mounted in `main.py`)
 
 | File | Prefix | Purpose |
 |---|---|---|
 | `health.py`          | `/api` | Health / live / ready probes |
 | `auth.py`            | `/api/auth` | Patient + staff sign-in, OTP, refresh, logout |
 | `patients.py`        | `/api/patients` | `/me/*` + legacy `/{patient_id}/*` |
-| `doctors.py`         | `/api/doctors` | Public directory + search + per-doctor queue |
-| `doctor_portal.py`   | `/api/doctor` | 60+ endpoints — queue, canvas, notes, prescriptions, IPD, schedule (real-DB M19.9-P1), availability editor (`/me/availability/*` M19.9-P2A), AI, templates |
+| `doctors.py`         | `/api/doctors` | Public directory + search + per-doctor queue + `/{id}/sessions` OPD/Teleconsult availability (M19.9-P2B) |
+| `doctor_portal.py`   | `/api/doctor` | 60+ endpoints — queue, canvas, notes, prescriptions, IPD, schedule (real-DB M19.9-P1), availability editor (`/me/availability/*` M19.9-P2A), live OPD queue orchestrator (`/me/queue/*` M19.9-P2C), AI, templates |
 | `specialties.py`     | `/api/specialties` | Public list + detail |
 | `hospitals.py`       | `/api/hospitals` | Public list + detail |
-| `appointments.py`    | `/api/appointments` | Slots, booking, cancel |
+| `appointments.py`    | `/api/appointments` | Slots, booking, cancel + `POST /opd` token booking (M19.9-P2B) + `GET /{id}/tracker` live snapshot (M19.9-P2D) |
 | `records.py`         | `/api/records` | Generic health record + report fetch |
 | `aria.py`            | `/api/aria` | Chat, STT, TTS, booking flow |
 | `operations.py`      | `/api/operations` | Dashboard metrics + alerts + facilities |
@@ -119,13 +119,14 @@ the §19.2 narrative in the root index for full root-cause.
 | `notifications.py`   | `/api/notifications` | List / unread-count / mark read |
 | `pharmacy.py`        | `/api/pharmacy` | 3-lane queue, dispensing state machine, validation pipeline, emergency, inventory, substitution, counter-display, audit (B1–B4 MVP). See §12 below. |
 | `caregivers.py`      | `/api/caregiver` | Profile + dependents + relationships + consent OTP |
+| `sessions.py`        | `/api/sessions` | M19.9-P2D — `GET /{id}/stream` SSE of live OPD queue events (no-auth, non-PII; native `EventSource`) |
 
 Full endpoint tables: [`CODE_DOCUMENTATION_REPORT.md §2`](../CODE_DOCUMENTATION_REPORT.md#2-api-reference).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
 
 ---
 
-## 5. Services (18 total)
+## 5. Services (23 total)
 
 | File | Owns |
 |---|---|
@@ -147,6 +148,11 @@ Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAU
 | `pharmacy_validation.py`    | 6-check validation pipeline (schema → drug-catalogue → safe-quantity → duplicate → drug-drug interaction → patient profile). Persists JSON findings to `prescription_fulfillments.validation_findings`. |
 | `doctor_service.py`         | Public doctor list/search/profile + the doctor-portal schedule (real-DB slot view, slot block/unblock, range-block) added in M19.9-P1. |
 | `doctor_availability_service.py` | M19.9-P2A — doctor weekly availability template + overrides: CRUD, non-overlap validation (across OPD/Teleconsult), capacity-shrink guard, delete-with-bookings block. |
+| `opd_booking_service.py`    | M19.9-P2B — `list_doctor_sessions` (OPD sessions + per-day Teleconsult counts) + `book_opd_token` (atomic token issuance under `SELECT … FOR UPDATE`, capacity-guard 409, ETA compute, guest find-or-create). |
+| `opd_session_service.py`    | M19.9-P2B — OPD session materialisation: `ensure_sessions_materialised` (on-demand per-doctor top-up) + `materialise_all` (nightly sweep). Applies availability overrides; idempotent on `(doctor, date, start_time)`. |
+| `doctor_queue_service.py`   | M19.9-P2C — live OPD queue state machine: `get_today_queue`, `call_next` (SCHEDULED→ACTIVE), `complete_current`, `skip_current` (no-show, no avg count), `add_walk_in` (only over-cap path), `update_capacity` (reject below issued) + `_recompute_etas` (live-clock ETA refresh) + `keepalive_recompute_active` (P2D periodic re-anchor). Publishes queue events (P2D). |
+| `queue_events.py`           | M19.9-P2D — in-process async pub/sub broker keyed by `session_id` (`publish` / `publish_many` / `subscribe`). Powers the patient-tracker SSE fan-out; single-worker, Redis-pluggable. |
+| `opd_tracker_service.py`    | M19.9-P2D — `get_tracker_snapshot`: one-shot live position/ETA/now-serving for an OPD token (backs `GET /appointments/{id}/tracker`). |
 
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
@@ -234,6 +240,8 @@ Endpoint: `POST /api/patients/me/ai-insights/regenerate`. Caregiver-aware via `g
 | Job | Cadence | What |
 |---|---|---|
 | `metrics_jitter` | every 30 s | `OperationsMetric.value_current` ± 5 %, `DepartmentLoad.load_percent` ± 10 % |
+| `opd_materialiser` | daily 02:00 + once at startup | M19.9-P2B — `materialise_all`: rolling 14-day OPD-session top-up from doctor availability rules. `register_opd_materialiser(scheduler)`, wired in `main.py` after `start_scheduler()`. |
+| `queue_keepalive` | every 5 min | M19.9-P2D — `keepalive_recompute_active`: re-anchors waiting ETAs for ACTIVE OPD sessions running late, publishes the shift over SSE. `register_queue_keepalive(scheduler)`. On-time sessions skipped. |
 
 Adding a job: drop a module in `app/tasks/` exposing `start(scheduler)`
 and `stop(scheduler)`, register both calls inside the `lifespan`
