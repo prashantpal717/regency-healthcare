@@ -113,6 +113,9 @@ class Appointment(Base, TimestampMixin):
     actual_end_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # Set when the doctor clicks "Skip" (no-show).
     no_show_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # M19.10 Front Desk Portal — set when reception checks the patient in
+    # ("arrived" at the hospital). Null = not yet checked in.
+    checked_in_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # True for front-desk-issued walk-in tokens (the only path that may
     # exceed the doctor's max_capacity).
     is_walk_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

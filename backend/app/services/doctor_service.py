@@ -12,6 +12,7 @@ name) and time-slot lookups for the appointment booking flow.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
@@ -21,7 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.appointment import Appointment
 from app.models.doctor import Doctor
+from app.models.doctor_availability import (
+    AvailabilityMode,
+    AvailabilityOverride,
+    AvailabilityOverrideAction,
+    DoctorAvailability,
+)
 from app.models.hospital import Hospital
+from app.models.opd_session import OpdSession
 from app.models.patient import Patient
 from app.models.slot import Slot
 from app.models.specialty import Specialty
@@ -50,6 +58,38 @@ def _doctor_row_to_dict(doc: Doctor, spec: Specialty, hosp: Hospital) -> dict[st
         "bio_en": doc.bio_en,
         "bio_hi": doc.bio_hi,
         "registration_number": doc.registration_number,
+    }
+
+
+async def _availability_days_for(
+    doctor_ids: list[UUID], db: AsyncSession
+) -> dict[UUID, list[str]]:
+    """Map each doctor → the weekdays they actually work, from their live
+    ``doctor_availability`` rules (M19.9 fix).
+
+    Returns short day names ("Mon".."Sun") ordered Mon→Sun. Batched (one
+    query) so the directory list doesn't N+1. Doctors with no rules are
+    absent from the result, so callers can fall back to the legacy
+    ``Doctor.available_days`` column for them.
+    """
+    if not doctor_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(DoctorAvailability.doctor_id, DoctorAvailability.weekday)
+            .where(
+                DoctorAvailability.doctor_id.in_(doctor_ids),
+                DoctorAvailability.is_active == True,  # noqa: E712
+            )
+            .distinct()
+        )
+    ).all()
+    by_doc: dict[UUID, set[int]] = defaultdict(set)
+    for did, wd in rows:
+        by_doc[did].add(wd)
+    return {
+        did: [_WEEKDAY_SHORT[w] for w in sorted(wds)]
+        for did, wds in by_doc.items()
     }
 
 
@@ -111,7 +151,16 @@ async def list_doctors(
     q = q.order_by(order_clause).offset((page - 1) * size).limit(size)
 
     rows = (await db.execute(q)).all()
-    return [_doctor_row_to_dict(r.Doctor, r.Specialty, r.Hospital) for r in rows]
+    out = [_doctor_row_to_dict(r.Doctor, r.Specialty, r.Hospital) for r in rows]
+    # M19.9 fix — reflect the doctor's *configured* weekdays (from
+    # doctor_availability), falling back to the legacy column when a doctor
+    # has no rules yet.
+    days = await _availability_days_for([r.Doctor.id for r in rows], db)
+    for d in out:
+        derived = days.get(d["id"])
+        if derived:
+            d["available_days"] = derived
+    return out
 
 
 async def count_doctors(
@@ -147,7 +196,13 @@ async def get_doctor(doctor_id: UUID, db: AsyncSession) -> dict[str, Any] | None
     ).one_or_none()
     if not row:
         return None
-    return _doctor_row_to_dict(row.Doctor, row.Specialty, row.Hospital)
+    data = _doctor_row_to_dict(row.Doctor, row.Specialty, row.Hospital)
+    # M19.9 fix — available days come from the live availability rules.
+    days = await _availability_days_for([row.Doctor.id], db)
+    derived = days.get(row.Doctor.id)
+    if derived:
+        data["available_days"] = derived
+    return data
 
 
 async def get_availability(doctor_id: UUID, db: AsyncSession) -> list[Slot]:
@@ -284,25 +339,83 @@ def _slot_to_dict(
 async def get_my_schedule(
     doctor_id: UUID, doctor_name: str, start_iso: str | None, db: AsyncSession,
 ) -> dict[str, Any]:
-    """7-day schedule view for the signed-in doctor.
+    """7-day, mode-separated schedule view for the signed-in doctor.
 
-    Returns the same shape the doctor portal UI was already consuming
-    (DoctorSchedule / ScheduleDay / ScheduleSlot / ScheduleTotals) so
-    the frontend doesn't change. The numbers now come from the real
-    ``slots`` + ``appointments`` tables instead of the M19.9-P0 in-
-    memory mock.
+    The view is **availability-driven**: for each day it resolves the
+    doctor's recurring ``doctor_availability`` windows for that weekday
+    (the same source the "My Availability" editor writes, plus date
+    overrides), so whatever the doctor configures there is reflected here.
+    Each window is then overlaid with materialised data:
 
-    ``start_iso`` is any ISO date — we snap to its week's Monday and
-    return Mon → Sun.
+    - **OPD window** ← its :class:`OpdSession` (capacity + tokens issued /
+      completed + status). When no session is materialised yet (outside the
+      booking horizon) the window still shows, ``status="PLANNED"``.
+    - **Teleconsult window** ← the ``slots`` (mode=TELECONSULT) whose start
+      falls inside it — available / booked / blocked breakdown + the slot
+      list for inline block/unblock. Any slot not covered by a declared
+      window is kept in an "ungrouped" window so nothing (esp. booked
+      slots) ever disappears.
+
+    ``start_iso`` is any ISO date — we snap to its week's Monday (Mon→Sun).
     """
     base = date.fromisoformat(start_iso) if start_iso else date.today()
     monday = _start_of_week_monday(base)
     sunday = monday + timedelta(days=6)
     today = date.today()
 
-    # Pull every slot for this doctor across the 7-day window, plus
-    # any joined appointment + patient so we can label booked slots
-    # with the patient's name without N+1 queries.
+    # ── 1) Recurring availability rules, split by mode + keyed by weekday ──
+    rules = (
+        await db.execute(
+            select(DoctorAvailability).where(
+                DoctorAvailability.doctor_id == doctor_id,
+                DoctorAvailability.is_active == True,  # noqa: E712
+            ).order_by(DoctorAvailability.start_time.asc())
+        )
+    ).scalars().all()
+    opd_rules_by_wd: dict[int, list[DoctorAvailability]] = defaultdict(list)
+    tele_rules_by_wd: dict[int, list[DoctorAvailability]] = defaultdict(list)
+    for r in rules:
+        if r.mode == AvailabilityMode.OPD:
+            opd_rules_by_wd[r.weekday].append(r)
+        else:
+            tele_rules_by_wd[r.weekday].append(r)
+
+    # ── 2) Date-specific overrides in the window ──────────────────────────
+    overrides = (
+        await db.execute(
+            select(AvailabilityOverride).where(
+                AvailabilityOverride.doctor_id == doctor_id,
+                AvailabilityOverride.override_date >= monday,
+                AvailabilityOverride.override_date <= sunday,
+            )
+        )
+    ).scalars().all()
+    cancelled_dates = {
+        o.override_date for o in overrides
+        if o.action == AvailabilityOverrideAction.CANCEL_ALL
+    }
+    add_opd_by_date: dict[date, list[AvailabilityOverride]] = defaultdict(list)
+    add_tele_by_date: dict[date, list[AvailabilityOverride]] = defaultdict(list)
+    for o in overrides:
+        if o.action != AvailabilityOverrideAction.ADD_WINDOW:
+            continue
+        (add_opd_by_date if o.mode == AvailabilityMode.OPD else add_tele_by_date)[
+            o.override_date
+        ].append(o)
+
+    # ── 3) Materialised OPD sessions, keyed (date, start_time) ────────────
+    sessions = (
+        await db.execute(
+            select(OpdSession).where(
+                OpdSession.doctor_id == doctor_id,
+                OpdSession.session_date >= monday,
+                OpdSession.session_date <= sunday,
+            )
+        )
+    ).scalars().all()
+    sess_by_key = {(s.session_date, s.start_time): s for s in sessions}
+
+    # ── 4) Teleconsult slots (+ joined appt/patient), grouped by date ─────
     rows = (
         await db.execute(
             select(Slot, Appointment, Patient)
@@ -312,53 +425,149 @@ async def get_my_schedule(
                 Slot.doctor_id == doctor_id,
                 Slot.date >= monday,
                 Slot.date <= sunday,
+                Slot.mode == AvailabilityMode.TELECONSULT,
             )
             .order_by(Slot.date.asc(), Slot.start_time.asc())
         )
     ).all()
-
-    by_date: dict[str, list[dict[str, Any]]] = {}
+    slots_by_date: dict[date, list[tuple[Slot, dict[str, Any]]]] = defaultdict(list)
     for row in rows:
-        slot_dict = _slot_to_dict(row.Slot, row.Appointment, row.Patient)
-        by_date.setdefault(slot_dict["date"], []).append(slot_dict)
+        slots_by_date[row.Slot.date].append(
+            (row.Slot, _slot_to_dict(row.Slot, row.Appointment, row.Patient))
+        )
+
+    def _opd_window(start_t, end_t, fallback_cap: int, sess: OpdSession | None) -> dict:
+        if sess is not None:
+            return {
+                "session_id": str(sess.id),
+                "start_time": sess.start_time.strftime("%H:%M"),
+                "end_time": sess.end_time.strftime("%H:%M"),
+                "max_capacity": sess.max_capacity,
+                "tokens_issued": sess.tokens_issued,
+                "tokens_completed": sess.tokens_completed,
+                "status": sess.status.value,
+            }
+        return {
+            "session_id": None,
+            "start_time": start_t.strftime("%H:%M"),
+            "end_time": end_t.strftime("%H:%M"),
+            "max_capacity": fallback_cap,
+            "tokens_issued": 0,
+            "tokens_completed": 0,
+            "status": "PLANNED",
+        }
 
     days = []
-    total = available = booked = blocked = 0
+    t_avail = t_booked = t_blocked = opd_cap = opd_bk = 0
+
     for i in range(7):
         d = monday + timedelta(days=i)
         iso = d.isoformat()
-        slots = by_date.get(iso, [])
-        av = bk = bl = 0
-        for s in slots:
-            total += 1
-            if s["status"] == "AVAILABLE":
-                available += 1; av += 1
-            elif s["status"] == "BOOKED":
-                booked += 1; bk += 1
-            else:
-                blocked += 1; bl += 1
+        wd = d.weekday()
+        cancelled = d in cancelled_dates
+
+        # ── OPD windows ──
+        opd_windows: list[dict] = []
+        used_sess_keys: set = set()
+        if not cancelled:
+            for rule in opd_rules_by_wd.get(wd, []):
+                sess = sess_by_key.get((d, rule.start_time))
+                if sess is not None:
+                    used_sess_keys.add((d, rule.start_time))
+                opd_windows.append(_opd_window(rule.start_time, rule.end_time, rule.max_capacity or 0, sess))
+        for ow in add_opd_by_date.get(d, []):
+            sess = sess_by_key.get((d, ow.start_time))
+            if sess is not None:
+                used_sess_keys.add((d, ow.start_time))
+            opd_windows.append(_opd_window(ow.start_time, ow.end_time, ow.max_capacity or 0, sess))
+        # Surface any materialised session on this date not tied to a rule
+        # (e.g. the rule was edited after materialisation) so reality shows.
+        for s in sessions:
+            if s.session_date == d and (d, s.start_time) not in used_sess_keys:
+                opd_windows.append(_opd_window(s.start_time, s.end_time, s.max_capacity, s))
+
+        # ── Teleconsult windows ──
+        day_slots = slots_by_date.get(d, [])
+        used_slot_ids: set = set()
+        tele_windows: list[dict] = []
+        tele_rules = [] if cancelled else list(tele_rules_by_wd.get(wd, []))
+
+        def _make_tele_window(start_t, end_t, slot_minutes, members: list[dict]) -> dict:
+            av = sum(1 for s in members if s["status"] == "AVAILABLE")
+            bk = sum(1 for s in members if s["status"] == "BOOKED")
+            bl = sum(1 for s in members if s["status"] == "BLOCKED")
+            return {
+                "start_time": start_t.strftime("%H:%M") if hasattr(start_t, "strftime") else start_t,
+                "end_time": end_t.strftime("%H:%M") if hasattr(end_t, "strftime") else end_t,
+                "slot_minutes": slot_minutes,
+                "slots": members,
+                "available": av, "booked": bk, "blocked": bl,
+            }
+
+        for rule in tele_rules:
+            members = []
+            for slot, sd in day_slots:
+                if slot.id in used_slot_ids:
+                    continue
+                if rule.start_time <= slot.start_time < rule.end_time:
+                    members.append(sd); used_slot_ids.add(slot.id)
+            tele_windows.append(
+                _make_tele_window(rule.start_time, rule.end_time, rule.slot_duration_minutes, members)
+            )
+        for ow in add_tele_by_date.get(d, []):
+            members = []
+            for slot, sd in day_slots:
+                if slot.id in used_slot_ids:
+                    continue
+                if ow.start_time <= slot.start_time < ow.end_time:
+                    members.append(sd); used_slot_ids.add(slot.id)
+            tele_windows.append(
+                _make_tele_window(ow.start_time, ow.end_time, ow.slot_duration_minutes, members)
+            )
+        # Any slots not covered by a declared window — keep them visible.
+        leftover = [(slot, sd) for slot, sd in day_slots if slot.id not in used_slot_ids]
+        if leftover:
+            members = [sd for _, sd in leftover]
+            start_t = min(slot.start_time for slot, _ in leftover)
+            end_t = max(slot.end_time for slot, _ in leftover)
+            tele_windows.append(_make_tele_window(start_t, end_t, None, members))
+
+        # ── per-day roll-ups ──
+        day_opd_cap = sum(w["max_capacity"] for w in opd_windows)
+        day_opd_bk = sum(w["tokens_issued"] for w in opd_windows)
+        day_t_av = sum(w["available"] for w in tele_windows)
+        day_t_bk = sum(w["booked"] for w in tele_windows)
+        day_t_bl = sum(w["blocked"] for w in tele_windows)
+
+        opd_cap += day_opd_cap; opd_bk += day_opd_bk
+        t_avail += day_t_av; t_booked += day_t_bk; t_blocked += day_t_bl
+
         days.append({
-            "date":            iso,
-            "weekday_short":   _WEEKDAY_SHORT[d.weekday()],
-            "is_today":        iso == today.isoformat(),
-            "is_weekend":      d.weekday() >= 5,
-            "slots":           slots,
-            "available_count": av,
-            "booked_count":    bk,
-            "blocked_count":   bl,
+            "date": iso,
+            "weekday_short": _WEEKDAY_SHORT[wd],
+            "is_today": iso == today.isoformat(),
+            "is_weekend": wd >= 5,
+            "opd_windows": opd_windows,
+            "teleconsult_windows": tele_windows,
+            "opd_capacity": day_opd_cap,
+            "opd_booked": day_opd_bk,
+            "tele_available": day_t_av,
+            "tele_booked": day_t_bk,
+            "tele_blocked": day_t_bl,
         })
 
     return {
-        "doctor_id":   str(doctor_id),
+        "doctor_id": str(doctor_id),
         "doctor_name": doctor_name,
-        "start_date":  days[0]["date"],
-        "end_date":    days[-1]["date"],
-        "days":        days,
-        "totals":      {
-            "total":     total,
-            "available": available,
-            "booked":    booked,
-            "blocked":   blocked,
+        "start_date": days[0]["date"],
+        "end_date": days[-1]["date"],
+        "days": days,
+        "totals": {
+            "tele_available": t_avail,
+            "tele_booked": t_booked,
+            "tele_blocked": t_blocked,
+            "opd_capacity": opd_cap,
+            "opd_booked": opd_bk,
         },
     }
 

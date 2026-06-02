@@ -14,7 +14,11 @@ interface BookedListPanelProps {
 
 export function BookedListPanel({ day }: BookedListPanelProps) {
   const { t } = useI18n();
-  const booked = day.slots.filter((s) => s.status === "BOOKED");
+  // M19.9 fix — booked Teleconsult slots are now nested under each
+  // teleconsult window; flatten them for the day's bookings list.
+  const booked = day.teleconsult_windows
+    .flatMap((w) => w.slots)
+    .filter((s) => s.status === "BOOKED");
 
   return (
     <Card>

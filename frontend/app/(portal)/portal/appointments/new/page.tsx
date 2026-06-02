@@ -35,6 +35,9 @@ import {
 import {
   SpecialtyIconChip, getSpecialtyTheme,
 } from "@/components/specialty/SpecialtyIcon";
+// M19.9-FIX6 — token-based OPD booking reuses the public panel (it detects a
+// signed-in patient and books under the JWT, caregiver X-Acting-For aware).
+import { OpdBookingPanel } from "@/components/doctors/OpdBookingPanel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -437,16 +440,47 @@ function SlotStep({
   slots.forEach((s) => buckets[timeBucket(s.start_time)].push(s));
 
   return (
-    <div className="grid lg:grid-cols-[1fr_320px] gap-6">
+    <div className="space-y-5">
+      {/* Header: back + doctor */}
+      <div className="flex items-center gap-3">
+        <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2">
+          <ArrowLeft className="h-4 w-4 mr-1" aria-hidden /> {t.portal.booking.back}
+        </Button>
+        <p className="text-sm font-semibold">{doctor.name}</p>
+      </div>
+
+      {/* Appointment type — drives which booking flow shows below. */}
+      <div>
+        <p className="text-sm font-medium mb-2">{t.portal.booking.apptType}</p>
+        <div className="flex gap-2 max-w-md">
+          {(["opd", "teleconsult"] as ApptType[]).map((typ) => (
+            <button
+              key={typ}
+              onClick={() => onType(typ)}
+              className={cn(
+                "flex-1 py-2.5 rounded-lg border text-sm font-medium transition-colors",
+                apptType === typ
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "hover:bg-accent border-border",
+              )}
+              aria-pressed={apptType === typ}
+            >
+              {typ === "opd" ? t.portal.booking.inPerson : t.portal.booking.teleconsult}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* OPD → token flow (self-contained panel, books under the JWT). */}
+      {apptType === "opd" && (
+        <OpdBookingPanel doctorId={doctor.id} doctorName={doctor.name} />
+      )}
+
+      {/* Teleconsult → existing slot picker + confirm. */}
+      {apptType === "teleconsult" && (
+      <div className="grid lg:grid-cols-[1fr_320px] gap-6">
       {/* Left: pickers */}
       <div className="space-y-5">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2">
-            <ArrowLeft className="h-4 w-4 mr-1" aria-hidden /> {t.portal.booking.back}
-          </Button>
-          <p className="text-sm font-semibold">{doctor.name}</p>
-        </div>
-
         {/* Date strip — non-working days are dimmed and unclickable so the
             user only ever picks dates the doctor actually works. */}
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" role="group" aria-label="Select date">
@@ -522,28 +556,6 @@ function SlotStep({
           })
         )}
 
-        {/* Appointment type */}
-        <div>
-          <p className="text-sm font-medium mb-2">{t.portal.booking.apptType}</p>
-          <div className="flex gap-2">
-            {(["opd", "teleconsult"] as ApptType[]).map((typ) => (
-              <button
-                key={typ}
-                onClick={() => onType(typ)}
-                className={cn(
-                  "flex-1 py-2.5 rounded-lg border text-sm font-medium transition-colors",
-                  apptType === typ
-                    ? "bg-blue-600 text-white border-blue-600"
-                    : "hover:bg-accent border-border",
-                )}
-                aria-pressed={apptType === typ}
-              >
-                {typ === "opd" ? t.portal.booking.inPerson : t.portal.booking.teleconsult}
-              </button>
-            ))}
-          </div>
-        </div>
-
         {/* Chief complaint */}
         <div>
           <label htmlFor="complaint" className="text-sm font-medium">
@@ -600,6 +612,8 @@ function SlotStep({
           </CardContent>
         </Card>
       </div>
+      </div>
+      )}
     </div>
   );
 }

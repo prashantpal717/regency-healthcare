@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-type PortalKey = "operations" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub";
+type PortalKey = "operations" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub" | "frontdesk";
 
 const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   operations: BarChart3,
@@ -26,6 +26,7 @@ const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   doctor: Stethoscope,
   nurse: HeartPulse,
   hub: Shield,
+  frontdesk: Shield,
 };
 
 const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
@@ -34,7 +35,8 @@ const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
   grievance:  ["admin"],
   doctor:     ["doctor"],
   nurse:      ["nurse"],
-  hub:        ["admin", "doctor", "pharmacist", "nurse"],
+  hub:        ["admin", "doctor", "pharmacist", "nurse", "front_desk"],
+  frontdesk:  ["front_desk", "admin"],
 };
 
 function inferPortalFromNext(next: string): PortalKey {
@@ -44,6 +46,7 @@ function inferPortalFromNext(next: string): PortalKey {
   if (next.startsWith("/grievance"))       return "grievance";
   if (next.startsWith("/doctor"))          return "doctor";
   if (next.startsWith("/nurse"))           return "nurse";
+  if (next.startsWith("/frontdesk"))       return "frontdesk";
   return "hub";
 }
 
@@ -58,7 +61,7 @@ function StaffLoginInner() {
   const next = params.get("next") || "/staff-portal";
   const portalParam = (params.get("portal") || inferPortalFromNext(next)) as PortalKey;
   const portal: PortalKey =
-    (["operations", "pharmacy", "grievance", "doctor", "nurse", "hub"] as PortalKey[]).includes(portalParam)
+    (["operations", "pharmacy", "grievance", "doctor", "nurse", "hub", "frontdesk"] as PortalKey[]).includes(portalParam)
       ? portalParam
       : "hub";
   const reason = params.get("reason");
@@ -85,10 +88,11 @@ function StaffLoginInner() {
   const demoLines = useMemo(() => {
     const allowed = PORTAL_ROLES[portal];
     const out: string[] = [];
-    if (allowed.includes("admin"))      out.push(t.staffLogin.demoAdmin);
-    if (allowed.includes("doctor"))     out.push(t.staffLogin.demoDoctor);
-    if (allowed.includes("pharmacist")) out.push(t.staffLogin.demoPharmacist);
-    if (allowed.includes("nurse"))      out.push(t.staffLogin.demoNurse);
+    if (allowed.includes("admin"))       out.push(t.staffLogin.demoAdmin);
+    if (allowed.includes("doctor"))      out.push(t.staffLogin.demoDoctor);
+    if (allowed.includes("pharmacist"))  out.push(t.staffLogin.demoPharmacist);
+    if (allowed.includes("nurse"))       out.push(t.staffLogin.demoNurse);
+    if (allowed.includes("front_desk"))  out.push(t.staffLogin.demoReception);
     return out;
   }, [portal, t]);
 

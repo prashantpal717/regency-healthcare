@@ -114,6 +114,20 @@ class Settings(BaseSettings):
     # How many days ahead OPD sessions are materialised + bookable.
     OPD_SESSION_WINDOW_DAYS: int = 14
 
+    # ── Booking controls (anti-fake / no-show — M19.9-FIX6) ──────────────
+    # A patient may hold at most BOOKING_ACTIVE_CAP active upcoming
+    # appointments (OPD tokens + Teleconsult slots combined) dated within
+    # the next BOOKING_WINDOW_DAYS. Beyond that, online booking is blocked.
+    BOOKING_ACTIVE_CAP: int = 3
+    BOOKING_WINDOW_DAYS: int = 7
+    # A patient with >= NOSHOW_BLOCK_THRESHOLD no-shows in the last
+    # NOSHOW_WINDOW_DAYS is soft-blocked from *online* booking (front-desk
+    # walk-ins remain allowed).
+    NOSHOW_BLOCK_THRESHOLD: int = 3
+    NOSHOW_WINDOW_DAYS: int = 7
+    # Seconds a phone stays "verified" after OTP, to complete a booking.
+    BOOKING_VERIFY_TTL: int = 300
+
     # ── App-wide ──────────────────────────────────────────────────────────
     APP_ENV: str = "development"
     LOG_LEVEL: str = "INFO"

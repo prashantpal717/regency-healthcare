@@ -74,6 +74,11 @@ class Invoice(Base, TimestampMixin):
     encounter_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("encounters.id"), nullable=True
     )
+    # M19.10 Front Desk — set when reception collects a consultation fee
+    # against a specific appointment (idempotency + billing board link).
+    appointment_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("appointments.id"), nullable=True, index=True
+    )
     hospital_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=True
     )

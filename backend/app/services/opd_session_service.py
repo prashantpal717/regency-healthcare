@@ -96,19 +96,18 @@ async def _materialise_for_doctor(
         if o.action == AvailabilityOverrideAction.ADD_WINDOW and o.mode == AvailabilityMode.OPD
     ]
 
-    # Existing sessions in the window, keyed (date, start_time) for dedup.
-    existing = {
-        (s.session_date, s.start_time)
-        for s in (
-            await db.execute(
-                select(OpdSession).where(
-                    OpdSession.doctor_id == doctor_id,
-                    OpdSession.session_date >= from_date,
-                    OpdSession.session_date <= to_date,
-                )
+    # Existing sessions in the window (objects — we both dedup on and
+    # reconcile them below).
+    existing_sessions = (
+        await db.execute(
+            select(OpdSession).where(
+                OpdSession.doctor_id == doctor_id,
+                OpdSession.session_date >= from_date,
+                OpdSession.session_date <= to_date,
             )
-        ).scalars().all()
-    }
+        )
+    ).scalars().all()
+    existing = {(s.session_date, s.start_time) for s in existing_sessions}
 
     created = 0
     day = from_date
@@ -156,6 +155,29 @@ async def _materialise_for_doctor(
         for s in to_close:
             s.status = OpdSessionStatus.CLOSED
 
+    # Reconcile — close future empty SCHEDULED sessions that no longer match
+    # any current rule/override (the doctor edited their availability, e.g.
+    # dropped a weekday or moved a window). This self-heals the public OPD
+    # picker so it only shows the days the doctor currently offers. Sessions
+    # with tokens issued are never touched.
+    today = date_cls.today()
+    rule_starts_by_wd: dict[int, set] = {}
+    for rule in opd_rules:
+        rule_starts_by_wd.setdefault(rule.weekday, set()).add(rule.start_time)
+    addwin_keys = {(o.override_date, o.start_time) for o in add_windows}
+    for s in existing_sessions:
+        if s.status != OpdSessionStatus.SCHEDULED or s.tokens_issued > 0:
+            continue
+        if s.session_date < today:
+            continue
+        matches_rule = (
+            s.session_date not in cancelled_dates
+            and s.start_time in rule_starts_by_wd.get(s.session_date.weekday(), set())
+        )
+        matches_override = (s.session_date, s.start_time) in addwin_keys
+        if not matches_rule and not matches_override:
+            s.status = OpdSessionStatus.CLOSED
+
     return created
 
 
@@ -165,10 +187,15 @@ async def ensure_sessions_materialised(
     to_date: date_cls,
     db: AsyncSession,
 ) -> int:
-    """On-demand top-up for one doctor. Commits. Returns count created."""
+    """On-demand top-up + reconcile for one doctor. Commits. Returns count created.
+
+    Always commits: besides creating sessions, the reconcile pass may close
+    orphaned sessions (availability changed) without bumping ``created``, so
+    a conditional commit would drop those status changes. SQLAlchemy no-ops
+    the commit when nothing actually changed.
+    """
     created = await _materialise_for_doctor(doctor_id, from_date, to_date, db)
-    if created:
-        await db.commit()
+    await db.commit()
     return created
 
 

@@ -8,13 +8,15 @@ interface WeekStripProps {
   days: ScheduleDay[];
   selectedDate: string;
   onSelect: (date: string) => void;
+  /** Which mode's figures the chips summarise (M19.9 schedule fix). */
+  mode: "opd" | "tele";
 }
 
 function dayNumberFromIso(iso: string): number {
   return Number(iso.slice(8, 10));
 }
 
-export function WeekStrip({ days, selectedDate, onSelect }: WeekStripProps) {
+export function WeekStrip({ days, selectedDate, onSelect, mode }: WeekStripProps) {
   const { t } = useI18n();
   return (
     <div
@@ -57,19 +59,37 @@ export function WeekStrip({ days, selectedDate, onSelect }: WeekStripProps) {
                 {dayNumberFromIso(d.date)}
               </p>
             </div>
+            {/* M19.9 schedule fix — chip figures follow the active calendar
+                mode. OPD: capacity (blue) + booked (purple). Teleconsult:
+                available (green) + booked (purple) + blocked (rose). */}
             <div className="mt-2 flex items-center gap-1.5 text-[10px]">
-              <span className="inline-flex items-center gap-0.5 text-emerald-700">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden />
-                {d.available_count}
-              </span>
-              <span className="inline-flex items-center gap-0.5 text-blue-600">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" aria-hidden />
-                {d.booked_count}
-              </span>
-              <span className="inline-flex items-center gap-0.5 text-rose-600">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" aria-hidden />
-                {d.blocked_count}
-              </span>
+              {mode === "opd" ? (
+                <>
+                  <span className="inline-flex items-center gap-0.5 text-blue-600" title="OPD capacity">
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500" aria-hidden />
+                    {d.opd_capacity}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-purple-600" title="OPD booked">
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-500" aria-hidden />
+                    {d.opd_booked}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-0.5 text-emerald-700" title="Teleconsult available">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden />
+                    {d.tele_available}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-purple-600" title="Teleconsult booked">
+                    <span className="w-1.5 h-1.5 rounded-full bg-purple-500" aria-hidden />
+                    {d.tele_booked}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 text-rose-600" title="Teleconsult blocked">
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" aria-hidden />
+                    {d.tele_blocked}
+                  </span>
+                </>
+              )}
             </div>
           </button>
         );

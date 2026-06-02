@@ -649,9 +649,27 @@ export const appointmentsApi = {
   // M19.9 P2B — OPD token booking (dual-mode scheduling).
   bookOpdToken: (body: OpdBookingRequest) =>
     post<OpdBookingResponse>("/appointments/opd", body),
+  // Guest-or-auth Teleconsult slot booking (identity via /identify for guests).
+  bookSlotGuest: (body: SlotGuestBookingRequest) =>
+    post<AppointmentSummary>("/appointments/slot", body),
   // M19.9 P2D — one-shot live-tracker snapshot (then attach to SSE stream).
   tracker: (id: string) => get<TrackerSnapshot>(`/appointments/${id}/tracker`),
+  // M19.9-FIX6 — verify a phone via OTP + fetch its patient roster.
+  identify: (phone: string, otp: string) =>
+    post<IdentifyResponse>("/appointments/identify", { phone, otp }),
 };
+
+// ── Guest booking identity (M19.9-FIX6) ────────────────────────────────────────
+export interface PatientRosterEntry {
+  id: string;
+  name: string;
+  age: number | null;
+}
+
+export interface IdentifyResponse {
+  verified: boolean;
+  patients: PatientRosterEntry[];
+}
 
 // ── Dual-mode scheduling: live tracker (M19.9 P2D) ─────────────────────────────
 export interface TrackerSnapshot {
@@ -704,10 +722,23 @@ export interface DoctorSessionsResponse {
   teleconsult_days: TeleconsultDay[];
 }
 
-export interface OpdBookingRequest {
+/** Shared guest-identity fields (M19.9-FIX6). Signed-in patients omit all of
+ *  these — the API uses their JWT. Guests send a verified `phone` plus either
+ *  an existing `patient_id` (from the roster) or a new patient. */
+export interface GuestIdentityFields {
+  phone?: string;
+  patient_id?: string;
+  new_patient_name?: string;
+  new_patient_dob?: string;   // ISO "YYYY-MM-DD"
+}
+
+export interface OpdBookingRequest extends GuestIdentityFields {
   session_id: string;
-  patient_name?: string;
-  patient_phone?: string;
+  chief_complaint?: string;
+}
+
+export interface SlotGuestBookingRequest extends GuestIdentityFields {
+  slot_id: string;
   chief_complaint?: string;
 }
 
@@ -1470,15 +1501,49 @@ export interface ScheduleSlot {
   block_reason: string | null;
 }
 
+// M19.9 fix — Week View is availability-driven + mode-separated.
+export type OpdWindowStatus = "PLANNED" | "SCHEDULED" | "ACTIVE" | "CLOSED";
+
+export interface ScheduleOpdWindow {
+  session_id: string | null;
+  start_time: string;    // HH:MM
+  end_time: string;      // HH:MM
+  max_capacity: number;
+  tokens_issued: number;
+  tokens_completed: number;
+  status: OpdWindowStatus;
+}
+
+export interface ScheduleTeleWindow {
+  start_time: string;    // HH:MM
+  end_time: string;      // HH:MM
+  slot_minutes: number | null;
+  slots: ScheduleSlot[];
+  available: number;
+  booked: number;
+  blocked: number;
+}
+
 export interface ScheduleDay {
   date: string;          // YYYY-MM-DD
   weekday_short: string; // "Mon"
   is_today: boolean;
   is_weekend: boolean;
-  slots: ScheduleSlot[];
-  available_count: number;
-  booked_count: number;
-  blocked_count: number;
+  opd_windows: ScheduleOpdWindow[];
+  teleconsult_windows: ScheduleTeleWindow[];
+  opd_capacity: number;
+  opd_booked: number;
+  tele_available: number;
+  tele_booked: number;
+  tele_blocked: number;
+}
+
+export interface ScheduleTotals {
+  tele_available: number;
+  tele_booked: number;
+  tele_blocked: number;
+  opd_capacity: number;
+  opd_booked: number;
 }
 
 export interface DoctorSchedule {
@@ -1487,12 +1552,7 @@ export interface DoctorSchedule {
   start_date: string;
   end_date: string;
   days: ScheduleDay[];
-  totals: {
-    total: number;
-    available: number;
-    booked: number;
-    blocked: number;
-  };
+  totals: ScheduleTotals;
 }
 
 export type ScheduleSlotAction = "AVAILABLE" | "BLOCKED";
@@ -1635,6 +1695,9 @@ export interface WalkInResponse {
   start_time: string;
   doctor_name: string;
   avg_consultation_minutes: number;
+  /** True when this walk-in overlaps another active appointment for the
+   *  same patient (front-desk override issued it anyway). */
+  overlap_warning?: boolean;
 }
 
 export const doctorQueueApi = {
@@ -1656,6 +1719,158 @@ export const doctorQueueApi = {
       `/doctor/me/queue/session/${sessionId}/capacity`,
       { max_capacity: maxCapacity }
     ),
+};
+
+// ── Front Desk (Reception) Portal (M19.10) ─────────────────────────────────────
+export interface FrontDeskPatient {
+  id: string;
+  name: string;
+  phone: string | null;
+  age: number | null;
+  gender: string | null;
+}
+
+export interface FrontDeskDashboard {
+  date: string;
+  counts: {
+    appointments: number;
+    checked_in: number;
+    waiting: number;
+    completed: number;
+    walk_ins: number;
+    no_shows: number;
+    expected_fee: number;
+  };
+  by_doctor: {
+    doctor_id: string;
+    doctor_name: string;
+    waiting: number;
+    checked_in: number;
+    completed: number;
+    next_token: number | null;
+  }[];
+}
+
+export interface RegisterPatientInput {
+  name: string;
+  phone: string;
+  dob?: string;          // YYYY-MM-DD
+  gender?: string;       // male | female | other
+}
+
+/** Who reception is booking for + the walk-in override flag. Either an
+ *  existing `patient_id` (from search/roster) or an inline guest
+ *  (`patient_name` + `patient_phone`, no OTP). `is_walk_in` bypasses the
+ *  cap/no-show/overlap block and returns an `overlap_warning` instead. */
+export interface ReceptionBookingIdentity {
+  patient_id?: string;
+  patient_name?: string;
+  patient_phone?: string;
+  chief_complaint?: string;
+  is_walk_in?: boolean;
+}
+
+export interface ReceptionOpdBookingResponse extends OpdBookingResponse {
+  overlap_warning: boolean;
+}
+
+export interface ReceptionSlotBookingResponse {
+  appointment: AppointmentSummary;
+  overlap_warning: boolean;
+}
+
+export interface CheckinRow {
+  appointment_id: string;
+  patient_name: string;
+  doctor_name: string;
+  type: string;
+  status: string;
+  token_number: number | null;
+  appointment_time: string;        // "HH:MM"
+  checked_in_at: string | null;    // ISO datetime
+  is_walk_in: boolean;
+}
+
+export interface CheckinBoard {
+  date: string;
+  rows: CheckinRow[];
+}
+
+export interface BillingRow {
+  appointment_id: string;
+  patient_name: string;
+  doctor_name: string;
+  type: string;
+  status: string;
+  token_number: number | null;
+  appointment_time: string;        // "HH:MM"
+  consultation_fee: number;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  paid: boolean;
+  amount_paid: number | null;
+}
+
+export interface BillingBoard {
+  date: string;
+  rows: BillingRow[];
+}
+
+export interface InvoiceLineItemOut {
+  description: string;
+  quantity: number;
+  unit_price: number;
+  total: number;
+}
+
+export interface InvoiceDetail {
+  invoice_id: string;
+  invoice_number: string | null;
+  invoice_date: string;
+  status: string;
+  hospital_name: string | null;
+  patient_name: string;
+  doctor_name: string | null;
+  line_items: InvoiceLineItemOut[];
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  amount_paid: number;
+  method: string | null;
+  receipt_no: string | null;
+  paid_at: string | null;
+}
+
+export interface CollectFeeInput {
+  appointment_id: string;
+  amount?: number;
+  method: string;                  // cash | card | upi | insurance
+}
+
+export const frontDeskApi = {
+  today: (hospitalId?: string) =>
+    get<FrontDeskDashboard>(`/front-desk/today${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  roster: (phone: string) =>
+    get<FrontDeskPatient[]>(`/front-desk/patients?phone=${encodeURIComponent(phone)}`),
+  searchPatients: (q: string) =>
+    get<FrontDeskPatient[]>(`/front-desk/patients/search?q=${encodeURIComponent(q)}`),
+  registerPatient: (body: RegisterPatientInput) =>
+    post<FrontDeskPatient>("/front-desk/patients", body),
+  bookOpd: (body: ReceptionBookingIdentity & { session_id: string }) =>
+    post<ReceptionOpdBookingResponse>("/front-desk/book/opd", body),
+  bookSlot: (body: ReceptionBookingIdentity & { slot_id: string }) =>
+    post<ReceptionSlotBookingResponse>("/front-desk/book/slot", body),
+  checkinBoard: (hospitalId?: string) =>
+    get<CheckinBoard>(`/front-desk/checkin${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  checkIn: (appointmentId: string) =>
+    post<CheckinRow>(`/front-desk/checkin/${appointmentId}`),
+  billingBoard: (hospitalId?: string) =>
+    get<BillingBoard>(`/front-desk/billing${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  collectFee: (body: CollectFeeInput) =>
+    post<InvoiceDetail>("/front-desk/billing/collect", body),
+  getInvoice: (invoiceId: string) =>
+    get<InvoiceDetail>(`/front-desk/billing/invoice/${invoiceId}`),
 };
 
 export const doctorApi = {

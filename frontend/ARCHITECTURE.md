@@ -130,6 +130,13 @@ Single file, ~2,000 lines, single source of truth for:
   `sessionsApi.streamUrl` (absolute SSE URL for native `EventSource`) +
   `TrackerSnapshot` / `QueueStreamEvent` types. The tracker page subscribes
   to the session stream and refetches the snapshot on each event.
+- M19.9-FIX6 booking controls: `appointmentsApi.identify(phone, otp)` →
+  `IdentifyResponse` (verified + patient roster). Guest bookings send a
+  `GuestIdentityFields` shape (verified `phone` + `patient_id` | new
+  `name`+`dob`) instead of raw OTP. `GuestBookingFields` is the shared
+  2-step (verify → roster dropdown | new patient) component used by the
+  public doctor page **and** the portal's OPD booking; booking guard
+  rejections surface as friendly 409 messages.
 - Transformer functions that map backend canonical shapes
   (`name_en` / `name_hi`) to UI-friendly shapes (`name`).
 
@@ -229,7 +236,7 @@ The largest feature set. Lives in `app/(doctor)/doctor/*` +
 | SOAP Notes        | (within canvas)             | `SOAPEditor` with 3 modes: manual / `VoiceDictation` / `AISOAPStream` → wrapped in `AIOutputReview` |
 | Prescriptions     | `/doctor/prescriptions/*`   | `PrescriptionBuilder`, `DrugSearchInput`, `DrugRow`, `InteractionResultCard`, `PrescriptionPDFButton` |
 | IPD               | `/doctor/ipd/[admissionId]` | `IPDPatientList`, `IPDCanvas`, `DischargePanel` (AI-generated discharge summary HITL) |
-| Schedule          | `/doctor/schedule`          | Two tabs (M19.9): **Week View** (`SlotGrid`, `WeekStrip`, `ScheduleStats`, `BlockTimeModal`, `BookedListPanel`) + **My Availability** (`AvailabilityEditor` — weekly OPD/Teleconsult window editor, `availabilityApi`) |
+| Schedule          | `/doctor/schedule`          | Two tabs (M19.9): **Week View** (`SlotGrid`, `WeekStrip`, `ScheduleStats`, `BlockTimeModal`, `BookedListPanel`) — **availability-driven + OPD/Teleconsult-separated** (M19.9-FIX): mirrors the rules from My Availability, OPD windows show capacity/tokens, Teleconsult windows show the block/unblock slot grid + **My Availability** (`AvailabilityEditor` — weekly OPD/Teleconsult window editor, `availabilityApi`) |
 
 AI flows always go through `AIOutputReview` — no AI mutation
 auto-saves. See `app/(doctor)/CLAUDE.md`.
@@ -245,7 +252,7 @@ auto-saves. See `app/(doctor)/CLAUDE.md`.
 | Medications     | `/portal/medications`   | `portalApi.medications` |
 | Prescriptions   | `/portal/prescriptions` | `patientPrescriptionsApi.list` / `.detail` / `.requestRefill` |
 | Lab Reports     | `/portal/reports`       | `labReportsApi.list` / `.detail` / `.trending` |
-| Appointments    | `/portal/appointments`  | `appointmentsApi.list` / `.cancel` (+ `new/page.tsx` booking flow); OPD rows show token # + estimated-arrival strip, `waiting`/`in_consultation` count as upcoming (M19.9-P2B) |
+| Appointments    | `/portal/appointments`  | `appointmentsApi.list` / `.cancel`; `new/page.tsx` books **OPD tokens** (reuses `OpdBookingPanel`) + Teleconsult slots, caregiver-aware (M19.9-FIX6); OPD rows show token # + estimated-arrival strip (M19.9-P2B) |
 | Live tracker    | `/portal/appointments/[id]` | M19.9-P2D — `appointmentsApi.tracker` + session SSE (`EventSource`): your-token vs now-serving, position, ETA + arrival window, status banner |
 | Billing         | `/portal/billing`       | `billingApi.list` / `.summary` / `.detail` |
 | Notifications   | `/portal/notifications` | `notificationsApi.*` |

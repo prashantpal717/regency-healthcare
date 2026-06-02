@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   Star, Clock, MapPin, Languages, IndianRupee, Calendar,
-  ChevronLeft, CheckCircle, Loader2, LogIn, Stethoscope,
+  ChevronLeft, CheckCircle, Loader2, Stethoscope,
   BadgeCheck,
 } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import Link from "next/link";
 // M19.9 P2B — OPD token booking panel (dual-mode scheduling).
 import { OpdBookingPanel } from "@/components/doctors/OpdBookingPanel";
+import { GuestBookingFields, type GuestIdentity } from "@/components/doctors/GuestBookingFields";
 
 // ── Date strip ────────────────────────────────────────────────────────────────
 function buildDateStrip(days = 7) {
@@ -187,8 +188,14 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
   const { t } = useI18n();
   const router = useRouter();
   const { toast } = useToast();
-  const token = useAppStore((s) => s.token);
+  // "Signed-in patient" only — a staff token (doctor/admin) has no
+  // patient_id and must use the guest flow (name + phone + OTP).
+  const role = useAppStore((s) => s.role);
+  const patientId = useAppStore((s) => s.patientId);
+  const isPatient = role === "patient" && !!patientId;
   const complaintId = useId();
+  // Guest identity (Teleconsult) — verified phone + chosen/new patient.
+  const [guestIdentity, setGuestIdentity] = useState<GuestIdentity | null>(null);
 
   // M19.9 P2B — dual-mode tab: OPD (token queue) vs Teleconsult (fixed slot).
   const [mode, setMode] = useState<"opd" | "teleconsult">("opd");
@@ -201,6 +208,26 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
   const [complaint, setComplaint] = useState("");
   const [booked, setBooked] = useState(false);
 
+  /** Friendly message from an ApiError (parses the backend's `detail`). */
+  function bookingError(err: unknown): string {
+    const e = err as { message?: string };
+    try {
+      const body = JSON.parse(e.message ?? "");
+      if (body?.detail && typeof body.detail === "string") return body.detail;
+    } catch { /* not JSON */ }
+    return err instanceof Error && err.message ? err.message : t.errors.generic;
+  }
+
+  const onBookError = (err: unknown) => {
+    const message = bookingError(err);
+    toast({
+      title: "Could not book appointment",
+      description: message.length > 200 ? message.slice(0, 200) + "…" : message,
+      variant: "destructive",
+    });
+  };
+
+  // Signed-in patient → caregiver-aware authed booking.
   const bookMutation = useMutation({
     mutationFn: () =>
       appointmentsApi.book({
@@ -208,23 +235,27 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
         type: apptType,
         chief_complaint: complaint || undefined,
       }),
-    onSuccess: () => {
-      setBooked(true);
-    },
-    onError: (err: unknown) => {
-      // Surface the backend's actual message so users (and we) can see
-      // what went wrong — "Slot already booked", "401 not authenticated",
-      // network failure, etc. — instead of a generic toast.
-      const message = err instanceof Error && err.message
-        ? err.message
-        : t.errors.generic;
-      toast({
-        title: "Could not book appointment",
-        description: message.length > 200 ? message.slice(0, 200) + "…" : message,
-        variant: "destructive",
-      });
-    },
+    onSuccess: () => setBooked(true),
+    onError: onBookError,
   });
+
+  // Guest (or staff) → OTP-verified identity slot booking.
+  const guestBookMutation = useMutation({
+    mutationFn: () =>
+      appointmentsApi.bookSlotGuest({
+        slot_id: selectedSlot!.id,
+        phone: guestIdentity?.phone,
+        patient_id: guestIdentity?.patientId,
+        new_patient_name: guestIdentity?.newName,
+        new_patient_dob: guestIdentity?.newDob,
+        chief_complaint: complaint || undefined,
+      }),
+    onSuccess: () => setBooked(true),
+    onError: onBookError,
+  });
+
+  const guestCanBook =
+    !!selectedSlot && !!guestIdentity?.ready && !guestBookMutation.isPending;
 
   if (booked) {
     return (
@@ -307,21 +338,20 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
         </div>
       )}
 
-      {/* Chief complaint */}
-      <div>
-        <label htmlFor={complaintId} className="text-sm font-medium">
-          {t.appointments.chiefComplaint}{" "}
-          <span className="text-muted-foreground font-normal">(optional)</span>
-        </label>
-        <Textarea
-          id={complaintId}
-          value={complaint}
-          onChange={(e) => setComplaint(e.target.value)}
-          placeholder={t.appointments.chiefComplaintPlaceholder}
-          className="mt-1.5 resize-none"
-          rows={3}
-        />
-      </div>
+      {/* Guest details — verify phone → pick/add patient (same as OPD). */}
+      {!isPatient && selectedSlot && (
+        <GuestBookingFields onChange={setGuestIdentity} />
+      )}
+
+      {/* Reason for visit — identical treatment to the OPD tab. */}
+      <Textarea
+        id={complaintId}
+        value={complaint}
+        onChange={(e) => setComplaint(e.target.value)}
+        placeholder={t.appointments.opd.complaint}
+        className="resize-none"
+        rows={2}
+      />
 
       {/* Fee summary */}
       <div className="flex items-center justify-between text-sm py-3 border-t">
@@ -332,8 +362,8 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
         </span>
       </div>
 
-      {/* CTA */}
-      {token ? (
+      {/* CTA — patient confirms directly; guest confirms after verifying. */}
+      {isPatient ? (
         <Button
           className="w-full"
           size="lg"
@@ -346,17 +376,17 @@ function BookingSection({ doctorId, doctorName, fee, availableDays }: {
           {t.appointments.confirmBooking}
         </Button>
       ) : (
-        <div className="space-y-2">
-          <Button className="w-full" size="lg" asChild>
-            <Link href="/portal/login">
-              <LogIn className="h-4 w-4 mr-2" aria-hidden />
-              {t.nav.login} to Book
-            </Link>
-          </Button>
-          <p className="text-xs text-muted-foreground text-center">
-            Login required to confirm your appointment
-          </p>
-        </div>
+        <Button
+          className="w-full"
+          size="lg"
+          disabled={!guestCanBook}
+          onClick={() => guestBookMutation.mutate()}
+        >
+          {guestBookMutation.isPending && (
+            <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />
+          )}
+          {t.appointments.confirmBooking}
+        </Button>
       )}
       </>
       )}

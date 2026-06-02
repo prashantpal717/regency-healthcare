@@ -16,9 +16,11 @@
  *      with the token number + suggested arrival window
  *      (estimated_visit_time ± 15 min).
  *
- * Works for both guests and signed-in patients: when a `token` is in
- * the store we omit name/phone (the backend books under the JWT's
- * patient); otherwise name + phone are required.
+ * Works for both guests and signed-in patients: a signed-in **patient**
+ * (role === "patient" with a patient_id) books under their JWT and skips
+ * the identity step; everyone else (guests, or staff like a doctor logged
+ * in) uses the guest flow — name + phone + an OTP that verifies the number
+ * before the token is issued.
  */
 
 import { useMemo, useState } from "react";
@@ -35,9 +37,9 @@ import {
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
+import { GuestBookingFields, type GuestIdentity } from "@/components/doctors/GuestBookingFields";
 import { cn } from "@/lib/utils";
 
 /** ISO datetime → "HH:MM" in the appointment's own (UTC-stored) clock.
@@ -68,13 +70,28 @@ interface Props {
 export function OpdBookingPanel({ doctorId, doctorName }: Props) {
   const { t } = useI18n();
   const o = t.appointments.opd;
-  const token = useAppStore((s) => s.token);
+  // "Signed-in patient" = a patient session specifically. A staff token
+  // (doctor/admin) has no patient_id, so it must use the guest flow —
+  // otherwise the backend can't resolve a patient and 400s.
+  const role = useAppStore((s) => s.role);
+  const patientId = useAppStore((s) => s.patientId);
+  const isPatient = role === "patient" && !!patientId;
 
   const [selectedSession, setSelectedSession] = useState<OpdSessionOption | null>(null);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [identity, setIdentity] = useState<GuestIdentity | null>(null);
   const [complaint, setComplaint] = useState("");
   const [result, setResult] = useState<OpdBookingResponse | null>(null);
+
+  /** Friendly message from an ApiError (parses the backend's `detail`). */
+  function errorMessage(err: unknown): string {
+    const e = err as { status?: number; message?: string };
+    try {
+      const body = JSON.parse(e.message ?? "");
+      if (body?.detail && typeof body.detail === "string") return body.detail;
+    } catch { /* not JSON */ }
+    if (e.status === 409) return o.sessionFull;
+    return t.errors.generic;
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ["public", "doctor-sessions", doctorId],
@@ -91,9 +108,13 @@ export function OpdBookingPanel({ doctorId, doctorName }: Props) {
     mutationFn: () =>
       appointmentsApi.bookOpdToken({
         session_id: selectedSession!.id,
-        // Guests send name+phone; signed-in patients omit them.
-        patient_name: token ? undefined : name.trim(),
-        patient_phone: token ? undefined : phone.trim(),
+        // Guests send the verified phone + chosen/new patient; patients omit.
+        ...(isPatient || !identity ? {} : {
+          phone: identity.phone,
+          patient_id: identity.patientId,
+          new_patient_name: identity.newName,
+          new_patient_dob: identity.newDob,
+        }),
         chief_complaint: complaint.trim() || undefined,
       }),
     onSuccess: (res) => setResult(res),
@@ -142,7 +163,7 @@ export function OpdBookingPanel({ doctorId, doctorName }: Props) {
           </Button>
           <Button
             variant="outline"
-            onClick={() => { setResult(null); setSelectedSession(null); setComplaint(""); }}
+            onClick={() => { setResult(null); setSelectedSession(null); setComplaint(""); setIdentity(null); }}
           >
             {o.bookAnother}
           </Button>
@@ -155,7 +176,7 @@ export function OpdBookingPanel({ doctorId, doctorName }: Props) {
   const canSubmit =
     !!selectedSession &&
     !selectedSession.is_full &&
-    (token ? true : name.trim().length >= 2 && phone.trim().length >= 10) &&
+    (isPatient ? true : !!identity?.ready) &&
     !bookMutation.isPending;
 
   return (
@@ -212,12 +233,9 @@ export function OpdBookingPanel({ doctorId, doctorName }: Props) {
         )}
       </div>
 
-      {/* Guest identity (hidden for signed-in patients) */}
-      {!token && selectedSession && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Input placeholder={o.yourName} value={name} onChange={(e) => setName(e.target.value)} />
-          <Input placeholder={o.yourPhone} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="numeric" maxLength={10} />
-        </div>
+      {/* Guest identity — verify phone → pick/add patient (hidden for patients) */}
+      {!isPatient && selectedSession && (
+        <GuestBookingFields onChange={setIdentity} />
       )}
 
       {/* Chief complaint */}
@@ -245,9 +263,7 @@ export function OpdBookingPanel({ doctorId, doctorName }: Props) {
 
       {bookMutation.isError && (
         <p className="text-xs text-rose-600 text-center">
-          {(bookMutation.error as { status?: number })?.status === 409
-            ? o.sessionFull
-            : ((bookMutation.error as Error)?.message ?? t.errors.generic)}
+          {errorMessage(bookMutation.error)}
         </p>
       )}
     </div>

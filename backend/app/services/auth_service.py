@@ -102,6 +102,23 @@ async def send_otp(mobile: str, redis_client: object) -> dict:
     return {"message": "OTP sent", "expires_in": 300}
 
 
+async def verify_otp_only(mobile: str, otp: str, redis_client: object) -> bool:
+    """Verify (and consume) a pending OTP **without** logging anyone in.
+
+    Used to prove phone ownership for *guest* bookings (OPD token /
+    Teleconsult slot) — we just need to confirm the number is valid, not
+    issue a session. Deletes the OTP on a successful match so it can't be
+    replayed. Returns ``True`` on match, ``False`` otherwise.
+    """
+    if not otp:
+        return False
+    stored: str | None = await redis_client.get(f"otp:{mobile}")  # type: ignore[attr-defined]
+    if stored is None or stored != otp:
+        return False
+    await redis_client.delete(f"otp:{mobile}")  # type: ignore[attr-defined]
+    return True
+
+
 async def verify_otp(
     mobile: str, otp: str, redis_client: object, db: AsyncSession
 ) -> TokenResponse:

@@ -50,6 +50,8 @@ async def book_appointment(
     chief_complaint: str | None,
     appt_type: str,
     db: AsyncSession,
+    *,
+    is_walk_in: bool = False,
 ) -> dict[str, Any]:
     # Load slot and verify it's free
     slot = (
@@ -67,6 +69,23 @@ async def book_appointment(
     if not doctor:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Doctor not found")
 
+    # Anti-fake / no-show guard (M19.9-FIX6): overlap + no-show + active cap.
+    # This file already speaks HTTPException, so translate the guard's domain
+    # errors here → 409. Front-desk walk-ins (``is_walk_in=True``, M19.10)
+    # bypass all three checks but still surface an ``overlap_warning``.
+    from app.services import booking_guard
+    try:
+        guard = await booking_guard.assert_can_book(
+            patient_id, slot.date, slot.start_time, slot.end_time, db,
+            is_walk_in=is_walk_in,
+        )
+    except (
+        booking_guard.OverlapError,
+        booking_guard.NoShowBlockError,
+        booking_guard.ActiveCapError,
+    ) as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
     appt = Appointment(
         patient_id=patient_id,
         doctor_id=doctor_id,
@@ -77,6 +96,7 @@ async def book_appointment(
         chief_complaint=chief_complaint,
         appointment_date=slot.date,
         appointment_time=slot.start_time,
+        is_walk_in=is_walk_in,
     )
     db.add(appt)
     await db.flush()
@@ -98,7 +118,9 @@ async def book_appointment(
         )
     ).one()
 
-    return _appt_to_dict(row, slot)
+    result = _appt_to_dict(row, slot)
+    result["overlap_warning"] = guard["overlap_warning"]
+    return result
 
 
 async def get_appointment(appointment_id: UUID, db: AsyncSession) -> dict[str, Any] | None:
@@ -164,6 +186,7 @@ def _appt_to_dict(row: Any, slot: Slot | None) -> dict[str, Any]:
         "token_number": row.Appointment.token_number,
         "estimated_visit_time": row.Appointment.estimated_visit_time,
         "is_walk_in": row.Appointment.is_walk_in,
+        "checked_in_at": row.Appointment.checked_in_at,  # M19.10
         "slot": {
             "id": slot.id,
             "doctor_id": slot.doctor_id,

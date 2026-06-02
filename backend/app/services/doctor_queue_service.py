@@ -52,7 +52,7 @@ from app.models.appointment import Appointment, AppointmentStatus
 from app.models.doctor import Doctor
 from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.models.patient import Patient
-from app.services import queue_events
+from app.services import doctor_analytics_service, queue_events
 from app.services.opd_booking_service import (
     _avg_consultation_minutes,
     book_opd_token,
@@ -304,9 +304,8 @@ async def complete_current(
     """Complete the token currently in consultation.
 
     Stamps ``actual_end_time``, bumps ``tokens_completed``, clears the
-    serving pointer, and recomputes downstream ETAs. The analytics
-    avg-recompute hook fires here in P2E; for now ETA uses the existing
-    average.
+    serving pointer, recomputes the doctor's rolling average (P2E), and
+    recomputes downstream ETAs using that fresh average.
     """
     session = await _pick_today_session(doctor_id, db, lock=True)
     if session is None:
@@ -333,9 +332,15 @@ async def complete_current(
             (now - current.actual_start_time).total_seconds() / 60.0, 1
         )
 
+    # P2E — fold this completion into the doctor's rolling average first (it's
+    # flushed, so the query below sees it), then read the effective average
+    # (cold-start rule applied by _avg_consultation_minutes) to drive ETAs.
+    await db.flush()
+    await doctor_analytics_service.recompute_for_doctor(doctor_id, db)
+    avg_minutes = await _avg_consultation_minutes(doctor_id, db)
+
     # Drop the just-completed token from the live set before recompute.
     remaining = [(a, p) for a, p in live if a.id != current.id]
-    avg_minutes = await _avg_consultation_minutes(doctor_id, db)
     eta_events = _recompute_etas(session, remaining, avg_minutes)
 
     await db.commit()

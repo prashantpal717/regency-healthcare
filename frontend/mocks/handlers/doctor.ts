@@ -636,33 +636,65 @@ function buildScheduleResponse(startStr: string | null): DoctorSchedule {
 
   const todayIso = isoDate(new Date());
   const days: ScheduleDay[] = [];
-  let total = 0, available = 0, booked = 0, blocked = 0;
+  let teleAvailable = 0, teleBooked = 0, teleBlocked = 0, opdCapacity = 0, opdBooked = 0;
 
   for (let i = 0; i < 7; i++) {
     const d = new Date(startMonday);
     d.setDate(startMonday.getDate() + i);
     const iso = isoDate(d);
+    const isWeekend = d.getDay() === 0 || d.getDay() === 6;
     const slots = [...SCHEDULE_SLOTS.values()]
       .filter((s) => s.date === iso)
       .sort((a, b) => a.start_time.localeCompare(b.start_time));
 
     let av = 0, bk = 0, bl = 0;
     for (const s of slots) {
-      total += 1;
-      if (s.status === "AVAILABLE") { available += 1; av += 1; }
-      else if (s.status === "BOOKED") { booked += 1; bk += 1; }
-      else { blocked += 1; bl += 1; }
+      if (s.status === "AVAILABLE") av += 1;
+      else if (s.status === "BOOKED") bk += 1;
+      else bl += 1;
     }
+    teleAvailable += av; teleBooked += bk; teleBlocked += bl;
+
+    // M19.9 fix — mode-separated shape. The mock has only Teleconsult-style
+    // slots, so wrap them in one teleconsult window, plus a synthetic OPD
+    // window on weekdays to exercise the OPD section.
+    const teleconsult_windows = slots.length
+      ? [{
+          start_time: slots[0].start_time,
+          end_time: slots[slots.length - 1].end_time,
+          slot_minutes: 15,
+          slots,
+          available: av, booked: bk, blocked: bl,
+        }]
+      : [];
+
+    const opd_windows = isWeekend
+      ? []
+      : [{
+          session_id: `mock-opd-${iso}`,
+          start_time: "09:00",
+          end_time: "11:00",
+          max_capacity: 30,
+          tokens_issued: bk,            // reuse booked count as a stand-in
+          tokens_completed: 0,
+          status: iso === todayIso ? ("ACTIVE" as const) : ("SCHEDULED" as const),
+        }];
+    const dayOpdCap = opd_windows.reduce((n, w) => n + w.max_capacity, 0);
+    const dayOpdBk = opd_windows.reduce((n, w) => n + w.tokens_issued, 0);
+    opdCapacity += dayOpdCap; opdBooked += dayOpdBk;
 
     days.push({
       date: iso,
       weekday_short: WEEKDAY_SHORT[d.getDay()],
       is_today: iso === todayIso,
-      is_weekend: d.getDay() === 0 || d.getDay() === 6,
-      slots,
-      available_count: av,
-      booked_count: bk,
-      blocked_count: bl,
+      is_weekend: isWeekend,
+      opd_windows,
+      teleconsult_windows,
+      opd_capacity: dayOpdCap,
+      opd_booked: dayOpdBk,
+      tele_available: av,
+      tele_booked: bk,
+      tele_blocked: bl,
     });
   }
 
@@ -673,7 +705,13 @@ function buildScheduleResponse(startStr: string | null): DoctorSchedule {
     start_date: days[0]?.date ?? "",
     end_date: endIso,
     days,
-    totals: { total, available, booked, blocked },
+    totals: {
+      tele_available: teleAvailable,
+      tele_booked: teleBooked,
+      tele_blocked: teleBlocked,
+      opd_capacity: opdCapacity,
+      opd_booked: opdBooked,
+    },
   };
 }
 

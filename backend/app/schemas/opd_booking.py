@@ -7,6 +7,7 @@ keeps using the existing slot-based ``appointment_service`` path.
 
 from __future__ import annotations
 
+from datetime import date as date_cls
 from typing import Literal, Optional
 from uuid import UUID
 
@@ -41,16 +42,47 @@ class DoctorSessionsResponse(BaseModel):
     teleconsult_days: list[TeleconsultDay]
 
 
-class OpdBookingRequest(BaseModel):
-    """Book an OPD token.
+class IdentifyRequest(BaseModel):
+    """Verify a phone via OTP to start a guest booking (M19.9-FIX6)."""
+    phone: str = Field(min_length=10, max_length=15)
+    otp: str = Field(min_length=4, max_length=6)
 
-    Authenticated patients: the router resolves ``patient_id`` from the
-    JWT (caregiver-aware) and ignores the guest fields. Guest bookings
-    (public site) supply ``patient_name`` + ``patient_phone``.
+
+class PatientRosterEntry(BaseModel):
+    id: str
+    name: str
+    age: Optional[int] = None
+
+
+class IdentifyResponse(BaseModel):
+    verified: bool
+    patients: list[PatientRosterEntry]
+
+
+class _GuestIdentity(BaseModel):
+    """Identity block shared by guest OPD + Teleconsult bookings.
+
+    The phone must already be verified via ``POST /api/appointments/identify``
+    (a Redis flag, not the raw OTP). Then either an existing ``patient_id``
+    (must belong to that phone) or a new patient (``new_patient_name`` +
+    optional ``new_patient_dob``) which auto-registers a claimable profile.
+    Signed-in patients omit all of these — the router uses their JWT.
     """
+    phone: Optional[str] = Field(None, min_length=10, max_length=15)
+    patient_id: Optional[UUID] = None
+    new_patient_name: Optional[str] = Field(None, max_length=120)
+    new_patient_dob: Optional[date_cls] = None
+
+
+class OpdBookingRequest(_GuestIdentity):
+    """Book an OPD token (guest or signed-in)."""
     session_id: UUID
-    patient_name: Optional[str] = Field(None, max_length=120)
-    patient_phone: Optional[str] = Field(None, min_length=10, max_length=15)
+    chief_complaint: Optional[str] = Field(None, max_length=500)
+
+
+class SlotGuestBookingRequest(_GuestIdentity):
+    """Book a Teleconsult **slot** (guest or signed-in)."""
+    slot_id: UUID
     chief_complaint: Optional[str] = Field(None, max_length=500)
 
 

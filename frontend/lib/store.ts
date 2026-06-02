@@ -42,7 +42,7 @@ import { persist } from "zustand/middleware";
 import type { Language } from "@/lib/i18n";
 
 /** All staff-side roles. Extend here when adding a new staff portal. */
-export type StaffRole = "admin" | "doctor" | "pharmacist" | "nurse";
+export type StaffRole = "admin" | "doctor" | "pharmacist" | "nurse" | "front_desk";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;

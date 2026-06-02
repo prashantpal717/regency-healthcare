@@ -455,6 +455,8 @@ STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
     # Pharmacy-MVP escalation + inventory roles (see app/models/user.UserRole).
     (UserRole.senior_pharmacist, "senior.pharmacist@regencyhealth.co.in", "SrPharm@4321"),
     (UserRole.inventory_manager, "inventory@regencyhealth.co.in",         "Inventory@4321"),
+    # Front Desk / Reception — M19.10 Front Desk Portal MVP.
+    (UserRole.front_desk,        "reception@regencyhealth.co.in",         "Reception@4321"),
 ]
 
 

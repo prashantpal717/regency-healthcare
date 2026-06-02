@@ -50,6 +50,10 @@ class UserRole(str, enum.Enum):
     # Inventory-only role for the smart-inventory dashboard: views stock,
     # near-expiry alerts, and raises purchase requests. Cannot dispense.
     inventory_manager = "inventory_manager"
+    # Front-desk / reception staff — registers patients, books/issues tokens,
+    # checks patients in, and collects consultation fees. No clinical access.
+    # No migration needed: native_enum=False stores as VARCHAR.
+    front_desk = "front_desk"
 
 
 class User(Base, TimestampMixin):

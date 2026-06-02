@@ -60,6 +60,8 @@ export default function DoctorSchedulePage() {
   // M19.9 P2A — "week" = the existing day-grid view; "availability" = the
   // new weekly-template editor.
   const [view, setView] = useState<"week" | "availability">("week");
+  // M19.9 schedule fix — Week View splits into OPD vs Teleconsult calendars.
+  const [calMode, setCalMode] = useState<"opd" | "tele">("opd");
 
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["doctor", "schedule", weekStart],
@@ -167,6 +169,26 @@ export default function DoctorSchedulePage() {
       {view === "week" && (
         <>{/* ── Week-grid view ────────────────────────────────────── */}
 
+      {/* OPD / Teleconsult calendar toggle (M19.9 schedule fix) */}
+      <div className="inline-flex rounded-lg border bg-muted/40 p-1">
+        {(["opd", "tele"] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => setCalMode(m)}
+            className={cn(
+              "px-3 sm:px-4 py-1.5 rounded-md text-sm font-medium transition-colors",
+              calMode === m
+                ? "bg-background shadow-sm text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+            aria-pressed={calMode === m}
+          >
+            {m === "opd" ? t.doctor.schedule.calOpd : t.doctor.schedule.calTele}
+          </button>
+        ))}
+      </div>
+
       {/* Week navigation */}
       <Card>
         <CardContent className="p-4 sm:p-5 space-y-4">
@@ -212,6 +234,7 @@ export default function DoctorSchedulePage() {
               days={data.days}
               selectedDate={selectedDate}
               onSelect={setSelectedDate}
+              mode={calMode}
             />
           )}
         </CardContent>
@@ -219,13 +242,13 @@ export default function DoctorSchedulePage() {
 
       {/* Stats */}
       {isLoading || !data ? (
-        <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
+        <div className="grid gap-3 grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-24 rounded-xl" />
           ))}
         </div>
       ) : (
-        <ScheduleStats totals={data.totals} />
+        <ScheduleStats day={selectedDay} mode={calMode} />
       )}
 
       {/* Slots + booked list */}
@@ -249,7 +272,7 @@ export default function DoctorSchedulePage() {
                 ))}
               </div>
             ) : (
-              <SlotGrid day={selectedDay} />
+              <SlotGrid day={selectedDay} mode={calMode} />
             )}
           </CardContent>
         </Card>

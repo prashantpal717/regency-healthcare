@@ -29,12 +29,20 @@ log = structlog.get_logger()
 async def _materialise() -> None:
     # Import inside the job so a slow/broken service import can't block
     # scheduler startup (matches the metrics_jitter defensive pattern).
-    from app.services import opd_session_service
+    from app.services import opd_session_service, teleconsult_slot_service
 
     try:
         async with AsyncSessionLocal() as db:
             created = await opd_session_service.materialise_all(db)
-        log.info("opd_materialiser_run", created=created)
+        # Teleconsult slots are materialised from the same availability rules
+        # (M19.9 schedule fix) — keep the bookable Teleconsult horizon rolling
+        # forward + aligned to the declared windows/durations.
+        async with AsyncSessionLocal() as db:
+            tele_created, tele_removed = await teleconsult_slot_service.materialise_all_teleconsult(db)
+        log.info(
+            "opd_materialiser_run",
+            created=created, tele_created=tele_created, tele_removed=tele_removed,
+        )
     except Exception as exc:  # noqa: BLE001 — never let a job crash the loop
         log.warning("opd_materialiser_failed", error=str(exc))
 

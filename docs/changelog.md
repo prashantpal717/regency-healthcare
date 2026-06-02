@@ -3,6 +3,112 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### M19.10 — Front Desk (Reception) Portal MVP (Jun 02 2026)
+
+A dedicated reception portal at `/frontdesk` (route group `(frontdesk)`), gated to the new **`front_desk`** role (+ `admin`), that ties the desk into the live scheduling/billing stack end-to-end. Built phase-by-phase A→F; reception is the **authorised override** for caps/no-show/overlap. Single-hospital MVP (multi-location desk routing deferred).
+
+**Role & foundation (Phase A).** New `UserRole.front_desk` (VARCHAR enum — **no migration**) + `get_current_front_desk` dependency (403 unless `front_desk`/`admin`). Seed account `reception@regencyhealth.co.in`. Migration `0014` adds nullable `appointments.checked_in_at`. Frontend `FrontDeskGuard`, staff-login `frontdesk` portal key, staff-portal hub tile, `(frontdesk)` shell layout with i18n sidebar + header hospital selector (`FrontDeskHospitalProvider`, a route-group-scoped context — not global Zustand).
+
+**Dashboard + Register/Search (Phase B).** `GET /api/front-desk/today` (counts: appointments / checked-in / waiting / completed / walk-ins / no-shows + expected-fee + per-doctor strip with now-serving token). `GET /patients?phone=` (roster), `GET /patients/search?q=` (ilike name/mobile), `POST /patients` (staff no-OTP registration → claimable profile). Pages: `/frontdesk` (KPI dashboard, 30s poll), `/frontdesk/patients` (search + register tabs).
+
+**Booking & Walk-in (Phase C).** `POST /book/opd` (token) + `POST /book/slot` (Teleconsult). `is_walk_in=true` is reception's override: bypasses cap/no-show/overlap and returns `overlap_warning` instead of a 409. Added a keyword-only `is_walk_in` to `appointment_service.book_appointment` (slot path) mirroring `opd_booking_service.book_opd_token`. Page `/frontdesk/book` — 4-step flow (patient → OPD/Tele → doctor → session/slot) with walk-in toggle.
+
+**Check-in (Phase D).** `GET /checkin` (today's board, not-arrived first) + idempotent `POST /checkin/{id}` (stamps `checked_in_at`). Page `/frontdesk/checkin` — Awaiting-arrival / Arrived board with one-click mark-arrived; feeds the dashboard `checked_in` KPI.
+
+**Billing (Phase E).** Migration `0015` adds nullable `invoices.appointment_id` FK (idempotency + board link). `GET /billing` (board with consult-fee/payment state), `POST /billing/collect` (consult fee → **paid** `Invoice` + `InvoiceLineItem` + `Payment`, idempotent — re-collect returns the same invoice, no double charge), `GET /billing/invoice/{id}` (printable). Page `/frontdesk/billing` — To-collect / Collected board, cash/card/UPI, printable invoice overlay (`window.print()` with a scoped `@media print` stylesheet).
+
+**Availability enquiry + docs (Phase F).** Page `/frontdesk/enquiry` — read-only doctor availability lookup (OPD sessions + Teleconsult days, next 14 days) reusing `doctorsApi` + `sessionsApi` — **no new backend**.
+
+**Verified live (per phase, then cleaned up):** today-shape with real booking; register→201 (age from DOB) + roster/search; OPD walk-in override over a full session (token > cap) while non-walk-in→409; Teleconsult slot→201; same-patient overlap→`overlap_warning:true`; missing identity→422; check-in idempotent (same timestamp on re-call)→200, unknown→404; fee collect→paid invoice + receipt, idempotent re-collect→same invoice, bad method→400, board flips paid; public OPD/slot booking regression (send-otp→identify→book→201) — `book_appointment` change is additive. 11 `/api/front-desk/*` routes registered. i18n `t.frontDesk.*` 151/151 en↔hi parity.
+
+Files: backend `models/{user,appointment,invoice}.py`, `dependencies.py`, `seed.py`, `alembic/versions/{0014_appointment_checkin,0015_invoice_appointment}.py`, `schemas/{front_desk,appointment}.py`, `services/{front_desk_service,appointment_service}.py`, `routers/front_desk.py`, `main.py`; frontend `app/(frontdesk)/**` (shell + 6 pages), `components/layout/{FrontDeskGuard,AdminGuard}.tsx`, `lib/frontdesk/hospital-context.tsx`, `lib/{api,store}.ts`, `app/(public)/staff-login/page.tsx`, `app/(admin)/staff-portal/page.tsx`, i18n en+hi.
+
+**Known follow-up:** Aria OTP-verify fast-follow (guards enforced now); multi-location desk routing; insurance/multi-line invoices (billing is consult-fee-only for MVP).
+
+### M19.9-FIX6 — Anti-fake / no-show booking controls + OTP-identity registration (Jun 02 2026)
+
+A 6-phase hardening of the whole booking ecosystem so the hospital can't be gamed by duplicate / fake / no-show bookings, plus a proper guest-registration flow. Applies on **every** booking surface (public doctor page, patient portal, Aria); front-desk walk-ins are the sole, deliberate override.
+
+**1 — OTP-first identity + claimable registration.** New `POST /api/appointments/identify` `{phone, otp}` verifies + consumes the OTP, marks the phone verified for `BOOKING_VERIFY_TTL` (5 min), and returns the **patient roster** for that number. The booking UI then shows a **"who is this for?" dropdown** (self + family, with ages) or, for a new number, **Name + Date-of-birth only** — which auto-creates a **claimable patient profile** the person completes later in the portal. `services/booking_identity.py` (`verify_and_roster`, `is_phone_verified`, `resolve_online_patient`). This makes the "(name + phone) identity" structural: a parent and child on one phone are distinct Patient rows, so a parent's booking never collides with the child's.
+
+**2 — Booking guard (`services/booking_guard.py`).** A single gate every create path runs through (`assert_can_book`): **overlap** (no two active appointments with overlapping time windows on the same date, across any doctor/specialty + OPD & Teleconsult) → **no-show soft-block** (≥ `NOSHOW_BLOCK_THRESHOLD` no-shows in `NOSHOW_WINDOW_DAYS` → "please call the front desk") → **active cap** (≤ `BOOKING_ACTIVE_CAP` upcoming appointments in the next `BOOKING_WINDOW_DAYS`). Each raises a distinct domain error → **409** with a friendly message. Wired into `book_opd_token`, `book_appointment` (slot — covers `/slot` + portal + Aria), so no surface can bypass it.
+
+**3 — Surfaces.** Public doctor page (OPD + Teleconsult) reworked to the 2-step verify→roster/new flow (`GuestBookingFields`). Patient portal `/portal/appointments/new` gained **real token-based OPD booking** (was slot-only) by reusing `OpdBookingPanel`. `/opd` + `/slot` are **caregiver-aware** (validated `X-Acting-For` → books for the dependent). Aria surfaces the guard's exact reason in-chat.
+
+**4 — Walk-in override.** Front-desk/doctor walk-ins (`is_walk_in`) bypass the guard but return an `overlap_warning`; the Live OPD Queue shows a soft "issued anyway — overlapping appointment" toast.
+
+**Config knobs:** `BOOKING_ACTIVE_CAP=3`, `BOOKING_WINDOW_DAYS=7`, `NOSHOW_BLOCK_THRESHOLD=3`, `NOSHOW_WINDOW_DAYS=7`, `BOOKING_VERIFY_TTL=300`.
+
+**Verified live (consolidated):** wrong-OTP→400, verify→roster, new-patient OPD→201 (profile auto-created, age from DOB), roster reflects, same-patient overlap→409, parent/child same-window→allowed, active-cap→409 at the 4th, no-show→409 at 3/7d, Teleconsult slot→201, walk-in overlap issued with warning.
+
+Files: `services/{booking_guard,booking_identity}.py` (new), `schemas/opd_booking.py` (identify + guest-identity shapes), `routers/appointments.py` (`/identify`, caregiver-aware `/opd` + `/slot`, guard mapping), `services/{opd_booking_service,appointment_service,aria_service}.py` (guard hooks), `services/auth_service.py` (`verify_otp_only`), `config.py`; frontend `components/doctors/GuestBookingFields.tsx` (2-step), `OpdBookingPanel.tsx`, `app/(public)/doctors/[id]/page.tsx`, `app/(portal)/portal/appointments/new/page.tsx` (OPD booking), `app/(doctor)/doctor/queue/today/page.tsx` (walk-in warning), `lib/api.ts`, i18n en+hi.
+
+**Known follow-up:** Aria OTP-verify (guards enforced now; OTP is the agreed fast-follow). A dedicated front-desk/reception portal (walk-in override currently lives in the doctor's Live Queue) is planned as its own milestone.
+
+### M19.9-FIX5 — Guest booking form polish + OPD/Teleconsult parity (May 31 2026)
+
+The guest booking fields rendered cramped (name + phone + "Send code" jammed onto one row, so the mobile input showed only "10-") and the two tabs differed (OPD's "Reason for visit" vs Teleconsult's labelled "Chief complaint"). Redesigned `GuestBookingFields` into a clean bordered **"Your details"** card with stacked, labelled rows — Full name (full width), Mobile + compact Send-code button on their own row (phone no longer squeezed), and a spaced-out verification-code field with a shield icon + green check on a valid code. Both the OPD and Teleconsult tabs now render the **same** identity/OTP card in the **same position** (pick → Your details → reason → confirm) and use an identical "Reason for visit (optional)" field. Added `t.appointments.otp.yourDetails` (en+hi, 18/18 parity). Pure presentational change — no API changes.
+
+Files: `components/doctors/GuestBookingFields.tsx`, `app/(public)/doctors/[id]/page.tsx` (guest details moved above reason; complaint field standardised), `lib/i18n/{en,hi}.ts`.
+
+### M19.9-FIX4 — Public doctor page reflects live availability (May 31 2026)
+
+The `/doctors/[id]` page showed a stale **Available Days** badge (Tue/Thu/Sat from the legacy `Doctor.available_days` JSON) and a stale OPD "Pick a day" picker (still offering Tue/Sat) after the doctor changed their availability to Mon/Thu/Sun in the portal. Two fixes:
+
+**1 — `available_days` derived from rules.** `doctor_service` now computes a doctor's working weekdays from their active `doctor_availability` rules (new batched `_availability_days_for`, one query — no N+1) for both `get_doctor` (detail) and `list_doctors` (directory cards), falling back to the legacy column only for doctors with no rules yet. The badge + cards now track exactly what the doctor configures.
+
+**2 — Orphaned OPD sessions self-heal.** Deleting/editing an availability rule previously left already-materialised future `opd_session` rows behind, so the public OPD picker kept offering dropped days. `opd_session_service._materialise_for_doctor` now has a **reconcile pass**: future, empty (`tokens_issued == 0`), SCHEDULED sessions whose `(weekday, start_time)` no longer matches any active rule/override are CLOSED (sessions with bookings are never touched). This runs on every `ensure_sessions_materialised` (public booking GET + schedule GET) and the nightly sweep, so the picker self-heals — Tue/Sat dropped off Dr. Pooja Yadav's picker immediately. `ensure_sessions_materialised` now always commits (reconcile closures don't bump the `created` counter).
+
+**Verified live**: `GET /doctors/{id}` → `available_days = [Mon, Thu, Sun]`; `GET /doctors/{id}/sessions` → only Mon/Thu/Sun OPD sessions (Tue/Sat gone); directory list card → Mon/Thu/Sun.
+
+Files: `services/doctor_service.py` (`_availability_days_for` + detail/list overrides), `services/opd_session_service.py` (reconcile pass + always-commit).
+
+### M19.9-FIX3 — Public guest booking: name/phone form + OTP verification for OPD & Teleconsult (May 31 2026)
+
+Guest booking was broken on the public doctor page: clicking "Get my token" returned a raw `{"detail":"Guest booking requires patient_name + patient_phone"}`. Two root causes + a requested enhancement:
+
+**Root cause A — guest fields hidden by *any* token.** `OpdBookingPanel` hid the name/phone inputs whenever a JWT was present. But a **staff token** (e.g. a doctor logged in to test) has no `patient_id`, so the backend fell through to the guest path and 400'd. Fixed: the panel now treats a session as "signed-in patient" only when `role === "patient" && patientId`; staff/guests get the guest flow.
+
+**Root cause B — Teleconsult had no guest path at all.** The Teleconsult tab showed only a "Login to book" link for unauthenticated users. Added a guest-capable slot booking endpoint + UI.
+
+**Enhancement — OTP phone verification (requested).** Guests must now verify their mobile before any booking:
+- `auth_service.verify_otp_only(mobile, otp, redis)` — verify + consume an OTP without issuing a session.
+- `POST /api/appointments/opd` gained an `otp` field; for guests the router verifies it (400 if missing/invalid) before issuing the token.
+- New `POST /api/appointments/slot` — guest-or-auth Teleconsult slot booking (name + phone + OTP for guests; reuses the guest-patient resolver + existing `book_appointment`). The original auth-only `POST /api/appointments` is untouched.
+- Frontend: new shared `components/doctors/GuestBookingFields` (name, phone, **Send code → OTP input** with resend cooldown, dev OTP `1234`); wired into both `OpdBookingPanel` and the Teleconsult flow. Raw-JSON errors replaced with the backend's friendly `detail`. `t.appointments.otp.*` i18n (en+hi, 17/17 parity).
+
+**Verified live**: guest OPD + Teleconsult bookings — no OTP → 400, wrong OTP → 400, `send` then OTP `1234` → 201 for both modes.
+
+Files: `services/auth_service.py` (`verify_otp_only`), `schemas/opd_booking.py` (`otp`, `SlotGuestBookingRequest`), `routers/appointments.py` (`_verify_guest_otp`, OPD OTP gate, new `/slot`), `components/doctors/{GuestBookingFields,OpdBookingPanel}.tsx`, `app/(public)/doctors/[id]/page.tsx`, `lib/api.ts`.
+
+### M19.9-FIX2 — Doctor schedule page: Teleconsult materialisation, split calendars, per-day KPIs, capacity floor (May 31 2026)
+
+Four follow-on schedule-page issues raised after M19.9-FIX:
+
+**1 — Teleconsult slots had the wrong duration / were stale.** The schedule showed 30-min seed slots spanning 09:00–16:30 that ignored the declared windows (e.g. 16:00–18:00 @15-min, 16:00–19:00 @10-min). New `services/teleconsult_slot_service.py` (the mirror of `opd_session_service`) materialises Teleconsult `Slot` rows from the `doctor_availability` rules at the **declared duration**, honours overrides, is idempotent on `(doctor, date, start_time)`, and **removes stale free slots** outside every declared window (booked/blocked slots preserved). Wired into the schedule GET (on-demand for the viewed week), the nightly `opd_materialiser` sweep, and verified: Pooja now shows Mon/Thu 8×15-min + Sun 18×10-min, correct durations.
+
+**2 — Week View now has OPD / Teleconsult sub-calendars.** A mode toggle inside Week View; the week strip, KPIs, and day detail (`SlotGrid`) all switch to the selected mode instead of stacking both — no more confusion.
+
+**3 — KPIs are per-day + mode-contextual (3 cards each).** `ScheduleStats` is driven by the *selected day* (not the week total) and the active mode: OPD → **Total Capacity / Booked / Available**; Teleconsult → **Total Slots / Available / Blocked**. `WeekStrip` chips also follow the active mode.
+
+**4 — Live OPD Queue capacity can't drop below issued tokens.** The backend already 409'd; hardened the Live-Queue `−` stepper so it's disabled at the floor `max(issued, 1)` and the click is clamped, so capacity can never be reduced below the tokens patients have already taken for the day.
+
+Files: `services/teleconsult_slot_service.py` (new), `tasks/opd_materialiser.py`, `routers/doctor_portal.py` (schedule GET materialises both modes), `components/doctor/schedule/{SlotGrid,WeekStrip,ScheduleStats}.tsx`, `app/(doctor)/doctor/schedule/page.tsx` (OPD/Tele toggle), `app/(doctor)/doctor/queue/today/page.tsx` (capacity floor), `t.doctor.schedule.*` i18n (en+hi, 94/94 parity). Teleconsult slot materialisation supersedes the follow-up flagged in M19.9-FIX.
+
+### M19.9-FIX — Doctor schedule Week View reflects availability (May 31 2026)
+
+**Bug** — the doctor portal's **Week View** ignored everything set in the **My Availability** editor. It read only the legacy `slots` table, so: OPD never appeared at all, the two modes weren't separated, and days added via the editor (e.g. Mon/Sun) showed "No slots configured" even though the doctor had configured them. Root cause: `doctor_service.get_my_schedule` had no link to the `doctor_availability` rules or `opd_session` materialisation introduced in P2A/P2B.
+
+**Fix** — `get_my_schedule` is now **availability-driven + mode-separated**. Per day it resolves the doctor's recurring `doctor_availability` windows for that weekday (applying date overrides — the same source the editor writes), then overlays materialised data: each **OPD window** ← its `OpdSession` (capacity, tokens issued/completed, status; `PLANNED` when outside the materialisation horizon); each **Teleconsult window** ← its `slots` (available/booked/blocked + the slot list for inline block/unblock). Any slot not covered by a declared window is kept in an "Other slots" window so nothing — especially booked slots — disappears.
+
+- **Schema** — new `ScheduleOpdWindow` + `ScheduleTeleWindow`; `ScheduleDay` now carries `opd_windows` + `teleconsult_windows` + per-mode day counts; `ScheduleTotals` split into OPD (capacity/booked) + Teleconsult (available/booked/blocked).
+- **Frontend** — `SlotGrid` renders an **In-person (OPD)** section (window cards w/ "tokens issued / capacity" + status + capacity bar, read-only) and a **Teleconsult** section (per-window block/unblock slot grid; declared-but-unmaterialised windows show with an "opens for booking once published" hint). `WeekStrip` chips + `ScheduleStats` now show OPD + Teleconsult figures separately. `BookedListPanel` flattens booked Teleconsult slots from the nested windows. MSW mock + `t.doctor.schedule.weekView.*` i18n (en+hi, 15/15 parity) updated to match.
+
+**Verified live** (Dr. Pooja Yadav) — every configured day (Mon/Tue/Thu/Sat/Sun) now shows its OPD window (capacity from the session) **and** its Teleconsult window, mode-separated; Wed/Fri correctly empty; Teleconsult block→unblock still works through the new nested shape.
+
+**Known follow-up (flagged, not in this fix)** — Teleconsult *slots* are still not materialised from availability rules (only OPD sessions are), so a newly-added Teleconsult day shows its declared window but has no individually-bookable slots yet (also affects public bookability). Completing Teleconsult materialisation — the mirror of `opd_session_service` — is the clean next step.
+
+
 ### M1 — Public site + auth foundations
 - ✅ Specialties / hospitals / doctors / appointments public pages — `frontend/app/(public)/*`
 - ✅ Patient OTP login + JWT refresh — `routers/auth.py`, `services/auth_service.py`
@@ -85,6 +191,28 @@ and the migration (if any) that landed it.
 - ✅ **B4 — Inventory + substitution + counter display + audit**: KPI dashboard, alert feed with one-click Raise PR, drug substitution suggester with bioequivalence/doctor-approval routing, public TV display (no auth, 3-s polling, flash-on-change), paginated audit-log viewer with filter bar. — `components/pharmacy/SubstitutionPanel.tsx`, `(admin)/pharmacy/{counter-display,audit}/page.tsx`, `(admin)/pharmacy/page.tsx#InventoryDashboard`
 - ✅ Full English + Hindi i18n parity under `pharmacyMvp.*` (lanes / dispense / tracking / validation / emergency / inventory / substitution / counterDisplay / audit) — `lib/i18n/{en,hi}.ts`
 - ✅ `get_optional_user` dependency added — returns `CurrentUser | None` so pharmacy endpoints work with or without a token while still attributing audit rows when authenticated — `app/dependencies.py`
+
+### M19.9-P2E — Dual-mode scheduling: analytics recompute loop (May 31 2026)
+
+**Phase 2E — the final phase of the dual-mode scheduling roadmap** (`docs/dual-mode-scheduling-design.md`). Closes the predictive loop: the OPD ETA engine now learns each doctor's *actual* pace instead of leaning on the cold-start guess. With this, P2A→P2E are all delivered.
+
+**Service** (services count 23 → 24) — `services/doctor_analytics_service.py`:
+- `recompute_for_doctor(doctor_id, db)` — rolling average over the doctor's **last `settings.ETA_ROLLING_WINDOW` (50) completed consultations**: `mean(actual_end_time − actual_start_time)`. Durations are computed **in Python** (not SQL `EXTRACT(EPOCH …)`, which is Postgres-only and breaks the SQLite test DB — portable-types rule). Upserts the `doctor_analytics` row (`avg_consultation_minutes`, `sample_size`, `last_recomputed_at`); does not commit (the caller owns the transaction). Clamped to 0.5–999.99 min so a freak/zero-length row can't overflow `Numeric(5,2)` or zero out ETAs.
+- **No-show exclusion** is automatic — the query filters `status == completed`, so a skipped (`no_show`) token never enters the window.
+- **Cold-start gate stays in one place**: this service persists the raw rolling figure + sample count; the *effective* average (default 10 min until `sample_size ≥ ETA_MIN_SAMPLES` = 5) is applied by the reader `opd_booking_service._avg_consultation_minutes`, so the rule can't drift between writer and reader.
+
+**Wiring** — `doctor_queue_service.complete_current` now: marks the token complete → `flush` → `recompute_for_doctor` (the just-finished consultation is included) → reads the effective average → drives the downstream ETA recompute + the `token_completed` event's `new_avg`. Runs synchronously in-request (one windowed query + one upsert, sub-50 ms — design §5). `skip_current` deliberately does **not** recompute (a no-show isn't a consultation).
+
+**Verified live** (deterministic recompute test + route integration):
+| Check | Result |
+|---|---|
+| Cold start (0 completions) | `sample_size=0`, effective avg **10.0** |
+| 3 samples (8/10/12 min) | raw avg **10.0**, effective **10.0** (gated, sample < 5) |
+| 6 samples | raw avg **15.0**, effective **15.0** (gate lifted at ≥ 5) |
+| +1 no-show (90 min) | `sample_size` stays **6**, avg **15.0** — no-show excluded |
+| Route path: book → call-next → complete | `sample_size` 0→**1**, `last_recomputed_at` set, effective avg still 10.0 (cold-start) — the recompute fires from `complete_current` |
+
+**Roadmap complete** — M19.9-P2A (availability) → P2B (token booking) → P2C (queue orchestrator) → P2D (SSE tracker) → P2E (analytics) all shipped. Dual-mode scheduling (OPD predictive token queue + Teleconsult fixed slots) is end-to-end.
 
 ### M19.9-P2D — Dual-mode scheduling: SSE live tracker (May 31 2026)
 

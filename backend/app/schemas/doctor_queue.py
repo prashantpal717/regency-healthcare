@@ -98,3 +98,6 @@ class WalkInResponse(BaseModel):
     start_time: str
     doctor_name: str
     avg_consultation_minutes: float
+    # M19.9-FIX6 — walk-ins bypass the booking guard (front-desk override),
+    # but flag a genuine time clash so the UI can warn ("issued anyway").
+    overlap_warning: bool = False

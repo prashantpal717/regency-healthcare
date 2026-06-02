@@ -1348,22 +1348,67 @@ class ScheduleSlot(BaseModel):
     block_reason: str | None = None
 
 
+# M19.9 fix — Week View is now availability-driven and mode-separated.
+# Each day carries the doctor's *declared* OPD and Teleconsult windows
+# (from doctor_availability), overlaid with materialised data (opd_session
+# token counters / teleconsult slot booking state).
+OpdWindowStatus = Literal["PLANNED", "SCHEDULED", "ACTIVE", "CLOSED"]
+
+
+class ScheduleOpdWindow(BaseModel):
+    """A declared OPD window for a day, overlaid with its session counters.
+
+    ``session_id`` is null when the session hasn't been materialised yet
+    (``status="PLANNED"`` — the window is declared in My Availability but
+    outside the materialisation horizon)."""
+    session_id: str | None = None
+    start_time: str
+    end_time: str
+    max_capacity: int
+    tokens_issued: int = 0
+    tokens_completed: int = 0
+    status: OpdWindowStatus
+
+
+class ScheduleTeleWindow(BaseModel):
+    """A declared Teleconsult window for a day + its materialised slots.
+
+    ``slots`` is empty when no slots have been generated for this window
+    yet (the window still shows so the doctor sees their declared
+    availability); ``available``/``booked``/``blocked`` summarise them."""
+    start_time: str
+    end_time: str
+    slot_minutes: int | None = None
+    slots: list[ScheduleSlot]
+    available: int
+    booked: int
+    blocked: int
+
+
 class ScheduleDay(BaseModel):
     date: str
     weekday_short: str
     is_today: bool
     is_weekend: bool
-    slots: list[ScheduleSlot]
-    available_count: int
-    booked_count: int
-    blocked_count: int
+    # M19.9 fix — separated OPD + Teleconsult.
+    opd_windows: list[ScheduleOpdWindow]
+    teleconsult_windows: list[ScheduleTeleWindow]
+    # Per-day roll-ups for the week strip.
+    opd_capacity: int
+    opd_booked: int
+    tele_available: int
+    tele_booked: int
+    tele_blocked: int
 
 
 class ScheduleTotals(BaseModel):
-    total: int
-    available: int
-    booked: int
-    blocked: int
+    # Teleconsult slot roll-ups (week).
+    tele_available: int
+    tele_booked: int
+    tele_blocked: int
+    # OPD token roll-ups (week).
+    opd_capacity: int
+    opd_booked: int
 
 
 class DoctorSchedule(BaseModel):
@@ -1436,8 +1481,24 @@ async def get_schedule(
     user: _CurrentUser = Depends(_get_current_doctor),
     db: _AsyncSession = Depends(_get_db),
 ) -> DoctorSchedule:
-    """7-day schedule view for the signed-in doctor (Mon → Sun)."""
+    """7-day schedule view for the signed-in doctor (Mon → Sun).
+
+    Materialises the viewed week's OPD sessions + Teleconsult slots on
+    demand (idempotent) so the view always reflects the doctor's current
+    availability rules before reading.
+    """
+    from datetime import date as _date, timedelta as _timedelta
+    from app.services import opd_session_service as _opd_session_service
+    from app.services import teleconsult_slot_service as _tele_slot_service
+
     doctor_id, doctor_name = await _resolve_doctor_id_and_name(user, db)
+
+    base = _date.fromisoformat(start) if start else _date.today()
+    monday = base - _timedelta(days=base.weekday())
+    sunday = monday + _timedelta(days=6)
+    await _opd_session_service.ensure_sessions_materialised(doctor_id, monday, sunday, db)
+    await _tele_slot_service.ensure_teleconsult_materialised(doctor_id, monday, sunday, db)
+
     data = await _doctor_service.get_my_schedule(doctor_id, doctor_name, start, db)
     return DoctorSchedule.model_validate(data)
 

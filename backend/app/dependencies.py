@@ -248,6 +248,24 @@ async def get_current_doctor(user: CurrentUser = Depends(get_current_user)) -> C
     return user
 
 
+async def get_current_front_desk(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller is a front-desk receptionist or admin.
+
+    Reception (`front_desk`) and `admin` both have access — admins can
+    cover the desk if needed. Clinical roles (doctor / nurse / pharmacist)
+    are intentionally excluded; they use their own role-gated routes.
+
+    Raises:
+        HTTPException 403: Caller's role is not ``front_desk`` or ``admin``.
+    """
+    if user.role not in ("front_desk", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Front-desk staff only",
+        )
+    return user
+
+
 async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     """Ensure the caller is an admin or doctor (admin-shared endpoints).
 

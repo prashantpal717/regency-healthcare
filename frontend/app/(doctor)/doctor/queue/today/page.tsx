@@ -219,8 +219,15 @@ export default function LiveOpdQueuePage() {
               <Button
                 variant="outline" size="icon" className="h-8 w-8"
                 aria-label={tq.lowerCap}
-                disabled={setCapacity.isPending || cap <= issued || cap <= 1}
-                onClick={() => setCapacity.mutate(cap - 1)}
+                // Floor = max(issued, 1): capacity can never drop below the
+                // tokens already taken for the day. Disabled at the floor +
+                // a clamped click so a stale render can't send below it
+                // (backend also 409s as the authority).
+                disabled={setCapacity.isPending || cap <= Math.max(issued, 1)}
+                onClick={() => {
+                  const next = cap - 1;
+                  if (next >= Math.max(issued, 1)) setCapacity.mutate(next);
+                }}
               >
                 <Minus className="h-4 w-4" aria-hidden />
               </Button>
@@ -387,7 +394,12 @@ function WalkInDialog({ open, onClose, sessionId }: {
     }),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: QUEUE_KEY });
-      toast({ title: tmpl(tq.toast.walkInIssued, { n: res.token_number }) });
+      // Walk-ins bypass the booking guard, but warn on a genuine clash.
+      if (res.overlap_warning) {
+        toast({ title: tmpl(tq.toast.walkInOverlap, { n: res.token_number }), variant: "destructive" });
+      } else {
+        toast({ title: tmpl(tq.toast.walkInIssued, { n: res.token_number }) });
+      }
       setName(""); setPhone(""); setComplaint("");
       onClose();
     },

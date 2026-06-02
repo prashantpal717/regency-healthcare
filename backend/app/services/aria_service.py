@@ -465,6 +465,14 @@ async def book_via_aria(
         )
     except Exception as exc:
         log.warning("aria_booking_failed", error=str(exc))
+        # M19.9-FIX6 — when the booking guard rejects (overlap / no-show /
+        # active cap), it surfaces as HTTPException 409 with a friendly,
+        # human-readable detail. Read that back to the patient verbatim so
+        # Aria explains *why* (e.g. "already have an appointment at this
+        # time") instead of a generic failure.
+        from fastapi import HTTPException as _HTTPException
+        if isinstance(exc, _HTTPException) and exc.status_code == 409 and exc.detail:
+            return AriaBookingResponse(success=False, message=str(exc.detail))
         msg = (
             "मुझे यह स्लॉट बुक करने में समस्या आ रही है। कृपया 92 2805 2805 पर कॉल करें।"
             if (body.language or "en") == "hi"

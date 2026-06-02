@@ -97,7 +97,7 @@ the §19.2 narrative in the root index for full root-cause.
 
 ---
 
-## 4. Routers (18 total, mounted in `main.py`)
+## 4. Routers (19 total, mounted in `main.py`)
 
 | File | Prefix | Purpose |
 |---|---|---|
@@ -108,7 +108,7 @@ the §19.2 narrative in the root index for full root-cause.
 | `doctor_portal.py`   | `/api/doctor` | 60+ endpoints — queue, canvas, notes, prescriptions, IPD, schedule (real-DB M19.9-P1), availability editor (`/me/availability/*` M19.9-P2A), live OPD queue orchestrator (`/me/queue/*` M19.9-P2C), AI, templates |
 | `specialties.py`     | `/api/specialties` | Public list + detail |
 | `hospitals.py`       | `/api/hospitals` | Public list + detail |
-| `appointments.py`    | `/api/appointments` | Slots, booking, cancel + `POST /opd` token booking (M19.9-P2B) + `GET /{id}/tracker` live snapshot (M19.9-P2D) |
+| `appointments.py`    | `/api/appointments` | Slots, booking, cancel + `POST /opd` token booking (M19.9-P2B) + `GET /{id}/tracker` live snapshot (M19.9-P2D) + `POST /slot` guest-or-auth Teleconsult booking + `POST /identify` (OTP→patient roster, M19.9-FIX6). `/opd` + `/slot` are caregiver-aware (X-Acting-For) and run the booking guard (overlap / no-show / active-cap → 409) |
 | `records.py`         | `/api/records` | Generic health record + report fetch |
 | `aria.py`            | `/api/aria` | Chat, STT, TTS, booking flow |
 | `operations.py`      | `/api/operations` | Dashboard metrics + alerts + facilities |
@@ -120,13 +120,14 @@ the §19.2 narrative in the root index for full root-cause.
 | `pharmacy.py`        | `/api/pharmacy` | 3-lane queue, dispensing state machine, validation pipeline, emergency, inventory, substitution, counter-display, audit (B1–B4 MVP). See §12 below. |
 | `caregivers.py`      | `/api/caregiver` | Profile + dependents + relationships + consent OTP |
 | `sessions.py`        | `/api/sessions` | M19.9-P2D — `GET /{id}/stream` SSE of live OPD queue events (no-auth, non-PII; native `EventSource`) |
+| `front_desk.py`      | `/api/front-desk` | M19.10 — Reception portal (role `front_desk`/`admin`): `GET /today` (dashboard), patients `GET /patients`·`GET /patients/search`·`POST /patients` (no-OTP register), booking `POST /book/opd`·`POST /book/slot` (`is_walk_in` override → `overlap_warning`), check-in `GET /checkin`·`POST /checkin/{id}` (idempotent), billing `GET /billing`·`POST /billing/collect` (idempotent consult-fee invoice)·`GET /billing/invoice/{id}` |
 
 Full endpoint tables: [`CODE_DOCUMENTATION_REPORT.md §2`](../CODE_DOCUMENTATION_REPORT.md#2-api-reference).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
 
 ---
 
-## 5. Services (23 total)
+## 5. Services (28 total)
 
 | File | Owns |
 |---|---|
@@ -146,13 +147,18 @@ Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAU
 | `search_service.py`         | Meilisearch indexing + querying |
 | `pharmacy_service.py`       | 3-lane queue + priority scoring + FEFO + dispensing state machine + auto-invoice + auto-token + patient tracking + emergency creation + inventory summary/alerts/search + purchase requests + substitution suggestion/proposal/approval + counter-display + audit-log query. ~1800 LOC — the largest service. |
 | `pharmacy_validation.py`    | 6-check validation pipeline (schema → drug-catalogue → safe-quantity → duplicate → drug-drug interaction → patient profile). Persists JSON findings to `prescription_fulfillments.validation_findings`. |
-| `doctor_service.py`         | Public doctor list/search/profile + the doctor-portal schedule (real-DB slot view, slot block/unblock, range-block) added in M19.9-P1. |
+| `doctor_service.py`         | Public doctor list/search/profile + the doctor-portal schedule. `get_my_schedule` is **availability-driven** (M19.9-FIX): resolves `doctor_availability` windows per weekday (+overrides), overlays `opd_session` token counters + Teleconsult `slots`, returns OPD/Teleconsult separated. Plus slot block/unblock + range-block (M19.9-P1). |
 | `doctor_availability_service.py` | M19.9-P2A — doctor weekly availability template + overrides: CRUD, non-overlap validation (across OPD/Teleconsult), capacity-shrink guard, delete-with-bookings block. |
 | `opd_booking_service.py`    | M19.9-P2B — `list_doctor_sessions` (OPD sessions + per-day Teleconsult counts) + `book_opd_token` (atomic token issuance under `SELECT … FOR UPDATE`, capacity-guard 409, ETA compute, guest find-or-create). |
 | `opd_session_service.py`    | M19.9-P2B — OPD session materialisation: `ensure_sessions_materialised` (on-demand per-doctor top-up) + `materialise_all` (nightly sweep). Applies availability overrides; idempotent on `(doctor, date, start_time)`. |
 | `doctor_queue_service.py`   | M19.9-P2C — live OPD queue state machine: `get_today_queue`, `call_next` (SCHEDULED→ACTIVE), `complete_current`, `skip_current` (no-show, no avg count), `add_walk_in` (only over-cap path), `update_capacity` (reject below issued) + `_recompute_etas` (live-clock ETA refresh) + `keepalive_recompute_active` (P2D periodic re-anchor). Publishes queue events (P2D). |
 | `queue_events.py`           | M19.9-P2D — in-process async pub/sub broker keyed by `session_id` (`publish` / `publish_many` / `subscribe`). Powers the patient-tracker SSE fan-out; single-worker, Redis-pluggable. |
 | `opd_tracker_service.py`    | M19.9-P2D — `get_tracker_snapshot`: one-shot live position/ETA/now-serving for an OPD token (backs `GET /appointments/{id}/tracker`). |
+| `doctor_analytics_service.py` | M19.9-P2E — `recompute_for_doctor`: rolling-50 consultation-time average (Python duration calc, no-show-excluded), persisted to `doctor_analytics`. Fired synchronously from `complete_current`; cold-start gate applied by the reader. |
+| `teleconsult_slot_service.py` | M19.9-FIX2 — Teleconsult mirror of `opd_session_service`: materialises `Slot` rows from TELECONSULT availability rules at the declared duration, removes stale free slots outside declared windows. Wired into the schedule GET + nightly sweep. |
+| `booking_guard.py`          | M19.9-FIX6 — `assert_can_book`: single gate for every booking path → overlap (same-date window clash, any doctor/mode) → no-show soft-block (≥3/7d) → active cap (≤3 upcoming/7d). Walk-ins bypass + return `overlap_warning`. Distinct domain errors → 409. |
+| `booking_identity.py`       | M19.9-FIX6 — OTP-verified guest identity: `verify_and_roster` (verify OTP + return patient roster + set 5-min verified flag), `is_phone_verified`, `resolve_online_patient` (existing roster patient or new name+DOB → claimable profile). |
+| `front_desk_service.py`     | M19.10 — Reception aggregates + actions: `today_overview` (dashboard counts + per-doctor strip), `roster_by_phone` / `search_patients` / `register_patient` (no-OTP), `book_opd` / `book_slot` (delegate to OPD/slot booking with `is_walk_in` override), `checkin_board` / `check_in` (idempotent arrival stamp), `billing_board` / `collect_fee` (idempotent paid-invoice creation via `invoices.appointment_id`) / `get_invoice`. Raises domain errors; never imports FastAPI. |
 
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
@@ -160,7 +166,7 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-31 SQLAlchemy models in `app/models/`. Migration head: **0013**.
+31 SQLAlchemy models in `app/models/`. Migration head: **0015**.
 
 Full field-by-field catalogue: [`CODE_DOCUMENTATION_REPORT.md §3`](../CODE_DOCUMENTATION_REPORT.md#3-data-models--database-schema).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
@@ -168,6 +174,8 @@ Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.
 Recent migrations:
 - **0012** `slot_block_columns` — `slots.is_blocked` + `block_reason` (doctor-schedule M19.9-P1).
 - **0013** `dual_mode_scheduling` — 4 tables (`doctor_availability`, `availability_override`, `opd_session`, `doctor_analytics`) + `slots.mode` + 7 `appointments` token/queue columns + `ck_appt_session_xor_slot` CHECK. See `docs/dual-mode-scheduling-design.md`.
+- **0014** `appointment_checkin` — nullable `appointments.checked_in_at` (Front Desk arrival stamp, M19.10).
+- **0015** `invoice_appointment` — nullable `invoices.appointment_id` FK + index (Front Desk billing idempotency + board link, M19.10).
 
 ### Migration discipline
 
@@ -240,7 +248,7 @@ Endpoint: `POST /api/patients/me/ai-insights/regenerate`. Caregiver-aware via `g
 | Job | Cadence | What |
 |---|---|---|
 | `metrics_jitter` | every 30 s | `OperationsMetric.value_current` ± 5 %, `DepartmentLoad.load_percent` ± 10 % |
-| `opd_materialiser` | daily 02:00 + once at startup | M19.9-P2B — `materialise_all`: rolling 14-day OPD-session top-up from doctor availability rules. `register_opd_materialiser(scheduler)`, wired in `main.py` after `start_scheduler()`. |
+| `opd_materialiser` | daily 02:00 + once at startup | M19.9-P2B/FIX2 — rolling 14-day top-up of **OPD sessions** (`opd_session_service.materialise_all`) **and Teleconsult slots** (`teleconsult_slot_service.materialise_all_teleconsult`) from doctor availability rules. `register_opd_materialiser(scheduler)`, wired in `main.py` after `start_scheduler()`. |
 | `queue_keepalive` | every 5 min | M19.9-P2D — `keepalive_recompute_active`: re-anchors waiting ETAs for ACTIVE OPD sessions running late, publishes the shift over SSE. `register_queue_keepalive(scheduler)`. On-time sessions skipped. |
 
 Adding a job: drop a module in `app/tasks/` exposing `start(scheduler)`

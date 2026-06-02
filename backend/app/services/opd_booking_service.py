@@ -272,6 +272,14 @@ async def book_opd_token(
 
     patient = await _resolve_patient(db, patient_id, patient_name, patient_phone)
 
+    # Anti-fake / no-show guard (M19.9-FIX6): overlap + no-show + active cap.
+    # Walk-ins bypass (front-desk override) but report an overlap_warning.
+    from app.services import booking_guard
+    guard = await booking_guard.assert_can_book(
+        patient.id, session.session_date, session.start_time, session.end_time,
+        db, is_walk_in=is_walk_in,
+    )
+
     # Issue the next token.
     token_number = session.tokens_issued + 1
     session.tokens_issued = token_number
@@ -316,4 +324,5 @@ async def book_opd_token(
         "start_time": session.start_time.strftime("%H:%M"),
         "doctor_name": doctor.full_name,
         "avg_consultation_minutes": round(avg_minutes, 1),
+        "overlap_warning": guard["overlap_warning"],
     }

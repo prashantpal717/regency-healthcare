@@ -52,6 +52,8 @@ class AppointmentSummary(BaseModel):
     token_number: int | None = None
     estimated_visit_time: datetime | None = None
     is_walk_in: bool = False
+    # M19.10 Front Desk Portal — set when reception checks the patient in.
+    checked_in_at: datetime | None = None
 
 
 class AppointmentDetail(AppointmentSummary):

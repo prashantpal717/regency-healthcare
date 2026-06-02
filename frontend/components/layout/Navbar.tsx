@@ -52,6 +52,12 @@ export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
 
   const token = useAppStore((s) => s.token);
+  const role = useAppStore((s) => s.role);
+  // The public navbar's patient chip is only for signed-in *patients*. A
+  // staff token (doctor / admin) has no patient identity here, so it must
+  // still see the "Login" action — otherwise the patient chip renders empty
+  // and the Login button disappears entirely.
+  const isPatient = !!token && role === "patient";
   // `clearAuth` removed in M19.8 — sign-out now goes through the
   // shared <PatientUserMenu> / <MobilePatientMenu>'s `useSignOut`
   // hook so the refresh token is revoked server-side too.
@@ -131,7 +137,7 @@ export function Navbar() {
         <div className="flex items-center gap-2">
           <LanguageToggle />
 
-          {token ? (
+          {isPatient ? (
             // M19.8 — signed-in patients see the same name-chip + dropdown
             // (Open portal · My Profile · Logout) as the patient portal's
             // PatientHeader, instead of a generic "Patient Portal" link +
@@ -191,7 +197,7 @@ export function Navbar() {
               "Logout" rows. The standalone "Patient Portal" link + free-
               standing logout button were retired. */}
           <div className="pt-2 border-t flex flex-col gap-1">
-            {token ? (
+            {isPatient ? (
               <MobilePatientMenu onNavigate={() => setMenuOpen(false)} />
             ) : (
               <Link
