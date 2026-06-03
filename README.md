@@ -10,6 +10,8 @@ A fully functional, locally runnable MVP of Regency Healthcare's AI platform cov
 - **Hospital operations dashboard** — real-time bed/OPD/ICU/surgery metrics.
 - **Pharmacy portal (MVP B1–B4)** — 3-lane priority queue (P1 Emergency ≤ 5 min · P2 IPD ≤ 20 min · P3 OPD ≤ 45 min) with deterministic scoring, 6-check validation pipeline, guided dispensing (scan → verify → complete), FEFO inventory accounting, emergency fast-track with WebAudio alert, smart inventory dashboard + one-click purchase requests, drug substitution suggester (generic/therapeutic/brand), auto-invoice with GST, auto-token allocation, public TV counter-display, paginated audit-log viewer.
 - **Nurse portal** — ward overview, task list, vitals log.
+- **Front Desk portal** — reception dashboard, patient register/search, OPD/Teleconsult booking + walk-in override, check-in, consultation-fee collection with printable invoice.
+- **Billing & Payments portal** — the financial backbone (money stored as integer paise). Tariff/rate-plan/payer/package config; a billing desk with accounts, counter collection, discounts (role-limited) + refunds, day-close; **IPD running bills** with advances + packages + discharge settlement; and **insurance/TPA cashless claims** (eligibility → preauth → approval → settlement). Consolidates front-desk + pharmacy charge-capture onto one accrual ledger.
 - **Admin** — grievance queue, consent management, staff hub.
 
 For the full architectural picture, read [`Architecture.md`](./Architecture.md).
@@ -53,6 +55,9 @@ for quick iteration on a laptop without a container runtime.
 | Senior pharmacist    | Email login — `senior.pharmacist@regencyhealth.co.in`, password `SrPharm@4321` (seeded by `seed_pharmacy.py`; senior-approval UI shipping in a follow-up). |
 | Inventory manager    | Email login — `inventory@regencyhealth.co.in`, password `Inventory@4321`. |
 | Nurse                | Staff login — username `nurse`, password `nurse123`. |
+| Finance (billing config) | Email login — `finance@regencyhealth.co.in`, password `Finance@4321`. Owns the **Billing Configuration** screen (`/billing`) — tariff master, rate plans, payers, packages. |
+| Billing executive    | Email login — `billing@regencyhealth.co.in`, password `Billing@4321`. Billing desk: accounts, IPD bills, claims (`/billing/*`). |
+| Cashier              | Email login — `cashier@regencyhealth.co.in`, password `Cashier@4321`. Counter collection + day-close. |
 | Counter display (TV) | Open `http://localhost:3000/pharmacy/counter-display` — **no auth**, polls every 3 s, designed for an unattended waiting-area TV. |
 
 Aria works in deterministic-stub mode without any API key. Set
@@ -67,7 +72,7 @@ won't re-read `env_file`.
 |----------------|------------------------------------------------------------|
 | `make dev`     | Start the full stack with hot reload (Docker)              |
 | `make seed`    | Seed the database with demo doctors, patients, slots, etc. |
-| `make migrate` | Run Alembic migrations (currently up to **0011**)          |
+| `make migrate` | Run Alembic migrations (currently up to **0020**)          |
 | `make test`    | Run the backend test suite with coverage                   |
 | `make lint`    | Lint backend (Ruff + mypy) and frontend                    |
 | `make logs`    | Tail backend + frontend logs                               |

@@ -3,6 +3,41 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Billing & Payments programme — E1–E6 (Jun 03 2026)
+
+The financial backbone of the platform, delivered as six stacked epics on
+one branch. Money is **integer paise** end-to-end; clinical/ops modules post
+**charges** to a **billing account** and billing owns the **invoice**. Full
+design in `docs/billing-payments-portal-design.md`; tables in
+`docs/database_schema.md §3.8`; endpoints in `docs/api_reference.md §2.8`.
+
+- **E1 — money → paise** (migration `0016`). Convert `invoices` /
+  `invoice_line_items` / `payments` money columns `Float`→`Integer` paise;
+  `services/billing/money.py` (`to_paise`, `apply_pct`); front-end `formatINR`.
+- **E2 — tariff master** (migration `0017`). `tariffs` / `rate_plans` /
+  `tariff_rates` / `payers` + an effective-dated price **resolver**;
+  `routers/billing_config.py` (admin/finance) + `/billing` config screen.
+  New roles `cashier` / `billing_exec` / `finance` (VARCHAR enum — no migration).
+- **E3 — accrual ledger** (migration `0018`). `billing_accounts` + `charges`;
+  `account_service` as the single charge/invoice writer; **front-desk
+  `collect_fee` + pharmacy `_generate_invoice` rerouted** through it
+  (contracts preserved); patient `/api/billing/*` reads **secured** (token +
+  ownership/caregiver).
+- **E4 — billing desk**. `portal_service` + `routers/billing_portal.py`:
+  dashboard, accounts list/detail, **counter collection** + receipt, discounts
+  (per-role ceilings), refunds, **day-close**. Pages under `(admin)/billing/*`.
+- **E5 — IPD + packages** (migration `0019`). `account_type`/admit/discharge
+  on accounts; **deposits/advances** (account-level payments → `payments.invoice_id`
+  nullable); `packages` + `package_items`; discharge settlement.
+- **E6 — insurance/TPA claims** (migration `0020`). `insurance_claims` +
+  `claim_events`; `claim_service` state machine
+  (eligibility→preauth→submitted→queried→approved→settled|denied) with co-pay
+  and an NHCX-shaped payload; settle posts an `insurance` payment to the
+  account. `(admin)/billing/claims/*` work queue + detail.
+- **Seed** — self-pay rate plan + 16 tariffs + 4 packages + self-pay/TPA/
+  corporate/PM-JAY payers; finance/billing/cashier demo accounts.
+- **Tests** — `tests/test_billing_{money,account,portal,ipd,claims}.py`.
+
 ### M19.10 — Front Desk (Reception) Portal MVP (Jun 02 2026)
 
 A dedicated reception portal at `/frontdesk` (route group `(frontdesk)`), gated to the new **`front_desk`** role (+ `admin`), that ties the desk into the live scheduling/billing stack end-to-end. Built phase-by-phase A→F; reception is the **authorised override** for caps/no-show/overlap. Single-hospital MVP (multi-location desk routing deferred).

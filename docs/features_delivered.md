@@ -131,5 +131,30 @@ and an append-only audit trail.
 - **Files** — `backend/scripts/import_doctors_csv.py`.
 - **Status** — Complete; idempotent on `registration_number`.
 
+### 1.21 Front Desk (Reception) portal (M19.10)
+- **What** — Reception dashboard (today's counts + per-doctor strip), patient register/search (staff no-OTP), OPD/Teleconsult booking with walk-in override, check-in board, consultation-fee collection with printable invoice, availability enquiry.
+- **Files** — `backend/app/routers/front_desk.py`, `services/front_desk_service.py`, `frontend/app/(frontdesk)/frontdesk/*`.
+- **Roles** — `front_desk`, `admin`.
+- **Status** — Complete; covered in `docs/changelog.md` (M19.10).
+
+### 1.22 Billing & Payments programme (E1–E6)
+The financial backbone of the platform. Money is stored as **integer paise**
+end-to-end; clinical/ops modules post **charges** to a **billing account** and
+billing owns the **invoice**. See `docs/billing-payments-portal-design.md` for
+the full design, and `docs/api_reference.md §2.8` + `docs/database_schema.md §3.8`.
+
+| Epic | What shipped | Key files |
+|---|---|---|
+| **E1** | All invoice/payment money → integer **paise**; `formatINR` at the UI edge. | migration `0016`, `services/billing/money.py` |
+| **E2** | **Tariff master** + rate plans + payers + price resolver; admin **Billing Configuration** screen (`/billing`). | `models/billing_catalog.py`, `services/billing/tariff_service.py`, `routers/billing_config.py`, `(admin)/billing/page.tsx` |
+| **E3** | **BillingAccount + Charge** accrual ledger + consolidated writer; front-desk + pharmacy rerouted through it; patient billing reads **secured**. | `models/billing_account.py`, `services/billing/account_service.py`, migration `0018` |
+| **E4** | **Billing desk** — dashboard, accounts list/detail, **counter collection** + receipt, discounts (role-limited) + refunds, **day-close**. New roles `cashier` / `billing_exec` / `finance`. | `services/billing/portal_service.py`, `routers/billing_portal.py`, `(admin)/billing/{dashboard,accounts,day-close}/*` |
+| **E5** | **IPD running bills** — `account_type=ipd`, **advances/deposits**, **packages**, **discharge** settlement; catalogue charge picker. | migration `0019`, `models/package.py`, `services/billing/package_service.py` |
+| **E6** | **Insurance / TPA cashless claims** — eligibility → preauth → submitted → queried → approved → settled\|denied, with event history + co-pay; settlement posts an `insurance` payment to the account. NHCX-shaped payload. | migration `0020`, `models/insurance_claim.py`, `services/billing/claim_service.py`, `routers/billing_claims.py`, `(admin)/billing/claims/*` |
+
+- **Roles** — config: `admin`/`finance`; desk + claims: `cashier`/`billing_exec`/`finance`/`admin`.
+- **Tests** — `backend/tests/test_billing_{money,account,portal,ipd,claims}.py`.
+- **Status** — MVP (E1–E6) complete. Post-MVP: online payments (Razorpay), AR/collections + reports, corporate statements, PM-JAY/NHCX connectors, GST e-invoice, full multi-tenant isolation.
+
 ---
 

@@ -16,11 +16,13 @@ This inventory lists the status, folder structure, and release state of all plat
 | Pharmacy portal (MVP B1–B4)   | ✅ Live | `frontend/app/(admin)/pharmacy/` — main + `dispense/[id]` + `counter-display` (public) + `audit` |
 | Patient pharmacy tracking     | ✅ Live | `frontend/app/(portal)/portal/pharmacy-orders/[id]/` |
 | Nurse portal                  | 🟡 UI only (backend pending) | `frontend/app/(admin)/nurse/` |
+| Front-desk portal             | ✅ Live | `frontend/app/(frontdesk)/frontdesk/` |
+| Billing & Finance portal      | ✅ Live (E1–E6) | `frontend/app/(admin)/billing/` (config `/billing`, desk `/billing/{dashboard,accounts,day-close}`) · `routers/billing*.py` |
+| Insurance / TPA portal        | ✅ Live (E6) | `frontend/app/(admin)/billing/claims/` · `routers/billing_claims.py` |
 | Admin / grievance / staff hub | ✅ Live | `frontend/app/(admin)/admin/`, `staff-portal/` |
 | Employee portal               | ⬜ Planned | — |
 | Lab & diagnostic portal       | ⬜ Planned | — |
 | Inventory portal              | ⬜ Planned | — |
-| Front-desk portal             | ⬜ Planned | — |
 | Super-admin portal            | ⬜ Planned | — |
 | Vendor / Supplier portal      | ⬜ Planned | — |
 | Blood Bank portal             | ⬜ Planned | — |
@@ -28,8 +30,6 @@ This inventory lists the status, folder structure, and release state of all plat
 | CSSD portal                   | ⬜ Planned | — |
 | Referral Management           | ⬜ Planned | — |
 | Dietitian / Nutrition portal  | ⬜ Planned | — |
-| Billing & Finance portal      | ⬜ Planned | — |
-| Insurance / TPA portal        | ⬜ Planned | — |
 | OT Management portal          | ⬜ Planned | — |
 
 ---
