@@ -1,4 +1,8 @@
-"""Pydantic schemas for invoices, line items, and payments."""
+"""Pydantic schemas for invoices, line items, and payments.
+
+All monetary fields are **integer paise** (1 rupee = 100 paise) per the E1
+money invariant; the frontend formats them to rupees at the UI edge.
+"""
 
 from __future__ import annotations
 
@@ -16,15 +20,15 @@ class InvoiceLineItemSummary(BaseModel):
     description_hi: str | None = None
     category: str
     quantity: int = 1
-    unit_price: float
-    total: float
+    unit_price: int  # paise
+    total: int       # paise
 
 
 class PaymentSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    amount: float
+    amount: int      # paise
     method: str
     reference_no: str | None = None
     receipt_no: str | None = None
@@ -38,8 +42,8 @@ class InvoiceListItem(BaseModel):
     status: str
     invoice_date: date
     invoice_number: str | None = None
-    total: float
-    amount_paid: float
+    total: int        # paise
+    amount_paid: int  # paise
     due_date: date | None = None
     hospital_name: str | None = None
 
@@ -52,11 +56,11 @@ class InvoiceDetail(BaseModel):
     status: str
     invoice_date: date
     invoice_number: str | None = None
-    subtotal: float
-    discount: float = 0.0
-    tax: float = 0.0
-    total: float
-    amount_paid: float = 0.0
+    subtotal: int       # paise
+    discount: int = 0   # paise
+    tax: int = 0        # paise
+    total: int          # paise
+    amount_paid: int = 0  # paise
     due_date: date | None = None
     hospital_name: str | None = None
     line_items: list[InvoiceLineItemSummary] = []

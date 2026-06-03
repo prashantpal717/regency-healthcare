@@ -82,6 +82,7 @@ from app.models.prescription import (
     RefillStatus,
     ValidationStatus,
 )
+from app.services.billing.money import apply_pct
 
 log = structlog.get_logger()
 
@@ -902,11 +903,11 @@ async def _generate_invoice(
         encounter_id=None,
         hospital_id=fulfillment.hospital_id,
         status=InvoiceStatus.unpaid,
-        subtotal=0.0,
-        discount=0.0,
-        tax=0.0,
-        total=0.0,
-        amount_paid=0.0,
+        subtotal=0,
+        discount=0,
+        tax=0,
+        total=0,
+        amount_paid=0,
         due_date=None,
         invoice_date=date.today(),
         invoice_number=_next_invoice_number(),
@@ -915,9 +916,11 @@ async def _generate_invoice(
     db.add(invoice)
     await db.flush()
 
-    subtotal = 0.0
-    tax_total = 0.0
-    discount_total = 0.0
+    # Money invariant: everything below is integer paise. `mrp_paise` is
+    # already paise in the drug catalogue, so no float ever enters the maths.
+    subtotal = 0
+    tax_total = 0
+    discount_total = 0
 
     flags = list(patient.patient_flags or [])
     discount_pct = 0
@@ -930,21 +933,21 @@ async def _generate_invoice(
         drug = await _resolve_drug_for_item(db, it)
         qty = _expected_quantity(it)
         if drug is not None:
-            unit_price = drug.mrp_paise / 100.0
+            unit_price = int(drug.mrp_paise)
             gst_rate = drug.gst_rate
             description = f"{drug.name_en} × {qty}"
             description_hi = f"{drug.name_hi or drug.name_en} × {qty}"
         else:
-            unit_price = 0.0
+            unit_price = 0
             gst_rate = 12
             description = f"{it.drug_name} × {qty}"
             description_hi = None
 
-        gross = round(unit_price * qty, 2)
-        line_discount = round(gross * discount_pct / 100, 2)
-        taxable = round(gross - line_discount, 2)
-        gst = round(taxable * gst_rate / 100, 2)
-        line_total = round(taxable + gst, 2)
+        gross = unit_price * qty
+        line_discount = apply_pct(gross, discount_pct)
+        taxable = gross - line_discount
+        gst = apply_pct(taxable, gst_rate)
+        line_total = taxable + gst
 
         db.add(InvoiceLineItem(
             id=uuid.uuid4(),
@@ -960,10 +963,10 @@ async def _generate_invoice(
         discount_total += line_discount
         tax_total += gst
 
-    invoice.subtotal = round(subtotal, 2)
-    invoice.discount = round(discount_total, 2)
-    invoice.tax = round(tax_total, 2)
-    invoice.total = round(subtotal - discount_total + tax_total, 2)
+    invoice.subtotal = subtotal
+    invoice.discount = discount_total
+    invoice.tax = tax_total
+    invoice.total = subtotal - discount_total + tax_total
     await db.flush()
     return invoice
 
@@ -1100,10 +1103,10 @@ async def _build_complete_response(
             {
                 "description": r.description,
                 "quantity": r.quantity,
-                "unit_price": r.unit_price,
-                "discount": 0.0,
-                "tax": 0.0,
-                "total": r.total,
+                "unit_price": int(r.unit_price),  # paise
+                "discount": 0,
+                "tax": 0,
+                "total": int(r.total),            # paise
             }
             for r in rows
         ]
@@ -1123,10 +1126,10 @@ async def _build_complete_response(
         "invoice": {
             "invoice_id": invoice.id if invoice else uuid.uuid4(),
             "invoice_number": invoice.invoice_number if invoice else "PH-PENDING",
-            "subtotal": float(invoice.subtotal) if invoice else 0.0,
-            "discount": float(invoice.discount) if invoice else 0.0,
-            "tax": float(invoice.tax) if invoice else 0.0,
-            "total": float(invoice.total) if invoice else 0.0,
+            "subtotal": int(invoice.subtotal) if invoice else 0,  # paise
+            "discount": int(invoice.discount) if invoice else 0,  # paise
+            "tax": int(invoice.tax) if invoice else 0,            # paise
+            "total": int(invoice.total) if invoice else 0,        # paise
             "line_items": line_rows,
         },
         "token": {
@@ -1243,7 +1246,7 @@ async def get_patient_tracking(
 
     # Invoice summary (populated once invoice exists).
     invoice_id: Optional[UUID] = None
-    invoice_total: Optional[float] = None
+    invoice_total: Optional[int] = None  # paise
     inv = (
         await db.execute(
             select(Invoice)
@@ -1254,7 +1257,7 @@ async def get_patient_tracking(
     ).scalar_one_or_none()
     if inv is not None and fulfillment.ready_at is not None and inv.created_at >= fulfillment.created_at:
         invoice_id = inv.id
-        invoice_total = float(inv.total or 0.0)
+        invoice_total = int(inv.total or 0)  # paise
 
     return {
         "fulfillment_id": fulfillment.id,

@@ -123,11 +123,11 @@ class BillingRow(BaseModel):
     status: str
     token_number: Optional[int] = None
     appointment_time: str            # "HH:MM"
-    consultation_fee: int
+    consultation_fee: int            # paise
     invoice_id: Optional[str] = None
     invoice_number: Optional[str] = None
     paid: bool = False
-    amount_paid: Optional[float] = None
+    amount_paid: Optional[int] = None  # paise
 
 
 class BillingBoardResponse(BaseModel):
@@ -137,15 +137,16 @@ class BillingBoardResponse(BaseModel):
 
 class CollectFeeRequest(BaseModel):
     appointment_id: UUID
-    amount: Optional[float] = Field(None, ge=0)   # defaults to the doctor's consult fee
+    # Paise; defaults to the doctor's consult fee when omitted.
+    amount: Optional[int] = Field(None, ge=0)
     method: str = "cash"                          # cash / card / upi / insurance
 
 
 class InvoiceLineItemOut(BaseModel):
     description: str
     quantity: int
-    unit_price: float
-    total: float
+    unit_price: int  # paise
+    total: int       # paise
 
 
 class InvoiceDetail(BaseModel):
@@ -157,11 +158,11 @@ class InvoiceDetail(BaseModel):
     patient_name: str
     doctor_name: Optional[str] = None
     line_items: list[InvoiceLineItemOut]
-    subtotal: float
-    discount: float
-    tax: float
-    total: float
-    amount_paid: float
+    subtotal: int     # paise
+    discount: int     # paise
+    tax: int          # paise
+    total: int        # paise
+    amount_paid: int  # paise
     method: Optional[str] = None
     receipt_no: Optional[str] = None
     paid_at: Optional[str] = None

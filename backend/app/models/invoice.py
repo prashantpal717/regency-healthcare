@@ -9,6 +9,11 @@ Invoice status is derived from total vs paid::
 
     unpaid → partial → paid
 
+**Money invariant (E1):** every monetary column on these models is an
+**integer number of paise** (1 rupee = 100 paise) — never a float. Rupee
+formatting happens only at the UI edge. See
+:mod:`app.services.billing.money` and ``docs/billing-payments-portal-design.md``.
+
 Phase 1 records manual payments made at the billing desk.  Phase 2 adds
 an online payment gateway.
 """
@@ -24,7 +29,6 @@ from sqlalchemy import (
     Date,
     DateTime,
     Enum as SAEnum,
-    Float,
     ForeignKey,
     Integer,
     String,
@@ -85,11 +89,12 @@ class Invoice(Base, TimestampMixin):
     status: Mapped[InvoiceStatus] = mapped_column(
         SAEnum(InvoiceStatus, name="invoicestatus", native_enum=False), nullable=False
     )
-    subtotal: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    discount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    tax: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    total: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    amount_paid: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # All money columns are integer paise (1 rupee = 100 paise). See E1.
+    subtotal: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    discount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    tax: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    amount_paid: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     invoice_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     invoice_number: Mapped[Optional[str]] = mapped_column(String(30), nullable=True, unique=True)
@@ -122,8 +127,9 @@ class InvoiceLineItem(Base, TimestampMixin):
         SAEnum(LineItemCategory, name="lineitemcategory", native_enum=False), nullable=False
     )
     quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
-    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
-    total: Mapped[float] = mapped_column(Float, nullable=False)
+    # Integer paise (1 rupee = 100 paise). See E1.
+    unit_price: Mapped[int] = mapped_column(Integer, nullable=False)
+    total: Mapped[int] = mapped_column(Integer, nullable=False)
 
     invoice: Mapped[Invoice] = relationship(
         "Invoice", back_populates="line_items", lazy="noload"
@@ -139,7 +145,8 @@ class Payment(Base, TimestampMixin):
     invoice_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("invoices.id"), nullable=False, index=True
     )
-    amount: Mapped[float] = mapped_column(Float, nullable=False)
+    # Integer paise (1 rupee = 100 paise). See E1.
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
     method: Mapped[PaymentMethod] = mapped_column(
         SAEnum(PaymentMethod, name="paymentmethod", native_enum=False), nullable=False
     )

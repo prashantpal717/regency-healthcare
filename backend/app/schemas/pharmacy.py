@@ -191,10 +191,10 @@ class InvoiceLineSummary(BaseModel):
 
     description: str
     quantity: int
-    unit_price: float
-    discount: float = 0.0
-    tax: float = 0.0
-    total: float
+    unit_price: int  # paise
+    discount: int = 0  # paise
+    tax: int = 0       # paise
+    total: int         # paise
 
 
 class InvoicePreview(BaseModel):
@@ -204,10 +204,10 @@ class InvoicePreview(BaseModel):
 
     invoice_id: UUID
     invoice_number: str
-    subtotal: float
-    discount: float
-    tax: float                  # GST total
-    total: float                # net payable
+    subtotal: int               # paise
+    discount: int               # paise
+    tax: int                    # GST total, paise
+    total: int                  # net payable, paise
     line_items: list[InvoiceLineSummary] = Field(default_factory=list)
 
 
@@ -460,5 +460,5 @@ class PatientTrackingResponse(BaseModel):
     counter_label_en: Optional[str] = None
     counter_label_hi: Optional[str] = None
     # Invoice summary populated once generated (status >= quality_check).
-    invoice_total: Optional[float] = None
+    invoice_total: Optional[int] = None  # paise
     invoice_id: Optional[UUID] = None

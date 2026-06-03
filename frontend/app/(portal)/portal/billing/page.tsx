@@ -38,6 +38,7 @@ import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
 import { PortalPageHero } from "@/components/patient/PortalPageHero";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { cn } from "@/lib/utils";
+import { formatINR } from "@/lib/utils/format";
 
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString("en-IN", {
@@ -47,12 +48,10 @@ function formatDate(d: string) {
   });
 }
 
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(amount);
+// Invoice money crosses the API as integer paise (E1 invariant); format
+// to rupees here at the UI edge.
+function formatCurrency(paise: number) {
+  return formatINR(paise);
 }
 
 function statusConfig(status: string) {
