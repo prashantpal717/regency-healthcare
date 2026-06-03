@@ -3259,4 +3259,148 @@ export const billingConfigApi = {
     patch<Payer>(`/billing/config/payers/${id}`, body),
 };
 
+// ── Billing portal (the staff billing desk) — Epic E4 ───────────────────────
+// Admin/billing-staff-gated. All *_paise fields are integer paise (E1) —
+// render with `formatINR()`.
+
+export interface BillingAccountRow {
+  account_id: string;
+  account_number: string | null;
+  patient_name: string | null;
+  status: string;
+  total_paise: number;
+  paid_paise: number;
+  advance_paise: number;
+  balance_paise: number;
+  created_at: string;
+}
+
+export interface BillingAccountSummary {
+  account_id: string;
+  account_number: string | null;
+  status: string;
+  charges_paise: number;
+  discount_paise: number;
+  tax_paise: number;
+  total_paise: number;
+  paid_paise: number;
+  advance_paise: number;
+  balance_paise: number;
+  charge_count: number;
+}
+
+export interface BillingCharge {
+  id: string;
+  description: string;
+  category: string;
+  source: string;
+  quantity: number;
+  unit_price_paise: number;
+  discount_paise: number;
+  gst_paise: number;
+  total_paise: number;
+  invoiced: boolean;
+  posted_at: string;
+}
+
+export interface BillingPayment {
+  id: string;
+  amount_paise: number;
+  method: string;
+  reference_no: string | null;
+  receipt_no: string | null;
+  paid_at: string;
+}
+
+export interface BillingAccountDetail {
+  account_id: string;
+  account_number: string | null;
+  patient_id: string;
+  patient_name: string | null;
+  payer_name: string | null;
+  hospital_name: string | null;
+  status: string;
+  summary: BillingAccountSummary;
+  charges: BillingCharge[];
+  payments: BillingPayment[];
+}
+
+export interface CollectReceipt {
+  receipt_no: string;
+  invoice_id: string;
+  invoice_number: string | null;
+  amount_paise: number;
+  method: string;
+  invoice_total_paise: number;
+  invoice_paid_paise: number;
+  balance_paise: number;
+}
+
+export interface BillingDashboardData {
+  date: string;
+  collected_paise: number;
+  refunded_paise: number;
+  net_paise: number;
+  by_method: Record<string, number>;
+  transaction_count: number;
+  open_accounts: number;
+  outstanding_paise: number;
+}
+
+export interface DayCloseData {
+  date: string;
+  lines: { method: string; amount_paise: number; count: number }[];
+  total_paise: number;
+  transaction_count: number;
+}
+
+export interface AddChargeInput {
+  description: string;
+  category: string;
+  quantity?: number;
+  tariff_id?: string | null;
+  unit_price_paise?: number | null;
+  gst_rate?: number | null;
+  is_taxable?: boolean | null;
+  discount_paise?: number;
+}
+
+export const billingPortalApi = {
+  dashboard: (params?: { hospitalId?: string; date?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospitalId) qs.set("hospital_id", params.hospitalId);
+    if (params?.date) qs.set("date", params.date);
+    const s = qs.toString();
+    return get<BillingDashboardData>(`/billing/portal/dashboard${s ? `?${s}` : ""}`);
+  },
+  dayClose: (params?: { date?: string; hospitalId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.date) qs.set("date", params.date);
+    if (params?.hospitalId) qs.set("hospital_id", params.hospitalId);
+    const s = qs.toString();
+    return get<DayCloseData>(`/billing/portal/day-close${s ? `?${s}` : ""}`);
+  },
+  listAccounts: (params?: { status?: string; q?: string; page?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.q) qs.set("q", params.q);
+    if (params?.page) qs.set("page", String(params.page));
+    const s = qs.toString();
+    return get<BillingAccountRow[]>(`/billing/portal/accounts${s ? `?${s}` : ""}`);
+  },
+  account: (id: string) => get<BillingAccountDetail>(`/billing/portal/accounts/${id}`),
+  addCharge: (id: string, body: AddChargeInput) =>
+    post<BillingAccountSummary>(`/billing/portal/accounts/${id}/charges`, body),
+  generateInvoice: (id: string) =>
+    post<{ invoice_id: string; invoice_number: string | null; total_paise: number; status: string }>(
+      `/billing/portal/accounts/${id}/invoice`,
+    ),
+  collect: (id: string, body: { amount_paise: number; method: string; reference_no?: string }) =>
+    post<CollectReceipt>(`/billing/portal/accounts/${id}/collect`, body),
+  discount: (id: string, body: { amount_paise: number; reason: string }) =>
+    post<BillingAccountSummary>(`/billing/portal/accounts/${id}/discount`, body),
+  refund: (id: string, body: { amount_paise: number; method: string; reason: string }) =>
+    post<BillingAccountSummary>(`/billing/portal/accounts/${id}/refund`, body),
+};
+
 export { ApiError };

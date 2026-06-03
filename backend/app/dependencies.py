@@ -266,6 +266,24 @@ async def get_current_front_desk(user: CurrentUser = Depends(get_current_user)) 
     return user
 
 
+async def get_current_billing_staff(
+    user: CurrentUser = Depends(get_current_user),
+) -> CurrentUser:
+    """Ensure the caller may operate the billing desk.
+
+    Collections, account management, discounts, and day-close are performed
+    by ``cashier`` / ``billing_exec`` / ``finance`` and ``admin``. Clinical
+    roles are excluded — they use their own surfaces. (Catalogue *config* is
+    further restricted to admin/finance via :func:`get_current_billing_admin`.)
+    """
+    if user.role not in ("cashier", "billing_exec", "finance", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Billing staff only",
+        )
+    return user
+
+
 async def get_current_billing_admin(
     user: CurrentUser = Depends(get_current_user),
 ) -> CurrentUser:

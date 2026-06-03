@@ -1,0 +1,429 @@
+"use client";
+
+/**
+ * Billing Account detail — /billing/accounts/[id] (Epic E4)
+ *
+ * The billing desk's work surface for one account: charges, payments,
+ * running balance, and the counter-collection flow (collect / add charge /
+ * generate invoice / discount). Money is entered in rupees, sent as paise.
+ */
+
+import { useState } from "react";
+import { useParams } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Wallet, Plus, FileText, Percent, Loader2, Printer } from "lucide-react";
+import Link from "next/link";
+
+import { useI18n } from "@/lib/hooks/useI18n";
+import { useToast } from "@/lib/hooks/useToast";
+import {
+  billingPortalApi, ApiError,
+  type BillingAccountDetail, type CollectReceipt,
+} from "@/lib/api";
+import { formatINR } from "@/lib/utils/format";
+import { AdminGuard } from "@/components/layout/AdminGuard";
+import { BillingNav } from "@/components/billing/BillingNav";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+
+const BILLING_ROLES = ["admin", "finance", "billing_exec", "cashier"] as const;
+const METHODS = ["cash", "card", "upi"] as const;
+const CATEGORIES = ["consultation", "procedure", "lab", "pharmacy", "room", "other"] as const;
+
+function toPaise(rupees: string | number): number {
+  return Math.round(Number(rupees) * 100);
+}
+function apiError(err: unknown, fallback: string): string {
+  const e = err as ApiError;
+  try { const b = JSON.parse(e?.message ?? ""); if (b?.detail) return String(b.detail); } catch { /* */ }
+  return fallback;
+}
+
+export default function BillingAccountDetailPage() {
+  return (
+    <AdminGuard allow={[...BILLING_ROLES]} portal="billing">
+      <Inner />
+    </AdminGuard>
+  );
+}
+
+function Inner() {
+  const { t } = useI18n();
+  const d = t.billingPortal.detail;
+  const { id } = useParams<{ id: string }>();
+  const [modal, setModal] = useState<null | "collect" | "charge" | "discount">(null);
+  const [receipt, setReceipt] = useState<CollectReceipt | null>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["billing-portal", "account", id],
+    queryFn: () => billingPortalApi.account(id),
+    enabled: !!id,
+  });
+
+  if (isLoading || !data) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-6 space-y-4">
+        <BillingNav />
+        <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">…</CardContent></Card>
+      </div>
+    );
+  }
+
+  const s = data.summary;
+
+  return (
+    <div className="max-w-3xl mx-auto px-4 py-6 space-y-5">
+      <BillingNav />
+
+      <div className="flex items-center justify-between gap-2">
+        <Link href="/billing/accounts" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="h-4 w-4" aria-hidden /> {d.back}
+        </Link>
+        <Badge variant={data.status === "open" ? "secondary" : "outline"} className="capitalize">{data.status}</Badge>
+      </div>
+
+      {/* Header */}
+      <Card>
+        <CardContent className="p-4">
+          <p className="text-lg font-bold">{data.patient_name ?? "—"}</p>
+          <p className="text-xs text-muted-foreground font-mono">{data.account_number}</p>
+          <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
+            <span>{d.payer}: {data.payer_name ?? d.selfPay}</span>
+            {data.hospital_name && <span>{d.hospital}: {data.hospital_name}</span>}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Summary + actions */}
+      <Card>
+        <CardContent className="p-4 space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+            <Sum label={d.summary.charges} value={formatINR(s.charges_paise)} />
+            <Sum label={d.summary.tax} value={formatINR(s.tax_paise)} />
+            <Sum label={d.summary.paid} value={formatINR(s.paid_paise)} />
+            <Sum label={d.summary.balance} value={formatINR(s.balance_paise)} strong tone={s.balance_paise > 0 ? "red" : "emerald"} />
+          </div>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button size="sm" onClick={() => setModal("collect")} disabled={data.status !== "open"}>
+              <Wallet className="h-4 w-4 mr-1.5" aria-hidden />{d.collect}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setModal("charge")} disabled={data.status !== "open"}>
+              <Plus className="h-4 w-4 mr-1.5" aria-hidden />{d.addCharge}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setModal("discount")} disabled={data.status !== "open"}>
+              <Percent className="h-4 w-4 mr-1.5" aria-hidden />{d.discount}
+            </Button>
+            <InvoiceButton id={id} />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Charges */}
+      <Section title={d.charges}>
+        {data.charges.length === 0 ? (
+          <Empty>{d.noCharges}</Empty>
+        ) : (
+          <table className="w-full text-sm">
+            <tbody className="divide-y">
+              {data.charges.map((c) => (
+                <tr key={c.id}>
+                  <td className="py-2">
+                    <p className="font-medium">{c.description}</p>
+                    <p className="text-xs text-muted-foreground capitalize">
+                      {c.category} · {c.quantity}× · {c.invoiced ? d.invoiced : d.pending}
+                    </p>
+                  </td>
+                  <td className="py-2 text-right tabular-nums font-medium">{formatINR(c.total_paise)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      {/* Payments */}
+      <Section title={d.payments}>
+        {data.payments.length === 0 ? (
+          <Empty>{d.noPayments}</Empty>
+        ) : (
+          <table className="w-full text-sm">
+            <tbody className="divide-y">
+              {data.payments.map((p) => (
+                <tr key={p.id}>
+                  <td className="py-2">
+                    <p className="font-medium capitalize">{p.method}</p>
+                    {p.receipt_no && <p className="text-xs text-muted-foreground">{d.cols.receipt}: {p.receipt_no}</p>}
+                  </td>
+                  <td className={"py-2 text-right tabular-nums font-medium " + (p.amount_paise < 0 ? "text-amber-600" : "")}>
+                    {formatINR(p.amount_paise)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      {modal === "collect" && <CollectDialog id={id} balance={s.balance_paise} onDone={(r) => { setModal(null); setReceipt(r); }} onClose={() => setModal(null)} />}
+      {modal === "charge" && <AddChargeDialog id={id} onClose={() => setModal(null)} />}
+      {modal === "discount" && <DiscountDialog id={id} onClose={() => setModal(null)} />}
+      {receipt && <ReceiptOverlay receipt={receipt} patient={data.patient_name} onClose={() => setReceipt(null)} />}
+    </div>
+  );
+}
+
+function Sum({ label, value, strong, tone }: { label: string; value: string; strong?: boolean; tone?: "red" | "emerald" }) {
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={"tabular-nums " + (strong ? "text-base font-bold " : "font-medium ") + (tone === "red" ? "text-red-600" : tone === "emerald" ? "text-emerald-600" : "")}>
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">{title}</h2>
+      <Card><CardContent className="p-4">{children}</CardContent></Card>
+    </div>
+  );
+}
+function Empty({ children }: { children: React.ReactNode }) {
+  return <p className="text-sm text-muted-foreground text-center py-2">{children}</p>;
+}
+
+function InvoiceButton({ id }: { id: string }) {
+  const { t } = useI18n();
+  const d = t.billingPortal.detail;
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => billingPortalApi.generateInvoice(id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] }); },
+    onError: (e) => toast({ title: apiError(e, t.billingPortal.common.error), variant: "destructive" }),
+  });
+  return (
+    <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate()}>
+      {m.isPending ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden /> : <FileText className="h-4 w-4 mr-1.5" aria-hidden />}
+      {d.generateInvoice}
+    </Button>
+  );
+}
+
+function CollectDialog({ id, balance, onDone, onClose }: { id: string; balance: number; onDone: (r: CollectReceipt) => void; onClose: () => void }) {
+  const { t } = useI18n();
+  const c = t.billingPortal.collect;
+  const cm = t.billingPortal.common;
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [amount, setAmount] = useState(balance > 0 ? (balance / 100).toFixed(2) : "");
+  const [method, setMethod] = useState<(typeof METHODS)[number]>("cash");
+  const [reference, setReference] = useState("");
+
+  const m = useMutation({
+    mutationFn: () =>
+      billingPortalApi.collect(id, { amount_paise: toPaise(amount), method, reference_no: reference || undefined }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] });
+      toast({ title: c.success });
+      onDone(r);
+    },
+    onError: (e) => toast({ title: apiError(e, cm.error), variant: "destructive" }),
+  });
+
+  const methodLabel: Record<string, string> = { cash: cm.methodCash, card: cm.methodCard, upi: cm.methodUpi };
+  const valid = Number(amount) > 0;
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{c.title}</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <Labeled label={c.amount}>
+            <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+          </Labeled>
+          <Labeled label={c.method}>
+            <Select value={method} onValueChange={(v) => setMethod(v as (typeof METHODS)[number])}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {METHODS.map((mm) => <SelectItem key={mm} value={mm}>{methodLabel[mm]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Labeled>
+          <Labeled label={c.reference}>
+            <Input value={reference} onChange={(e) => setReference(e.target.value)} />
+          </Labeled>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>{cm.cancel}</Button>
+          <Button disabled={!valid || m.isPending} onClick={() => m.mutate()}>
+            {m.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden />}{c.confirm}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AddChargeDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const ac = t.billingPortal.addCharge;
+  const cm = t.billingPortal.common;
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ description: "", category: "procedure", quantity: "1", unitPrice: "", taxable: false, gstRate: "0" });
+
+  const m = useMutation({
+    mutationFn: () =>
+      billingPortalApi.addCharge(id, {
+        description: form.description.trim(),
+        category: form.category,
+        quantity: Number(form.quantity) || 1,
+        unit_price_paise: toPaise(form.unitPrice),
+        is_taxable: form.taxable,
+        gst_rate: Number(form.gstRate) || 0,
+      }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] }); onClose(); },
+    onError: (e) => toast({ title: apiError(e, cm.error), variant: "destructive" }),
+  });
+
+  const valid = form.description.trim().length >= 1 && Number(form.unitPrice) >= 0 && form.unitPrice !== "";
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{ac.title}</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <Labeled label={ac.description}>
+            <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} autoFocus />
+          </Labeled>
+          <div className="grid grid-cols-2 gap-3">
+            <Labeled label={ac.category}>
+              <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {CATEGORIES.map((c) => <SelectItem key={c} value={c} className="capitalize">{c}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Labeled>
+            <Labeled label={ac.qty}>
+              <Input type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+            </Labeled>
+          </div>
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <Labeled label={ac.unitPrice}>
+              <Input type="number" min={0} step="0.01" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} />
+            </Labeled>
+            <label className="flex items-center gap-2 text-sm pb-2">
+              <input type="checkbox" checked={form.taxable} onChange={(e) => setForm({ ...form, taxable: e.target.checked })} />
+              {ac.taxable}
+            </label>
+          </div>
+          {form.taxable && (
+            <Labeled label={ac.gstRate}>
+              <Input type="number" min={0} max={100} step="0.01" value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: e.target.value })} />
+            </Labeled>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>{cm.cancel}</Button>
+          <Button disabled={!valid || m.isPending} onClick={() => m.mutate()}>
+            {m.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden />}{ac.add}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DiscountDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const dc = t.billingPortal.discount;
+  const cm = t.billingPortal.common;
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+
+  const m = useMutation({
+    mutationFn: () => billingPortalApi.discount(id, { amount_paise: toPaise(amount), reason: reason.trim() }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] }); onClose(); },
+    onError: (e) => toast({ title: apiError(e, cm.error), variant: "destructive" }),
+  });
+
+  const valid = Number(amount) > 0 && reason.trim().length >= 2;
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{dc.title}</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <Labeled label={dc.amount}>
+            <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+          </Labeled>
+          <Labeled label={dc.reason}>
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Labeled>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>{cm.cancel}</Button>
+          <Button disabled={!valid || m.isPending} onClick={() => m.mutate()}>
+            {m.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden />}{dc.apply}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function ReceiptOverlay({ receipt, patient, onClose }: { receipt: CollectReceipt; patient: string | null; onClose: () => void }) {
+  const { t } = useI18n();
+  const c = t.billingPortal.collect;
+  const cm = t.billingPortal.common;
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 print:bg-white print:p-0">
+      <style>{`@media print { body * { visibility: hidden; } #bp-receipt, #bp-receipt * { visibility: visible; } #bp-receipt { position: absolute; inset: 0; margin: 0; box-shadow: none; } .bp-no-print { display: none !important; } }`}</style>
+      <div className="my-8 w-full max-w-sm">
+        <div className="flex justify-end gap-2 mb-2 bp-no-print">
+          <Button size="sm" variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4 mr-1.5" aria-hidden />{cm.print}</Button>
+          <Button size="sm" variant="ghost" className="bg-white/90" onClick={onClose}>{cm.close}</Button>
+        </div>
+        <div id="bp-receipt" className="rounded-xl bg-white p-6 shadow-xl text-sm text-slate-800">
+          <p className="text-lg font-bold text-slate-900">{c.success}</p>
+          <p className="text-xs text-slate-500 mb-3">{c.receiptNo}: {receipt.receipt_no}</p>
+          <div className="grid grid-cols-2 gap-y-1 text-xs">
+            {patient && (<><span className="text-slate-500">Patient</span><span className="text-right font-medium">{patient}</span></>)}
+            <span className="text-slate-500">Invoice</span><span className="text-right font-medium">{receipt.invoice_number}</span>
+            <span className="text-slate-500">Method</span><span className="text-right font-medium capitalize">{receipt.method}</span>
+          </div>
+          <div className="mt-3 border-t pt-2 flex justify-between font-bold">
+            <span>{c.amount}</span><span className="tabular-nums">{formatINR(receipt.amount_paise, 2)}</span>
+          </div>
+          <div className="flex justify-between text-xs text-slate-500 mt-1">
+            <span>{c.balance}</span><span className="tabular-nums">{formatINR(receipt.balance_paise, 2)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
