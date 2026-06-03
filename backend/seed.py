@@ -303,6 +303,13 @@ async def clear_tables(db: AsyncSession) -> None:
     # tables (0011) added at the top — they FK into drug_master / hospitals
     # / prescription_fulfillments / users so they wipe first.
     tables = [
+        # Lab portal (0021) — leaves first. lab_reports.lab_order_id refs
+        # lab_orders so the lab_report* rows wipe before lab_orders; test_catalog
+        # refs tariffs and lab_orders refs billing_accounts, so the whole block
+        # wipes ahead of the billing catalogue + patients below.
+        "lab_specimens", "lab_order_items",
+        "lab_report_summaries", "lab_result_items", "lab_reports",
+        "lab_orders", "test_panel_items", "test_catalog", "lab_worklists",
         # Insurance claims (0020) — ref accounts/payers/patients; wipe first.
         "claim_events", "insurance_claims",
         # Billing accrual ledger (0018) — charges ref accounts/invoices/tariffs,
@@ -1324,6 +1331,10 @@ async def main() -> None:
         print("\nSeeding pharmacy MVP data (drugs, interactions, batches, counters)...")
         from seed_pharmacy import seed_pharmacy
         await seed_pharmacy(db, hospitals)
+
+        print("\nSeeding lab catalogue (tests, panels, worklists)...")
+        from seed_lab import seed_lab_catalog
+        await seed_lab_catalog(db, hospitals)
 
         await db.commit()
         print("\n✓ All data committed to database")
