@@ -14,6 +14,10 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/nurse`                     | `nurse/page.tsx`                     | `nurse`              | **MSW only**            | 🟡 Backend pending |
 | `/admin/grievances`          | `admin/grievances/page.tsx`          | `admin`              | `routers/grievance.py`  | ✅ Live |
 | `/billing`                   | `billing/page.tsx`                   | `admin, finance`     | `routers/billing_config.py` | ✅ Live (E2) |
+| `/billing/dashboard`         | `billing/dashboard/page.tsx`         | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
+| `/billing/accounts`          | `billing/accounts/page.tsx`          | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
+| `/billing/accounts/[id]`     | `billing/accounts/[id]/page.tsx`     | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
+| `/billing/day-close`         | `billing/day-close/page.tsx`         | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants
