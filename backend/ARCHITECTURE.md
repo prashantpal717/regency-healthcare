@@ -166,7 +166,7 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-31 SQLAlchemy models in `app/models/`. Migration head: **0015**.
+40+ SQLAlchemy models in `app/models/`. Migration head: **0020**.
 
 Full field-by-field catalogue: [`CODE_DOCUMENTATION_REPORT.md §3`](../CODE_DOCUMENTATION_REPORT.md#3-data-models--database-schema).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
@@ -176,6 +176,12 @@ Recent migrations:
 - **0013** `dual_mode_scheduling` — 4 tables (`doctor_availability`, `availability_override`, `opd_session`, `doctor_analytics`) + `slots.mode` + 7 `appointments` token/queue columns + `ck_appt_session_xor_slot` CHECK. See `docs/dual-mode-scheduling-design.md`.
 - **0014** `appointment_checkin` — nullable `appointments.checked_in_at` (Front Desk arrival stamp, M19.10).
 - **0015** `invoice_appointment` — nullable `invoices.appointment_id` FK + index (Front Desk billing idempotency + board link, M19.10).
+- **0016** `money_to_paise` — **Billing E1**: invoice/line-item/payment money columns `Float`→`Integer` paise.
+- **0017** `billing_tariff_master` — **Billing E2**: `rate_plans`, `tariffs`, `tariff_rates`, `payers`.
+- **0018** `billing_accounts_charges` — **Billing E3**: `billing_accounts`, `charges` + nullable `account_id` on invoices/payments.
+- **0019** `ipd_and_packages` — **Billing E5**: `account_type`/admit/discharge on accounts, nullable `payments.invoice_id`, `packages`, `package_items`.
+- **0020** `insurance_claims` — **Billing E6**: `insurance_claims`, `claim_events`.
+- Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`.
 
 ### Migration discipline
 

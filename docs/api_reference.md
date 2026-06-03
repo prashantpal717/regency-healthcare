@@ -142,13 +142,71 @@ preserved for backward compat.
 | `GET`  | `/api/pharmacy/lookup/patients?q=`              | Optional | Type-ahead for the emergency-order modal |
 | `GET`  | `/api/pharmacy/lookup/drugs?q=&hospital_id=`    | Optional | Drug picker for emergency-order line items |
 
-### 2.8 Billing (`routers/billing.py`)
+### 2.8 Billing & Payments programme (E1–E6)
+
+> **Money:** every `*_paise` field and all invoice/payment money is integer
+> **paise** (1 rupee = 100 paise). Format to rupees at the UI edge only.
+
+**Patient billing reads (`routers/billing.py`)** — secured since E3: a token
+is required; staff may read any patient, a patient only their own bills or a
+dependent's (active caregiver relationship).
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| `GET` | `/api/billing/patient/{patient_id}?status=`         | Patient | Invoice list |
-| `GET` | `/api/billing/patient/{patient_id}/summary`         | Patient | Total billed / paid / outstanding |
-| `GET` | `/api/billing/{invoice_id}`                         | Patient | Invoice detail + line items + payments |
+| `GET` | `/api/billing/patient/{patient_id}?status=`         | Patient / Staff | Invoice list |
+| `GET` | `/api/billing/patient/{patient_id}/summary`         | Patient / Staff | Total billed / paid / outstanding |
+| `GET` | `/api/billing/{invoice_id}`                         | Patient / Staff | Invoice detail + line items + payments |
+
+**Billing config (`routers/billing_config.py`)** — `admin` / `finance` only
+(`get_current_billing_admin`). The price catalogue (E2) + packages (E5).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET/POST` | `/api/billing/config/tariffs` · `PATCH /tariffs/{id}` | List / create / update tariffs |
+| `GET` | `/api/billing/config/tariffs/{id}/quote?rate_plan_id=` | Resolved price + GST split |
+| `GET/POST` | `/api/billing/config/rate-plans` · `PATCH /rate-plans/{id}` | Rate plans |
+| `GET/PUT` | `/api/billing/config/rate-plans/{id}/rates` | List / upsert payer-specific rates |
+| `GET/POST` | `/api/billing/config/payers` · `PATCH /payers/{id}` | Payers |
+| `GET/POST` | `/api/billing/config/packages` | List / create packages (E5) |
+
+**Billing desk (`routers/billing_portal.py`)** — `cashier` / `billing_exec` /
+`finance` / `admin` (`get_current_billing_staff`). The operational desk (E4) +
+IPD (E5).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/billing/portal/dashboard?hospital_id=&date=` | Today's collection by method + outstanding |
+| `GET` | `/api/billing/portal/day-close?date=&hospital_id=` | Collections grouped by method |
+| `GET` | `/api/billing/portal/accounts?status=&q=&page=` | Account list (patient + balance) |
+| `GET` | `/api/billing/portal/accounts/{id}` | Account detail (charges + payments + summary) |
+| `POST` | `/api/billing/portal/accounts/{id}/charges` | Post an ad-hoc / tariff-priced charge |
+| `POST` | `/api/billing/portal/accounts/{id}/invoice` | Generate invoice from uninvoiced charges |
+| `POST` | `/api/billing/portal/accounts/{id}/collect` | Counter collection → receipt |
+| `POST` | `/api/billing/portal/accounts/{id}/discount` | Discount (role-limited ceiling) |
+| `POST` | `/api/billing/portal/accounts/{id}/refund` | Refund (negative payment) |
+| `POST` | `/api/billing/portal/accounts/ipd` | Open an IPD account (E5) |
+| `POST` | `/api/billing/portal/accounts/{id}/advance` | Collect a deposit/advance (E5) |
+| `POST` | `/api/billing/portal/accounts/{id}/apply-package` | Apply a fixed-price package (E5) |
+| `POST` | `/api/billing/portal/accounts/{id}/discharge` | Finalise + stamp discharge (E5) |
+| `GET` | `/api/billing/portal/{tariffs,packages,payers,patients}` | Pickers for the desk |
+
+**Insurance / TPA claims (`routers/billing_claims.py`)** — billing-staff gated.
+Cashless claim lifecycle (E6).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/billing/claims` | Raise a claim |
+| `GET` | `/api/billing/claims?status=&account_id=` | Claim work queue |
+| `GET` | `/api/billing/claims/{id}` | Claim detail + event history |
+| `POST` | `/api/billing/claims/{id}/transition` | Advance (preauth/submit/query/approve/settle/deny) |
+
+**Front-desk billing (`routers/front_desk.py`)** — `front_desk` / `admin`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/front-desk/billing` | Today's billable appointments + payment state |
+| `POST` | `/api/front-desk/billing/collect` | Collect consultation fee → paid invoice (idempotent) |
+| `GET` | `/api/front-desk/billing/invoice/{id}` | Printable invoice detail |
 
 ### 2.9 Notifications (`routers/notifications.py`)
 

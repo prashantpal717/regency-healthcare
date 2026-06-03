@@ -87,7 +87,7 @@ values (`pending`, `dispensing`, `ready`, `collected`) preserved.
 
 - Tool: Alembic; `alembic/env.py` sets `render_as_batch=True` so
   `ALTER TABLE` works on SQLite.
-- One migration per feature/fix. Current head: **`0011_pharmacy_mvp_tables`**.
+- One migration per feature/fix. Current head: **`0020_insurance_claims`**.
 - Apply: `make migrate` (Docker) or `alembic upgrade head` (local).
 - **Portable Boolean defaults** — always `sa.text("true")` / `sa.text("false")`, never `sa.text("1")` / `sa.text("0")` (Postgres rejects the integer form; SQLite tolerates both). The 0001 migration was retroactively fixed for this in the May 2026 infra pass.
 - **Alembic revision IDs are capped at 32 chars** (`version_num VARCHAR(32)`). Keep names short: `0007_patient_address_consents` ✅, `0007_patient_address_and_consents` ❌ (renamed in-place).
@@ -106,6 +106,43 @@ values (`pending`, `dispensing`, `ready`, `collected`) preserved.
   | 0009 | `caregiver_tables` | 4 caregiver tables + partial unique index |
   | 0010 | `patient_user_id_nullable` | Relax `patients.user_id` to NULL-able + backfill dependents |
   | 0011 | `pharmacy_mvp_tables` | 7 new pharmacy tables + 15 columns on fulfilment + `patient_flags` JSON |
+  | 0012 | `slot_block_columns` | Block-time columns on slots |
+  | 0013 | `dual_mode_scheduling` | OPD-session + dual-mode availability tables |
+  | 0014 | `appointment_checkin` | Nullable `appointments.checked_in_at` (front-desk) |
+  | 0015 | `invoice_appointment` | Nullable `invoices.appointment_id` FK (front-desk billing) |
+  | 0016 | `money_to_paise` | **Billing E1** — convert `invoices`/`invoice_line_items`/`payments` money columns `Float`→`Integer` **paise** |
+  | 0017 | `billing_tariff_master` | **Billing E2** — `rate_plans`, `tariffs`, `tariff_rates`, `payers` |
+  | 0018 | `billing_accounts_charges` | **Billing E3** — `billing_accounts`, `charges` + nullable `account_id` on invoices/payments |
+  | 0019 | `ipd_and_packages` | **Billing E5** — `account_type`/admit/discharge on accounts, nullable `payments.invoice_id`, `packages`, `package_items` |
+  | 0020 | `insurance_claims` | **Billing E6** — `insurance_claims`, `claim_events` |
+
+---
+
+### 3.8 Billing & Payments programme (migrations 0016–0020)
+
+> **Money invariant:** every monetary column across the billing system is an
+> **integer number of paise** (1 rupee = 100 paise) — never `Float`. Rupee
+> formatting happens only at the UI edge (`formatINR`). See
+> `app/services/billing/money.py` and `docs/billing-payments-portal-design.md`.
+
+> **Tenancy:** every billing table carries a `tenant_id` defaulted to a single
+> seeded tenant (`DEFAULT_TENANT_ID`) — multi-tenant-ready, isolation deferred.
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `tariffs` | `code UNIQUE`, `name_en/hi`, `category` (TariffCategory: consultation/procedure/lab/investigation/radiology/bed/ot/nursing/consumable/package/pharmacy/service/other), `base_price_paise`, `hsn_sac`, `gst_rate`, `is_taxable`, `is_active` | Priced, GST-tagged catalogue of billable services — the single source of truth for prices (E2). |
+| `rate_plans` | `code UNIQUE`, `name`, `is_default`, `is_active` | Named price lists; the default plan is self-pay (E2). |
+| `tariff_rates` | `rate_plan_id FK`, `tariff_id FK`, `price_paise`, `effective_from/to` | Payer-specific, effective-dated price overrides; resolver falls back to `tariff.base_price_paise` (E2). |
+| `payers` | `code UNIQUE`, `type` (PayerType: self_pay/tpa/insurer/corporate/government), `name`, `rate_plan_id? FK`, `credit_terms_days`, contact fields, `is_active` | Who settles the bill (E2). |
+| `billing_accounts` | `account_number UNIQUE`, `patient_id FK`, `appointment_id? FK`, `encounter_id? FK`, `hospital_id? FK`, `payer_id? FK`, `rate_plan_id? FK`, `status` (open/finalised/closed/cancelled), `account_type` (opd/ipd/pharmacy), `admitted_at`, `discharged_at`, `advance_paise`, `created_by` | Per-visit/episode accrual container (E3, IPD in E5). |
+| `charges` | `account_id FK`, `tariff_id? FK`, `source` (front_desk/pharmacy/opd/lab/ipd/manual), `description(_hi)`, `category`, `quantity`, `unit_price_paise`, `discount_paise`, `gst_rate`, `gst_paise`, `total_paise`, `invoice_id? FK`, `posted_by`, `is_reversed` | One posted, priced charge line; tariff-priced or ad-hoc (E3). |
+| `packages` / `package_items` | `code UNIQUE`, `name_en/hi`, `category` (maternity/surgery/health_check/other), `price_paise`, `gst_rate`, `is_taxable`; items reference tariffs | Fixed-price bundles applied as one charge (E5). |
+| `insurance_claims` | `claim_number UNIQUE`, `account_id FK`, `payer_id FK`, `patient_id FK`, `policy_no`, `member_id`, `preauth_no`, `payer_claim_no`, `status` (ClaimStatus: eligibility→preauth→submitted→queried→approved→settled\|denied), `claimed/approved/settled/disallowed/copay_paise`, `nhcx_payload JSON`, status timestamps | Cashless claim lifecycle; on settle posts an `insurance` payment to the account (E6). |
+| `claim_events` | `claim_id FK`, `status`, `note`, `actor_id` | Append-only claim status history (E6). |
+
+**Extended existing columns:** `invoices` + `payments` money columns are
+integer paise (0016) and both gained nullable `account_id` (0018);
+`payments.invoice_id` is nullable since 0019 (account-level deposits/advances).
 
 ---
 
