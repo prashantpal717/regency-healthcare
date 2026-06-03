@@ -38,3 +38,19 @@ class RefundRequest(BaseModel):
     amount_paise: int = Field(gt=0)
     method: str = "cash"
     reason: str = Field(min_length=2, max_length=200)
+
+
+# ── IPD + packages (E5) ──────────────────────────────────────────────
+class OpenIpdRequest(BaseModel):
+    patient_id: UUID
+    hospital_id: UUID | None = None
+    payer_id: UUID | None = None
+
+
+class AdvanceRequest(BaseModel):
+    amount_paise: int = Field(gt=0)
+    method: str = "cash"
+
+
+class ApplyPackageRequest(BaseModel):
+    package_id: UUID

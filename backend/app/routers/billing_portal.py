@@ -21,8 +21,11 @@ from app.database import get_db
 from app.dependencies import CurrentUser, get_current_billing_staff
 from app.schemas.billing_portal import (
     AddChargeRequest,
+    AdvanceRequest,
+    ApplyPackageRequest,
     CollectRequest,
     DiscountRequest,
+    OpenIpdRequest,
     RefundRequest,
 )
 from app.services.billing import portal_service
@@ -51,7 +54,46 @@ async def day_close(
     return await portal_service.day_close(db, on=on, hospital_id=hospital_id)
 
 
+# ── Pickers (catalogue / packages / patients) ───────────────────────
+@router.get("/tariffs")
+async def list_tariffs(
+    q: str | None = Query(None, max_length=120),
+    user: CurrentUser = Depends(get_current_billing_staff),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return await portal_service.list_active_tariffs(db, q=q)
+
+
+@router.get("/packages")
+async def list_packages(
+    user: CurrentUser = Depends(get_current_billing_staff),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return await portal_service.list_packages(db)
+
+
+@router.get("/patients")
+async def search_patients(
+    q: str = Query(..., min_length=2, max_length=120),
+    user: CurrentUser = Depends(get_current_billing_staff),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return await portal_service.search_patients(db, q)
+
+
 # ── Accounts ─────────────────────────────────────────────────────────
+@router.post("/accounts/ipd", status_code=status.HTTP_201_CREATED)
+async def open_ipd_account(
+    body: OpenIpdRequest,
+    user: CurrentUser = Depends(get_current_billing_staff),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    return await portal_service.open_ipd_account(
+        db, body.patient_id,
+        hospital_id=body.hospital_id, payer_id=body.payer_id, created_by=user.user_id,
+    )
+
+
 @router.get("/accounts")
 async def list_accounts(
     acct_status: str | None = Query(None, alias="status"),
@@ -175,6 +217,56 @@ async def record_refund(
             amount_paise=body.amount_paise, method=body.method,
             reason=body.reason, recorded_by=user.user_id,
         )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ── IPD: advances, packages, discharge (E5) ──────────────────────────
+@router.post("/accounts/{account_id}/advance", status_code=status.HTTP_201_CREATED)
+async def collect_advance(
+    account_id: UUID,
+    body: AdvanceRequest,
+    user: CurrentUser = Depends(get_current_billing_staff),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    try:
+        return await portal_service.collect_advance(
+            db, account_id,
+            amount_paise=body.amount_paise, method=body.method, recorded_by=user.user_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post("/accounts/{account_id}/apply-package", status_code=status.HTTP_201_CREATED)
+async def apply_package(
+    account_id: UUID,
+    body: ApplyPackageRequest,
+    user: CurrentUser = Depends(get_current_billing_staff),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    try:
+        return await portal_service.apply_package(
+            db, account_id, body.package_id, posted_by=user.user_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post("/accounts/{account_id}/discharge", status_code=status.HTTP_201_CREATED)
+async def discharge_account(
+    account_id: UUID,
+    user: CurrentUser = Depends(get_current_billing_staff),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    try:
+        return await portal_service.discharge_account(db, account_id, created_by=user.user_id)
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except ValueError as exc:

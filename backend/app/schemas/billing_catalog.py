@@ -136,6 +136,34 @@ class PayerOut(BaseModel):
     is_active: bool
 
 
+# ── Packages (E5) ────────────────────────────────────────────────────
+class PackageCreate(BaseModel):
+    code: str = Field(min_length=2, max_length=40)
+    name_en: str = Field(min_length=2, max_length=160)
+    name_hi: str | None = Field(None, max_length=160)
+    category: str  # maternity | surgery | health_check | other
+    price_paise: int = Field(ge=0)
+    gst_rate: float = Field(0.0, ge=0, le=100)
+    is_taxable: bool = False
+    description: str | None = Field(None, max_length=500)
+    is_active: bool = True
+
+
+class PackageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
+    name_en: str
+    name_hi: str | None = None
+    category: str
+    price_paise: int  # paise
+    gst_rate: float
+    is_taxable: bool
+    description: str | None = None
+    is_active: bool
+
+
 # ── Price resolution (the resolver output — reused by E3 charge capture) ──
 class PriceQuote(BaseModel):
     tariff_id: UUID

@@ -149,8 +149,9 @@ class Payment(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    invoice_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True, native_uuid=True), ForeignKey("invoices.id"), nullable=False, index=True
+    # Nullable since E5: account-level deposits/advances carry no invoice.
+    invoice_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("invoices.id"), nullable=True, index=True
     )
     # E3 — the accrual account this payment settles (advances + receipts).
     account_id: Mapped[Optional[uuid.UUID]] = mapped_column(

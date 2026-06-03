@@ -18,15 +18,22 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.billing_account import BillingAccount, BillingAccountStatus, Charge, ChargeSource
-from app.models.billing_catalog import Payer
+from app.models.billing_account import (
+    BillingAccount,
+    BillingAccountStatus,
+    BillingAccountType,
+    Charge,
+    ChargeSource,
+)
+from app.models.billing_catalog import Payer, Tariff
 from app.models.hospital import Hospital
 from app.models.invoice import Invoice, InvoiceStatus, LineItemCategory, Payment, PaymentMethod
 from app.models.patient import Patient
-from app.services.billing import account_service
+from app.models.user import User
+from app.services.billing import account_service, package_service
 
 log = structlog.get_logger()
 
@@ -119,6 +126,7 @@ async def list_accounts(
             "account_number": acct.account_number,
             "patient_name": patient_name,
             "status": acct.status.value,
+            "account_type": acct.account_type.value,
             "total_paise": charges,
             "paid_paise": paid,
             "advance_paise": int(acct.advance_paise),
@@ -166,6 +174,9 @@ async def account_detail(db: AsyncSession, account_id: UUID) -> dict[str, Any]:
         "payer_name": payer_name,
         "hospital_name": hospital_name,
         "status": account.status.value,
+        "account_type": account.account_type.value,
+        "admitted_at": account.admitted_at,
+        "discharged_at": account.discharged_at,
         "summary": summary,
         "charges": [
             {
@@ -481,6 +492,131 @@ async def day_close(
         "total_paise": grand_total,
         "transaction_count": grand_count,
     }
+
+
+# ── IPD: admission, advances, packages, discharge (E5) ───────────────
+
+
+async def open_ipd_account(
+    db: AsyncSession,
+    patient_id: UUID,
+    *,
+    hospital_id: UUID | None = None,
+    payer_id: UUID | None = None,
+    created_by: UUID | None = None,
+) -> dict[str, Any]:
+    """Open a fresh IPD accrual account for an admitted patient."""
+    account = await account_service.get_or_create_account(
+        db, patient_id,
+        hospital_id=hospital_id, payer_id=payer_id,
+        account_type=BillingAccountType.ipd, admitted_at=_utcnow(),
+        created_by=created_by,
+    )
+    await db.commit()
+    return await account_detail(db, account.id)
+
+
+async def collect_advance(
+    db: AsyncSession,
+    account_id: UUID,
+    *,
+    amount_paise: int,
+    method: str,
+    recorded_by: UUID | None = None,
+) -> dict[str, Any]:
+    """Collect a deposit/advance — an account-level payment with no invoice."""
+    if amount_paise <= 0:
+        raise ValueError("Advance amount must be positive.")
+    method_enum = _coerce_method(method)
+    account = await _load_open_account(db, account_id)
+    await account_service.record_payment(
+        db, invoice=None, account=account, amount_paise=amount_paise,
+        method=method_enum, reference_no="ADVANCE", receipt_no=_receipt_number(),
+        recorded_by=recorded_by,
+    )
+    await db.commit()
+    return await account_service.account_summary(db, account_id)
+
+
+async def apply_package(
+    db: AsyncSession, account_id: UUID, package_id: UUID, *, posted_by: UUID | None = None
+) -> dict[str, Any]:
+    """Apply a fixed-price package to an account (posts one package charge)."""
+    account = await _load_open_account(db, account_id)
+    return await package_service.apply_package(db, account, package_id, posted_by=posted_by)
+
+
+async def discharge_account(
+    db: AsyncSession, account_id: UUID, *, created_by: UUID | None = None
+) -> dict[str, Any]:
+    """Final settlement: bill remaining charges, finalise + stamp discharge.
+
+    Collecting the outstanding balance is a separate ``collect`` call; this
+    closes the accrual and freezes further charges.
+    """
+    account = await _load_open_account(db, account_id)
+    charges = await account_service.account_charges(db, account_id, uninvoiced_only=True)
+    if charges:
+        await account_service.generate_invoice(
+            db, account, invoice_number=_invoice_number(),
+            status=InvoiceStatus.unpaid, charges=charges, created_by=created_by,
+        )
+    account.status = BillingAccountStatus.finalised
+    account.discharged_at = _utcnow()
+    await db.commit()
+    return await account_detail(db, account_id)
+
+
+# ── Pickers (catalogue / packages / patients) for the desk ───────────
+
+
+async def list_active_tariffs(db: AsyncSession, *, q: str | None = None) -> list[dict[str, Any]]:
+    """Active tariffs for the charge picker (billing-staff scoped)."""
+    stmt = select(Tariff).where(Tariff.is_active.is_(True))
+    if q:
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Tariff.name_en.ilike(pat), Tariff.code.ilike(pat)))
+    stmt = stmt.order_by(Tariff.category, Tariff.name_en).limit(100)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": tf.id, "code": tf.code, "name_en": tf.name_en,
+            "category": tf.category.value, "base_price_paise": tf.base_price_paise,
+            "gst_rate": tf.gst_rate, "is_taxable": tf.is_taxable,
+        }
+        for tf in rows
+    ]
+
+
+async def list_packages(db: AsyncSession) -> list[dict[str, Any]]:
+    pkgs = await package_service.list_packages(db)
+    return [
+        {
+            "id": p.id, "code": p.code, "name_en": p.name_en,
+            "category": p.category.value, "price_paise": p.price_paise,
+        }
+        for p in pkgs
+    ]
+
+
+async def search_patients(db: AsyncSession, q: str, *, limit: int = 20) -> list[dict[str, Any]]:
+    """Patient lookup for opening an IPD account (name or phone)."""
+    term = (q or "").strip()
+    if len(term) < 2:
+        return []
+    rows = (
+        await db.execute(
+            select(Patient, User)
+            .outerjoin(User, Patient.user_id == User.id)
+            .where(or_(Patient.full_name.ilike(f"%{term}%"), User.mobile.ilike(f"%{term}%")))
+            .order_by(Patient.created_at.desc())
+            .limit(limit)
+        )
+    ).all()
+    return [
+        {"id": str(p.id), "name": p.full_name, "phone": (u.mobile if u else None)}
+        for p, u in rows
+    ]
 
 
 # ── Helpers ──────────────────────────────────────────────────────────

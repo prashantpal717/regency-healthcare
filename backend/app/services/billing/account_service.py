@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.billing_account import (
     BillingAccount,
     BillingAccountStatus,
+    BillingAccountType,
     Charge,
     ChargeSource,
 )
@@ -65,6 +66,8 @@ async def get_or_create_account(
     encounter_id: UUID | None = None,
     hospital_id: UUID | None = None,
     payer_id: UUID | None = None,
+    account_type: BillingAccountType = BillingAccountType.opd,
+    admitted_at: datetime | None = None,
     created_by: UUID | None = None,
 ) -> BillingAccount:
     """Return the open account for a visit, creating one if needed.
@@ -102,6 +105,8 @@ async def get_or_create_account(
         payer_id=payer_id,
         rate_plan_id=rate_plan_id,
         status=BillingAccountStatus.open,
+        account_type=account_type,
+        admitted_at=admitted_at,
         created_by=created_by,
     )
     db.add(account)
@@ -207,6 +212,7 @@ async def account_summary(db: AsyncSession, account_id: UUID) -> dict[str, Any]:
     tax_total = sum(c.gst_paise for c in charges)
     net_total = sum(c.total_paise for c in charges)
 
+    # All payments on the account (deposits/advances + invoice settlements).
     paid = (
         await db.execute(
             select(func.coalesce(func.sum(Payment.amount), 0)).where(
@@ -214,18 +220,30 @@ async def account_summary(db: AsyncSession, account_id: UUID) -> dict[str, Any]:
             )
         )
     ).scalar_one()
+    # Deposits/advances = account-level payments with no invoice (E5).
+    deposits = (
+        await db.execute(
+            select(func.coalesce(func.sum(Payment.amount), 0)).where(
+                Payment.account_id == account_id, Payment.invoice_id.is_(None)
+            )
+        )
+    ).scalar_one()
 
-    balance = net_total - int(paid) - int(account.advance_paise)
+    # Balance = charges − all payments. Deposits are part of ``paid`` (a
+    # prepayment), so they are NOT subtracted again — a negative balance
+    # means the patient is in credit (e.g. an IPD deposit before charges).
+    balance = net_total - int(paid)
     return {
         "account_id": account.id,
         "account_number": account.account_number,
         "status": account.status.value,
+        "account_type": account.account_type.value,
         "charges_paise": int(charges_total),
         "discount_paise": int(discount_total),
         "tax_paise": int(tax_total),
         "total_paise": int(net_total),
         "paid_paise": int(paid),
-        "advance_paise": int(account.advance_paise),
+        "advance_paise": int(deposits),
         "balance_paise": int(balance),
         "charge_count": len(charges),
     }
@@ -299,7 +317,7 @@ async def generate_invoice(
 async def record_payment(
     db: AsyncSession,
     *,
-    invoice: Invoice,
+    invoice: Invoice | None,
     account: BillingAccount,
     amount_paise: int,
     method: PaymentMethod,
@@ -308,9 +326,12 @@ async def record_payment(
     recorded_by: UUID | None = None,
     paid_at: datetime | None = None,
 ) -> Payment:
-    """Record a payment against an invoice + account."""
+    """Record a payment against an account.
+
+    ``invoice`` may be ``None`` for an account-level deposit/advance (E5).
+    """
     payment = Payment(
-        invoice_id=invoice.id,
+        invoice_id=invoice.id if invoice is not None else None,
         account_id=account.id,
         amount=int(amount_paise),
         method=method,
