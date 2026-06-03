@@ -588,6 +588,14 @@ async def list_active_tariffs(db: AsyncSession, *, q: str | None = None) -> list
     ]
 
 
+async def list_payers(db: AsyncSession) -> list[dict[str, Any]]:
+    """Active payers for the claim/payer picker (billing-staff scoped)."""
+    rows = (
+        await db.execute(select(Payer).where(Payer.is_active.is_(True)).order_by(Payer.name))
+    ).scalars().all()
+    return [{"id": p.id, "code": p.code, "name": p.name, "type": p.type.value} for p in rows]
+
+
 async def list_packages(db: AsyncSession) -> list[dict[str, Any]]:
     pkgs = await package_service.list_packages(db)
     return [

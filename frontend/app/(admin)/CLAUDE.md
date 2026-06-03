@@ -18,6 +18,8 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/billing/accounts`          | `billing/accounts/page.tsx`          | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
 | `/billing/accounts/[id]`     | `billing/accounts/[id]/page.tsx`     | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
 | `/billing/day-close`         | `billing/day-close/page.tsx`         | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
+| `/billing/claims`            | `billing/claims/page.tsx`            | `admin, finance, billing_exec, cashier` | `routers/billing_claims.py` | ✅ Live (E6) |
+| `/billing/claims/[id]`       | `billing/claims/[id]/page.tsx`       | `admin, finance, billing_exec, cashier` | `routers/billing_claims.py` | ✅ Live (E6) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

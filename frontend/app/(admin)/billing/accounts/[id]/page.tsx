@@ -11,14 +11,15 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Wallet, Plus, FileText, Percent, Loader2, Printer, PiggyBank, Boxes, LogOut } from "lucide-react";
+import { ArrowLeft, Wallet, Plus, FileText, Percent, Loader2, Printer, PiggyBank, Boxes, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useToast } from "@/lib/hooks/useToast";
 import {
-  billingPortalApi, ApiError,
-  type CollectReceipt, type TariffPick, type PackagePick,
+  billingPortalApi, billingClaimsApi, ApiError,
+  type CollectReceipt, type TariffPick, type PackagePick, type PayerPick,
 } from "@/lib/api";
 import { formatINR } from "@/lib/utils/format";
 import { AdminGuard } from "@/components/layout/AdminGuard";
@@ -59,7 +60,7 @@ function Inner() {
   const { t } = useI18n();
   const d = t.billingPortal.detail;
   const { id } = useParams<{ id: string }>();
-  const [modal, setModal] = useState<null | "collect" | "charge" | "discount" | "advance" | "package">(null);
+  const [modal, setModal] = useState<null | "collect" | "charge" | "discount" | "advance" | "package" | "claim">(null);
   const [receipt, setReceipt] = useState<CollectReceipt | null>(null);
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -136,6 +137,9 @@ function Inner() {
             <Button size="sm" variant="outline" onClick={() => setModal("discount")} disabled={data.status !== "open"}>
               <Percent className="h-4 w-4 mr-1.5" aria-hidden />{d.discount}
             </Button>
+            <Button size="sm" variant="outline" onClick={() => setModal("claim")}>
+              <ShieldCheck className="h-4 w-4 mr-1.5" aria-hidden />{t.billingPortal.claims.raise}
+            </Button>
             <InvoiceButton id={id} />
             {data.account_type === "ipd" && data.status === "open" && (
               <DischargeButton id={id} onDone={() => qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] })} />
@@ -195,6 +199,7 @@ function Inner() {
       {modal === "discount" && <DiscountDialog id={id} onClose={() => setModal(null)} />}
       {modal === "advance" && <AdvanceDialog id={id} onClose={() => setModal(null)} />}
       {modal === "package" && <PackageDialog id={id} onClose={() => setModal(null)} />}
+      {modal === "claim" && <RaiseClaimDialog accountId={id} balance={s.balance_paise} onClose={() => setModal(null)} />}
       {receipt && <ReceiptOverlay receipt={receipt} patient={data.patient_name} onClose={() => setReceipt(null)} />}
     </div>
   );
@@ -614,5 +619,73 @@ function ReceiptOverlay({ receipt, patient, onClose }: { receipt: CollectReceipt
         </div>
       </div>
     </div>
+  );
+}
+
+function RaiseClaimDialog({ accountId, balance, onClose }: { accountId: string; balance: number; onClose: () => void }) {
+  const { t } = useI18n();
+  const cl = t.billingPortal.claims;
+  const cm = t.billingPortal.common;
+  const { toast } = useToast();
+  const router = useRouter();
+  const [payerId, setPayerId] = useState("");
+  const [policy, setPolicy] = useState("");
+  const [member, setMember] = useState("");
+  const [claimed, setClaimed] = useState(balance > 0 ? (balance / 100).toFixed(2) : "");
+  const [copay, setCopay] = useState("");
+
+  const { data: payers } = useQuery({
+    queryKey: ["billing-portal", "payers"],
+    queryFn: () => billingPortalApi.listPayers(),
+  });
+  const claimablePayers = (payers ?? []).filter((p: PayerPick) => p.type !== "self_pay");
+
+  const m = useMutation({
+    mutationFn: () =>
+      billingClaimsApi.create({
+        account_id: accountId, payer_id: payerId,
+        policy_no: policy || undefined, member_id: member || undefined,
+        claimed_paise: toPaise(claimed), copay_paise: copay ? toPaise(copay) : 0,
+      }),
+    onSuccess: (claim) => { onClose(); router.push(`/billing/claims/${claim.id}`); },
+    onError: (e) => toast({ title: apiError(e, cm.error), variant: "destructive" }),
+  });
+
+  const valid = !!payerId && Number(claimed) > 0;
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{cl.raiseTitle}</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <Labeled label={cl.fields.payer}>
+            {claimablePayers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{cl.noPayers}</p>
+            ) : (
+              <Select value={payerId} onValueChange={setPayerId}>
+                <SelectTrigger><SelectValue placeholder={cl.selectPayer} /></SelectTrigger>
+                <SelectContent>
+                  {claimablePayers.map((p: PayerPick) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )}
+          </Labeled>
+          <div className="grid grid-cols-2 gap-3">
+            <Labeled label={cl.fields.policy}><Input value={policy} onChange={(e) => setPolicy(e.target.value)} /></Labeled>
+            <Labeled label={cl.fields.member}><Input value={member} onChange={(e) => setMember(e.target.value)} /></Labeled>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Labeled label={cl.fields.claimed}><Input type="number" min={0} step="0.01" value={claimed} onChange={(e) => setClaimed(e.target.value)} /></Labeled>
+            <Labeled label={cl.fields.copay}><Input type="number" min={0} step="0.01" value={copay} onChange={(e) => setCopay(e.target.value)} /></Labeled>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>{cm.cancel}</Button>
+          <Button disabled={!valid || m.isPending} onClick={() => m.mutate()}>
+            {m.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden />}{cl.create}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

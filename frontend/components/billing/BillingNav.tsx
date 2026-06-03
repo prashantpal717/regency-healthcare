@@ -8,7 +8,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Receipt, CalendarCheck, Settings2 } from "lucide-react";
+import { LayoutDashboard, Receipt, CalendarCheck, Settings2, ShieldCheck } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,7 @@ export function BillingNav() {
   const items = [
     { href: "/billing/dashboard", label: nav.dashboard, icon: LayoutDashboard },
     { href: "/billing/accounts", label: nav.accounts, icon: Receipt },
+    { href: "/billing/claims", label: nav.claims, icon: ShieldCheck },
     { href: "/billing/day-close", label: nav.dayClose, icon: CalendarCheck },
     { href: "/billing", label: nav.config, icon: Settings2 },
   ];

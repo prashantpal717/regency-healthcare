@@ -303,6 +303,8 @@ async def clear_tables(db: AsyncSession) -> None:
     # tables (0011) added at the top — they FK into drug_master / hospitals
     # / prescription_fulfillments / users so they wipe first.
     tables = [
+        # Insurance claims (0020) — ref accounts/payers/patients; wipe first.
+        "claim_events", "insurance_claims",
         # Billing accrual ledger (0018) — charges ref accounts/invoices/tariffs,
         # so they wipe first; accounts wipe after payments/invoices (below) but
         # before the catalogue (payers/rate_plans) they reference.
@@ -537,6 +539,20 @@ async def seed_billing_catalog(db: AsyncSession) -> None:
         code="SELF_PAY", type=PayerType.self_pay, name="Self-Pay / Cash",
         rate_plan_id=None, is_active=True,
     ))
+    # TPA / corporate / government payers for the cashless-claims flow (E6).
+    db.add(Payer(
+        code="STAR_TPA", type=PayerType.tpa, name="Star Health TPA",
+        rate_plan_id=None, credit_terms_days=45, contact_person="Claims Desk",
+        contact_phone="18001020", is_active=True,
+    ))
+    db.add(Payer(
+        code="ACME_CORP", type=PayerType.corporate, name="ACME Industries Ltd",
+        rate_plan_id=None, credit_terms_days=30, is_active=True,
+    ))
+    db.add(Payer(
+        code="PMJAY", type=PayerType.government, name="Ayushman Bharat (PM-JAY)",
+        rate_plan_id=None, is_active=True,
+    ))
 
     # Fixed-price packages (E5). (code, name_en, name_hi, category, rupees, gst, taxable)
     from app.models.package import Package, PackageCategory
@@ -555,7 +571,7 @@ async def seed_billing_catalog(db: AsyncSession) -> None:
     await db.flush()
     print(
         f"✓ Seeded billing catalogue: 1 rate plan, {len(tariffs)} tariffs, "
-        f"1 payer, {len(packages)} packages"
+        f"4 payers, {len(packages)} packages"
     )
 
 

@@ -116,6 +116,7 @@ from app.models.billing_account import (
     ChargeSource,
 )
 from app.models.package import Package, PackageCategory, PackageItem
+from app.models.insurance_claim import ClaimEvent, ClaimStatus, InsuranceClaim
 from app.models.notification import (
     Notification,
     NotificationEventType,
@@ -222,6 +223,9 @@ __all__ = [
     "Package",
     "PackageCategory",
     "PackageItem",
+    "InsuranceClaim",
+    "ClaimEvent",
+    "ClaimStatus",
     "Notification",
     "NotificationEventType",
     "NotificationChannel",

@@ -243,6 +243,7 @@ def _mount_routers(app: FastAPI) -> None:
         front_desk,
         billing_config,
         billing_portal,
+        billing_claims,
     )
 
     app.include_router(health.router)
@@ -267,6 +268,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(front_desk.router)  # M19.10 Front Desk Portal
     app.include_router(billing_config.router)  # E2 Billing tariff/payer config
     app.include_router(billing_portal.router)  # E4 Billing desk (accounts/collect)
+    app.include_router(billing_claims.router)  # E6 Insurance/TPA claims
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.
