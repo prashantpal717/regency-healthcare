@@ -3442,8 +3442,78 @@ export const billingPortalApi = {
   listTariffs: (q?: string) =>
     get<TariffPick[]>(`/billing/portal/tariffs${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   listPackages: () => get<PackagePick[]>("/billing/portal/packages"),
+  listPayers: () => get<PayerPick[]>("/billing/portal/payers"),
   searchPatients: (q: string) =>
     get<PatientPick[]>(`/billing/portal/patients?q=${encodeURIComponent(q)}`),
+};
+
+export interface PayerPick {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+}
+
+// ── Insurance / TPA claims — Epic E6 ────────────────────────────────────────
+export interface ClaimEvent {
+  id: string;
+  status: string;
+  note: string | null;
+  at: string;
+}
+
+export interface InsuranceClaim {
+  id: string;
+  claim_number: string | null;
+  account_id: string;
+  payer_id: string;
+  patient_id: string;
+  payer_name?: string | null;
+  patient_name?: string | null;
+  policy_no: string | null;
+  member_id: string | null;
+  preauth_no: string | null;
+  payer_claim_no: string | null;
+  status: string;
+  claimed_paise: number;
+  approved_paise: number;
+  settled_paise: number;
+  disallowed_paise: number;
+  copay_paise: number;
+  notes: string | null;
+  submitted_at: string | null;
+  approved_at: string | null;
+  settled_at: string | null;
+  created_at: string;
+  events?: ClaimEvent[];
+}
+
+export interface ClaimTransitionInput {
+  action: string; // preauth | submit | query | approve | settle | deny
+  note?: string;
+  preauth_no?: string;
+  payer_claim_no?: string;
+  approved_paise?: number;
+  disallowed_paise?: number;
+  copay_paise?: number;
+  settled_paise?: number;
+}
+
+export const billingClaimsApi = {
+  create: (body: {
+    account_id: string; payer_id: string; policy_no?: string;
+    member_id?: string; claimed_paise: number; copay_paise?: number;
+  }) => post<InsuranceClaim>("/billing/claims", body),
+  list: (params?: { status?: string; account_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.account_id) qs.set("account_id", params.account_id);
+    const s = qs.toString();
+    return get<InsuranceClaim[]>(`/billing/claims${s ? `?${s}` : ""}`);
+  },
+  get: (id: string) => get<InsuranceClaim>(`/billing/claims/${id}`),
+  transition: (id: string, body: ClaimTransitionInput) =>
+    post<InsuranceClaim>(`/billing/claims/${id}/transition`, body),
 };
 
 export { ApiError };

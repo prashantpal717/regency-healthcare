@@ -72,6 +72,14 @@ async def list_packages(
     return await portal_service.list_packages(db)
 
 
+@router.get("/payers")
+async def list_payers(
+    user: CurrentUser = Depends(get_current_billing_staff),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return await portal_service.list_payers(db)
+
+
 @router.get("/patients")
 async def search_patients(
     q: str = Query(..., min_length=2, max_length=120),
