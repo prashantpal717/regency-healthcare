@@ -31,6 +31,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_billing_admin
 from app.schemas.billing_catalog import (
+    PackageCreate,
+    PackageOut,
     PayerCreate,
     PayerOut,
     PayerUpdate,
@@ -44,7 +46,8 @@ from app.schemas.billing_catalog import (
     TariffRateUpsert,
     TariffUpdate,
 )
-from app.services.billing import tariff_service
+from app.services.billing import package_service, tariff_service
+from app.services.billing.package_service import PackageError
 from app.services.billing.tariff_service import CatalogError
 
 router = APIRouter(prefix="/api/billing/config", tags=["billing-config"])
@@ -177,6 +180,29 @@ async def upsert_tariff_rate(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return TariffRateOut.model_validate(rate)
+
+
+# ── Packages (E5) ────────────────────────────────────────────────────
+@router.get("/packages", response_model=list[PackageOut])
+async def list_packages(
+    user: CurrentUser = Depends(get_current_billing_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[PackageOut]:
+    rows = await package_service.list_packages(db, active=None)
+    return [PackageOut.model_validate(p) for p in rows]
+
+
+@router.post("/packages", response_model=PackageOut, status_code=status.HTTP_201_CREATED)
+async def create_package(
+    body: PackageCreate,
+    user: CurrentUser = Depends(get_current_billing_admin),
+    db: AsyncSession = Depends(get_db),
+) -> PackageOut:
+    try:
+        pkg = await package_service.create_package(db, body.model_dump())
+    except PackageError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return PackageOut.model_validate(pkg)
 
 
 # ── Payers ───────────────────────────────────────────────────────────

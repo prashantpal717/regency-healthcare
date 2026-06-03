@@ -3268,6 +3268,7 @@ export interface BillingAccountRow {
   account_number: string | null;
   patient_name: string | null;
   status: string;
+  account_type: string;
   total_paise: number;
   paid_paise: number;
   advance_paise: number;
@@ -3279,6 +3280,7 @@ export interface BillingAccountSummary {
   account_id: string;
   account_number: string | null;
   status: string;
+  account_type?: string;
   charges_paise: number;
   discount_paise: number;
   tax_paise: number;
@@ -3320,9 +3322,36 @@ export interface BillingAccountDetail {
   payer_name: string | null;
   hospital_name: string | null;
   status: string;
+  account_type: string;
+  admitted_at: string | null;
+  discharged_at: string | null;
   summary: BillingAccountSummary;
   charges: BillingCharge[];
   payments: BillingPayment[];
+}
+
+export interface TariffPick {
+  id: string;
+  code: string;
+  name_en: string;
+  category: string;
+  base_price_paise: number;
+  gst_rate: number;
+  is_taxable: boolean;
+}
+
+export interface PackagePick {
+  id: string;
+  code: string;
+  name_en: string;
+  category: string;
+  price_paise: number;
+}
+
+export interface PatientPick {
+  id: string;
+  name: string;
+  phone: string | null;
 }
 
 export interface CollectReceipt {
@@ -3401,6 +3430,20 @@ export const billingPortalApi = {
     post<BillingAccountSummary>(`/billing/portal/accounts/${id}/discount`, body),
   refund: (id: string, body: { amount_paise: number; method: string; reason: string }) =>
     post<BillingAccountSummary>(`/billing/portal/accounts/${id}/refund`, body),
+  // IPD + packages (E5)
+  openIpd: (body: { patient_id: string; hospital_id?: string; payer_id?: string }) =>
+    post<BillingAccountDetail>("/billing/portal/accounts/ipd", body),
+  advance: (id: string, body: { amount_paise: number; method: string }) =>
+    post<BillingAccountSummary>(`/billing/portal/accounts/${id}/advance`, body),
+  applyPackage: (id: string, body: { package_id: string }) =>
+    post<BillingAccountSummary>(`/billing/portal/accounts/${id}/apply-package`, body),
+  discharge: (id: string) =>
+    post<BillingAccountDetail>(`/billing/portal/accounts/${id}/discharge`),
+  listTariffs: (q?: string) =>
+    get<TariffPick[]>(`/billing/portal/tariffs${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  listPackages: () => get<PackagePick[]>("/billing/portal/packages"),
+  searchPatients: (q: string) =>
+    get<PatientPick[]>(`/billing/portal/patients?q=${encodeURIComponent(q)}`),
 };
 
 export { ApiError };

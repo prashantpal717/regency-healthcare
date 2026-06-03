@@ -11,14 +11,14 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Wallet, Plus, FileText, Percent, Loader2, Printer } from "lucide-react";
+import { ArrowLeft, Wallet, Plus, FileText, Percent, Loader2, Printer, PiggyBank, Boxes, LogOut } from "lucide-react";
 import Link from "next/link";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useToast } from "@/lib/hooks/useToast";
 import {
   billingPortalApi, ApiError,
-  type BillingAccountDetail, type CollectReceipt,
+  type CollectReceipt, type TariffPick, type PackagePick,
 } from "@/lib/api";
 import { formatINR } from "@/lib/utils/format";
 import { AdminGuard } from "@/components/layout/AdminGuard";
@@ -59,8 +59,10 @@ function Inner() {
   const { t } = useI18n();
   const d = t.billingPortal.detail;
   const { id } = useParams<{ id: string }>();
-  const [modal, setModal] = useState<null | "collect" | "charge" | "discount">(null);
+  const [modal, setModal] = useState<null | "collect" | "charge" | "discount" | "advance" | "package">(null);
   const [receipt, setReceipt] = useState<CollectReceipt | null>(null);
+  const { toast } = useToast();
+  const qc = useQueryClient();
 
   const { data, isLoading } = useQuery({
     queryKey: ["billing-portal", "account", id],
@@ -87,7 +89,10 @@ function Inner() {
         <Link href="/billing/accounts" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" aria-hidden /> {d.back}
         </Link>
-        <Badge variant={data.status === "open" ? "secondary" : "outline"} className="capitalize">{data.status}</Badge>
+        <div className="flex items-center gap-2">
+          {data.account_type === "ipd" && <Badge className="bg-violet-600">{d.ipd}</Badge>}
+          <Badge variant={data.status === "open" ? "secondary" : "outline"} className="capitalize">{data.status}</Badge>
+        </div>
       </div>
 
       {/* Header */}
@@ -98,6 +103,8 @@ function Inner() {
           <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
             <span>{d.payer}: {data.payer_name ?? d.selfPay}</span>
             {data.hospital_name && <span>{d.hospital}: {data.hospital_name}</span>}
+            {data.admitted_at && <span>{d.admitted}: {new Date(data.admitted_at).toLocaleDateString("en-IN")}</span>}
+            {data.discharged_at && <span>{d.discharged}: {new Date(data.discharged_at).toLocaleDateString("en-IN")}</span>}
           </div>
         </CardContent>
       </Card>
@@ -115,13 +122,24 @@ function Inner() {
             <Button size="sm" onClick={() => setModal("collect")} disabled={data.status !== "open"}>
               <Wallet className="h-4 w-4 mr-1.5" aria-hidden />{d.collect}
             </Button>
+            {data.account_type === "ipd" && (
+              <Button size="sm" variant="outline" onClick={() => setModal("advance")} disabled={data.status !== "open"}>
+                <PiggyBank className="h-4 w-4 mr-1.5" aria-hidden />{d.advance}
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={() => setModal("charge")} disabled={data.status !== "open"}>
               <Plus className="h-4 w-4 mr-1.5" aria-hidden />{d.addCharge}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setModal("package")} disabled={data.status !== "open"}>
+              <Boxes className="h-4 w-4 mr-1.5" aria-hidden />{d.applyPackage}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setModal("discount")} disabled={data.status !== "open"}>
               <Percent className="h-4 w-4 mr-1.5" aria-hidden />{d.discount}
             </Button>
             <InvoiceButton id={id} />
+            {data.account_type === "ipd" && data.status === "open" && (
+              <DischargeButton id={id} onDone={() => qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] })} />
+            )}
           </div>
         </CardContent>
       </Card>
@@ -175,6 +193,8 @@ function Inner() {
       {modal === "collect" && <CollectDialog id={id} balance={s.balance_paise} onDone={(r) => { setModal(null); setReceipt(r); }} onClose={() => setModal(null)} />}
       {modal === "charge" && <AddChargeDialog id={id} onClose={() => setModal(null)} />}
       {modal === "discount" && <DiscountDialog id={id} onClose={() => setModal(null)} />}
+      {modal === "advance" && <AdvanceDialog id={id} onClose={() => setModal(null)} />}
+      {modal === "package" && <PackageDialog id={id} onClose={() => setModal(null)} />}
       {receipt && <ReceiptOverlay receipt={receipt} patient={data.patient_name} onClose={() => setReceipt(null)} />}
     </div>
   );
@@ -218,6 +238,111 @@ function InvoiceButton({ id }: { id: string }) {
       {m.isPending ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden /> : <FileText className="h-4 w-4 mr-1.5" aria-hidden />}
       {d.generateInvoice}
     </Button>
+  );
+}
+
+function DischargeButton({ id, onDone }: { id: string; onDone: () => void }) {
+  const { t } = useI18n();
+  const d = t.billingPortal.detail;
+  const { toast } = useToast();
+  const m = useMutation({
+    mutationFn: () => billingPortalApi.discharge(id),
+    onSuccess: () => { onDone(); },
+    onError: (e) => toast({ title: apiError(e, t.billingPortal.common.error), variant: "destructive" }),
+  });
+  return (
+    <Button size="sm" variant="outline" className="text-red-600 border-red-200" disabled={m.isPending} onClick={() => m.mutate()}>
+      {m.isPending ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden /> : <LogOut className="h-4 w-4 mr-1.5" aria-hidden />}
+      {d.discharge}
+    </Button>
+  );
+}
+
+function AdvanceDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const av = t.billingPortal.advance;
+  const cm = t.billingPortal.common;
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<(typeof METHODS)[number]>("cash");
+  const methodLabel: Record<string, string> = { cash: cm.methodCash, card: cm.methodCard, upi: cm.methodUpi };
+
+  const m = useMutation({
+    mutationFn: () => billingPortalApi.advance(id, { amount_paise: toPaise(amount), method }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] }); onClose(); },
+    onError: (e) => toast({ title: apiError(e, cm.error), variant: "destructive" }),
+  });
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{av.title}</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <Labeled label={av.amount}>
+            <Input type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+          </Labeled>
+          <Labeled label={av.method}>
+            <Select value={method} onValueChange={(v) => setMethod(v as (typeof METHODS)[number])}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>{METHODS.map((mm) => <SelectItem key={mm} value={mm}>{methodLabel[mm]}</SelectItem>)}</SelectContent>
+            </Select>
+          </Labeled>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>{cm.cancel}</Button>
+          <Button disabled={!(Number(amount) > 0) || m.isPending} onClick={() => m.mutate()}>
+            {m.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden />}{av.confirm}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PackageDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const pk = t.billingPortal.pkg;
+  const cm = t.billingPortal.common;
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [packageId, setPackageId] = useState<string>("");
+
+  const { data: packages } = useQuery({
+    queryKey: ["billing-portal", "packages"],
+    queryFn: () => billingPortalApi.listPackages(),
+  });
+
+  const m = useMutation({
+    mutationFn: () => billingPortalApi.applyPackage(id, { package_id: packageId }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] }); onClose(); },
+    onError: (e) => toast({ title: apiError(e, cm.error), variant: "destructive" }),
+  });
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{pk.title}</DialogTitle></DialogHeader>
+        {(packages?.length ?? 0) === 0 ? (
+          <p className="text-sm text-muted-foreground py-2">{pk.empty}</p>
+        ) : (
+          <Select value={packageId} onValueChange={setPackageId}>
+            <SelectTrigger><SelectValue placeholder={pk.select} /></SelectTrigger>
+            <SelectContent>
+              {(packages ?? []).map((p: PackagePick) => (
+                <SelectItem key={p.id} value={p.id}>{p.name_en} — {formatINR(p.price_paise)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>{cm.cancel}</Button>
+          <Button disabled={!packageId || m.isPending} onClick={() => m.mutate()}>
+            {m.isPending && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" aria-hidden />}{pk.apply}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -282,58 +407,122 @@ function AddChargeDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const cm = t.billingPortal.common;
   const { toast } = useToast();
   const qc = useQueryClient();
+  const [mode, setMode] = useState<"catalogue" | "custom">("catalogue");
+  const [tariffId, setTariffId] = useState("");
   const [form, setForm] = useState({ description: "", category: "procedure", quantity: "1", unitPrice: "", taxable: false, gstRate: "0" });
 
+  const { data: tariffs } = useQuery({
+    queryKey: ["billing-portal", "tariffs"],
+    queryFn: () => billingPortalApi.listTariffs(),
+    enabled: mode === "catalogue",
+  });
+
+  // Map a tariff category to a valid invoice line category.
+  const catMap: Record<string, string> = {
+    consultation: "consultation", procedure: "procedure", lab: "lab",
+    investigation: "lab", radiology: "lab", bed: "room", ot: "procedure",
+    nursing: "other", consumable: "other", package: "other", pharmacy: "pharmacy",
+    service: "other", other: "other",
+  };
+
   const m = useMutation({
-    mutationFn: () =>
-      billingPortalApi.addCharge(id, {
+    mutationFn: () => {
+      const qty = Number(form.quantity) || 1;
+      if (mode === "catalogue") {
+        const tf = (tariffs ?? []).find((x) => x.id === tariffId);
+        return billingPortalApi.addCharge(id, {
+          description: tf?.name_en ?? "Service",
+          category: catMap[tf?.category ?? "other"] ?? "other",
+          quantity: qty,
+          tariff_id: tariffId,
+        });
+      }
+      return billingPortalApi.addCharge(id, {
         description: form.description.trim(),
         category: form.category,
-        quantity: Number(form.quantity) || 1,
+        quantity: qty,
         unit_price_paise: toPaise(form.unitPrice),
         is_taxable: form.taxable,
         gst_rate: Number(form.gstRate) || 0,
-      }),
+      });
+    },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] }); onClose(); },
     onError: (e) => toast({ title: apiError(e, cm.error), variant: "destructive" }),
   });
 
-  const valid = form.description.trim().length >= 1 && Number(form.unitPrice) >= 0 && form.unitPrice !== "";
+  const valid = mode === "catalogue"
+    ? !!tariffId
+    : form.description.trim().length >= 1 && form.unitPrice !== "" && Number(form.unitPrice) >= 0;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>{ac.title}</DialogTitle></DialogHeader>
+
+        <div className="inline-flex rounded-lg border bg-muted/40 p-1 mb-1">
+          {(["catalogue", "custom"] as const).map((md) => (
+            <button
+              key={md}
+              type="button"
+              onClick={() => setMode(md)}
+              className={"px-3 py-1 rounded-md text-sm font-medium transition-colors " + (mode === md ? "bg-background shadow-sm" : "text-muted-foreground")}
+              aria-pressed={mode === md}
+            >
+              {md === "catalogue" ? ac.fromCatalogue : ac.custom}
+            </button>
+          ))}
+        </div>
+
         <div className="space-y-3">
-          <Labeled label={ac.description}>
-            <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} autoFocus />
-          </Labeled>
-          <div className="grid grid-cols-2 gap-3">
-            <Labeled label={ac.category}>
-              <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {CATEGORIES.map((c) => <SelectItem key={c} value={c} className="capitalize">{c}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </Labeled>
-            <Labeled label={ac.qty}>
-              <Input type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
-            </Labeled>
-          </div>
-          <div className="grid grid-cols-2 gap-3 items-end">
-            <Labeled label={ac.unitPrice}>
-              <Input type="number" min={0} step="0.01" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} />
-            </Labeled>
-            <label className="flex items-center gap-2 text-sm pb-2">
-              <input type="checkbox" checked={form.taxable} onChange={(e) => setForm({ ...form, taxable: e.target.checked })} />
-              {ac.taxable}
-            </label>
-          </div>
-          {form.taxable && (
-            <Labeled label={ac.gstRate}>
-              <Input type="number" min={0} max={100} step="0.01" value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: e.target.value })} />
-            </Labeled>
+          {mode === "catalogue" ? (
+            <>
+              <Labeled label={ac.fromCatalogue}>
+                <Select value={tariffId} onValueChange={setTariffId}>
+                  <SelectTrigger><SelectValue placeholder={ac.pickItem} /></SelectTrigger>
+                  <SelectContent>
+                    {(tariffs ?? []).map((tf: TariffPick) => (
+                      <SelectItem key={tf.id} value={tf.id}>{tf.name_en} — {formatINR(tf.base_price_paise)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Labeled>
+              <Labeled label={ac.qty}>
+                <Input type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+              </Labeled>
+            </>
+          ) : (
+            <>
+              <Labeled label={ac.description}>
+                <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} autoFocus />
+              </Labeled>
+              <div className="grid grid-cols-2 gap-3">
+                <Labeled label={ac.category}>
+                  <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {CATEGORIES.map((c) => <SelectItem key={c} value={c} className="capitalize">{c}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Labeled>
+                <Labeled label={ac.qty}>
+                  <Input type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+                </Labeled>
+              </div>
+              <div className="grid grid-cols-2 gap-3 items-end">
+                <Labeled label={ac.unitPrice}>
+                  <Input type="number" min={0} step="0.01" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} />
+                </Labeled>
+                <label className="flex items-center gap-2 text-sm pb-2">
+                  <input type="checkbox" checked={form.taxable} onChange={(e) => setForm({ ...form, taxable: e.target.checked })} />
+                  {ac.taxable}
+                </label>
+              </div>
+              {form.taxable && (
+                <Labeled label={ac.gstRate}>
+                  <Input type="number" min={0} max={100} step="0.01" value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: e.target.value })} />
+                </Labeled>
+              )}
+            </>
           )}
         </div>
         <DialogFooter>

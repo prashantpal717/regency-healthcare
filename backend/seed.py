@@ -319,8 +319,9 @@ async def clear_tables(db: AsyncSession) -> None:
         "notifications",
         "payments", "invoice_line_items", "invoices",
         # Billing accounts (0018) — after payments/invoices that reference them;
-        # then the catalogue (0017) the accounts reference.
+        # then the catalogue (0017) + packages (0019) the accounts reference.
         "billing_accounts",
+        "package_items", "packages",
         "tariff_rates", "payers", "tariffs", "rate_plans",
         "refill_requests", "prescription_fulfillments",
         "prescription_items", "prescriptions",
@@ -536,8 +537,26 @@ async def seed_billing_catalog(db: AsyncSession) -> None:
         code="SELF_PAY", type=PayerType.self_pay, name="Self-Pay / Cash",
         rate_plan_id=None, is_active=True,
     ))
+
+    # Fixed-price packages (E5). (code, name_en, name_hi, category, rupees, gst, taxable)
+    from app.models.package import Package, PackageCategory
+    packages = [
+        ("PKG-NVD", "Normal Delivery Package", "सामान्य प्रसव पैकेज", PackageCategory.maternity, 35000, 0.0, False),
+        ("PKG-LSCS", "Caesarean (LSCS) Package", "सिज़ेरियन पैकेज", PackageCategory.maternity, 55000, 0.0, False),
+        ("PKG-HEALTH", "Master Health Check-up", "मास्टर स्वास्थ्य जांच", PackageCategory.health_check, 4500, 0.0, False),
+        ("PKG-APPENDIX", "Appendectomy Package", "अपेंडिक्स सर्जरी पैकेज", PackageCategory.surgery, 48000, 0.0, False),
+    ]
+    for code, name_en, name_hi, category, rupees, gst, taxable in packages:
+        db.add(Package(
+            code=code, name_en=name_en, name_hi=name_hi, category=category,
+            price_paise=to_paise(rupees), gst_rate=gst, is_taxable=taxable, is_active=True,
+        ))
+
     await db.flush()
-    print(f"✓ Seeded billing catalogue: 1 rate plan, {len(tariffs)} tariffs, 1 payer")
+    print(
+        f"✓ Seeded billing catalogue: 1 rate plan, {len(tariffs)} tariffs, "
+        f"1 payer, {len(packages)} packages"
+    )
 
 
 async def seed_slots(db: AsyncSession, doctors: list[Doctor]) -> list[Slot]:

@@ -50,6 +50,14 @@ class BillingAccountStatus(str, enum.Enum):
     cancelled = "cancelled"  # voided (e.g. visit cancelled)
 
 
+class BillingAccountType(str, enum.Enum):
+    """What kind of episode the account bills for (E5)."""
+
+    opd = "opd"
+    ipd = "ipd"
+    pharmacy = "pharmacy"
+
+
 class ChargeSource(str, enum.Enum):
     """Which module emitted a charge — for routing + revenue attribution."""
 
@@ -105,6 +113,15 @@ class BillingAccount(Base, TimestampMixin):
         nullable=False,
         index=True,
     )
+    # OPD / IPD / pharmacy (E5). IPD accounts also carry admit/discharge stamps.
+    account_type: Mapped[BillingAccountType] = mapped_column(
+        SAEnum(BillingAccountType, name="billingaccounttype", native_enum=False),
+        default=BillingAccountType.opd,
+        nullable=False,
+        index=True,
+    )
+    admitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    discharged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Deposits/advances collected against the account (integer paise).
     advance_paise: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
