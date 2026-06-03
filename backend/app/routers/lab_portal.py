@@ -32,12 +32,17 @@ from app.schemas.lab import (
     AccessionRequest,
     CollectSpecimenRequest,
     CreateOrderRequest,
+    EnterResultsRequest,
     LabOrderDetail,
     LabOrderListItem,
+    LabReportStaffDetail,
+    PendingValidationItem,
     RejectSpecimenRequest,
+    ResultEntryForm,
     TestCatalogItem,
+    ValidateReportRequest,
 )
-from app.services import lab_order_service
+from app.services import lab_order_service, lab_result_service
 
 router = APIRouter(prefix="/api/lab", tags=["lab"])
 
@@ -182,3 +187,91 @@ async def reject_specimen(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return LabOrderDetail(**payload)
+
+
+# ── Result entry + validation (L1-C) ──────────────────────────────────────
+
+
+@router.get("/order-items/{order_item_id}/result-form", response_model=ResultEntryForm)
+async def result_entry_form(
+    order_item_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> ResultEntryForm:
+    """Analytes to capture for an order item (range-resolved for the patient)."""
+    try:
+        payload = await lab_result_service.get_result_entry_form(db, order_item_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return ResultEntryForm(**payload)
+
+
+@router.post("/order-items/{order_item_id}/results", response_model=LabReportStaffDetail)
+async def enter_results(
+    order_item_id: UUID,
+    body: EnterResultsRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabReportStaffDetail:
+    """Capture + flag results; create a report awaiting pathologist sign-out."""
+    try:
+        payload = await lab_result_service.enter_results(
+            db,
+            order_item_id=order_item_id,
+            results=[r.model_dump() for r in body.results],
+            report_date=body.report_date,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LabReportStaffDetail(**payload)
+
+
+@router.get("/validations", response_model=list[PendingValidationItem])
+async def pending_validations(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[PendingValidationItem]:
+    """The pathologist sign-out queue."""
+    rows = await lab_result_service.get_pending_validations(db, hospital_id=hospital_id)
+    return [PendingValidationItem(**r) for r in rows]
+
+
+@router.get("/reports/{report_id}/validation", response_model=LabReportStaffDetail)
+async def report_for_validation(
+    report_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> LabReportStaffDetail:
+    """Validation-canvas detail for one report."""
+    payload = await lab_result_service.get_report_for_validation(db, report_id)
+    if payload is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lab report not found")
+    return LabReportStaffDetail(**payload)
+
+
+@router.post("/reports/{report_id}/validate", response_model=LabReportStaffDetail | None)
+async def validate_report(
+    report_id: UUID,
+    body: ValidateReportRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabReportStaffDetail | None:
+    """Pathologist HITL gate: accept (release + charge + notify) or reject."""
+    try:
+        payload = await lab_result_service.validate_report(
+            db,
+            report_id=report_id,
+            action=body.action,
+            validated_by=body.validated_by,
+            summary_en=body.summary_en,
+            summary_hi=body.summary_hi,
+            reason=body.reason,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    # `reject` discards the report and returns null.
+    return LabReportStaffDetail(**payload) if payload else None

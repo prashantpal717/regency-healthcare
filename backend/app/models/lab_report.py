@@ -98,6 +98,11 @@ class LabReport(Base, TimestampMixin):
     lab_order_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("lab_orders.id"), nullable=True
     )
+    # The specific ordered test/panel this report resulted (migration 0022).
+    # One report per order item; lets validation advance the exact item.
+    lab_order_item_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("lab_order_items.id"), nullable=True
+    )
     # Durable lab identifier copied from the accessioned specimen.
     accession_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     # Pathologist who signed out the report (HITL sign-out).

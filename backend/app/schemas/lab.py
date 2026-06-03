@@ -11,7 +11,7 @@ string value.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -137,3 +137,108 @@ class AccessionRequest(BaseModel):
 
 class RejectSpecimenRequest(BaseModel):
     reason: str = Field(..., min_length=1)
+
+
+# ── Result entry (L1-C) ───────────────────────────────────────────────────
+
+
+class AnalyteField(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    test_id: UUID
+    code: str
+    name_en: str
+    name_hi: str | None = None
+    loinc_code: str | None = None
+    unit: str | None = None
+    ref_low: float | None = None
+    ref_high: float | None = None
+    critical_low: float | None = None
+    critical_high: float | None = None
+    method: str | None = None
+
+
+class ResultEntryForm(BaseModel):
+    order_item_id: UUID
+    test_name_en: str
+    test_name_hi: str | None = None
+    is_panel: bool
+    status: str
+    patient_name: str | None = None
+    patient_age: int | None = None
+    patient_sex: str
+    analytes: list[AnalyteField] = []
+
+
+class ResultValueIn(BaseModel):
+    test_id: UUID
+    value: float
+    method: str | None = None
+
+
+class EnterResultsRequest(BaseModel):
+    results: list[ResultValueIn] = Field(..., min_length=1)
+    report_date: date | None = None
+
+
+# ── Validation + report detail (L1-C) ─────────────────────────────────────
+
+
+class ResultItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    loinc_code: str | None = None
+    test_name_en: str
+    test_name_hi: str | None = None
+    value: float
+    unit: str
+    reference_min: float | None = None
+    reference_max: float | None = None
+    status: str
+    method: str | None = None
+
+
+class LabReportStaffDetail(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    order_id: UUID | None = None
+    order_item_id: UUID | None = None
+    patient_id: UUID
+    patient_name: str | None = None
+    panel_name: str
+    panel_name_hi: str | None = None
+    status: str
+    report_date: date
+    has_critical: bool = False
+    accession_number: str | None = None
+    hospital_name: str | None = None
+    validated_by_name: str | None = None
+    validated_at: datetime | None = None
+    released_at: datetime | None = None
+    tat_seconds: int | None = None
+    autoverified: bool = False
+    ai_enriched: bool = False
+    summary_en: str | None = None
+    summary_hi: str | None = None
+    items: list[ResultItemOut] = []
+
+
+class PendingValidationItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    report_id: UUID
+    panel_name: str
+    patient_name: str | None = None
+    has_critical: bool = False
+    report_date: date
+    accession_number: str | None = None
+
+
+class ValidateReportRequest(BaseModel):
+    action: str  # "accept" | "reject"
+    validated_by: UUID | None = None      # pathologist (doctor) id
+    summary_en: str | None = None         # optional HITL edit before sign-out
+    summary_hi: str | None = None
+    reason: str | None = None             # rejection reason
