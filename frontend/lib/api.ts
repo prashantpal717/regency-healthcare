@@ -204,6 +204,8 @@ const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: JSON.stringify(body) });
 const patch = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+const put = <T>(path: string, body?: unknown) =>
+  request<T>(path, { method: "PUT", body: JSON.stringify(body) });
 // DELETE helper. Backend returns 204 No Content → request() resolves to
 // undefined, so callers type this as `del<void>(...)`.
 const del = <T>(path: string) =>
@@ -3122,6 +3124,139 @@ export const nurseApi = {
     post<void>(`/nurse/admissions/${admissionId}/vitals`, vitals),
   updateTask: (taskId: string, status: string) =>
     patch<void>(`/nurse/tasks/${taskId}`, { status }),
+};
+
+// ── Billing config (Tariff master / Rate plans / Payers) — Epic E2 ──────────
+// Admin/finance-gated. All *_paise fields are integer paise (E1 invariant) —
+// render with `formatINR()`.
+
+export type TariffCategory =
+  | "consultation" | "procedure" | "lab" | "investigation" | "radiology"
+  | "bed" | "ot" | "nursing" | "consumable" | "package" | "pharmacy"
+  | "service" | "other";
+
+export type PayerType = "self_pay" | "tpa" | "insurer" | "corporate" | "government";
+
+export interface Tariff {
+  id: string;
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  category: TariffCategory;
+  base_price_paise: number;  // paise
+  hsn_sac: string | null;
+  gst_rate: number;          // percent
+  is_taxable: boolean;
+  is_active: boolean;
+}
+
+export interface TariffInput {
+  code: string;
+  name_en: string;
+  name_hi?: string | null;
+  category: TariffCategory;
+  base_price_paise: number;  // paise
+  hsn_sac?: string | null;
+  gst_rate?: number;
+  is_taxable?: boolean;
+  is_active?: boolean;
+}
+
+export interface RatePlan {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export interface TariffRate {
+  id: string;
+  rate_plan_id: string;
+  tariff_id: string;
+  price_paise: number;       // paise
+  effective_from: string;
+  effective_to: string | null;
+}
+
+export interface Payer {
+  id: string;
+  code: string;
+  type: PayerType;
+  name: string;
+  rate_plan_id: string | null;
+  credit_terms_days: number | null;
+  contact_person: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  is_active: boolean;
+}
+
+export interface PayerInput {
+  code: string;
+  type: PayerType;
+  name: string;
+  rate_plan_id?: string | null;
+  credit_terms_days?: number | null;
+  contact_person?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  is_active?: boolean;
+}
+
+export interface PriceQuote {
+  tariff_id: string;
+  tariff_code: string;
+  name_en: string;
+  rate_plan_id: string | null;
+  unit_price_paise: number;  // paise
+  gst_rate: number;
+  is_taxable: boolean;
+  gst_paise: number;         // paise
+  total_paise: number;       // paise
+}
+
+export const billingConfigApi = {
+  // Tariffs
+  listTariffs: (params?: { category?: string; active?: boolean; q?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.category) qs.set("category", params.category);
+    if (params?.active !== undefined) qs.set("active", String(params.active));
+    if (params?.q) qs.set("q", params.q);
+    const s = qs.toString();
+    return get<Tariff[]>(`/billing/config/tariffs${s ? `?${s}` : ""}`);
+  },
+  createTariff: (body: TariffInput) => post<Tariff>("/billing/config/tariffs", body),
+  updateTariff: (id: string, body: Partial<TariffInput>) =>
+    patch<Tariff>(`/billing/config/tariffs/${id}`, body),
+  quote: (id: string, ratePlanId?: string) =>
+    get<PriceQuote>(
+      `/billing/config/tariffs/${id}/quote${ratePlanId ? `?rate_plan_id=${ratePlanId}` : ""}`,
+    ),
+  // Rate plans
+  listRatePlans: () => get<RatePlan[]>("/billing/config/rate-plans"),
+  createRatePlan: (body: {
+    code: string; name: string; description?: string | null;
+    is_default?: boolean; is_active?: boolean;
+  }) => post<RatePlan>("/billing/config/rate-plans", body),
+  updateRatePlan: (id: string, body: Partial<{ name: string; description: string | null; is_default: boolean; is_active: boolean }>) =>
+    patch<RatePlan>(`/billing/config/rate-plans/${id}`, body),
+  listRates: (planId: string) =>
+    get<TariffRate[]>(`/billing/config/rate-plans/${planId}/rates`),
+  upsertRate: (planId: string, body: { tariff_id: string; price_paise: number; effective_from?: string; effective_to?: string | null }) =>
+    put<TariffRate>(`/billing/config/rate-plans/${planId}/rates`, body),
+  // Payers
+  listPayers: (params?: { type?: string; active?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params?.type) qs.set("type", params.type);
+    if (params?.active !== undefined) qs.set("active", String(params.active));
+    const s = qs.toString();
+    return get<Payer[]>(`/billing/config/payers${s ? `?${s}` : ""}`);
+  },
+  createPayer: (body: PayerInput) => post<Payer>("/billing/config/payers", body),
+  updatePayer: (id: string, body: Partial<PayerInput>) =>
+    patch<Payer>(`/billing/config/payers/${id}`, body),
 };
 
 export { ApiError };

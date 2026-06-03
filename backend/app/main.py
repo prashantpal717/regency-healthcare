@@ -241,6 +241,7 @@ def _mount_routers(app: FastAPI) -> None:
         caregivers,
         sessions,
         front_desk,
+        billing_config,
     )
 
     app.include_router(health.router)
@@ -263,6 +264,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(caregivers.router)
     app.include_router(sessions.router)  # M19.9 P2D — OPD live tracker SSE
     app.include_router(front_desk.router)  # M19.10 Front Desk Portal
+    app.include_router(billing_config.router)  # E2 Billing tariff/payer config
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.
