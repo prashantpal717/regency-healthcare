@@ -13,6 +13,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/pharmacy/audit`            | `pharmacy/audit/page.tsx`            | `admin, pharmacist`  | `routers/pharmacy.py`   | ✅ Live |
 | `/nurse`                     | `nurse/page.tsx`                     | `nurse`              | **MSW only**            | 🟡 Backend pending |
 | `/admin/grievances`          | `admin/grievances/page.tsx`          | `admin`              | `routers/grievance.py`  | ✅ Live |
+| `/billing`                   | `billing/page.tsx`                   | `admin, finance`     | `routers/billing_config.py` | ✅ Live (E2) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

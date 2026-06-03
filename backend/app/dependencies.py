@@ -266,6 +266,27 @@ async def get_current_front_desk(user: CurrentUser = Depends(get_current_user)) 
     return user
 
 
+async def get_current_billing_admin(
+    user: CurrentUser = Depends(get_current_user),
+) -> CurrentUser:
+    """Ensure the caller may configure the billing catalogue.
+
+    Tariff / rate-plan / payer setup is owned by hospital ``admin`` and the
+    ``finance`` team (role matrix in ``docs/billing-payments-portal-design.md``
+    §7). Collection-only roles (cashier / billing_exec) and clinical roles
+    are intentionally excluded from catalogue configuration.
+
+    Raises:
+        HTTPException 403: Caller's role is not ``admin`` or ``finance``.
+    """
+    if user.role not in ("admin", "finance"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Billing administrators only",
+        )
+    return user
+
+
 async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     """Ensure the caller is an admin or doctor (admin-shared endpoints).
 

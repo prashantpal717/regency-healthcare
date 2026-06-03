@@ -54,6 +54,14 @@ class UserRole(str, enum.Enum):
     # checks patients in, and collects consultation fees. No clinical access.
     # No migration needed: native_enum=False stores as VARCHAR.
     front_desk = "front_desk"
+    # Billing & Payments programme roles (Epic E2+). Stored as VARCHAR
+    # (native_enum=False) so adding them needs no migration.
+    #   cashier      — counter collections + shift/day close
+    #   billing_exec — bill assembly, claims, discount requests
+    #   finance      — AR, reconciliation, refund/discount approvals, reports
+    cashier = "cashier"
+    billing_exec = "billing_exec"
+    finance = "finance"
 
 
 class User(Base, TimestampMixin):

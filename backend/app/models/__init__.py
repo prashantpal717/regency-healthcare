@@ -99,6 +99,15 @@ from app.models.invoice import (
     Payment,
     PaymentMethod,
 )
+from app.models.billing_catalog import (
+    DEFAULT_TENANT_ID,
+    Payer,
+    PayerType,
+    RatePlan,
+    Tariff,
+    TariffCategory,
+    TariffRate,
+)
 from app.models.notification import (
     Notification,
     NotificationEventType,
@@ -190,6 +199,13 @@ __all__ = [
     "LineItemCategory",
     "Payment",
     "PaymentMethod",
+    "DEFAULT_TENANT_ID",
+    "Payer",
+    "PayerType",
+    "RatePlan",
+    "Tariff",
+    "TariffCategory",
+    "TariffRate",
     "Notification",
     "NotificationEventType",
     "NotificationChannel",

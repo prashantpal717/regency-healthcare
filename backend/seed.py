@@ -303,6 +303,8 @@ async def clear_tables(db: AsyncSession) -> None:
     # tables (0011) added at the top — they FK into drug_master / hospitals
     # / prescription_fulfillments / users so they wipe first.
     tables = [
+        # Billing catalogue (0017) — children first (FK into rate_plans/tariffs).
+        "tariff_rates", "payers", "tariffs", "rate_plans",
         # Pharmacy MVP leafs (0011) — children of FKs first
         "pharmacy_tokens",
         "prescription_substitutions",
@@ -458,6 +460,10 @@ STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
     (UserRole.inventory_manager, "inventory@regencyhealth.co.in",         "Inventory@4321"),
     # Front Desk / Reception — M19.10 Front Desk Portal MVP.
     (UserRole.front_desk,        "reception@regencyhealth.co.in",         "Reception@4321"),
+    # Billing & Payments programme (Epic E2+). Finance owns catalogue config.
+    (UserRole.finance,           "finance@regencyhealth.co.in",           "Finance@4321"),
+    (UserRole.billing_exec,      "billing@regencyhealth.co.in",           "Billing@4321"),
+    (UserRole.cashier,           "cashier@regencyhealth.co.in",           "Cashier@4321"),
 ]
 
 
@@ -474,6 +480,58 @@ async def seed_staff_accounts(db: AsyncSession) -> None:
         db.add(user)
     await db.flush()
     print(f"✓ Seeded {len(STAFF_ACCOUNTS)} shared staff accounts")
+
+
+async def seed_billing_catalog(db: AsyncSession) -> None:
+    """Seed the E2 billing catalogue: a self-pay rate plan, a starter tariff
+    set, and the self-pay payer. Prices are integer paise (E1 invariant).
+
+    This gives the Billing & Payments programme a priced source of truth out
+    of the box; production tariffs are managed via the admin config screen.
+    """
+    from app.models.billing_catalog import Payer, PayerType, RatePlan, Tariff, TariffCategory
+
+    selfpay_plan = RatePlan(
+        code="SELF_PAY",
+        name="Self-Pay (Standard)",
+        description="Default cash/self-pay price list.",
+        is_default=True,
+        is_active=True,
+    )
+    db.add(selfpay_plan)
+
+    # (code, name_en, name_hi, category, base_price_rupees, hsn_sac, gst_rate, taxable)
+    tariffs = [
+        ("CONS-GEN", "General OPD Consultation", "सामान्य ओपीडी परामर्श", TariffCategory.consultation, 600, None, 0.0, False),
+        ("CONS-SPEC", "Specialist Consultation", "विशेषज्ञ परामर्श", TariffCategory.consultation, 900, None, 0.0, False),
+        ("CONS-FOLLOW", "Follow-up Consultation", "अनुवर्ती परामर्श", TariffCategory.consultation, 300, None, 0.0, False),
+        ("PROC-DRESS", "Dressing (Minor)", "ड्रेसिंग (छोटी)", TariffCategory.procedure, 250, "999319", 0.0, False),
+        ("PROC-INJ", "Injection Administration", "इंजेक्शन", TariffCategory.procedure, 100, "999319", 0.0, False),
+        ("PROC-NEB", "Nebulisation", "नेबुलाइजेशन", TariffCategory.procedure, 200, "999319", 0.0, False),
+        ("INV-CBC", "Complete Blood Count (CBC)", "पूर्ण रक्त गणना", TariffCategory.lab, 350, "999316", 0.0, False),
+        ("INV-LIPID", "Lipid Profile", "लिपिड प्रोफ़ाइल", TariffCategory.lab, 800, "999316", 0.0, False),
+        ("INV-HBA1C", "HbA1c", "एचबीए1सी", TariffCategory.lab, 550, "999316", 0.0, False),
+        ("RAD-XRAY", "X-Ray (Single View)", "एक्स-रे", TariffCategory.radiology, 450, "999316", 0.0, False),
+        ("BED-GEN", "General Ward Bed / Day", "जनरल वार्ड बेड / दिन", TariffCategory.bed, 2000, None, 0.0, False),
+        ("BED-PVT", "Private Room / Day", "प्राइवेट रूम / दिन", TariffCategory.bed, 5000, None, 0.0, False),
+        ("BED-ICU", "ICU Bed / Day", "आईसीयू बेड / दिन", TariffCategory.bed, 8000, None, 0.0, False),
+        ("NURS-DAY", "Nursing Charges / Day", "नर्सिंग शुल्क / दिन", TariffCategory.nursing, 500, None, 0.0, False),
+        ("CONS-GLOVE", "Sterile Gloves (Pair)", "स्टेराइल दस्ताने", TariffCategory.consumable, 30, "401519", 12.0, True),
+        ("CONS-SYRINGE", "Disposable Syringe", "डिस्पोजेबल सिरिंज", TariffCategory.consumable, 20, "901831", 12.0, True),
+    ]
+    for code, name_en, name_hi, category, rupees, hsn, gst, taxable in tariffs:
+        db.add(Tariff(
+            code=code, name_en=name_en, name_hi=name_hi, category=category,
+            base_price_paise=to_paise(rupees), hsn_sac=hsn, gst_rate=gst,
+            is_taxable=taxable, is_active=True,
+        ))
+
+    db.add(Payer(
+        code="SELF_PAY", type=PayerType.self_pay, name="Self-Pay / Cash",
+        rate_plan_id=None, is_active=True,
+    ))
+    await db.flush()
+    print(f"✓ Seeded billing catalogue: 1 rate plan, {len(tariffs)} tariffs, 1 payer")
 
 
 async def seed_slots(db: AsyncSession, doctors: list[Doctor]) -> list[Slot]:
@@ -1206,6 +1264,9 @@ async def main() -> None:
 
         print("\nSeeding staff accounts...")
         await seed_staff_accounts(db)
+
+        print("\nSeeding billing catalogue...")
+        await seed_billing_catalog(db)
 
         print("\nSeeding patients...")
         patients = await seed_patients(db)
