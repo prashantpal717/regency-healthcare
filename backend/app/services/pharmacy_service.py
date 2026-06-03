@@ -45,10 +45,11 @@ from typing import Any, Optional
 from uuid import UUID
 
 import structlog
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit_log import AuditLog
+from app.models.billing_account import ChargeSource
 from app.models.doctor import Doctor
 from app.models.drug import DrugMaster
 from app.models.hospital import Hospital
@@ -82,6 +83,7 @@ from app.models.prescription import (
     RefillStatus,
     ValidationStatus,
 )
+from app.services.billing import account_service
 from app.services.billing.money import apply_pct
 
 log = structlog.get_logger()
@@ -897,30 +899,13 @@ async def _generate_invoice(
     if patient is None:
         raise PharmacyError("Patient missing for invoice generation")
 
-    invoice = Invoice(
-        id=uuid.uuid4(),
-        patient_id=patient.id,
-        encounter_id=None,
-        hospital_id=fulfillment.hospital_id,
-        status=InvoiceStatus.unpaid,
-        subtotal=0,
-        discount=0,
-        tax=0,
-        total=0,
-        amount_paid=0,
-        due_date=None,
-        invoice_date=date.today(),
-        invoice_number=_next_invoice_number(),
-        created_by=user_id,
+    # E3: post each dispensed item as a charge on a fresh billing account,
+    # then generate the invoice from those charges — one invoice writer for
+    # the whole platform. Amounts stay integer paise; `mrp_paise` is already
+    # paise in the catalogue, so no float ever enters the maths.
+    account = await account_service.get_or_create_account(
+        db, patient.id, hospital_id=fulfillment.hospital_id, created_by=user_id,
     )
-    db.add(invoice)
-    await db.flush()
-
-    # Money invariant: everything below is integer paise. `mrp_paise` is
-    # already paise in the drug catalogue, so no float ever enters the maths.
-    subtotal = 0
-    tax_total = 0
-    discount_total = 0
 
     flags = list(patient.patient_flags or [])
     discount_pct = 0
@@ -929,6 +914,7 @@ async def _generate_invoice(
     if "employee" in flags:
         discount_pct = max(discount_pct, 5)
 
+    charges = []
     for it in items:
         drug = await _resolve_drug_for_item(db, it)
         qty = _expected_quantity(it)
@@ -943,31 +929,29 @@ async def _generate_invoice(
             description = f"{it.drug_name} × {qty}"
             description_hi = None
 
-        gross = unit_price * qty
-        line_discount = apply_pct(gross, discount_pct)
-        taxable = gross - line_discount
-        gst = apply_pct(taxable, gst_rate)
-        line_total = taxable + gst
-
-        db.add(InvoiceLineItem(
-            id=uuid.uuid4(),
-            invoice_id=invoice.id,
+        line_discount = apply_pct(unit_price * qty, discount_pct)
+        charge = await account_service.post_charge(
+            db, account,
+            source=ChargeSource.pharmacy,
+            category=LineItemCategory.pharmacy,
             description=description,
             description_hi=description_hi,
-            category=LineItemCategory.pharmacy,
             quantity=qty,
-            unit_price=unit_price,
-            total=line_total,
-        ))
-        subtotal += gross
-        discount_total += line_discount
-        tax_total += gst
+            unit_price_paise=unit_price,
+            gst_rate=gst_rate,
+            is_taxable=True,
+            discount_paise=line_discount,
+            posted_by=user_id,
+        )
+        charges.append(charge)
 
-    invoice.subtotal = subtotal
-    invoice.discount = discount_total
-    invoice.tax = tax_total
-    invoice.total = subtotal - discount_total + tax_total
-    await db.flush()
+    invoice = await account_service.generate_invoice(
+        db, account,
+        invoice_number=_next_invoice_number(),
+        status=InvoiceStatus.unpaid,
+        charges=charges,
+        created_by=user_id,
+    )
     return invoice
 
 

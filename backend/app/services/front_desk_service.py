@@ -10,14 +10,16 @@ imports FastAPI.
 
 from __future__ import annotations
 
-from datetime import date as date_cls, datetime, timezone
+from datetime import date as date_cls
+from datetime import datetime, timezone
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.appointment import Appointment, AppointmentStatus
+from app.models.billing_account import ChargeSource
 from app.models.doctor import Doctor
 from app.models.invoice import (
     Invoice,
@@ -30,6 +32,7 @@ from app.models.invoice import (
 from app.models.opd_session import OpdSession
 from app.models.patient import Gender, Patient
 from app.models.user import User, UserRole
+from app.services.billing import account_service
 
 log = structlog.get_logger()
 
@@ -530,33 +533,35 @@ async def collect_fee(
     # Money invariant: store paise. `amount` arrives in paise; the doctor's
     # consultation_fee_inr is rupees, so scale it ×100 on the fallback.
     fee = int(amount) if amount is not None else int(doctor.consultation_fee_inr or 0) * 100
-
     now = datetime.now(timezone.utc)
-    inv = Invoice(
-        patient_id=appt.patient_id,
-        appointment_id=appt.id,
-        hospital_id=appt.hospital_id,
-        status=InvoiceStatus.paid,
-        subtotal=fee, discount=0, tax=0, total=fee, amount_paid=fee,
-        invoice_date=date_cls.today(),
-        invoice_number=f"INV-{now:%Y%m%d}-{str(appt.id)[:6].upper()}",
-        created_by=recorded_by,
-    )
-    db.add(inv)
-    await db.flush()
 
-    db.add(InvoiceLineItem(
-        invoice_id=inv.id,
+    # E3: route through the consolidated billing core (account → charge →
+    # invoice → payment) so reception's collection lands on one accrual ledger
+    # instead of writing an invoice directly.
+    account = await account_service.get_or_create_account(
+        db, appt.patient_id,
+        appointment_id=appt.id, hospital_id=appt.hospital_id, created_by=recorded_by,
+    )
+    charge = await account_service.post_charge(
+        db, account,
+        source=ChargeSource.front_desk,
+        category=LineItemCategory.consultation,
         description=f"Consultation — {doctor.full_name}",
         description_hi=f"परामर्श — {doctor.full_name}",
-        category=LineItemCategory.consultation,
-        quantity=1, unit_price=fee, total=fee,
-    ))
-    db.add(Payment(
-        invoice_id=inv.id, amount=fee, method=method_enum,
+        quantity=1, unit_price_paise=fee, is_taxable=False,
+        posted_by=recorded_by,
+    )
+    inv = await account_service.generate_invoice(
+        db, account,
+        invoice_number=f"INV-{now:%Y%m%d}-{str(appt.id)[:6].upper()}",
+        status=InvoiceStatus.paid, charges=[charge], mark_paid_paise=fee,
+        created_by=recorded_by,
+    )
+    await account_service.record_payment(
+        db, invoice=inv, account=account, amount_paise=fee, method=method_enum,
         receipt_no=f"RCP-{now:%Y%m%d}-{str(inv.id)[:6].upper()}",
         recorded_by=recorded_by, paid_at=now,
-    ))
+    )
     await db.commit()
     log.info("front_desk_fee_collected", invoice_id=str(inv.id), appointment_id=str(appt.id))
     return await _invoice_detail(inv.id, db)

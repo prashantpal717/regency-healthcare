@@ -86,6 +86,13 @@ class Invoice(Base, TimestampMixin):
     hospital_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=True
     )
+    # E3 — the accrual account this invoice was generated from (when any).
+    account_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("billing_accounts.id"),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[InvoiceStatus] = mapped_column(
         SAEnum(InvoiceStatus, name="invoicestatus", native_enum=False), nullable=False
     )
@@ -144,6 +151,13 @@ class Payment(Base, TimestampMixin):
     )
     invoice_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("invoices.id"), nullable=False, index=True
+    )
+    # E3 — the accrual account this payment settles (advances + receipts).
+    account_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("billing_accounts.id"),
+        nullable=True,
+        index=True,
     )
     # Integer paise (1 rupee = 100 paise). See E1.
     amount: Mapped[int] = mapped_column(Integer, nullable=False)
