@@ -449,6 +449,12 @@ download **GST invoice**, set up **instalment/UPI-autopay** plan.
 
 ## 10. Feature list with priorities
 
+> **Scope note (locked 2026-06-03):** MVP is expanded to **push into IPD + TPA claims**
+> (epics E1–E6). The lists below keep the original phase labels for traceability, but
+> **Phase 1 (MVP) now also includes IPD running bills + packages (was Phase 2) and TPA
+> cashless claims (was Phase 2)**. Online payments (Razorpay), AR/collections, reporting,
+> corporate + PM-JAY connectors move to the immediate **next** phase. See §11/§12.
+
 ### MVP (Phase 1) — make it a real bill, securely, with correct money
 - Money → **paise** migration + `formatINR` edge formatting (foundational).
 - **Tariff master** + self-pay rate plan + GST/HSN metadata.
@@ -494,11 +500,17 @@ download **GST invoice**, set up **instalment/UPI-autopay** plan.
 | E2 | **Tariff master + rate plans + payers** | E1 | Priced catalogue + self-pay plan; admin config screen. |
 | E3 | **BillingAccount + charges + consolidated `billing_service`** | E1,E2 | Accrual aggregate; front-desk + pharmacy reroute through service; secured reads. |
 | E4 | **Billing portal shell + counter collection + multi-service invoice + discounts/refunds** | E3 | Staff billing surface, GST invoice, day-close basic. |
-| E5 | **IPD billing + packages** | E3,E4 | Running bills, advances, discharge settlement. |
-| E6 | **Insurance/TPA claims** | E4,E5 | Claim lifecycle + co-pay. |
-| E7 | **Online payments + gateway adapter + reconciliation** | E4 | Gateway-agnostic pay + settlement matching. |
+| E5 | **IPD billing + packages** *(in MVP)* | E3,E4 | Running bills, advances, discharge settlement. |
+| E6 | **Insurance/TPA cashless claims** *(in MVP)* | E4,E5 | Claim lifecycle (eligibility→preauth→claim→settle) + co-pay. |
+| E7 | **Online payments + Razorpay adapter + reconciliation** | E4 | Adapter interface + Razorpay impl (links, webhooks, UPI Autopay) + settlement matching. |
 | E8 | **AR/collections + reports + dashboards** | E4–E7 | Finance + management surfaces. |
-| E9+ | Corporate · PM-JAY/NHCX · e-invoice · multi-tenant · AI | E2–E8 | Future enhancements. |
+| E9 | **Corporate / panel billing** | E4,E6 | Empanelled employers, credit accounts, monthly statements. |
+| E10 | **PM-JAY / govt scheme packages + NHCX connector** | E6 | Package-rate billing + claim export. |
+| E11+ | GST e-invoice (IRN) · full multi-tenant isolation · GL/Tally export · AI (denial prediction, charge-leakage) | E2–E8 | Future enhancements. |
+
+> **MVP boundary = E1–E6.** E7+ is the immediate next phase. `tenant_id` columns are added
+> in E1 (single seeded tenant; full isolation deferred to E11). Razorpay is the first
+> concrete gateway behind the E7 adapter.
 
 ### 11.2 Key dependencies
 - **Dual-mode scheduling / OPD sessions** (migrations 0012–0014) already provide the
@@ -523,17 +535,18 @@ download **GST invoice**, set up **instalment/UPI-autopay** plan.
 
 ---
 
-## 12. Open decisions for stakeholders
+## 12. Locked decisions (stakeholder, 2026-06-03)
 
-1. **Payment gateway** preference for Phase 2 (Razorpay vs Cashfree vs PayU) — affects
-   adapter priorities and fees.
-2. **Tenancy** — is this strictly Regency multi-facility, or genuinely sold to other
-   hospitals soon? Determines how much isolation to build in MVP.
-3. **GST posture** — turnover band (does e-invoice/IRN apply now?), and whether an external
-   accounting/GL (e.g. Tally) export is required.
-4. **TPA/scheme coverage** — which insurers/TPAs and which govt schemes (PM-JAY, state) to
-   support first; NHCX timeline appetite.
-5. **Approval limits** — concrete discount/refund tier thresholds per role.
+| # | Decision | Locked answer | Design impact |
+|---|---|---|---|
+| 1 | **Tenancy** | **Regency only for now** (single org, multi-facility). | Add `tenant_id` columns defaulted to one seeded tenant so the schema is future-ready; **defer** full row-level isolation / per-tenant gateway. Cheapest reversible path. |
+| 2 | **Payment gateway** | **Razorpay** | Build the gateway **adapter interface** + offline stub, with **Razorpay** as the first concrete implementation (payment links, webhook posting, UPI Autopay for instalments, daily reconciliation). |
+| 3 | **MVP depth** | **Push into IPD/claims now** | MVP is expanded from E1–E4 to **E1–E6** (foundation → portal → IPD/packages → TPA claims) as the first program. Higher value, larger slice — managed by keeping each epic independently mergeable and gating online-pay/AR/reports to the subsequent phase. |
+| 4 | **Payer coverage** | **TPA cashless + Corporate + PM-JAY**, with **self-pay as the baseline** | *(Interpretation — "self-pay only" was selected alongside the others; read as: self-pay is the MVP baseline, **TPA cashless lands with the MVP claims work (E6)**, and **corporate + PM-JAY are confirmed program scope** immediately after. Correct me if wrong.)* All payer types are modelled in the `payers` + `rate_plans` schema from the start; only the claim **connectors** are sequenced. |
+
+**Still open (lower-urgency, can default):** GST turnover band / whether e-invoice (IRN) applies
+now and whether a Tally/GL export is required (§10 Future); concrete discount/refund
+**approval-tier thresholds** per role (§7) — will default to placeholder limits pending finance input.
 
 ---
 
