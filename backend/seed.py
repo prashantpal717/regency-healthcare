@@ -303,8 +303,10 @@ async def clear_tables(db: AsyncSession) -> None:
     # tables (0011) added at the top — they FK into drug_master / hospitals
     # / prescription_fulfillments / users so they wipe first.
     tables = [
-        # Billing catalogue (0017) — children first (FK into rate_plans/tariffs).
-        "tariff_rates", "payers", "tariffs", "rate_plans",
+        # Billing accrual ledger (0018) — charges ref accounts/invoices/tariffs,
+        # so they wipe first; accounts wipe after payments/invoices (below) but
+        # before the catalogue (payers/rate_plans) they reference.
+        "charges",
         # Pharmacy MVP leafs (0011) — children of FKs first
         "pharmacy_tokens",
         "prescription_substitutions",
@@ -316,6 +318,10 @@ async def clear_tables(db: AsyncSession) -> None:
         # Patient lifecycle leafs (0002)
         "notifications",
         "payments", "invoice_line_items", "invoices",
+        # Billing accounts (0018) — after payments/invoices that reference them;
+        # then the catalogue (0017) the accounts reference.
+        "billing_accounts",
+        "tariff_rates", "payers", "tariffs", "rate_plans",
         "refill_requests", "prescription_fulfillments",
         "prescription_items", "prescriptions",
         "lab_report_summaries", "lab_result_items", "lab_reports",
