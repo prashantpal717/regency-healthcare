@@ -408,11 +408,11 @@ async def billing_board(hospital_id: UUID | None, db: AsyncSession) -> dict:
             "status": appt.status.value,
             "token_number": appt.token_number,
             "appointment_time": appt.appointment_time.strftime("%H:%M"),
-            "consultation_fee": int(fee or 0),
+            "consultation_fee": int(fee or 0) * 100,  # paise
             "invoice_id": str(inv.id) if inv else None,
             "invoice_number": inv.invoice_number if inv else None,
             "paid": bool(inv and inv.status == InvoiceStatus.paid),
-            "amount_paid": float(inv.amount_paid) if inv else None,
+            "amount_paid": int(inv.amount_paid) if inv else None,  # paise
         })
     board.sort(key=lambda r: (r["paid"], r["token_number"] or 9999, r["appointment_time"]))
     return {"date": today.isoformat(), "rows": board}
@@ -466,14 +466,14 @@ async def _invoice_detail(invoice_id: UUID, db: AsyncSession) -> dict:
         "doctor_name": doctor_name,
         "line_items": [
             {"description": li.description, "quantity": li.quantity,
-             "unit_price": float(li.unit_price), "total": float(li.total)}
+             "unit_price": int(li.unit_price), "total": int(li.total)}  # paise
             for li in items
         ],
-        "subtotal": float(inv.subtotal),
-        "discount": float(inv.discount),
-        "tax": float(inv.tax),
-        "total": float(inv.total),
-        "amount_paid": float(inv.amount_paid),
+        "subtotal": int(inv.subtotal),     # paise
+        "discount": int(inv.discount),     # paise
+        "tax": int(inv.tax),               # paise
+        "total": int(inv.total),           # paise
+        "amount_paid": int(inv.amount_paid),  # paise
         "method": payment.method.value if payment else None,
         "receipt_no": payment.receipt_no if payment else None,
         "paid_at": payment.paid_at.isoformat() if payment else None,
@@ -487,12 +487,15 @@ async def get_invoice(invoice_id: UUID, db: AsyncSession) -> dict:
 
 async def collect_fee(
     appointment_id: UUID,
-    amount: float | None,
+    amount: int | None,
     method: str,
     recorded_by: UUID | None,
     db: AsyncSession,
 ) -> dict:
     """Collect the consultation fee for an appointment (idempotent).
+
+    ``amount`` is in **paise** (the money invariant); when omitted it falls
+    back to the doctor's ``consultation_fee_inr`` (rupees) × 100.
 
     Creates a one-line (consultation) invoice marked ``paid`` plus a
     ``Payment`` record. If a fee was already collected for this appointment
@@ -524,7 +527,9 @@ async def collect_fee(
     doctor = (
         await db.execute(select(Doctor).where(Doctor.id == appt.doctor_id))
     ).scalar_one()
-    fee = float(amount) if amount is not None else float(doctor.consultation_fee_inr or 0)
+    # Money invariant: store paise. `amount` arrives in paise; the doctor's
+    # consultation_fee_inr is rupees, so scale it ×100 on the fallback.
+    fee = int(amount) if amount is not None else int(doctor.consultation_fee_inr or 0) * 100
 
     now = datetime.now(timezone.utc)
     inv = Invoice(
@@ -532,7 +537,7 @@ async def collect_fee(
         appointment_id=appt.id,
         hospital_id=appt.hospital_id,
         status=InvoiceStatus.paid,
-        subtotal=fee, discount=0.0, tax=0.0, total=fee, amount_paid=fee,
+        subtotal=fee, discount=0, tax=0, total=fee, amount_paid=fee,
         invoice_date=date_cls.today(),
         invoice_number=f"INV-{now:%Y%m%d}-{str(appt.id)[:6].upper()}",
         created_by=recorded_by,

@@ -66,6 +66,26 @@ export function formatDateTime(
   return `${date}, ${time}`;
 }
 
+/**
+ * Format an integer-**paise** amount as Indian rupees.
+ *
+ * Money crosses the API as integer paise (1 rupee = 100 paise) — the E1
+ * billing invariant — and is only converted to rupees here, at the UI edge.
+ *
+ * @param paise   Amount in paise (e.g. 157500 → "₹1,575").
+ * @param decimals 0 for whole-rupee display (default), 2 to show paise.
+ */
+export function formatINR(
+  paise: number | null | undefined,
+  decimals: 0 | 2 = 0,
+): string {
+  const rupees = (paise ?? 0) / 100;
+  return `₹${rupees.toLocaleString("en-IN", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })}`;
+}
+
 export function daysUntil(iso: string | Date | null | undefined): number {
   const target = toDate(iso);
   if (!target) return 0;

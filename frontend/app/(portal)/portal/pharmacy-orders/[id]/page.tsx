@@ -38,6 +38,7 @@ import {
   type PharmacyTrackingEvent,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { formatINR } from "@/lib/utils/format";
 
 const POLL_MS = 5_000;
 
@@ -45,8 +46,9 @@ interface PageProps {
   params: { id: string };
 }
 
-function formatRupees(v: number): string {
-  return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Invoice amounts arrive as integer paise (E1 invariant).
+function formatRupees(paise: number): string {
+  return formatINR(paise, 2);
 }
 
 function StepperDot({

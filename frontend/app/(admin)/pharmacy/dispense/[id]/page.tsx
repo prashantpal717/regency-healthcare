@@ -52,14 +52,15 @@ import {
   type PharmacyVerifyItemResponse,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { formatDate } from "@/lib/utils/format";
+import { formatDate, formatINR } from "@/lib/utils/format";
 
 interface PageProps {
   params: { id: string };  // Next 14 — plain object, not Promise
 }
 
-function formatRupees(v: number): string {
-  return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Invoice amounts arrive as integer paise (E1 invariant).
+function formatRupees(paise: number): string {
+  return formatINR(paise, 2);
 }
 
 function formatMmSs(totalSeconds: number): string {

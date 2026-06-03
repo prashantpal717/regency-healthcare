@@ -56,6 +56,7 @@ from app.models.prescription import (
     PrescriptionFulfillment, FulfillmentStatus,
 )
 from app.models.invoice import Invoice, InvoiceStatus, InvoiceLineItem, LineItemCategory, Payment, PaymentMethod
+from app.services.billing.money import to_paise
 from app.models.notification import Notification, NotificationEventType, NotificationChannel, NotificationStatus
 
 
@@ -1068,17 +1069,20 @@ async def seed_patient_lifecycle(
         )
         db.add(fulfillment)
 
-        # --- Invoices ---
+        # --- Invoices (money in integer paise — E1 invariant) ---
+        subtotal_r = 1500 + i * 500
+        discount_r = 100 if i == 0 else 0
+        net_r = subtotal_r - discount_r
         inv = Invoice(
             patient_id=patient.id,
             encounter_id=encounter.id,
             hospital_id=hosp.id,
             status=InvoiceStatus.paid if i == 0 else InvoiceStatus.unpaid,
-            subtotal=1500 + i * 500,
-            discount=100 if i == 0 else 0,
-            tax=round((1500 + i * 500 - (100 if i == 0 else 0)) * 0.05, 2),
-            total=round((1500 + i * 500 - (100 if i == 0 else 0)) * 1.05, 2),
-            amount_paid=round((1500 + i * 500 - (100 if i == 0 else 0)) * 1.05, 2) if i == 0 else 0,
+            subtotal=to_paise(subtotal_r),
+            discount=to_paise(discount_r),
+            tax=to_paise(net_r * 0.05),
+            total=to_paise(net_r * 1.05),
+            amount_paid=to_paise(net_r * 1.05) if i == 0 else 0,
             invoice_date=d(-14),
             due_date=d(-7 + i * 7),
             invoice_number=f"INV-2026-{1001 + i}",
@@ -1098,8 +1102,8 @@ async def seed_patient_lifecycle(
                 description_hi=desc_hi,
                 category=LineItemCategory(cat),
                 quantity=1,
-                unit_price=price,
-                total=price,
+                unit_price=to_paise(price),
+                total=to_paise(price),
             ))
 
         if i == 0:

@@ -1796,6 +1796,8 @@ export interface CheckinBoard {
   rows: CheckinRow[];
 }
 
+// NOTE: money fields in the front-desk billing types below are integer
+// **paise** (E1 invariant) — render with `formatINR()` at the UI edge.
 export interface BillingRow {
   appointment_id: string;
   patient_name: string;
@@ -1804,7 +1806,7 @@ export interface BillingRow {
   status: string;
   token_number: number | null;
   appointment_time: string;        // "HH:MM"
-  consultation_fee: number;
+  consultation_fee: number;        // paise
   invoice_id: string | null;
   invoice_number: string | null;
   paid: boolean;
@@ -1844,7 +1846,7 @@ export interface InvoiceDetail {
 
 export interface CollectFeeInput {
   appointment_id: string;
-  amount?: number;
+  amount?: number;                 // paise; defaults to the doctor's consult fee
   method: string;                  // cash | card | upi | insurance
 }
 
@@ -2433,6 +2435,8 @@ export const patientPrescriptionsApi = {
 };
 
 // ── Billing (Patient Portal) ────────────────────────────────────────────────
+// NOTE: every money field below is integer **paise** (1 rupee = 100 paise) —
+// the E1 billing invariant. Render with `formatINR()` at the UI edge.
 
 export interface InvoiceLineItemData {
   id: string;
@@ -2658,13 +2662,14 @@ export interface PharmacyVerifyItemResponse {
   item: PharmacyOrderItem | null;
 }
 
+// Pharmacy invoice money fields are integer **paise** (E1 invariant).
 export interface PharmacyInvoiceLine {
   description: string;
   quantity: number;
-  unit_price: number;
-  discount: number;
-  tax: number;
-  total: number;
+  unit_price: number;  // paise
+  discount: number;    // paise
+  tax: number;         // paise
+  total: number;       // paise
 }
 
 export interface PharmacyInvoicePreview {
@@ -2712,7 +2717,7 @@ export interface PharmacyPatientTracking {
   token_code: string | null;
   counter_label_en: string | null;
   counter_label_hi: string | null;
-  invoice_total: number | null;
+  invoice_total: number | null;  // paise
   invoice_id: string | null;
 }
 

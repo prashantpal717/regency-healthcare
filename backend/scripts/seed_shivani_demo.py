@@ -632,6 +632,10 @@ def main() -> None:
             "discount": 0, "tax": 0, "paid_method": None,
         },
     ]
+    # Money invariant (E1): store integer paise. Plan figures are in rupees.
+    def _p(rupees: float) -> int:
+        return round(rupees * 100)
+
     inv_counter = 1
     for plan in inv_plan:
         inv_id = _new_id()
@@ -651,8 +655,8 @@ def main() -> None:
               invoice_date, invoice_number, created_at, updated_at
             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
-            (inv_id, pid, hospital_id, plan["status"], subtotal,
-             plan["discount"], plan["tax"], total, amount_paid,
+            (inv_id, pid, hospital_id, plan["status"], _p(subtotal),
+             _p(plan["discount"]), _p(plan["tax"]), _p(total), _p(amount_paid),
              _d(-plan["days_ago"] + 15).isoformat(),
              _d(-plan["days_ago"]).isoformat(),
              invoice_number, NOW.isoformat(), NOW.isoformat()),
@@ -665,7 +669,7 @@ def main() -> None:
                   unit_price, total, created_at, updated_at
                 ) VALUES (?,?,?,?,?,?,?,?,?)
                 """,
-                (_new_id(), inv_id, desc, cat, qty, price, qty * price,
+                (_new_id(), inv_id, desc, cat, qty, _p(price), _p(qty * price),
                  NOW.isoformat(), NOW.isoformat()),
             )
         if plan["status"] in ("paid", "partial") and plan["paid_method"]:
@@ -676,7 +680,7 @@ def main() -> None:
                   receipt_no, paid_at, created_at, updated_at
                 ) VALUES (?,?,?,?,?,?,?,?,?)
                 """,
-                (_new_id(), inv_id, amount_paid, plan["paid_method"],
+                (_new_id(), inv_id, _p(amount_paid), plan["paid_method"],
                  f"REF{uuid.uuid4().hex[:10].upper()}",
                  f"RCPT-{inv_counter:05d}",
                  _dt(-plan["days_ago"] + 1, 12, 30).isoformat(),

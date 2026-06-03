@@ -26,12 +26,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FrontDeskPageHeader } from "@/components/frontdesk/PageHeader";
+import { formatINR } from "@/lib/utils/format";
 
 const METHODS = ["cash", "card", "upi"] as const;
 type Method = (typeof METHODS)[number];
 
-function rupee(n: number): string {
-  return `₹${n.toLocaleString("en-IN")}`;
+// Amounts arrive as integer paise (E1 invariant); render rupees at the edge.
+function rupee(paise: number): string {
+  return formatINR(paise);
 }
 function tmpl(s: string, vars: Record<string, string>): string {
   return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
