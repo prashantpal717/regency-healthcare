@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, AlertTriangle, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, AlertTriangle, ShieldCheck, Sparkles, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,7 @@ export default function LabValidatePage({ params }: PageProps) {
   const [summary, setSummary] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
+  const [aiAssisted, setAiAssisted] = useState(false);
 
   const report = useQuery({
     queryKey: ["lab", "validation", reportId],
@@ -65,6 +66,16 @@ export default function LabValidatePage({ params }: PageProps) {
     onSuccess: () => {
       toast({ title: v.released });
       router.push("/lab/validations");
+    },
+    onError: (e: unknown) =>
+      toast({ title: t.lab.common.error, description: (e as ApiError)?.message, variant: "destructive" }),
+  });
+
+  const interpret = useMutation({
+    mutationFn: () => labApi.interpret(reportId),
+    onSuccess: (draft) => {
+      setSummary(draft.summary_en);
+      setAiAssisted(draft.ai_enriched);
     },
     onError: (e: unknown) =>
       toast({ title: t.lab.common.error, description: (e as ApiError)?.message, variant: "destructive" }),
@@ -154,13 +165,32 @@ export default function LabValidatePage({ params }: PageProps) {
           {/* Interpretation (HITL edit) */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">{v.summary}</CardTitle>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  {v.summary}
+                  {aiAssisted && (
+                    <Badge variant="secondary" className="gap-1">
+                      <Sparkles className="h-3 w-3" aria-hidden />
+                      {v.aiAssisted}
+                    </Badge>
+                  )}
+                </CardTitle>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => interpret.mutate()}
+                  disabled={interpret.isPending}
+                >
+                  <Sparkles className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+                  {v.generateAi}
+                </Button>
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
               <Textarea
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
-                rows={4}
+                rows={5}
                 className="text-sm"
               />
               {rejecting ? (

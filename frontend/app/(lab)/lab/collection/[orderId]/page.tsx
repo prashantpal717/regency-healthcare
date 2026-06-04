@@ -37,6 +37,7 @@ export default function LabCollectionPage({ params }: PageProps) {
   const [container, setContainer] = useState("");
   const [site, setSite] = useState("");
   const [fasting, setFasting] = useState(false);
+  const [simMode, setSimMode] = useState("normal");
 
   const order = useQuery({
     queryKey: ["lab", "order", orderId],
@@ -58,6 +59,18 @@ export default function LabCollectionPage({ params }: PageProps) {
       setSite("");
       qc.invalidateQueries({ queryKey: ["lab", "order", orderId] });
       qc.invalidateQueries({ queryKey: ["lab", "orders"] });
+    },
+    onError: (e: unknown) =>
+      toast({ title: t.lab.common.error, description: (e as ApiError)?.message, variant: "destructive" }),
+  });
+
+  const simulate = useMutation({
+    mutationFn: () => labApi.simulate(orderId, { mode: simMode, autoverify: true }),
+    onSuccess: () => {
+      toast({ title: t.lab.simulate.done });
+      qc.invalidateQueries({ queryKey: ["lab", "order", orderId] });
+      qc.invalidateQueries({ queryKey: ["lab", "orders"] });
+      qc.invalidateQueries({ queryKey: ["lab", "validations"] });
     },
     onError: (e: unknown) =>
       toast({ title: t.lab.common.error, description: (e as ApiError)?.message, variant: "destructive" }),
@@ -132,6 +145,39 @@ export default function LabCollectionPage({ params }: PageProps) {
               ))}
             </CardContent>
           </Card>
+
+          {/* Analyzer simulator (L2-A) — available once accessioned */}
+          {(d.status === "received" || d.status === "in_progress") && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <TestTube className="h-4 w-4 text-teal-600" aria-hidden />
+                  {t.lab.simulate.title}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">{t.lab.simulate.mode}</label>
+                  <select
+                    value={simMode}
+                    onChange={(e) => setSimMode(e.target.value)}
+                    className="mt-1 block h-10 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="normal">{t.lab.simulate.normal}</option>
+                    <option value="abnormal">{t.lab.simulate.abnormal}</option>
+                    <option value="critical">{t.lab.simulate.critical}</option>
+                  </select>
+                </div>
+                <Button
+                  onClick={() => simulate.mutate()}
+                  disabled={simulate.isPending}
+                  variant="outline"
+                >
+                  {t.lab.simulate.run}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Specimens */}
           {d.specimens.length > 0 && (

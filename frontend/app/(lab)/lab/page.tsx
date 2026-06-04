@@ -37,6 +37,11 @@ export default function LabWorklistPage() {
     queryFn: () => labApi.validations(),
     refetchInterval: 5000,
   });
+  const metrics = useQuery({
+    queryKey: ["lab", "metrics"],
+    queryFn: () => labApi.metrics(),
+    refetchInterval: 5000,
+  });
 
   const statusLabel = (s: string) => (t.lab.status as Record<string, string>)[s] ?? s;
   const priorityLabel = (p: string) => (t.lab.priority as Record<string, string>)[p] ?? p;
@@ -47,6 +52,29 @@ export default function LabWorklistPage() {
         <h1 className="text-2xl font-bold text-foreground">{m.title}</h1>
         <p className="text-sm text-muted-foreground mt-1">{m.subtitle}</p>
       </div>
+
+      {/* KPI strip (L2-D) */}
+      {metrics.data && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {([
+            ["pendingCollection", metrics.data.pending_collection, "text-foreground"],
+            ["inLab", metrics.data.in_lab, "text-foreground"],
+            ["awaitingSignout", metrics.data.awaiting_signout, "text-amber-600"],
+            ["releasedToday", metrics.data.released_today, "text-teal-600"],
+            ["avgTat", metrics.data.avg_tat_minutes, "text-foreground"],
+            ["breaches", metrics.data.sla_breaches, metrics.data.sla_breaches > 0 ? "text-rose-600" : "text-foreground"],
+          ] as const).map(([key, value, color]) => (
+            <Card key={key}>
+              <CardContent className="py-3">
+                <p className={`text-2xl font-bold tabular-nums ${color}`}>{value}</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  {(t.lab.metrics as Record<string, string>)[key]}
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {/* Quick cards */}
       <div className="grid gap-3 sm:grid-cols-2">
