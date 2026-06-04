@@ -872,6 +872,7 @@ export const hi: Translations = {
     demoPharmacist: "pharmacist@regencyhealth.co.in / Pharmacist@4321",
     demoNurse: "nurse@regencyhealth.co.in / Nurse@4321",
     demoReception: "reception@regencyhealth.co.in / Reception@4321",
+    demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
     backToHome: "← होम पर वापस जाएँ",
     backToHub: "स्टाफ पोर्टल",
     sessionExpired: "सत्र समाप्त — कृपया फिर से साइन इन करें।",
@@ -886,6 +887,7 @@ export const hi: Translations = {
       nurse: "नर्स भूमिका आवश्यक",
       hub: "कोई भी स्टाफ भूमिका",
       frontdesk: "फ्रंट डेस्क / एडमिन भूमिका आवश्यक",
+      billing: "फाइनेंस / बिलिंग / कैशियर / एडमिन भूमिका आवश्यक",
     },
     portalTitles: {
       operations: "ऑपरेशंस पोर्टल में साइन इन करें",
@@ -895,6 +897,7 @@ export const hi: Translations = {
       nurse: "नर्स स्टेशन में साइन इन करें",
       hub: "स्टाफ पोर्टल में साइन इन करें",
       frontdesk: "फ्रंट डेस्क में साइन इन करें",
+      billing: "बिलिंग और भुगतान में साइन इन करें",
     },
     portalSubtitles: {
       operations: "वास्तविक समय अस्पताल संचालन और AI अलर्ट।",
@@ -904,6 +907,7 @@ export const hi: Translations = {
       nurse: "वार्ड राउंड, वाइटल रिकॉर्डिंग, और नर्सिंग कार्य।",
       hub: "सभी अस्पताल स्टाफ टूल के लिए सिंगल साइन-ऑन।",
       frontdesk: "रोगी पंजीकरण, अपॉइंटमेंट, चेक-इन और शुल्क संग्रह।",
+      billing: "टैरिफ़, बिलिंग डेस्क, आईपीडी बिल और बीमा क्लेम।",
     },
     wrongRole:
       "आपके खाते को इस पोर्टल के लिए अनुमति नहीं है। अलग खाता आज़माएँ।",
@@ -939,6 +943,10 @@ export const hi: Translations = {
       frontdesk: {
         title: "फ्रंट डेस्क",
         description: "रोगी पंजीकरण, अपॉइंटमेंट बुकिंग, चेक-इन और शुल्क संग्रह।",
+      },
+      billing: {
+        title: "बिलिंग और भुगतान",
+        description: "टैरिफ़, बिलिंग डेस्क, संग्रह, आईपीडी बिल और बीमा क्लेम।",
       },
     },
     editProfile: "प्रोफ़ाइल संपादित करें",
