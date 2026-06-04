@@ -284,3 +284,34 @@ class LabAuditPage(BaseModel):
     total: int
     page: int
     size: int
+
+
+# ── Analyzer ingest + simulation (L2-A/B) ──────────────────────────────────
+
+
+class AnalyzerReading(BaseModel):
+    code: str          # LOINC or catalogue test code
+    value: float
+
+
+class AnalyzerIngestRequest(BaseModel):
+    barcode: str
+    protocol: str = "hl7"          # hl7 | astm | manual | simulator
+    raw: str | None = None         # raw HL7/ASTM message text
+    readings: list[AnalyzerReading] | None = None  # pre-parsed (optional)
+    analyzer_name: str | None = None
+    autoverify: bool = False
+
+
+class SimulateRunRequest(BaseModel):
+    mode: str = "normal"           # normal | abnormal | critical
+    autoverify: bool = True
+
+
+class AnalyzerIngestResponse(BaseModel):
+    analyzer_result_id: UUID
+    status: str
+    result_count: int
+    matched_order_id: UUID | None = None
+    report_ids: list[str] = []
+    message: str | None = None

@@ -30,6 +30,8 @@ from app.database import get_db
 from app.dependencies import CurrentUser, get_optional_user
 from app.schemas.lab import (
     AccessionRequest,
+    AnalyzerIngestRequest,
+    AnalyzerIngestResponse,
     CollectSpecimenRequest,
     CreateOrderRequest,
     EnterResultsRequest,
@@ -40,10 +42,11 @@ from app.schemas.lab import (
     PendingValidationItem,
     RejectSpecimenRequest,
     ResultEntryForm,
+    SimulateRunRequest,
     TestCatalogItem,
     ValidateReportRequest,
 )
-from app.services import lab_order_service, lab_result_service
+from app.services import lab_analyzer_service, lab_order_service, lab_result_service
 
 router = APIRouter(prefix="/api/lab", tags=["lab"])
 
@@ -276,6 +279,72 @@ async def validate_report(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     # `reject` discards the report and returns null.
     return LabReportStaffDetail(**payload) if payload else None
+
+
+@router.post("/reports/{report_id}/autoverify", response_model=LabReportStaffDetail | None)
+async def autoverify_report(
+    report_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabReportStaffDetail | None:
+    """Run the autoverification rules (L2-B): release if clean, else hold."""
+    try:
+        payload = await lab_result_service.autoverify_report(
+            db, report_id=report_id, user_id=user.user_id if user else None
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    # None → held for a human (abnormal / critical / delta breach).
+    return LabReportStaffDetail(**payload) if payload else None
+
+
+# ── Analyzer ingest + simulation (L2-A/B) ──────────────────────────────────
+
+
+@router.post("/analyzer/ingest", response_model=AnalyzerIngestResponse)
+async def analyzer_ingest(
+    body: AnalyzerIngestRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> AnalyzerIngestResponse:
+    """Ingest one analyzer message (HL7/ASTM/manual) and populate results."""
+    try:
+        payload = await lab_analyzer_service.ingest(
+            db,
+            barcode=body.barcode,
+            protocol=body.protocol,
+            raw=body.raw,
+            readings=[r.model_dump() for r in body.readings] if body.readings else None,
+            analyzer_name=body.analyzer_name,
+            autoverify=body.autoverify,
+            user_id=user.user_id if user else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return AnalyzerIngestResponse(**payload)
+
+
+@router.post("/orders/{order_id}/simulate", response_model=AnalyzerIngestResponse)
+async def simulate_order(
+    order_id: UUID,
+    body: SimulateRunRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> AnalyzerIngestResponse:
+    """Run the offline analyzer simulator over an accessioned order (demo/QA)."""
+    try:
+        payload = await lab_analyzer_service.simulate_order(
+            db,
+            order_id=order_id,
+            mode=body.mode,
+            autoverify=body.autoverify,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return AnalyzerIngestResponse(**payload)
 
 
 # ── Audit (L1-E) ───────────────────────────────────────────────────────────
