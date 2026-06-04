@@ -2334,6 +2334,7 @@ export const en = {
       dashboard: "Worklist",
       accession: "Accession",
       validations: "Validation",
+      audit: "Audit",
     },
     status: {
       ordered: "Ordered",
@@ -2345,6 +2346,30 @@ export const en = {
       released: "Released",
       cancelled: "Cancelled",
       rejected: "Rejected",
+    },
+    tracker: {
+      title: "Lab tests in progress",
+      steps: {
+        ordered: "Ordered",
+        collected: "Collected",
+        received: "Received",
+        processing: "Processing",
+        ready: "Ready",
+      },
+    },
+    audit: {
+      title: "Lab Audit Trail",
+      subtitle: "Every order, specimen, and report action — newest first.",
+      time: "Time",
+      user: "User",
+      action: "Action",
+      entity: "Entity",
+      details: "Details",
+      none: "No audit entries.",
+      page: "Page",
+      prev: "Previous",
+      next: "Next",
+      refresh: "Refresh",
     },
     priority: {
       routine: "Routine",

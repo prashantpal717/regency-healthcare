@@ -33,6 +33,7 @@ from app.schemas.lab import (
     CollectSpecimenRequest,
     CreateOrderRequest,
     EnterResultsRequest,
+    LabAuditPage,
     LabOrderDetail,
     LabOrderListItem,
     LabReportStaffDetail,
@@ -275,3 +276,27 @@ async def validate_report(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     # `reject` discards the report and returns null.
     return LabReportStaffDetail(**payload) if payload else None
+
+
+# ── Audit (L1-E) ───────────────────────────────────────────────────────────
+
+
+@router.get("/audit", response_model=LabAuditPage)
+async def audit_list(
+    user_id: UUID | None = Query(None),
+    entity_id: UUID | None = Query(None),
+    action_prefix: str = Query("lab.", max_length=40),
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> LabAuditPage:
+    """Paginated audit feed for lab actions (order / specimen / report)."""
+    payload = await lab_order_service.list_audit_log(
+        db,
+        action_prefix=action_prefix,
+        user_id=user_id,
+        entity_id=entity_id,
+        page=page,
+        size=size,
+    )
+    return LabAuditPage.model_validate(payload)

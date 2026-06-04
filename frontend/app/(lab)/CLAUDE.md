@@ -14,6 +14,10 @@ Backend: `routers/lab_portal.py` (services `lab_order_service` +
 | `/lab/collection/[orderId]`     | `lab/collection/[orderId]/page.tsx`     | `admin` | `routers/lab_portal.py` | ✅ Live |
 | `/lab/result-entry/[itemId]`    | `lab/result-entry/[itemId]/page.tsx`    | `admin` | `routers/lab_portal.py` | ✅ Live |
 | `/lab/validate/[reportId]`      | `lab/validate/[reportId]/page.tsx`      | `admin` | `routers/lab_portal.py` | ✅ Live |
+| `/lab/audit`                    | `lab/audit/page.tsx`                    | `admin` | `routers/lab_portal.py` (`GET /api/lab/audit`) | ✅ Live |
+
+Patient-facing live tracker: `components/patient/LabTracker.tsx` (mounted on
+`/portal/reports`) polls `GET /api/lab-reports/patient/{id}/orders`.
 
 ## Local Invariants
 

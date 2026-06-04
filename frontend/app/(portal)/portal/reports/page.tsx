@@ -34,6 +34,7 @@ import { useState } from "react";
 
 import { PortalEmptyState } from "@/components/patient/PortalEmptyState";
 import { PortalPageHero } from "@/components/patient/PortalPageHero";
+import { LabTracker } from "@/components/patient/LabTracker";
 import { cn } from "@/lib/utils";
 
 function formatDate(d: string) {
@@ -235,6 +236,9 @@ export default function ReportsPage() {
         subtitle="View your lab test results and AI summaries"
         live
       />
+
+      {/* Live tracker — in-flight orders (collection → ready) */}
+      <LabTracker />
 
       {/* Search input — only show once there's something to filter */}
       {reports && reports.length > 0 && (

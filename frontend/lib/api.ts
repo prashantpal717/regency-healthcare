@@ -2370,6 +2370,9 @@ export const labReportsApi = {
     get<LabTrendingResponse>(
       `/lab-reports/patient/${patientId}/trending?loinc_code=${encodeURIComponent(loincCode)}`
     ),
+  // Live tracker — in-flight lab orders (collection → ready) for the patient.
+  patientOrders: (patientId: string) =>
+    get<LabPatientTrackerOrder[]>(`/lab-reports/patient/${patientId}/orders`),
 };
 
 // ── Lab & Pathology portal (staff ops — L1) ─────────────────────────────────
@@ -2541,6 +2544,41 @@ export interface LabValidateRequest {
   reason?: string | null;
 }
 
+export interface LabPatientTrackerItem {
+  test_name_en: string;
+  test_name_hi: string | null;
+  status: string;
+}
+
+export interface LabPatientTrackerOrder {
+  id: string;
+  priority: string;
+  status: string;
+  step: number;
+  total_steps: number;
+  created_at: string | null;
+  hospital_name: string | null;
+  tests: LabPatientTrackerItem[];
+}
+
+export interface LabAuditEntry {
+  id: string;
+  timestamp: string;
+  user_id: string | null;
+  user_email: string | null;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface LabAuditPage {
+  rows: LabAuditEntry[];
+  total: number;
+  page: number;
+  size: number;
+}
+
 export const labApi = {
   catalog: (params?: { department?: string; q?: string }) => {
     const qs = new URLSearchParams();
@@ -2581,6 +2619,15 @@ export const labApi = {
     get<LabReportStaffDetail>(`/lab/reports/${reportId}/validation`),
   validate: (reportId: string, body: LabValidateRequest) =>
     post<LabReportStaffDetail | null>(`/lab/reports/${reportId}/validate`, body),
+  audit: (params?: { user_id?: string; entity_id?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.user_id) qs.set("user_id", params.user_id);
+    if (params?.entity_id) qs.set("entity_id", params.entity_id);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.size) qs.set("size", String(params.size));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return get<LabAuditPage>(`/lab/audit${suffix}`);
+  },
 };
 
 // ── Prescriptions (Patient Portal) ──────────────────────────────────────────

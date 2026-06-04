@@ -589,3 +589,129 @@ async def get_order_detail(db: AsyncSession, order_id: UUID) -> dict[str, Any] |
         "items": items,
         "specimens": specimen_out,
     }
+
+
+# ── Patient live tracker (L1-E) ─────────────────────────────────────────────
+
+# Coarse 5-step progress shown to the patient (mirrors the pharmacy tracker).
+_TRACKER_STEPS = ["ordered", "collected", "received", "in_progress", "ready"]
+_TRACKER_STEP_INDEX: dict[str, int] = {
+    LabOrderStatus.ordered.value: 0,
+    LabOrderStatus.collected.value: 1,
+    LabOrderStatus.received.value: 2,
+    LabOrderStatus.in_progress.value: 3,
+    LabOrderStatus.validated.value: 4,
+    LabOrderStatus.released.value: 4,
+}
+
+
+async def get_patient_tracker(db: AsyncSession, patient_id: UUID) -> list[dict[str, Any]]:
+    """In-flight lab orders for a patient, with a step index for the tracker.
+
+    Released and cancelled orders drop off the tracker — released reports
+    surface in the patient's lab-reports list instead.
+    """
+    orders = (
+        await db.execute(
+            select(LabOrder)
+            .where(
+                LabOrder.patient_id == patient_id,
+                LabOrder.status.notin_([LabOrderStatus.released, LabOrderStatus.cancelled]),
+            )
+            .order_by(LabOrder.created_at.desc())
+        )
+    ).scalars().all()
+
+    out: list[dict[str, Any]] = []
+    for order in orders:
+        hospital = None
+        if order.hospital_id:
+            hospital = (
+                await db.execute(select(Hospital).where(Hospital.id == order.hospital_id))
+            ).scalar_one_or_none()
+        item_rows = (
+            await db.execute(
+                select(LabOrderItem, TestCatalog)
+                .join(TestCatalog, LabOrderItem.test_id == TestCatalog.id)
+                .where(LabOrderItem.order_id == order.id)
+                .order_by(TestCatalog.name_en.asc())
+            )
+        ).all()
+        out.append({
+            "id": order.id,
+            "priority": order.priority.value,
+            "status": order.status.value,
+            "step": _TRACKER_STEP_INDEX.get(order.status.value, 0),
+            "total_steps": len(_TRACKER_STEPS),
+            "created_at": order.created_at,
+            "hospital_name": hospital.name_en if hospital else None,
+            "tests": [
+                {
+                    "test_name_en": tc.name_en,
+                    "test_name_hi": tc.name_hi,
+                    "status": it.status.value,
+                }
+                for it, tc in item_rows
+            ],
+        })
+    return out
+
+
+# ── Audit feed (L1-E) ───────────────────────────────────────────────────────
+
+
+async def list_audit_log(
+    db: AsyncSession,
+    *,
+    action_prefix: str = "lab.",
+    user_id: UUID | None = None,
+    entity_id: UUID | None = None,
+    page: int = 1,
+    size: int = 50,
+) -> dict[str, Any]:
+    """Filtered query against AuditLog — drives the lab audit viewer.
+
+    Defaults to ``action_prefix='lab.'`` so the page only shows lab rows.
+    Returns ``{rows, total, page, size}`` for pagination.
+    """
+    from app.models.user import User as UserModel
+
+    base = (
+        select(AuditLog, UserModel.email)
+        .outerjoin(UserModel, AuditLog.user_id == UserModel.id)
+        .where(AuditLog.action.like(f"{action_prefix}%"))
+    )
+    if user_id:
+        base = base.where(AuditLog.user_id == user_id)
+    if entity_id:
+        base = base.where(AuditLog.resource_id == entity_id)
+
+    total = (
+        await db.execute(select(func.count()).select_from(base.subquery()))
+    ).scalar_one() or 0
+
+    rows = (
+        await db.execute(
+            base.order_by(AuditLog.timestamp.desc())
+            .offset(max(0, (page - 1) * size))
+            .limit(size)
+        )
+    ).all()
+    return {
+        "rows": [
+            {
+                "id": str(r.AuditLog.id),
+                "timestamp": r.AuditLog.timestamp,
+                "user_id": str(r.AuditLog.user_id) if r.AuditLog.user_id else None,
+                "user_email": r[1],
+                "action": r.AuditLog.action,
+                "resource_type": r.AuditLog.resource_type,
+                "resource_id": str(r.AuditLog.resource_id) if r.AuditLog.resource_id else None,
+                "metadata": dict(r.AuditLog.metadata_ or {}),
+            }
+            for r in rows
+        ],
+        "total": int(total),
+        "page": page,
+        "size": size,
+    }

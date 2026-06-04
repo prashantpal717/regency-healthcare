@@ -15,14 +15,25 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.schemas.lab import PatientTrackerOrder
 from app.schemas.lab_report import (
     LabReportDetail,
     LabReportListItem,
     LabTrendingResponse,
 )
-from app.services import lab_report_service
+from app.services import lab_order_service, lab_report_service
 
 router = APIRouter(prefix="/api/lab-reports", tags=["lab-reports"])
+
+
+@router.get("/patient/{patient_id}/orders", response_model=list[PatientTrackerOrder])
+async def list_patient_orders(
+    patient_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> list[PatientTrackerOrder]:
+    """In-flight lab orders for the patient's live status tracker (L1-E)."""
+    rows = await lab_order_service.get_patient_tracker(db, patient_id)
+    return [PatientTrackerOrder(**r) for r in rows]
 
 
 @router.get("/patient/{patient_id}", response_model=list[LabReportListItem])

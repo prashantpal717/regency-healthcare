@@ -12,6 +12,7 @@ string value.
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -242,3 +243,44 @@ class ValidateReportRequest(BaseModel):
     summary_en: str | None = None         # optional HITL edit before sign-out
     summary_hi: str | None = None
     reason: str | None = None             # rejection reason
+
+
+# ── Patient live tracker (L1-E) ───────────────────────────────────────────
+
+
+class PatientTrackerItem(BaseModel):
+    test_name_en: str
+    test_name_hi: str | None = None
+    status: str
+
+
+class PatientTrackerOrder(BaseModel):
+    id: UUID
+    priority: str
+    status: str
+    step: int
+    total_steps: int = 5
+    created_at: datetime | None = None
+    hospital_name: str | None = None
+    tests: list[PatientTrackerItem] = []
+
+
+# ── Audit feed (L1-E) ─────────────────────────────────────────────────────
+
+
+class LabAuditEntry(BaseModel):
+    id: str
+    timestamp: datetime
+    user_id: str | None = None
+    user_email: str | None = None
+    action: str
+    resource_type: str
+    resource_id: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class LabAuditPage(BaseModel):
+    rows: list[LabAuditEntry]
+    total: int
+    page: int
+    size: int

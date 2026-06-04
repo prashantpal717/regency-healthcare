@@ -2292,6 +2292,7 @@ export const hi: Translations = {
       dashboard: "वर्कलिस्ट",
       accession: "एक्सेशन",
       validations: "सत्यापन",
+      audit: "ऑडिट",
     },
     status: {
       ordered: "ऑर्डर किया गया",
@@ -2303,6 +2304,30 @@ export const hi: Translations = {
       released: "जारी किया गया",
       cancelled: "रद्द",
       rejected: "अस्वीकृत",
+    },
+    tracker: {
+      title: "लैब परीक्षण प्रगति में",
+      steps: {
+        ordered: "ऑर्डर किया गया",
+        collected: "एकत्रित",
+        received: "प्राप्त",
+        processing: "प्रसंस्करण",
+        ready: "तैयार",
+      },
+    },
+    audit: {
+      title: "लैब ऑडिट ट्रेल",
+      subtitle: "हर ऑर्डर, नमूना और रिपोर्ट कार्रवाई — नवीनतम पहले।",
+      time: "समय",
+      user: "उपयोगकर्ता",
+      action: "कार्रवाई",
+      entity: "इकाई",
+      details: "विवरण",
+      none: "कोई ऑडिट प्रविष्टि नहीं।",
+      page: "पृष्ठ",
+      prev: "पिछला",
+      next: "अगला",
+      refresh: "रिफ्रेश",
     },
     priority: {
       routine: "सामान्य",
