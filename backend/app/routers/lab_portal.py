@@ -36,7 +36,9 @@ from app.schemas.lab import (
     CollectSpecimenRequest,
     CreateOrderRequest,
     CreateReagentLotRequest,
+    CreateHistopathRequest,
     EnterResultsRequest,
+    HistopathCaseItem,
     HomeCollectionItem,
     HomeCollectionRequest,
     InterpretationDraft,
@@ -54,13 +56,16 @@ from app.schemas.lab import (
     RecordQcRunRequest,
     ReferItemRequest,
     RejectSpecimenRequest,
+    ReportHistopathRequest,
     ResultEntryForm,
     SimulateRunRequest,
     TestCatalogItem,
+    UpdateHistopathRequest,
     ValidateReportRequest,
 )
 from app.services import (
     lab_analyzer_service,
+    lab_histopath_service,
     lab_order_service,
     lab_qc_service,
     lab_reagent_service,
@@ -558,6 +563,103 @@ async def reagent_adjust(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return ReagentLotItem(**payload)
+
+
+# ── Histopathology / cytology (L3-E) ───────────────────────────────────────
+
+
+@router.get("/histopath", response_model=list[HistopathCaseItem])
+async def histopath_list(
+    hospital_id: UUID | None = Query(None),
+    case_status: str | None = Query(None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+) -> list[HistopathCaseItem]:
+    """List anatomic-pathology cases (newest first)."""
+    rows = await lab_histopath_service.list_cases(db, hospital_id=hospital_id, case_status=case_status)
+    return [HistopathCaseItem(**r) for r in rows]
+
+
+@router.post("/histopath", response_model=HistopathCaseItem, status_code=status.HTTP_201_CREATED)
+async def histopath_create(
+    body: CreateHistopathRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> HistopathCaseItem:
+    """Register a histopathology / cytology case."""
+    try:
+        payload = await lab_histopath_service.create_case(
+            db,
+            patient_id=body.patient_id,
+            specimen_type=body.specimen_type,
+            clinical_history=body.clinical_history,
+            order_id=body.order_id,
+            hospital_id=body.hospital_id,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return HistopathCaseItem(**payload)
+
+
+@router.get("/histopath/{case_id}", response_model=HistopathCaseItem)
+async def histopath_get(
+    case_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> HistopathCaseItem:
+    """One case detail."""
+    payload = await lab_histopath_service.get_case(db, case_id)
+    if payload is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Histopathology case not found")
+    return HistopathCaseItem(**payload)
+
+
+@router.patch("/histopath/{case_id}", response_model=HistopathCaseItem)
+async def histopath_update(
+    case_id: UUID,
+    body: UpdateHistopathRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> HistopathCaseItem:
+    """Save gross / microscopic / diagnosis text and/or advance status."""
+    try:
+        payload = await lab_histopath_service.update_case(
+            db,
+            case_id=case_id,
+            gross_description=body.gross_description,
+            microscopic_description=body.microscopic_description,
+            diagnosis=body.diagnosis,
+            status=body.status,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return HistopathCaseItem(**payload)
+
+
+@router.post("/histopath/{case_id}/report", response_model=HistopathCaseItem)
+async def histopath_report(
+    case_id: UUID,
+    body: ReportHistopathRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> HistopathCaseItem:
+    """Sign out a case (requires a diagnosis); notifies the patient."""
+    try:
+        payload = await lab_histopath_service.report_case(
+            db,
+            case_id=case_id,
+            pathologist_id=body.pathologist_id,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return HistopathCaseItem(**payload)
 
 
 # ── Audit (L1-E) ───────────────────────────────────────────────────────────

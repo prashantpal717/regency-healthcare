@@ -458,3 +458,41 @@ class HomeCollectionItem(BaseModel):
 
 class ReferItemRequest(BaseModel):
     external_lab: str
+
+
+# ── Histopathology / cytology (L3-E) ───────────────────────────────────────
+
+
+class HistopathCaseItem(BaseModel):
+    id: UUID
+    patient_id: UUID
+    patient_name: str | None = None
+    accession_number: str | None = None
+    specimen_type: str
+    clinical_history: str | None = None
+    gross_description: str | None = None
+    microscopic_description: str | None = None
+    diagnosis: str | None = None
+    status: str
+    pathologist_name: str | None = None
+    reported_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class CreateHistopathRequest(BaseModel):
+    patient_id: UUID
+    specimen_type: str
+    clinical_history: str | None = None
+    order_id: UUID | None = None
+    hospital_id: UUID | None = None
+
+
+class UpdateHistopathRequest(BaseModel):
+    gross_description: str | None = None
+    microscopic_description: str | None = None
+    diagnosis: str | None = None
+    status: str | None = None
+
+
+class ReportHistopathRequest(BaseModel):
+    pathologist_id: UUID | None = None

@@ -2688,6 +2688,22 @@ export interface LabReagentLot {
   status: string;
 }
 
+export interface LabHistopathCase {
+  id: string;
+  patient_id: string;
+  patient_name: string | null;
+  accession_number: string | null;
+  specimen_type: string;
+  clinical_history: string | null;
+  gross_description: string | null;
+  microscopic_description: string | null;
+  diagnosis: string | null;
+  status: string;
+  pathologist_name: string | null;
+  reported_at: string | null;
+  created_at: string | null;
+}
+
 export const labApi = {
   catalog: (params?: { department?: string; q?: string }) => {
     const qs = new URLSearchParams();
@@ -2771,6 +2787,20 @@ export const labApi = {
     post<LabOrderDetail>(`/lab/orders/${orderId}/home-collection`, body),
   referItem: (orderItemId: string, externalLab: string) =>
     post<LabOrderDetail>(`/lab/order-items/${orderItemId}/refer`, { external_lab: externalLab }),
+  // L3-E — histopathology / cytology.
+  histopath: (caseStatus?: string) =>
+    get<LabHistopathCase[]>(`/lab/histopath${caseStatus ? `?status=${caseStatus}` : ""}`),
+  histopathGet: (caseId: string) => get<LabHistopathCase>(`/lab/histopath/${caseId}`),
+  histopathCreate: (body: {
+    patient_id: string; specimen_type: string; clinical_history?: string | null;
+    hospital_id?: string | null;
+  }) => post<LabHistopathCase>(`/lab/histopath`, body),
+  histopathUpdate: (caseId: string, body: {
+    gross_description?: string | null; microscopic_description?: string | null;
+    diagnosis?: string | null; status?: string | null;
+  }) => patch<LabHistopathCase>(`/lab/histopath/${caseId}`, body),
+  histopathReport: (caseId: string, pathologistId?: string | null) =>
+    post<LabHistopathCase>(`/lab/histopath/${caseId}/report`, { pathologist_id: pathologistId ?? null }),
 };
 
 // ── Prescriptions (Patient Portal) ──────────────────────────────────────────
