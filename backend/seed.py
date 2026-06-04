@@ -23,7 +23,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from sqlalchemy import delete, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal, engine
@@ -297,7 +297,16 @@ PATIENTS_DATA = [
 ]
 
 
-async def clear_tables(db: AsyncSession) -> None:
+async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> None:
+    """Wipe domain tables in reverse-dependency order.
+
+    ``preserve_doctors=True`` (M19.10 preserve mode) keeps the real, CSV-
+    imported clinical roster intact: the ``doctors``, ``specialties`` and
+    ``hospitals`` tables are skipped, and the ``users`` wipe spares
+    ``role='doctor'`` logins. Everything else (patients, appointments,
+    slots, availability, billing, lab, pharmacy, operations, staff logins)
+    is cleared so it can be re-seeded against the preserved roster.
+    """
     # Delete in reverse dependency order. Lifecycle tables (0002 migration)
     # have to be wiped before patients/users or the FKs fail. Pharmacy MVP
     # tables (0011) added at the top — they FK into drug_master / hospitals
@@ -353,14 +362,25 @@ async def clear_tables(db: AsyncSession) -> None:
         "grievance_tickets", "patients", "doctors",
         "specialties", "hospitals", "users",
     ]
+    # Preserve mode keeps the real clinical roster + reference data they FK to.
+    keep = {"doctors", "specialties", "hospitals"} if preserve_doctors else set()
     for t in tables:
+        if t in keep:
+            continue
         # IF EXISTS — fresh DB on first run won't have lifecycle tables yet.
         try:
-            await db.execute(text(f"DELETE FROM {t}"))
+            if preserve_doctors and t == "users":
+                # Spare the real doctors' sign-in accounts; everything else goes.
+                await db.execute(text("DELETE FROM users WHERE role <> 'doctor'"))
+            else:
+                await db.execute(text(f"DELETE FROM {t}"))
         except Exception:
             pass
     await db.commit()
-    print("✓ Cleared existing data")
+    print(
+        "✓ Cleared support data (real doctors + hospitals + specialties preserved)"
+        if preserve_doctors else "✓ Cleared existing data"
+    )
 
 
 async def seed_hospitals(db: AsyncSession) -> dict[str, Hospital]:
@@ -1267,6 +1287,156 @@ async def _has_real_doctors(db: AsyncSession) -> int:
     return int(row.scalar() or 0)
 
 
+async def _load_hospitals_by_slug(db: AsyncSession) -> dict[str, Hospital]:
+    """Load existing hospitals keyed by slug — the shape the downstream
+    seeders expect from ``seed_hospitals`` (preserve mode)."""
+    rows = (await db.execute(select(Hospital))).scalars().all()
+    return {h.slug: h for h in rows}
+
+
+async def _load_doctors(db: AsyncSession) -> list[Doctor]:
+    """Load the preserved real-doctor roster for support-data seeding."""
+    return list((await db.execute(select(Doctor))).scalars().all())
+
+
+async def seed_today_appointments_for_real_doctors(
+    db: AsyncSession, patients: list[Patient], doctors: list[Doctor]
+) -> None:
+    """Book a handful of TODAY OPD tokens against the real roster (preserve
+    mode only).
+
+    ``seed_appointments_and_medications`` only books for four hard-coded demo
+    doctor names, which never match the real CSV roster — so without this the
+    reception dashboard / check-in / billing boards would be empty. We issue a
+    few tokens across the first real doctors that have a session today, with a
+    mix of arrived / waiting / one paid so every board has realistic data.
+    """
+    if not patients:
+        print("  (no patients — skipped demo appointments)")
+        return
+
+    today = date.today()
+    sessions = (
+        await db.execute(
+            select(OpdSession)
+            .where(
+                OpdSession.session_date == today,
+                OpdSession.status == OpdSessionStatus.SCHEDULED,
+            )
+            .order_by(OpdSession.doctor_id)
+            .limit(4)
+        )
+    ).scalars().all()
+    if not sessions:
+        print("  (no OPD sessions scheduled today — skipped demo appointments)")
+        return
+
+    doc_by_id = {d.id: d for d in doctors}
+    now = datetime.now(timezone.utc)
+    created = 0
+    for i, sess in enumerate(sessions):
+        doc = doc_by_id.get(sess.doctor_id)
+        if doc is None:
+            continue
+        for j in range(2):  # two tokens per session
+            patient = patients[(i * 2 + j) % len(patients)]
+            token = sess.tokens_issued + 1
+            sess.tokens_issued = token
+            # First token of each session is "arrived" so the check-in board
+            # shows both states and the dashboard checked-in KPI is non-zero.
+            checked_in = now if j == 0 else None
+            db.add(Appointment(
+                patient_id=patient.id,
+                doctor_id=doc.id,
+                slot_id=None,
+                session_id=sess.id,
+                hospital_id=doc.hospital_id,
+                type=AppointmentType.opd,
+                status=AppointmentStatus.waiting,
+                chief_complaint="Routine consultation",
+                appointment_date=today,
+                appointment_time=sess.start_time,
+                token_number=token,
+                checked_in_at=checked_in,
+            ))
+            created += 1
+    await db.flush()
+    print(f"✓ Seeded {created} today OPD appointments across {len(sessions)} real doctors")
+
+
+async def seed_support_data_preserving_doctors() -> None:
+    """Re-seed all demo *support* data against the existing real-doctor
+    roster (M19.10 preserve mode).
+
+    Keeps ``doctors`` / ``specialties`` / ``hospitals`` (and doctor logins)
+    untouched; wipes + re-seeds everything else so the app is fully usable
+    without inserting the 21 demo doctors or rotating hospital UUIDs.
+    """
+    async with AsyncSessionLocal() as db:
+        print("Preserve mode — keeping the real doctor roster.\n")
+        print("Clearing support data...")
+        await clear_tables(db, preserve_doctors=True)
+
+        hospitals = await _load_hospitals_by_slug(db)
+        doctors = await _load_doctors(db)
+        print(f"✓ Preserved {len(doctors)} real doctors across {len(hospitals)} hospitals")
+
+        print("\nSeeding slots + availability for the real roster...")
+        slots = await seed_slots(db, doctors)
+        await seed_doctor_availability_and_analytics(db, doctors)
+
+        print("\nSeeding staff accounts...")
+        await seed_staff_accounts(db)
+
+        print("\nSeeding billing catalogue...")
+        await seed_billing_catalog(db)
+
+        print("\nSeeding patients...")
+        patients = await seed_patients(db)
+
+        print("\nSeeding appointments and clinical data...")
+        await seed_appointments_and_medications(db, patients, doctors, slots)
+        await seed_today_appointments_for_real_doctors(db, patients, doctors)
+
+        print("\nSeeding patient lifecycle data...")
+        await seed_patient_lifecycle(db, patients, doctors, hospitals)
+
+        print("\nSeeding operations data...")
+        await seed_operations(db, hospitals)
+
+        print("\nSeeding pharmacy MVP data...")
+        from seed_pharmacy import seed_pharmacy
+        await seed_pharmacy(db, hospitals)
+
+        print("\nSeeding lab catalogue...")
+        from seed_lab import seed_lab_catalog
+        await seed_lab_catalog(db, hospitals)
+
+        await db.commit()
+        print("\n✓ Support data committed (real doctors preserved)")
+
+    print("\nSyncing doctors to Meilisearch...")
+    async with AsyncSessionLocal() as db:
+        try:
+            from app.services.search_service import sync_doctors_to_search
+            await sync_doctors_to_search(db)
+        except Exception as exc:
+            print(f"  ⚠ Meilisearch sync skipped: {exc}")
+
+    print("\n" + "=" * 60)
+    print("  Seed complete (preserve mode — real doctors kept)!")
+    print("=" * 60)
+    print("  Patient login (mobile + password 1234 + OTP 1234):")
+    for pd in PATIENTS_DATA:
+        print(f"    {pd['mobile']}  →  {pd['full_name']}")
+    print("\n  Shared staff accounts:")
+    for role, email, plaintext in STAFF_ACCOUNTS:
+        print(f"    {email:<48}  {plaintext:<14}  →  {role.value}")
+    print("\n  Doctor logins are unchanged (real CSV roster — email pattern")
+    print("  firstname.lastname@regencyhealth.co.in / Firstname@4321).")
+    print("=" * 60 + "\n")
+
+
 async def main() -> None:
     print("\n" + "=" * 60)
     print("  Regency Healthcare — Seed Script")
@@ -1282,21 +1452,31 @@ async def main() -> None:
     #
     # The opt-out is ``REGENCY_SEED_FORCE=1`` so automation pipelines that
     # explicitly want a clean wipe can still do so.
+    force = os.environ.get("REGENCY_SEED_FORCE") == "1"
+    preserve = os.environ.get("REGENCY_SEED_PRESERVE_DOCTORS") == "1"
     async with AsyncSessionLocal() as probe:
         real_count = await _has_real_doctors(probe)
-    if real_count and os.environ.get("REGENCY_SEED_FORCE") != "1":
+
+    # Preserve mode — keep the real roster, re-seed only the support data.
+    if preserve and real_count:
+        await seed_support_data_preserving_doctors()
+        return
+
+    if real_count and not force:
         print(
             f"✗ Refusing to seed: {real_count} doctor row(s) carry a "
             "registration_number (real onboarded data).\n"
             "  Running seed.py would wipe them and rotate hospital UUIDs,\n"
             "  breaking the CSV → DB hospital mapping for re-imports.\n\n"
-            "  If you really need a clean wipe, set REGENCY_SEED_FORCE=1\n"
-            "  in your shell and re-run:\n"
+            "  ▶ Keep the real doctors, re-seed only demo support data\n"
+            "    (patients, staff, slots, appointments) — recommended:\n"
+            "    bash:        REGENCY_SEED_PRESERVE_DOCTORS=1 python seed.py\n"
+            "    make:        make seed-keep\n\n"
+            "  ▶ Or, for a full clean wipe (DESTROYS the real doctors —\n"
+            "    only do this if you can re-import the CSV afterwards):\n"
             "    PowerShell:  $env:REGENCY_SEED_FORCE=1; python -m seed\n"
-            "    bash:        REGENCY_SEED_FORCE=1 python -m seed\n\n"
-            "  To re-create demo + real data after a forced wipe:\n"
-            "    python -m seed                       (demo accounts)\n"
-            "    python -m scripts.import_doctors_csv (real doctors)\n"
+            "    bash:        REGENCY_SEED_FORCE=1 python seed.py\n"
+            "    then:        python -m scripts.import_doctors_csv (real doctors)\n"
         )
         raise SystemExit(1)
 
