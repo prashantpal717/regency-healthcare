@@ -315,3 +315,34 @@ class AnalyzerIngestResponse(BaseModel):
     matched_order_id: UUID | None = None
     report_ids: list[str] = []
     message: str | None = None
+
+
+class InterpretationDraft(BaseModel):
+    summary_en: str
+    summary_hi: str
+    ai_enriched: bool
+
+
+# ── Dashboard metrics + display board (L2-D) ───────────────────────────────
+
+
+class LabMetrics(BaseModel):
+    pending_collection: int
+    in_lab: int
+    awaiting_signout: int
+    released_today: int
+    avg_tat_minutes: float
+    sla_breaches: int
+
+
+class DisplayReadyItem(BaseModel):
+    accession_number: str
+    panel_name: str
+    released_at: datetime | None = None
+
+
+class LabDisplayBoard(BaseModel):
+    ready: list[DisplayReadyItem] = []
+    in_lab: int
+    awaiting_signout: int
+    released_today: int

@@ -777,3 +777,47 @@ async def _notify_critical_to_doctor(
         action_url=f"/doctor/patients/{report.patient_id}",
         metadata={"lab_report_id": str(report.id), "accession": report.accession_number},
     )
+
+
+# ── AI interpretation draft (L2-C) ──────────────────────────────────────────
+
+
+async def generate_interpretation(db: AsyncSession, report_id: UUID) -> dict[str, Any]:
+    """Produce a (non-persisted) interpretation draft for the sign-out canvas.
+
+    Runs the rule-based + best-effort-LLM pipeline (the model is never on the
+    critical path). Returns ``{summary_en, summary_hi, ai_enriched}``; the
+    pathologist edits/accepts it via ``validate_report`` (HITL), so nothing
+    here is written or shown to a patient.
+
+    Raises:
+        LookupError: report not found.
+    """
+    from app.services import lab_interpretation_graph
+
+    report = (
+        await db.execute(select(LabReport).where(LabReport.id == report_id))
+    ).scalar_one_or_none()
+    if report is None:
+        raise LookupError("Lab report not found")
+
+    items = (
+        await db.execute(
+            select(LabResultItem).where(LabResultItem.lab_report_id == report_id)
+        )
+    ).scalars().all()
+    graph_items = [
+        {
+            "name_en": it.test_name_en,
+            "name_hi": it.test_name_hi,
+            "value": it.value,
+            "unit": it.unit,
+            "status": it.status,
+            "ref_low": it.reference_min,
+            "ref_high": it.reference_max,
+        }
+        for it in items
+    ]
+    return await lab_interpretation_graph.generate(
+        report.panel_name, report.panel_name_hi, graph_items
+    )

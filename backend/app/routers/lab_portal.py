@@ -35,7 +35,10 @@ from app.schemas.lab import (
     CollectSpecimenRequest,
     CreateOrderRequest,
     EnterResultsRequest,
+    InterpretationDraft,
     LabAuditPage,
+    LabDisplayBoard,
+    LabMetrics,
     LabOrderDetail,
     LabOrderListItem,
     LabReportStaffDetail,
@@ -52,6 +55,26 @@ router = APIRouter(prefix="/api/lab", tags=["lab"])
 
 
 # ── Catalogue ─────────────────────────────────────────────────────────────
+
+
+@router.get("/metrics", response_model=LabMetrics)
+async def lab_metrics(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> LabMetrics:
+    """KPI roll-up for the worklist header + TAT panel (L2-D)."""
+    payload = await lab_order_service.get_dashboard_metrics(db, hospital_id=hospital_id)
+    return LabMetrics(**payload)
+
+
+@router.get("/display", response_model=LabDisplayBoard)
+async def lab_display(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> LabDisplayBoard:
+    """Public waiting-area board — accession + panel only, no patient PII (L2-D)."""
+    payload = await lab_order_service.get_display_board(db, hospital_id=hospital_id)
+    return LabDisplayBoard(**payload)
 
 
 @router.get("/catalog", response_model=list[TestCatalogItem])
@@ -296,6 +319,23 @@ async def autoverify_report(
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     # None → held for a human (abnormal / critical / delta breach).
     return LabReportStaffDetail(**payload) if payload else None
+
+
+@router.post("/reports/{report_id}/interpret", response_model=InterpretationDraft)
+async def interpret_report(
+    report_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> InterpretationDraft:
+    """Generate an AI-assisted interpretation draft (L2-C, HITL — not saved).
+
+    Rule-based floor + best-effort LLM enrichment; the model is never on the
+    critical path. The pathologist edits/accepts it at sign-out.
+    """
+    try:
+        payload = await lab_result_service.generate_interpretation(db, report_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return InterpretationDraft(**payload)
 
 
 # ── Analyzer ingest + simulation (L2-A/B) ──────────────────────────────────

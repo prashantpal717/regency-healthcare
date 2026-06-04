@@ -715,3 +715,123 @@ async def list_audit_log(
         "page": page,
         "size": size,
     }
+
+
+# ── Dashboard metrics + public display board (L2-D) ─────────────────────────
+
+
+_ACTIVE_ITEM_STATES = [
+    LabOrderItemStatus.ordered,
+    LabOrderItemStatus.collected,
+    LabOrderItemStatus.received,
+    LabOrderItemStatus.in_progress,
+    LabOrderItemStatus.resulted,
+]
+
+
+async def get_dashboard_metrics(
+    db: AsyncSession, *, hospital_id: UUID | None = None
+) -> dict[str, Any]:
+    """KPI roll-up for the lab worklist header + TAT panel."""
+    from datetime import time as _time
+
+    from app.models.lab_report import LabReport, LabReportStatus
+
+    def _order_scope(stmt):
+        return stmt.where(LabOrder.hospital_id == hospital_id) if hospital_id else stmt
+
+    async def _order_count(*statuses: LabOrderStatus) -> int:
+        stmt = _order_scope(
+            select(func.count()).select_from(LabOrder).where(LabOrder.status.in_(statuses))
+        )
+        return int((await db.execute(stmt)).scalar_one() or 0)
+
+    pending_collection = await _order_count(LabOrderStatus.ordered)
+    in_lab = await _order_count(LabOrderStatus.received, LabOrderStatus.in_progress)
+
+    # Awaiting pathologist sign-out.
+    rep_stmt = select(func.count()).select_from(LabReport).where(
+        LabReport.status == LabReportStatus.results_entered
+    )
+    if hospital_id:
+        rep_stmt = rep_stmt.where(LabReport.hospital_id == hospital_id)
+    awaiting_signout = int((await db.execute(rep_stmt)).scalar_one() or 0)
+
+    # Released today + average turnaround (released items, today).
+    start_of_day = datetime.combine(date.today(), _time.min, tzinfo=timezone.utc)
+    rel_stmt = (
+        select(func.count(), func.avg(LabOrderItem.tat_seconds))
+        .select_from(LabOrderItem)
+        .join(LabOrder, LabOrderItem.order_id == LabOrder.id)
+        .where(
+            LabOrderItem.status == LabOrderItemStatus.released,
+            LabOrderItem.released_at >= start_of_day,
+        )
+    )
+    if hospital_id:
+        rel_stmt = rel_stmt.where(LabOrder.hospital_id == hospital_id)
+    released_today, avg_tat = (await db.execute(rel_stmt)).one()
+    avg_tat_minutes = round((avg_tat or 0) / 60, 1) if avg_tat else 0.0
+
+    # SLA breaches among still-active items (queued past their target).
+    now = _now()
+    active_stmt = (
+        select(LabOrderItem.queued_at, LabOrderItem.sla_target_seconds)
+        .join(LabOrder, LabOrderItem.order_id == LabOrder.id)
+        .where(LabOrderItem.status.in_(_ACTIVE_ITEM_STATES))
+    )
+    if hospital_id:
+        active_stmt = active_stmt.where(LabOrder.hospital_id == hospital_id)
+    breaches = 0
+    for queued_at, target in (await db.execute(active_stmt)).all():
+        if queued_at is None:
+            continue
+        anchor = queued_at if queued_at.tzinfo else queued_at.replace(tzinfo=timezone.utc)
+        if (now - anchor).total_seconds() > (target or 0):
+            breaches += 1
+
+    return {
+        "pending_collection": pending_collection,
+        "in_lab": in_lab,
+        "awaiting_signout": awaiting_signout,
+        "released_today": int(released_today or 0),
+        "avg_tat_minutes": avg_tat_minutes,
+        "sla_breaches": breaches,
+    }
+
+
+async def get_display_board(
+    db: AsyncSession, *, hospital_id: UUID | None = None, limit: int = 12
+) -> dict[str, Any]:
+    """Public waiting-area board: recently-ready reports (no patient PII).
+
+    Shows accession number + panel only — never a name — so it is safe on an
+    unattended screen. Plus live stage counts.
+    """
+    from app.models.lab_report import LabReport, LabReportStatus
+
+    stmt = (
+        select(LabReport.accession_number, LabReport.panel_name, LabReport.released_at)
+        .where(LabReport.status.in_([LabReportStatus.released, LabReportStatus.viewed]))
+        .order_by(LabReport.released_at.desc())
+        .limit(limit)
+    )
+    if hospital_id:
+        stmt = stmt.where(LabReport.hospital_id == hospital_id)
+    ready = [
+        {
+            "accession_number": acc,
+            "panel_name": panel,
+            "released_at": rel,
+        }
+        for acc, panel, rel in (await db.execute(stmt)).all()
+        if acc
+    ]
+
+    metrics = await get_dashboard_metrics(db, hospital_id=hospital_id)
+    return {
+        "ready": ready,
+        "in_lab": metrics["in_lab"],
+        "awaiting_signout": metrics["awaiting_signout"],
+        "released_today": metrics["released_today"],
+    }
