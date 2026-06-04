@@ -234,6 +234,7 @@ def _mount_routers(app: FastAPI) -> None:
         operations,
         grievance,
         lab_reports,
+        lab_portal,
         prescriptions,
         billing,
         notifications,
@@ -259,6 +260,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(operations.router)
     app.include_router(grievance.router)
     app.include_router(lab_reports.router)
+    app.include_router(lab_portal.router)  # L1 Lab & Pathology portal (staff ops)
     app.include_router(prescriptions.router)
     app.include_router(billing.router)
     app.include_router(notifications.router)

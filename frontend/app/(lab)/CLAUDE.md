@@ -1,0 +1,42 @@
+# Lab & Pathology Portal — Claude Code Context
+
+The `(lab)` route group — the staff-facing Lab & Pathology portal (L1).
+Backend: `routers/lab_portal.py` (services `lab_order_service` +
+`lab_result_service`). Design: [`docs/lab-pathology-portal-design.md`](../../../docs/lab-pathology-portal-design.md).
+
+## Local Inventory
+
+| Path | File | Guard | Backend | Status |
+|---|---|---|---|---|
+| `/lab`                          | `lab/page.tsx`                          | `admin` | `routers/lab_portal.py` | ✅ Live |
+| `/lab/accession`                | `lab/accession/page.tsx`                | `admin` | `routers/lab_portal.py` | ✅ Live |
+| `/lab/validations`              | `lab/validations/page.tsx`              | `admin` | `routers/lab_portal.py` | ✅ Live |
+| `/lab/collection/[orderId]`     | `lab/collection/[orderId]/page.tsx`     | `admin` | `routers/lab_portal.py` | ✅ Live |
+| `/lab/result-entry/[itemId]`    | `lab/result-entry/[itemId]/page.tsx`    | `admin` | `routers/lab_portal.py` | ✅ Live |
+| `/lab/validate/[reportId]`      | `lab/validate/[reportId]/page.tsx`      | `admin` | `routers/lab_portal.py` | ✅ Live |
+| `/lab/audit`                    | `lab/audit/page.tsx`                    | `admin` | `routers/lab_portal.py` (`GET /api/lab/audit`) | ✅ Live |
+
+Patient-facing live tracker: `components/patient/LabTracker.tsx` (mounted on
+`/portal/reports`) polls `GET /api/lab-reports/patient/{id}/orders`.
+
+## Local Invariants
+
+1. **Guard Wrap:** The shell (`lab/layout.tsx`) wraps everything in
+   `<AdminGuard allow={["admin"]} portal="lab">`. Dedicated lab roles
+   (lab_tech / phlebotomist / pathologist) are a later auth slice — the
+   backend already accepts the calls (`get_optional_user`) and attributes
+   audit rows when a token is present.
+2. **i18n Namespace:** All strings live under `t.lab.*` in both `en.ts`
+   and `hi.ts` (key structures must stay identical).
+3. **HITL gate:** Results are never auto-released — release happens only
+   through the validation canvas (`/lab/validate/[reportId]`). The
+   interpretation textarea is the human-in-the-loop edit surface.
+4. **Polling:** Worklist + sign-out queue poll at 5 s (admin-portal
+   live-queue convention).
+5. **API:** All calls go through `labApi` in `lib/api.ts`; badge variants
+   via `lib/lab/labStatus.ts`.
+
+## When to update
+
+Adding a new lab page → table above. Whole-portal status →
+`docs/portals.md` + `docs/features_delivered.md` (when requested).

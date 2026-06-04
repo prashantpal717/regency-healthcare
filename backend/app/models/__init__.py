@@ -55,6 +55,25 @@ from app.models.lab_report import (
     LabResultStatus,
     LabReportSummary,
 )
+# Lab & Pathology portal (L1): test catalogue, orders, specimens, worklists
+from app.models.test_catalog import (
+    TestCatalog,
+    TestDepartment,
+    TestPanelItem,
+)
+from app.models.lab_order import (
+    LabOrder,
+    LabOrderItem,
+    LabOrderItemStatus,
+    LabOrderPriority,
+    LabOrderStatus,
+)
+from app.models.lab_specimen import (
+    LabSpecimen,
+    LabWorklist,
+    SpecimenRejectionReason,
+    SpecimenStatus,
+)
 from app.models.prescription import (
     Prescription,
     PrescriptionStatus,
@@ -176,6 +195,19 @@ __all__ = [
     "LabResultItem",
     "LabResultStatus",
     "LabReportSummary",
+    # Lab & Pathology portal (L1)
+    "TestCatalog",
+    "TestDepartment",
+    "TestPanelItem",
+    "LabOrder",
+    "LabOrderItem",
+    "LabOrderItemStatus",
+    "LabOrderPriority",
+    "LabOrderStatus",
+    "LabSpecimen",
+    "LabWorklist",
+    "SpecimenRejectionReason",
+    "SpecimenStatus",
     "Prescription",
     "PrescriptionStatus",
     "PrescriptionItem",

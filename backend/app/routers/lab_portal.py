@@ -1,0 +1,302 @@
+"""Lab & Pathology portal — staff operations endpoints (L1-B).
+
+The order → collect → accession surface::
+
+    GET   /api/lab/catalog                      — orderable tests / panels
+    POST  /api/lab/orders                        — create an order
+    GET   /api/lab/orders                         — list orders (worklist feed)
+    GET   /api/lab/orders/{order_id}              — order detail
+    POST  /api/lab/orders/{order_id}/collect      — collect a barcoded specimen
+    POST  /api/lab/specimens/accession            — accession a specimen
+    POST  /api/lab/specimens/{specimen_id}/reject — reject a specimen
+
+Routers stay thin (routers/CLAUDE.md #1): they validate input, delegate to
+:mod:`app.services.lab_order_service`, and map domain errors to HTTP
+(``ValueError`` → 400, ``LookupError`` → 404). Auth uses
+``get_optional_user`` so audit rows carry a user_id when a staff token is
+present — matching the pharmacy / admin-portal convention of pairing open
+backend endpoints with a frontend ``<AdminGuard>``.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import CurrentUser, get_optional_user
+from app.schemas.lab import (
+    AccessionRequest,
+    CollectSpecimenRequest,
+    CreateOrderRequest,
+    EnterResultsRequest,
+    LabAuditPage,
+    LabOrderDetail,
+    LabOrderListItem,
+    LabReportStaffDetail,
+    PendingValidationItem,
+    RejectSpecimenRequest,
+    ResultEntryForm,
+    TestCatalogItem,
+    ValidateReportRequest,
+)
+from app.services import lab_order_service, lab_result_service
+
+router = APIRouter(prefix="/api/lab", tags=["lab"])
+
+
+# ── Catalogue ─────────────────────────────────────────────────────────────
+
+
+@router.get("/catalog", response_model=list[TestCatalogItem])
+async def list_catalog(
+    department: str | None = Query(None),
+    q: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[TestCatalogItem]:
+    """Browse orderable tests/panels for the doctor order widget."""
+    rows = await lab_order_service.list_catalog(db, department=department, q=q)
+    return [TestCatalogItem(**r) for r in rows]
+
+
+# ── Orders ────────────────────────────────────────────────────────────────
+
+
+@router.post("/orders", response_model=LabOrderDetail, status_code=status.HTTP_201_CREATED)
+async def create_order(
+    body: CreateOrderRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabOrderDetail:
+    """Create a lab order with one item per ordered test."""
+    try:
+        payload = await lab_order_service.create_order(
+            db,
+            patient_id=body.patient_id,
+            test_ids=body.test_ids,
+            priority=body.priority,
+            ordered_by=body.ordered_by,
+            encounter_id=body.encounter_id,
+            hospital_id=body.hospital_id,
+            account_id=body.account_id,
+            clinical_notes=body.clinical_notes,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LabOrderDetail(**payload)
+
+
+@router.get("/orders", response_model=list[LabOrderListItem])
+async def list_orders(
+    hospital_id: UUID | None = Query(None),
+    order_status: str | None = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[LabOrderListItem]:
+    """List orders (newest first) for the worklist / collection screens."""
+    rows = await lab_order_service.list_orders(
+        db, hospital_id=hospital_id, order_status=order_status, page=page, size=size
+    )
+    return [LabOrderListItem(**r) for r in rows]
+
+
+@router.get("/orders/{order_id}", response_model=LabOrderDetail)
+async def get_order(
+    order_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> LabOrderDetail:
+    """Full order detail — patient, items, specimens."""
+    payload = await lab_order_service.get_order_detail(db, order_id)
+    if payload is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lab order not found")
+    return LabOrderDetail(**payload)
+
+
+@router.post("/orders/{order_id}/collect", response_model=LabOrderDetail)
+async def collect_specimen(
+    order_id: UUID,
+    body: CollectSpecimenRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabOrderDetail:
+    """Draw + barcode a specimen; advance the order to collected."""
+    try:
+        payload = await lab_order_service.collect_specimen(
+            db,
+            order_id=order_id,
+            barcode=body.barcode,
+            container_type=body.container_type,
+            collection_site=body.collection_site,
+            fasting_confirmed=body.fasting_confirmed,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LabOrderDetail(**payload)
+
+
+# ── Specimens ─────────────────────────────────────────────────────────────
+
+
+@router.post("/specimens/accession", response_model=LabOrderDetail)
+async def accession_specimen(
+    body: AccessionRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabOrderDetail:
+    """Receive a collected specimen; assign a durable accession number."""
+    try:
+        payload = await lab_order_service.accession_specimen(
+            db,
+            barcode=body.barcode,
+            specimen_id=body.specimen_id,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LabOrderDetail(**payload)
+
+
+@router.post("/specimens/{specimen_id}/reject", response_model=LabOrderDetail)
+async def reject_specimen(
+    specimen_id: UUID,
+    body: RejectSpecimenRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabOrderDetail:
+    """Reject a specimen and flag its order items for recollection."""
+    try:
+        payload = await lab_order_service.reject_specimen(
+            db,
+            specimen_id=specimen_id,
+            reason=body.reason,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LabOrderDetail(**payload)
+
+
+# ── Result entry + validation (L1-C) ──────────────────────────────────────
+
+
+@router.get("/order-items/{order_item_id}/result-form", response_model=ResultEntryForm)
+async def result_entry_form(
+    order_item_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> ResultEntryForm:
+    """Analytes to capture for an order item (range-resolved for the patient)."""
+    try:
+        payload = await lab_result_service.get_result_entry_form(db, order_item_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return ResultEntryForm(**payload)
+
+
+@router.post("/order-items/{order_item_id}/results", response_model=LabReportStaffDetail)
+async def enter_results(
+    order_item_id: UUID,
+    body: EnterResultsRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabReportStaffDetail:
+    """Capture + flag results; create a report awaiting pathologist sign-out."""
+    try:
+        payload = await lab_result_service.enter_results(
+            db,
+            order_item_id=order_item_id,
+            results=[r.model_dump() for r in body.results],
+            report_date=body.report_date,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LabReportStaffDetail(**payload)
+
+
+@router.get("/validations", response_model=list[PendingValidationItem])
+async def pending_validations(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[PendingValidationItem]:
+    """The pathologist sign-out queue."""
+    rows = await lab_result_service.get_pending_validations(db, hospital_id=hospital_id)
+    return [PendingValidationItem(**r) for r in rows]
+
+
+@router.get("/reports/{report_id}/validation", response_model=LabReportStaffDetail)
+async def report_for_validation(
+    report_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> LabReportStaffDetail:
+    """Validation-canvas detail for one report."""
+    payload = await lab_result_service.get_report_for_validation(db, report_id)
+    if payload is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lab report not found")
+    return LabReportStaffDetail(**payload)
+
+
+@router.post("/reports/{report_id}/validate", response_model=LabReportStaffDetail | None)
+async def validate_report(
+    report_id: UUID,
+    body: ValidateReportRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabReportStaffDetail | None:
+    """Pathologist HITL gate: accept (release + charge + notify) or reject."""
+    try:
+        payload = await lab_result_service.validate_report(
+            db,
+            report_id=report_id,
+            action=body.action,
+            validated_by=body.validated_by,
+            summary_en=body.summary_en,
+            summary_hi=body.summary_hi,
+            reason=body.reason,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    # `reject` discards the report and returns null.
+    return LabReportStaffDetail(**payload) if payload else None
+
+
+# ── Audit (L1-E) ───────────────────────────────────────────────────────────
+
+
+@router.get("/audit", response_model=LabAuditPage)
+async def audit_list(
+    user_id: UUID | None = Query(None),
+    entity_id: UUID | None = Query(None),
+    action_prefix: str = Query("lab.", max_length=40),
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> LabAuditPage:
+    """Paginated audit feed for lab actions (order / specimen / report)."""
+    payload = await lab_order_service.list_audit_log(
+        db,
+        action_prefix=action_prefix,
+        user_id=user_id,
+        entity_id=entity_id,
+        page=page,
+        size=size,
+    )
+    return LabAuditPage.model_validate(payload)

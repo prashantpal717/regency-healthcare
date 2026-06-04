@@ -32,6 +32,7 @@ from sqlalchemy import (
     Enum as SAEnum,
     Float,
     ForeignKey,
+    Integer,
     String,
     Text,
     Uuid,
@@ -89,6 +90,41 @@ class LabReport(Base, TimestampMixin):
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=True
     )
     has_critical: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    # ── Lab-portal linkage (added with the Lab portal, migration 0021) ──
+    # Links a released report back to the order it came from. Nullable so
+    # the existing seeded/legacy reports (which predate the order pipeline)
+    # remain valid; the patient-read contract above is unchanged.
+    lab_order_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("lab_orders.id"), nullable=True
+    )
+    # The specific ordered test/panel this report resulted (migration 0022).
+    # One report per order item; lets validation advance the exact item.
+    lab_order_item_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("lab_order_items.id"), nullable=True
+    )
+    # Durable lab identifier copied from the accessioned specimen.
+    accession_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # Pathologist who signed out the report (HITL sign-out).
+    validated_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=True
+    )
+    validated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Collection→release turnaround in seconds, computed on release.
+    tat_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # True when the report was released by the autoverification rules engine
+    # without a human touch (L2). Abnormal/critical never autoverify.
+    autoverified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # True when the LangGraph LLM node enriched the summary; False means the
+    # deterministic rule-based summary shipped (the model is never required).
+    ai_enriched: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Amendment trail — a released report can be corrected by a pathologist.
+    amended: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    amendment_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    amended_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=True
+    )
+    amended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     result_items: Mapped[list[LabResultItem]] = relationship(
         "LabResultItem", back_populates="lab_report", lazy="noload"

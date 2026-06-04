@@ -2370,6 +2370,264 @@ export const labReportsApi = {
     get<LabTrendingResponse>(
       `/lab-reports/patient/${patientId}/trending?loinc_code=${encodeURIComponent(loincCode)}`
     ),
+  // Live tracker — in-flight lab orders (collection → ready) for the patient.
+  patientOrders: (patientId: string) =>
+    get<LabPatientTrackerOrder[]>(`/lab-reports/patient/${patientId}/orders`),
+};
+
+// ── Lab & Pathology portal (staff ops — L1) ─────────────────────────────────
+
+export interface LabTestCatalogItem {
+  id: string;
+  code: string;
+  loinc_code: string | null;
+  name_en: string;
+  name_hi: string | null;
+  department: string;
+  specimen_type: string | null;
+  container_type: string | null;
+  unit: string | null;
+  tat_minutes: number;
+  is_panel: boolean;
+  requires_fasting: boolean;
+  price_paise: number | null;
+}
+
+export interface LabOrderItemOut {
+  id: string;
+  test_id: string;
+  test_code: string;
+  test_name_en: string;
+  test_name_hi: string | null;
+  department: string;
+  status: string;
+  sla_target_seconds: number;
+  queued_at: string | null;
+  collected_at: string | null;
+  received_at: string | null;
+  result_at: string | null;
+  validated_at: string | null;
+  released_at: string | null;
+  tat_seconds: number | null;
+}
+
+export interface LabSpecimenOut {
+  id: string;
+  barcode: string;
+  accession_number: string | null;
+  container_type: string | null;
+  collection_site: string | null;
+  status: string;
+  rejection_reason: string | null;
+  collected_at: string | null;
+  received_at: string | null;
+}
+
+export interface LabOrderDetail {
+  id: string;
+  patient_id: string;
+  patient_name: string | null;
+  priority: string;
+  status: string;
+  clinical_notes: string | null;
+  fasting_confirmed: boolean;
+  ordered_by_name: string | null;
+  hospital_name: string | null;
+  account_id: string | null;
+  created_at: string | null;
+  items: LabOrderItemOut[];
+  specimens: LabSpecimenOut[];
+}
+
+export interface LabOrderListItem {
+  id: string;
+  patient_name: string | null;
+  priority: string;
+  status: string;
+  test_count: number;
+  created_at: string | null;
+}
+
+export interface LabAnalyteField {
+  test_id: string;
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  loinc_code: string | null;
+  unit: string | null;
+  ref_low: number | null;
+  ref_high: number | null;
+  critical_low: number | null;
+  critical_high: number | null;
+  method: string | null;
+}
+
+export interface LabResultEntryForm {
+  order_item_id: string;
+  test_name_en: string;
+  test_name_hi: string | null;
+  is_panel: boolean;
+  status: string;
+  patient_name: string | null;
+  patient_age: number | null;
+  patient_sex: string;
+  analytes: LabAnalyteField[];
+}
+
+export interface LabResultItemOut {
+  id: string;
+  loinc_code: string | null;
+  test_name_en: string;
+  test_name_hi: string | null;
+  value: number;
+  unit: string;
+  reference_min: number | null;
+  reference_max: number | null;
+  status: string;
+  method: string | null;
+}
+
+export interface LabReportStaffDetail {
+  id: string;
+  order_id: string | null;
+  order_item_id: string | null;
+  patient_id: string;
+  patient_name: string | null;
+  panel_name: string;
+  panel_name_hi: string | null;
+  status: string;
+  report_date: string;
+  has_critical: boolean;
+  accession_number: string | null;
+  hospital_name: string | null;
+  validated_by_name: string | null;
+  validated_at: string | null;
+  released_at: string | null;
+  tat_seconds: number | null;
+  autoverified: boolean;
+  ai_enriched: boolean;
+  summary_en: string | null;
+  summary_hi: string | null;
+  items: LabResultItemOut[];
+}
+
+export interface LabPendingValidationItem {
+  report_id: string;
+  panel_name: string;
+  patient_name: string | null;
+  has_critical: boolean;
+  report_date: string;
+  accession_number: string | null;
+}
+
+export interface LabCreateOrderRequest {
+  patient_id: string;
+  test_ids: string[];
+  priority?: string;
+  ordered_by?: string | null;
+  encounter_id?: string | null;
+  hospital_id?: string | null;
+  account_id?: string | null;
+  clinical_notes?: string | null;
+}
+
+export interface LabEnterResultsRequest {
+  results: { test_id: string; value: number; method?: string | null }[];
+  report_date?: string | null;
+}
+
+export interface LabValidateRequest {
+  action: "accept" | "reject";
+  validated_by?: string | null;
+  summary_en?: string | null;
+  summary_hi?: string | null;
+  reason?: string | null;
+}
+
+export interface LabPatientTrackerItem {
+  test_name_en: string;
+  test_name_hi: string | null;
+  status: string;
+}
+
+export interface LabPatientTrackerOrder {
+  id: string;
+  priority: string;
+  status: string;
+  step: number;
+  total_steps: number;
+  created_at: string | null;
+  hospital_name: string | null;
+  tests: LabPatientTrackerItem[];
+}
+
+export interface LabAuditEntry {
+  id: string;
+  timestamp: string;
+  user_id: string | null;
+  user_email: string | null;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface LabAuditPage {
+  rows: LabAuditEntry[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export const labApi = {
+  catalog: (params?: { department?: string; q?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.department) qs.set("department", params.department);
+    if (params?.q) qs.set("q", params.q);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return get<LabTestCatalogItem[]>(`/lab/catalog${suffix}`);
+  },
+  listOrders: (params?: { hospital_id?: string; status?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.size) qs.set("size", String(params.size));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return get<LabOrderListItem[]>(`/lab/orders${suffix}`);
+  },
+  getOrder: (orderId: string) => get<LabOrderDetail>(`/lab/orders/${orderId}`),
+  createOrder: (body: LabCreateOrderRequest) =>
+    post<LabOrderDetail>(`/lab/orders`, body),
+  collect: (
+    orderId: string,
+    body: { barcode: string; container_type?: string | null; collection_site?: string | null; fasting_confirmed?: boolean | null },
+  ) => post<LabOrderDetail>(`/lab/orders/${orderId}/collect`, body),
+  accession: (body: { barcode?: string | null; specimen_id?: string | null }) =>
+    post<LabOrderDetail>(`/lab/specimens/accession`, body),
+  rejectSpecimen: (specimenId: string, reason: string) =>
+    post<LabOrderDetail>(`/lab/specimens/${specimenId}/reject`, { reason }),
+  resultForm: (orderItemId: string) =>
+    get<LabResultEntryForm>(`/lab/order-items/${orderItemId}/result-form`),
+  enterResults: (orderItemId: string, body: LabEnterResultsRequest) =>
+    post<LabReportStaffDetail>(`/lab/order-items/${orderItemId}/results`, body),
+  validations: (hospitalId?: string) =>
+    get<LabPendingValidationItem[]>(
+      `/lab/validations${hospitalId ? `?hospital_id=${hospitalId}` : ""}`,
+    ),
+  validationDetail: (reportId: string) =>
+    get<LabReportStaffDetail>(`/lab/reports/${reportId}/validation`),
+  validate: (reportId: string, body: LabValidateRequest) =>
+    post<LabReportStaffDetail | null>(`/lab/reports/${reportId}/validate`, body),
+  audit: (params?: { user_id?: string; entity_id?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.user_id) qs.set("user_id", params.user_id);
+    if (params?.entity_id) qs.set("entity_id", params.entity_id);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.size) qs.set("size", String(params.size));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return get<LabAuditPage>(`/lab/audit${suffix}`);
+  },
 };
 
 // ── Prescriptions (Patient Portal) ──────────────────────────────────────────
