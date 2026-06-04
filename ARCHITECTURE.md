@@ -144,10 +144,24 @@ context.
 
 ## Documentation discipline
 
+Knowledge layers (load only what the task needs):
+
+- **L0/L1 — Root `CLAUDE.md`** identity + hard rules (auto-loaded) and
+  this index (on demand). ~1 page.
+- **L2 — [`docs/domains/`](./docs/domains/)** thin per-domain routing
+  tables ("who owns what"). Read to locate code in a domain fast.
+- **L3 — `<subsystem>/ARCHITECTURE.md` + `docs/*-design.md` + `docs/api_reference.md`**
+  deep system maps. Read on demand.
+- **L4 — `docs/changelog.md`, `knowledge_base/`, [`docs/adr/`](./docs/adr/)**
+  reference/history. Never auto-load; ADRs explain locked decisions.
+
+Per-file roles:
+
 - **Root `ARCHITECTURE.md`** (this file) — index only. ~1 page.
 - **`CLAUDE.md` files** — auto-loaded rules + conventions. Small,
   scoped, ≤ 150 lines each. Anti-patterns are more useful than
-  positive rules.
+  positive rules. Detailed standards live in the
+  `document-fullstack-codebase` skill.
 - **`<subsystem>/ARCHITECTURE.md`** — deep system maps. Read on demand.
   Re-organise as the subsystem grows.
 - **`CODE_DOCUMENTATION_REPORT.md`** — delivery state + API reference +
