@@ -5,7 +5,7 @@ A fully functional, locally runnable MVP of Regency Healthcare's AI platform cov
 - **Public website** — home, specialties, hospitals, doctor discovery, in-page Aria chatbot. "Book Appointment" CTAs route into Aria → DPDP consent → in-chat booking.
 - **Patient portal** — dashboard, appointments, vitals, medications, prescriptions, lab reports, billing, notifications, profile, AI health-score regeneration, pharmacy-order tracking (5-step status + token + invoice).
 - **Caregiver subsystem** — one account can manage multiple dependents (minors, elders, spouses, wards) with DPDP-Act-2023-compliant OTP consent, 9-flag granular permissions, audit log, and a profile-switcher in the header.
-- **Aria AI chatbot** — LangGraph + OpenAI GPT-4o-mini with BM25 RAG, always-on voice dictation (TTS) with header mute toggle, Whisper STT, DPDP consent gating, in-chat doctor-appointment booking. Project-grounded knowledge base (25 chunks covering real platform features).
+- **Aria AI chatbot** — LangGraph + OpenAI GPT-4o-mini with BM25 RAG, always-on voice dictation (TTS) with header mute toggle, Whisper STT, DPDP consent gating, in-chat doctor-appointment booking. Project-grounded knowledge base (34 chunks covering real platform features).
 - **Doctor's portal** — OPD queue, clinical canvas, SOAP authoring (manual / voice / AI), e-prescriptions with drug-interaction checks, IPD with AI discharge summaries, weekly schedule.
 - **Hospital operations dashboard** — real-time bed/OPD/ICU/surgery metrics.
 - **Pharmacy portal (MVP B1–B4)** — 3-lane priority queue (P1 Emergency ≤ 5 min · P2 IPD ≤ 20 min · P3 OPD ≤ 45 min) with deterministic scoring, 6-check validation pipeline, guided dispensing (scan → verify → complete), FEFO inventory accounting, emergency fast-track with WebAudio alert, smart inventory dashboard + one-click purchase requests, drug substitution suggester (generic/therapeutic/brand), auto-invoice with GST, auto-token allocation, public TV counter-display, paginated audit-log viewer.
@@ -14,7 +14,7 @@ A fully functional, locally runnable MVP of Regency Healthcare's AI platform cov
 - **Billing & Payments portal** — the financial backbone (money stored as integer paise). Tariff/rate-plan/payer/package config; a billing desk with accounts, counter collection, discounts (role-limited) + refunds, day-close; **IPD running bills** with advances + packages + discharge settlement; and **insurance/TPA cashless claims** (eligibility → preauth → approval → settlement). Consolidates front-desk + pharmacy charge-capture onto one accrual ledger.
 - **Admin** — grievance queue, consent management, staff hub.
 
-For the full architectural picture, read [`Architecture.md`](./Architecture.md).
+For the full architectural picture, read [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 For the latest documentation-pass log, read [`CODE_DOCUMENTATION_REPORT.md`](./CODE_DOCUMENTATION_REPORT.md).
 
 ## Quick start
@@ -72,7 +72,7 @@ won't re-read `env_file`.
 |----------------|------------------------------------------------------------|
 | `make dev`     | Start the full stack with hot reload (Docker)              |
 | `make seed`    | Seed the database with demo doctors, patients, slots, etc. |
-| `make migrate` | Run Alembic migrations (currently up to **0020**)          |
+| `make migrate` | Run Alembic migrations (currently up to **0027**)          |
 | `make test`    | Run the backend test suite with coverage                   |
 | `make lint`    | Lint backend (Ruff + mypy) and frontend                    |
 | `make logs`    | Tail backend + frontend logs                               |

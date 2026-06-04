@@ -97,7 +97,7 @@ the §19.2 narrative in the root index for full root-cause.
 
 ---
 
-## 4. Routers (19 total, mounted in `main.py`)
+## 4. Routers (24 total, mounted in `main.py`)
 
 | File | Prefix | Purpose |
 |---|---|---|
@@ -113,7 +113,7 @@ the §19.2 narrative in the root index for full root-cause.
 | `aria.py`            | `/api/aria` | Chat, STT, TTS, booking flow |
 | `operations.py`      | `/api/operations` | Dashboard metrics + alerts + facilities |
 | `grievance.py`       | `/api/grievance` | Public submit + admin queue |
-| `lab_reports.py`     | `/api/lab-reports` | Patient list / detail / trending / mark-viewed |
+| `lab_reports.py`     | `/api/lab-reports` | Patient list / detail / trending / mark-viewed + `patient/{id}/orders` live tracker feed |
 | `prescriptions.py`   | `/api/prescriptions` | Patient list / detail / refill request |
 | `billing.py`         | `/api/billing` | Invoice list / detail / summary |
 | `notifications.py`   | `/api/notifications` | List / unread-count / mark read |
@@ -121,13 +121,21 @@ the §19.2 narrative in the root index for full root-cause.
 | `caregivers.py`      | `/api/caregiver` | Profile + dependents + relationships + consent OTP |
 | `sessions.py`        | `/api/sessions` | M19.9-P2D — `GET /{id}/stream` SSE of live OPD queue events (no-auth, non-PII; native `EventSource`) |
 | `front_desk.py`      | `/api/front-desk` | M19.10 — Reception portal (role `front_desk`/`admin`): `GET /today` (dashboard), patients `GET /patients`·`GET /patients/search`·`POST /patients` (no-OTP register), booking `POST /book/opd`·`POST /book/slot` (`is_walk_in` override → `overlap_warning`), check-in `GET /checkin`·`POST /checkin/{id}` (idempotent), billing `GET /billing`·`POST /billing/collect` (idempotent consult-fee invoice)·`GET /billing/invoice/{id}` |
+| `billing_config.py`  | `/api/billing/config` | **Billing E2** (role `admin`/`finance`) — tariff master, rate plans, payers, packages catalogue + price resolver |
+| `billing_portal.py`  | `/api/billing` | **Billing E3–E5** (role `cashier`/`billing_exec`/`finance`/`admin`) — billing desk: accounts, charges, counter collection + receipt, discounts/refunds, day-close, IPD running bills + advances + discharge settlement |
+| `billing_claims.py`  | `/api/billing/claims` | **Billing E6** — insurance/TPA cashless claims: eligibility → preauth → submitted → queried → approved → settled\|denied, with event history + co-pay (NHCX-shaped) |
+| `lab_portal.py`      | `/api/lab` | **Lab L1–L3** (role `admin`, `get_optional_user`) — worklist, collection, accession, result entry, validation/sign-out, QC (Levey-Jennings + Westgard), reagents, home-collections, histopath, AI interpretation, metrics, public `/display`, audit |
 
 Full endpoint tables: [`CODE_DOCUMENTATION_REPORT.md §2`](../CODE_DOCUMENTATION_REPORT.md#2-api-reference).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
 
 ---
 
-## 5. Services (28 total)
+## 5. Services (43 total)
+
+Counts below cover the flat `app/services/*.py` set plus the
+`app/services/billing/` package. Lab and billing clusters are summarised
+at the end of the table rather than enumerated row-by-row.
 
 | File | Owns |
 |---|---|
@@ -160,13 +168,27 @@ Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAU
 | `booking_identity.py`       | M19.9-FIX6 — OTP-verified guest identity: `verify_and_roster` (verify OTP + return patient roster + set 5-min verified flag), `is_phone_verified`, `resolve_online_patient` (existing roster patient or new name+DOB → claimable profile). |
 | `front_desk_service.py`     | M19.10 — Reception aggregates + actions: `today_overview` (dashboard counts + per-doctor strip), `roster_by_phone` / `search_patients` / `register_patient` (no-OTP), `book_opd` / `book_slot` (delegate to OPD/slot booking with `is_walk_in` override), `checkin_board` / `check_in` (idempotent arrival stamp), `billing_board` / `collect_fee` (idempotent paid-invoice creation via `invoices.appointment_id`) / `get_invoice`. Raises domain errors; never imports FastAPI. |
 
+| `billing/money.py`          | **Billing E1** — paise helpers, `formatINR` edge formatting |
+| `billing/tariff_service.py` | **Billing E2** — tariff master, rate plans, payers, price resolver |
+| `billing/account_service.py`| **Billing E3** — `BillingAccount` + `Charge` accrual ledger, consolidated charge writer (front-desk + pharmacy reroute here) |
+| `billing/portal_service.py` | **Billing E4** — billing desk: dashboard, accounts, counter collection + receipt, discounts (role-limited) + refunds, day-close |
+| `billing/package_service.py`| **Billing E5** — IPD packages + package items, advances, discharge settlement |
+| `billing/claim_service.py`  | **Billing E6** — insurance/TPA claim state machine + event history; settlement posts an `insurance` payment |
+| `lab_order_service.py`      | **Lab L1** — order lifecycle, collection, accession, worklist |
+| `lab_result_service.py`     | **Lab L1–L2** — result entry, validation/sign-out (HITL release), report assembly |
+| `lab_analyzer_service.py`   | **Lab L2** — analyzer simulator feed |
+| `lab_interpretation_graph.py` / `lab_summary.py` | **Lab L2** — LangGraph AI result interpretation (HITL edit surface) |
+| `lab_qc_service.py` / `lab_westgard.py` / `lab_reference.py` | **Lab L3-A** — QC: Levey-Jennings plots, Westgard rule evaluation, reference ranges |
+| `lab_reagent_service.py`    | **Lab L3-B** — reagent lot traceability + alerts |
+| `lab_histopath_service.py`  | **Lab L3-E** — anatomic-pathology / cytology case workflow |
+
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
 ---
 
 ## 6. Models & migrations
 
-40+ SQLAlchemy models in `app/models/`. Migration head: **0020**.
+40+ SQLAlchemy models in `app/models/`. Migration head: **0027**.
 
 Full field-by-field catalogue: [`CODE_DOCUMENTATION_REPORT.md §3`](../CODE_DOCUMENTATION_REPORT.md#3-data-models--database-schema).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
@@ -181,7 +203,14 @@ Recent migrations:
 - **0018** `billing_accounts_charges` — **Billing E3**: `billing_accounts`, `charges` + nullable `account_id` on invoices/payments.
 - **0019** `ipd_and_packages` — **Billing E5**: `account_type`/admit/discharge on accounts, nullable `payments.invoice_id`, `packages`, `package_items`.
 - **0020** `insurance_claims` — **Billing E6**: `insurance_claims`, `claim_events`.
-- Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`.
+- **0021** `lab_orders` — **Lab L1**: lab order + order-item tables.
+- **0022** `lab_report_order_item` — **Lab L1**: report ↔ order-item linkage.
+- **0023** `lab_analyzer` — **Lab L2**: analyzer simulator support.
+- **0024** `lab_qc` — **Lab L3-A**: QC runs + Westgard evaluation tables.
+- **0025** `lab_reagent` — **Lab L3-B**: reagent lots + alerts.
+- **0026** `lab_outreach` — **Lab L3-C**: home-collection / send-out outreach.
+- **0027** `lab_histopath` — **Lab L3-E**: histopathology / cytology cases.
+- Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`. Lab portal: `lab_portal` router + `lab_*` services — see `docs/lab-pathology-portal-design.md`.
 
 ### Migration discipline
 
@@ -278,7 +307,7 @@ Pending jobs documented in `CODE_DOCUMENTATION_REPORT.md §7.2`:
 
 ## 10. Testing
 
-8 pytest modules in `backend/tests/`. Coverage gate: `fail_under = 70`.
+17 pytest modules in `backend/tests/`. Coverage gate: `fail_under = 70`.
 
 | Module | Covers |
 |---|---|
@@ -289,9 +318,20 @@ Pending jobs documented in `CODE_DOCUMENTATION_REPORT.md §7.2`:
 | `test_aria.py`         | Chat streaming, emergency hard-route, Hindi parity, triage |
 | `test_operations.py`   | Metrics / alerts / facilities shape |
 | `test_health.py`       | `/api/health`, `/live`, `/ready` |
+| `test_billing_money.py`   | Paise arithmetic + `formatINR` (E1) |
+| `test_billing_account.py` | Account + charge ledger (E3) |
+| `test_billing_portal.py`  | Billing desk: collection, discount, day-close (E4) |
+| `test_billing_ipd.py`     | IPD running bills + packages + discharge (E5) |
+| `test_billing_claims.py`  | Insurance/TPA claim state machine (E6) |
+| `test_lab_portal.py`      | Lab order lifecycle + worklist (L1) |
+| `test_lab_results.py`     | Result entry + validation/sign-out (L1–L2) |
+| `test_lab_analyzer.py`    | Analyzer simulator feed (L2) |
+| `test_lab_westgard.py`    | QC: Westgard multi-rule evaluation (L3-A) |
+| `test_lab_reference.py`   | Reference-range resolution + flagging |
 | `conftest.py`          | Async client fixture, `FakeRedis`, isolated DB per test |
 
-Coverage gaps: caregiver, health-insights, notifications, billing — `CODE_DOCUMENTATION_REPORT.md §6.3`.
+Coverage gaps (no pytest module yet): caregiver, health-insights,
+notifications, pharmacy, frontend. See [`docs/testing_coverage.md`](../docs/testing_coverage.md).
 
 ---
 

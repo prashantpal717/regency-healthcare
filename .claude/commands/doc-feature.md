@@ -39,7 +39,7 @@ update to the **right scoped file** instead of the root monolith.
 
 3. **Always update `docs/changelog.md`** with a one-line entry under the right milestone (or create a new milestone if it's a substantial body of work).
 
-4. **Never update root `Architecture.md`** unless cross-cutting plumbing genuinely changed. That file is a 1-page index — keep it pristine.
+4. **Never update root `ARCHITECTURE.md`** unless cross-cutting plumbing genuinely changed. That file is a 1-page index — keep it pristine.
 
 5. **Verify after writing:**
    - Every claim is traceable to a file in the repo
@@ -50,7 +50,7 @@ update to the **right scoped file** instead of the root monolith.
 ## Anti-patterns
 
 - ❌ Proactively updating docs on simple dev turns. Only update docs when explicitly requested or at milestone end.
-- ❌ Updating root `Architecture.md` for a feature-level change
+- ❌ Updating root `ARCHITECTURE.md` for a feature-level change
 - ❌ Adding the same content to multiple files (use cross-links)
 - ❌ Writing positive rules in `CLAUDE.md` when an anti-pattern would be more useful
 

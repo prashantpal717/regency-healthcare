@@ -13,7 +13,7 @@ running app today.
 ### 1.2 Patient registration & address + DPDP consent
 - **What** — Self-service patient sign-up with mobile + password, structured Indian address fields, and three explicit DPDP-Act-2023 consents (data processing required; marketing + ABDM sharing optional).
 - **Files** — `backend/app/services/auth_service.register_patient`, `backend/app/models/patient.py` (address + consent columns), `frontend/app/(portal)/portal/register/page.tsx`.
-- **Status** — Complete; covered in Architecture §18.
+- **Status** — Complete. DPDP consent capture detailed in [`docs/compliance.md`](./compliance.md).
 
 ### 1.3 Patient OTP login + JWT auth
 - **What** — Mobile + password → 6-digit OTP → JWT (access + refresh). Access lifetime 24 h, refresh 30 d. Single-flight token refresh on 401.
@@ -39,19 +39,19 @@ running app today.
 - **What** — Patient view of panel-level lab reports with per-test result rows (LOINC-coded, color-coded vs reference range), AI summary card, critical-value indicators, trending chart per LOINC.
 - **Lifecycle** — `processing → results_entered → released → viewed` (auto on first open).
 - **Files** — `backend/app/routers/lab_reports.py`, `services/lab_report_service.py`, `frontend/app/(portal)/portal/reports/page.tsx`.
-- **Status** — Complete; covered in Architecture §14.2.
+- **Status** — Complete. Patient endpoints in [`docs/api_reference.md`](./api_reference.md); full lab design in [`docs/lab-pathology-portal-design.md`](./lab-pathology-portal-design.md).
 
 ### 1.8 Prescriptions + refills + pharmacy fulfilment
 - **What** — Patient list/detail, refill request, refill history. Pharmacy queue with fulfilment state machine.
 - **Lifecycle** — Prescription: `draft → active → expired | cancelled`. Fulfilment: `pending → dispensing → ready → collected`. Refill: `pending → approved | rejected`.
 - **Files** — `backend/app/routers/prescriptions.py`, `routers/pharmacy.py`, `services/prescription_service.py`, `frontend/app/(portal)/portal/prescriptions/page.tsx`, `frontend/app/(admin)/pharmacy/page.tsx`.
-- **Status** — Complete; covered in Architecture §14.3.
+- **Status** — Complete. See [`docs/api_reference.md`](./api_reference.md) + pharmacy MVP §1.16 below.
 
 ### 1.9 Billing & Payments
 - **What** — Per-patient invoice list, invoice detail with line items + payment history, summary (total billed/paid/outstanding). Print-friendly invoice view.
 - **Lifecycle** — `unpaid → partial → paid`.
 - **Files** — `backend/app/routers/billing.py`, `services/billing_service.py`, `frontend/app/(portal)/portal/billing/page.tsx`.
-- **Status** — Complete; covered in Architecture §14.4.
+- **Status** — Complete (legacy patient invoice view). Superseded by the Billing & Payments programme — see §1.22 + [`docs/billing-payments-portal-design.md`](./billing-payments-portal-design.md).
 
 ### 1.10 Notifications (patient portal)
 - **What** — 12 event types (appointment / lab / prescription / refill / billing / discharge / general). List view, mark read / mark all, unread badge on header bell, 30-second polling.
@@ -66,22 +66,22 @@ running app today.
 ### 1.12 Caregiver subsystem
 - **What** — One account manages multiple dependents with DPDP-compliant OTP consent, 9-flag granular permissions, audit log, in-header `ProfileSwitcher`, sticky `ManagingBanner`, `X-Acting-For` request header that the backend validates against an active relationship.
 - **Files** — `backend/app/routers/caregivers.py`, `services/caregiver_service.py`, `models/caregiver.py`, `frontend/components/caregiver/ProfileSwitcher.tsx`, `frontend/app/(portal)/portal/caregiver/dependents/*`.
-- **Status** — Core flows complete; Aadhaar OTP, ABDM linking, document upload, DLT SMS, admin review panel are stubbed with `TODO` markers (Architecture §19.9).
+- **Status** — Core flows complete; Aadhaar OTP, ABDM linking, document upload, DLT SMS, admin review panel are stubbed with `TODO` markers — see [`docs/known_issues.md`](./known_issues.md) §7.2.
 
 ### 1.13 Aria AI chatbot
 - **What** — LangGraph + OpenAI GPT-4o-mini chatbot with vectorless BM25 RAG, voice (Whisper STT + TTS), DPDP consent gating, in-chat 3-step appointment booking. 8 endpoints.
 - **Files** — `backend/app/aria/*`, `routers/aria.py`, `services/aria_service.py`, `frontend/components/aria/*`.
-- **Status** — Complete; covered in Architecture §17.
+- **Status** — Complete. Aria graph map in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §7.2.
 
 ### 1.14 Doctor's portal
 - **What** — OPD queue (status machine), clinical canvas (vitals / meds / history tabs), SOAP authoring (manual / voice / AI-streaming HITL), e-prescriptions with AI drug-interaction checks, IPD admissions with AI discharge summaries, weekly schedule + block-time, notifications, 29 clinical templates across 17 specialties.
 - **Files** — `backend/app/routers/doctor_portal.py` (60+ endpoints), `services/doctor_service.py`, `frontend/app/(doctor)/doctor/*`, `frontend/components/doctor/*`.
-- **Status** — Complete; covered in Architecture §10-§13.
+- **Status** — Complete. Feature map in [`frontend/ARCHITECTURE.md`](../frontend/ARCHITECTURE.md) §8.
 
 ### 1.15 Hospital operations dashboard
 - **What** — Live-looking KPI tiles, alerts list, department-load bars, facility selector, platform stats.
 - **Files** — `backend/app/routers/operations.py`, `services/operations_service.py`, `models/operations_metric.py`, `frontend/app/(admin)/operations/page.tsx`.
-- **Background** — `metrics_jitter` APScheduler job mutates baselines every 30 s for the demo (see Architecture §26).
+- **Background** — `metrics_jitter` APScheduler job mutates baselines every 30 s for the demo (see [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §8 background jobs).
 - **Status** — Complete.
 
 ### 1.16 Pharmacy portal — MVP (B1–B4)
@@ -114,12 +114,12 @@ and an append-only audit trail.
 ### 1.17 Nurse portal
 - **What** — Ward-centric dashboard with three tabs (Ward Overview / My Tasks / Vitals Log), four-metric header.
 - **Files** — `frontend/app/(admin)/nurse/page.tsx`, MSW handlers only.
-- **Status** — Frontend complete (MSW-mocked); **backend router not yet implemented** (Architecture §15.3).
+- **Status** — Frontend complete (MSW-mocked); **backend router not yet implemented** — see [`docs/known_issues.md`](./known_issues.md) §7.3.
 
 ### 1.18 Grievance system
 - **What** — Public submission form + admin queue + status workflow.
 - **Files** — `backend/app/routers/grievance.py`, `models/grievance_ticket.py`, `frontend/app/(public)/grievance/page.tsx`, `frontend/app/(admin)/admin/grievances/page.tsx`.
-- **Status** — Complete; covered in Architecture §23.
+- **Status** — Complete. Grievance router in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §4.
 
 ### 1.19 Staff hub (`/staff-portal`)
 - **What** — Card grid linking each staff role to its portal (doctor / pharmacist / nurse / admin).

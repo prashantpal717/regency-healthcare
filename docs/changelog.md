@@ -653,7 +653,7 @@ Result: the patient now hears every transition — "Got it — Dr. Sharma. Which
 
 ## 9. Cross-references
 
-- System design → [`Architecture.md`](./Architecture.md)
+- System design → [`ARCHITECTURE.md`](../ARCHITECTURE.md)
 - Quick-start + demo creds + Make commands → [`README.md`](./README.md)
 - Aria knowledge source → `backend/knowledge_base/regency_knowledge.md`
 - Customer-facing PRDs → project memory (not in-repo)

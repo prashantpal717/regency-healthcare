@@ -41,7 +41,7 @@ All routes are mounted under `/api`. Auth column: `Public` = no token,
 
 Every `/me/*` endpoint resolves the target via `get_active_patient_id`
 so the same URL serves both the signed-in user and any dependent the
-caregiver is currently "acting for". See Architecture §3 and §19.11.
+caregiver is currently "acting for". See [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §3 (authentication + caregiver acting-for).
 
 ### 2.3 Appointments (`routers/appointments.py`)
 
@@ -250,13 +250,13 @@ Cashless claim lifecycle (E6).
 (vitals / meds / history), clinical notes (CRUD + amend + countersign),
 prescriptions (incl. sign), IPD (list / detail / discharge), schedule
 (grid + block-time), notifications, templates, and AI streaming (patient
-brief, SOAP, drug-interaction, discharge-summary). Architecture §10-§12
+brief, SOAP, drug-interaction, discharge-summary). See [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §7 (AI subsystems)
 covers the workflow shapes; the actual function definitions are
 the authoritative contract — read `routers/doctor_portal.py`.
 
 ### 2.13 Operations / Grievance / Records / Health
 
-See §21, §23, and §27 in `Architecture.md` for endpoint tables.
+See the router table in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §4 for the full endpoint surface.
 
 ### 2.14 Auto-attached request headers (frontend → backend)
 

@@ -7,7 +7,7 @@
 | `backend/app/routers/caregivers.py` | ~42 | "TODO" — IP-address resolution will move behind a trusted-proxy helper (currently reads `X-Forwarded-For` directly). |
 | `frontend/app/(portal)/portal/profile/page.tsx` | ~140 | "TODO" — withdrawing data-processing consent must route through a dedicated account-deletion flow (not yet built). |
 
-### 7.2 Stubs / TODOs documented in `Architecture.md` §19.9 (caregiver out-of-scope)
+### 7.2 Caregiver subsystem — stubs / out-of-scope (production work owed)
 
 | Area | Production work owed |
 |---|---|

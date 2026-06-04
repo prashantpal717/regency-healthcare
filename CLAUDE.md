@@ -6,6 +6,24 @@ you navigate into them.
 
 ---
 
+## What this is (Layer-0 identity)
+
+Full-stack AI patient-experience + hospital platform for **Regency
+Healthcare** (Kanpur · Lucknow · Gorakhpur). Monorepo of independently
+deployable portals.
+
+- **Stack:** FastAPI + SQLAlchemy 2 async + Alembic + Pydantic 2 (backend) ·
+  Next.js 14 App Router + TS + Tailwind + TanStack Query + Zustand (frontend) ·
+  Postgres 16 / SQLite dev · Redis 7 · Meilisearch · Anthropic + OpenAI.
+- **Live portals:** Public · Patient (+ caregiver) · Doctor · Pharmacy ·
+  Operations/Admin · Front Desk · Billing & Finance · Lab & Pathology.
+  Planned: Employee · Inventory · Super-admin (see `docs/portals.md`).
+- **Compliance:** DPDP Act 2023 + IT Act 2000. See `docs/compliance.md`.
+- **Orientation in 60s:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) (index) →
+  domain map in [`docs/portals.md`](./docs/portals.md).
+
+---
+
 ## Hard rules (apply everywhere — no exceptions)
 
 1. **Existing-feature safety.** Do not modify or remove code outside the
@@ -18,8 +36,7 @@ you navigate into them.
    API keys, passwords, patient PII as examples.
 4. **DPDP + IT Act compliance is non-negotiable.** Consent must be
    captured with timestamp + policy version. Mutations on patient data
-   write to `audit_logs`. See `docs/compliance.md` (TODO) or the
-   backend/frontend compliance sections until that exists.
+   write to `audit_logs`. See [`docs/compliance.md`](./docs/compliance.md).
 5. **Portable types only in ORM models.** Use `sa.Uuid`, `sa.JSON`,
    `sa.String`, `sa.Float`. Never import from `sqlalchemy.dialects.postgresql.*`
    — it breaks SQLite tests.
@@ -38,10 +55,14 @@ you navigate into them.
 
 - **Development turn:** Do NOT proactively read, load, or edit documentation files (like `CODE_DOCUMENTATION_REPORT.md`, `ARCHITECTURE.md`, or anything in the `docs/` folder) to document edits on every turn. Document features inside PR / commit summaries. Update documentation only at the end when explicitly requested.
 - **Documentation work** → use `/doc-feature <feature>` slash command (writes to the right scoped doc, not a root file).
+- **Coding standards** → the `document-fullstack-codebase` skill (a managed Claude skill, invoked by name — not vendored in-repo) holds the detailed backend + frontend standards the scoped `CLAUDE.md` files reference (`references/{backend,frontend}-standards.md`).
 
 ---
 
 ## Where to look (map of scoped docs)
+
+Full table + cross-cutting topic index: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+Per-domain ownership: [`docs/domains/`](./docs/domains/).
 
 | Working in… | Auto-loaded `CLAUDE.md` | Deep reference |
 |---|---|---|
@@ -54,12 +75,15 @@ you navigate into them.
 | `frontend/app/(portal)/**`    | `frontend/app/(portal)/CLAUDE.md` | — |
 | `frontend/app/(doctor)/**`    | `frontend/app/(doctor)/CLAUDE.md` | — |
 | `frontend/app/(admin)/**`     | `frontend/app/(admin)/CLAUDE.md` | — |
+| `frontend/app/(frontdesk)/**` | `frontend/app/(frontdesk)/CLAUDE.md` | — |
+| `frontend/app/(lab)/**`       | `frontend/app/(lab)/CLAUDE.md` | — |
 
 ### Top-level reference docs (read ONLY on demand, not on every turn)
 
-- [`Architecture.md`](./Architecture.md) — 1-page system overview
-- [`CODE_DOCUMENTATION_REPORT.md`](./CODE_DOCUMENTATION_REPORT.md) — Index of features, API reference, schemas
-- [`docs/portals.md`](./docs/portals.md) — Portal status and paths list
+- [`ARCHITECTURE.md`](./ARCHITECTURE.md) — 1-page system index
+- [`CODE_DOCUMENTATION_REPORT.md`](./CODE_DOCUMENTATION_REPORT.md) — index into the modular `docs/` set
+- [`docs/portals.md`](./docs/portals.md) — portal status + paths (single source of truth for portal inventory)
+- [`docs/compliance.md`](./docs/compliance.md) — DPDP / audit / consent / RBAC, implementation-backed
 - [`README.md`](./README.md) — quick-start, demo credentials
 
 ---
@@ -81,4 +105,4 @@ you navigate into them.
 - Skip the per-folder `CLAUDE.md` and rely on root context alone.
 - Inline cross-cutting docs into a feature's `CLAUDE.md` (link to the deep doc instead).
 - Add a TODO without an owner: `TODO(prashant): reason` not bare `TODO`.
-- Write to `Architecture.md` directly — write to the scoped `backend/ARCHITECTURE.md` or `frontend/ARCHITECTURE.md`.
+- Write to `ARCHITECTURE.md` directly for a feature change — write to the scoped `backend/ARCHITECTURE.md` or `frontend/ARCHITECTURE.md`.

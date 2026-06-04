@@ -1,7 +1,8 @@
 # Code Documentation Report — Regency Healthcare
 
-**Last refreshed:** 2026-06-03 (Billing & Payments programme E1–E6 + Front Desk)
-**Companion:** [`Architecture.md`](./Architecture.md) — system design.
+**Last refreshed:** 2026-06-04 (Lab & Pathology L1–L3 live; documentation governance audit — domain indexes, ADRs, compliance doc)
+**Companion:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) — system design.
+**Layer-2 domain indexes:** [`docs/domains/`](./docs/domains/) — per-domain "who owns what".
 
 To reduce token consumption and improve LLM parsing speed, the monolithic code documentation report has been split into modular files located in the `docs/` directory. Please refer to the specific documents below:
 
@@ -25,3 +26,9 @@ To reduce token consumption and improve LLM parsing speed, the monolithic code d
    * Existing `TODO` markers, stubs, implementation drift, and troubleshooting tips.
 8. ⏳ **[Delivery Summary / Changelog](./docs/changelog.md)**
    * Milestone-by-milestone change history and delivery changelog.
+9. 🔐 **[Compliance](./docs/compliance.md)**
+   * DPDP / IT-Act posture as implemented — consent, audit, RBAC, plus explicit gaps.
+10. 🧭 **[Domain Indexes](./docs/domains/)**
+   * Layer-2 routing tables per domain (patient, doctor, appointment, billing, pharmacy, pathology, EMR, AI, auth, notifications).
+11. 🏛️ **[Architecture Decision Records](./docs/adr/)**
+   * Immutable records of locked, hard-to-reverse decisions and their rationale.
