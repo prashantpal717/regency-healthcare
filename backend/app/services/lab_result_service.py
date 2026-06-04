@@ -301,6 +301,10 @@ async def enter_results(
         order_item_id=str(item.id),
         has_critical=has_critical,
     )
+    # Critical-value loop (L2-B): alert the ordering doctor immediately, even
+    # before the report is signed out. Best-effort; never blocks result entry.
+    if has_critical:
+        await _notify_critical_to_doctor(db, report, order)
     return await _report_detail(db, report.id)  # type: ignore[return-value]
 
 
@@ -662,3 +666,158 @@ async def _report_detail(db: AsyncSession, report_id: UUID) -> dict[str, Any] | 
             for it in items
         ],
     }
+
+
+# ── Autoverification + delta checks + critical alerts (L2-B) ────────────────
+
+# A result swings more than this vs the patient's last value → hold for a human.
+_DELTA_THRESHOLD = 0.5  # 50%
+
+
+async def _has_delta_breach(db: AsyncSession, report: LabReport) -> bool:
+    """True if any analyte moved > threshold vs the patient's last released value.
+
+    Deterministic safety signal — pure history comparison, no model. A breach
+    blocks autoverification so a human eyeballs an implausible swing.
+    """
+    items = (
+        await db.execute(
+            select(LabResultItem).where(LabResultItem.lab_report_id == report.id)
+        )
+    ).scalars().all()
+    for it in items:
+        if not it.loinc_code or it.value is None:
+            continue
+        prior = (
+            await db.execute(
+                select(LabResultItem.value)
+                .join(LabReport, LabResultItem.lab_report_id == LabReport.id)
+                .where(
+                    LabReport.patient_id == report.patient_id,
+                    LabReport.id != report.id,
+                    LabResultItem.loinc_code == it.loinc_code,
+                    LabReport.status.in_([
+                        LabReportStatus.released,
+                        LabReportStatus.viewed,
+                    ]),
+                )
+                .order_by(LabReport.report_date.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if prior is not None and prior != 0:
+            change = abs(it.value - prior) / abs(prior)
+            if change > _DELTA_THRESHOLD:
+                return True
+    return False
+
+
+async def autoverify_report(
+    db: AsyncSession, *, report_id: UUID, user_id: UUID | None = None
+) -> dict[str, Any] | None:
+    """Auto-release a report when it is unambiguously clean.
+
+    Rules (all must hold): no critical value, every item in-range, and no
+    delta breach vs history. Anything else stays in ``results_entered`` for
+    a pathologist — autoverification never releases an abnormal result
+    (root rule #2: human-in-the-loop for anything that needs judgement).
+    Returns the released detail, or ``None`` when held for a human.
+    """
+    report = (
+        await db.execute(select(LabReport).where(LabReport.id == report_id))
+    ).scalar_one_or_none()
+    if report is None:
+        raise LookupError("Lab report not found")
+    if report.status != LabReportStatus.results_entered:
+        return None
+
+    items = (
+        await db.execute(
+            select(LabResultItem).where(LabResultItem.lab_report_id == report.id)
+        )
+    ).scalars().all()
+    abnormal = any(it.status != LabResultStatus.normal for it in items)
+    if report.has_critical or abnormal:
+        return None  # human validates (critical already alerted at entry)
+    if await _has_delta_breach(db, report):
+        return None
+
+    report.autoverified = True
+    log.info("lab_report_autoverified", report_id=str(report.id))
+    return await _release_report(
+        db, report, validated_by=None, summary_en=None, summary_hi=None, user_id=user_id
+    )
+
+
+async def _notify_critical_to_doctor(
+    db: AsyncSession, report: LabReport, order: LabOrder
+) -> None:
+    """Alert the ordering doctor of a critical value (best-effort, in-app)."""
+    if order.ordered_by is None:
+        return
+    doctor = (
+        await db.execute(select(Doctor).where(Doctor.id == order.ordered_by))
+    ).scalar_one_or_none()
+    if doctor is None or doctor.user_id is None:
+        return
+    await notification_service.create_notification(
+        user_id=doctor.user_id,
+        event_type="critical_lab_value",
+        title_en="Critical lab value",
+        title_hi="गंभीर लैब मान",
+        message_en=(
+            f"A critical value was reported on the {report.panel_name} for your "
+            f"patient. Please review and correlate clinically."
+        ),
+        message_hi=(
+            f"आपके मरीज़ की {report.panel_name_hi or report.panel_name} में एक गंभीर मान "
+            f"रिपोर्ट हुआ है। कृपया समीक्षा करें और नैदानिक रूप से सहसंबंधित करें।"
+        ),
+        db=db,
+        action_url=f"/doctor/patients/{report.patient_id}",
+        metadata={"lab_report_id": str(report.id), "accession": report.accession_number},
+    )
+
+
+# ── AI interpretation draft (L2-C) ──────────────────────────────────────────
+
+
+async def generate_interpretation(db: AsyncSession, report_id: UUID) -> dict[str, Any]:
+    """Produce a (non-persisted) interpretation draft for the sign-out canvas.
+
+    Runs the rule-based + best-effort-LLM pipeline (the model is never on the
+    critical path). Returns ``{summary_en, summary_hi, ai_enriched}``; the
+    pathologist edits/accepts it via ``validate_report`` (HITL), so nothing
+    here is written or shown to a patient.
+
+    Raises:
+        LookupError: report not found.
+    """
+    from app.services import lab_interpretation_graph
+
+    report = (
+        await db.execute(select(LabReport).where(LabReport.id == report_id))
+    ).scalar_one_or_none()
+    if report is None:
+        raise LookupError("Lab report not found")
+
+    items = (
+        await db.execute(
+            select(LabResultItem).where(LabResultItem.lab_report_id == report_id)
+        )
+    ).scalars().all()
+    graph_items = [
+        {
+            "name_en": it.test_name_en,
+            "name_hi": it.test_name_hi,
+            "value": it.value,
+            "unit": it.unit,
+            "status": it.status,
+            "ref_low": it.reference_min,
+            "ref_high": it.reference_max,
+        }
+        for it in items
+    ]
+    return await lab_interpretation_graph.generate(
+        report.panel_name, report.panel_name_hi, graph_items
+    )

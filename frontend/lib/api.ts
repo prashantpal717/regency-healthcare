@@ -2579,6 +2579,43 @@ export interface LabAuditPage {
   size: number;
 }
 
+export interface LabInterpretationDraft {
+  summary_en: string;
+  summary_hi: string;
+  ai_enriched: boolean;
+}
+
+export interface LabAnalyzerIngestResponse {
+  analyzer_result_id: string;
+  status: string;
+  result_count: number;
+  matched_order_id: string | null;
+  report_ids: string[];
+  message: string | null;
+}
+
+export interface LabMetrics {
+  pending_collection: number;
+  in_lab: number;
+  awaiting_signout: number;
+  released_today: number;
+  avg_tat_minutes: number;
+  sla_breaches: number;
+}
+
+export interface LabDisplayReadyItem {
+  accession_number: string;
+  panel_name: string;
+  released_at: string | null;
+}
+
+export interface LabDisplayBoard {
+  ready: LabDisplayReadyItem[];
+  in_lab: number;
+  awaiting_signout: number;
+  released_today: number;
+}
+
 export const labApi = {
   catalog: (params?: { department?: string; q?: string }) => {
     const qs = new URLSearchParams();
@@ -2628,6 +2665,17 @@ export const labApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return get<LabAuditPage>(`/lab/audit${suffix}`);
   },
+  // L2-C — AI interpretation draft (HITL; not persisted server-side).
+  interpret: (reportId: string) =>
+    post<LabInterpretationDraft>(`/lab/reports/${reportId}/interpret`, {}),
+  // L2-A — run the offline analyzer simulator over an accessioned order.
+  simulate: (orderId: string, body: { mode?: string; autoverify?: boolean }) =>
+    post<LabAnalyzerIngestResponse>(`/lab/orders/${orderId}/simulate`, body),
+  // L2-D — dashboard metrics + public display board.
+  metrics: (hospitalId?: string) =>
+    get<LabMetrics>(`/lab/metrics${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  display: (hospitalId?: string) =>
+    get<LabDisplayBoard>(`/lab/display${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
 };
 
 // ── Prescriptions (Patient Portal) ──────────────────────────────────────────

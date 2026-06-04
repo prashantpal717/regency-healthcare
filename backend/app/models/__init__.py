@@ -74,6 +74,11 @@ from app.models.lab_specimen import (
     SpecimenRejectionReason,
     SpecimenStatus,
 )
+from app.models.lab_analyzer import (
+    AnalyzerProtocol,
+    AnalyzerResult,
+    AnalyzerResultStatus,
+)
 from app.models.prescription import (
     Prescription,
     PrescriptionStatus,
@@ -208,6 +213,9 @@ __all__ = [
     "LabWorklist",
     "SpecimenRejectionReason",
     "SpecimenStatus",
+    "AnalyzerProtocol",
+    "AnalyzerResult",
+    "AnalyzerResultStatus",
     "Prescription",
     "PrescriptionStatus",
     "PrescriptionItem",

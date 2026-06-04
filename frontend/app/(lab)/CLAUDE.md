@@ -15,6 +15,11 @@ Backend: `routers/lab_portal.py` (services `lab_order_service` +
 | `/lab/result-entry/[itemId]`    | `lab/result-entry/[itemId]/page.tsx`    | `admin` | `routers/lab_portal.py` | ✅ Live |
 | `/lab/validate/[reportId]`      | `lab/validate/[reportId]/page.tsx`      | `admin` | `routers/lab_portal.py` | ✅ Live |
 | `/lab/audit`                    | `lab/audit/page.tsx`                    | `admin` | `routers/lab_portal.py` (`GET /api/lab/audit`) | ✅ Live |
+| `/lab-display`                  | `lab-display/page.tsx`                  | **none (public)** | `GET /api/lab/display` | ✅ Live (L2-D, outside the guarded shell) |
+
+L2 surfaces: analyzer simulator (order workspace), AI interpretation button
+(validation canvas, `POST .../interpret`), KPI strip (`GET /api/lab/metrics`),
+public status board (`/lab-display`).
 
 Patient-facing live tracker: `components/patient/LabTracker.tsx` (mounted on
 `/portal/reports`) polls `GET /api/lab-reports/patient/{id}/orders`.
