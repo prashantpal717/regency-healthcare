@@ -21,7 +21,7 @@ This inventory lists the status, folder structure, and release state of all plat
 | Insurance / TPA portal        | ✅ Live (E6) | `frontend/app/(admin)/billing/claims/` · `routers/billing_claims.py` |
 | Admin / grievance / staff hub | ✅ Live | `frontend/app/(admin)/admin/`, `staff-portal/` |
 | Employee portal               | ⬜ Planned | — |
-| Lab & diagnostic portal       | ⬜ Planned | — |
+| Lab & Pathology portal (L1–L3) | ✅ Live | `frontend/app/(lab)/lab/` — worklist + `collection/[orderId]` + `accession` + `result-entry/[itemId]` + `validate/[reportId]` + `validations` + `qc` + `reagents` + `home-collections` + `histopath` + `report/[reportId]` + `audit`; public `(lab)/lab-display`; patient tracker `components/patient/LabTracker.tsx`. Backend: `routers/lab_portal.py` + `routers/lab_reports.py` · migrations `0021–0027` |
 | Inventory portal              | ⬜ Planned | — |
 | Super-admin portal            | ⬜ Planned | — |
 | Vendor / Supplier portal      | ⬜ Planned | — |
