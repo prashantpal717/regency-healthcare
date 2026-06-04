@@ -308,7 +308,7 @@ async def clear_tables(db: AsyncSession) -> None:
         # refs tariffs and lab_orders refs billing_accounts, so the whole block
         # wipes ahead of the billing catalogue + patients below. QC + analyzer
         # rows reference materials/test_catalog/lab_orders, so they wipe first.
-        "qc_runs", "qc_materials",
+        "qc_runs", "qc_materials", "reagent_lots",
         "analyzer_results",
         "lab_specimens", "lab_order_items",
         "lab_report_summaries", "lab_result_items", "lab_reports",

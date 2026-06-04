@@ -397,3 +397,37 @@ class LeveyJennings(BaseModel):
     target_mean: float
     target_sd: float
     points: list[LjPoint] = []
+
+
+# ── Reagent lots (L3-B) ────────────────────────────────────────────────────
+
+
+class ReagentLotItem(BaseModel):
+    id: UUID
+    name: str
+    lot_number: str
+    vendor: str | None = None
+    test_id: UUID | None = None
+    test_name: str | None = None
+    unit: str | None = None
+    quantity_on_hand: int
+    reorder_level: int
+    received_date: date | None = None
+    expiry_date: date | None = None
+    status: str
+
+
+class CreateReagentLotRequest(BaseModel):
+    name: str
+    lot_number: str
+    test_id: UUID | None = None
+    vendor: str | None = None
+    unit: str | None = None
+    quantity_on_hand: int = 0
+    reorder_level: int = 5
+    received_date: date | None = None
+    expiry_date: date | None = None
+
+
+class AdjustReagentRequest(BaseModel):
+    delta: int

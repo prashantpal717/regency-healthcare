@@ -203,8 +203,35 @@ async def seed_lab_catalog(db: AsyncSession, hospitals: dict[str, Hospital]) -> 
         ))
         n_qc += 1
 
+    # Reagent lots (L3-B) — a few with varied expiry to exercise the alerts.
+    import datetime as _dt
+
+    from app.models.lab_reagent import ReagentLot
+
+    today = _dt.date.today()
+    # (name, test_code, vendor, unit, qty, reorder, days_to_expiry)
+    reagent_defs = [
+        ("CBC Diluent", "HB", "Sysmex", "mL", 2000, 500, 180),
+        ("Cyanide-free Hb Reagent", "HB", "Sysmex", "mL", 300, 500, 60),   # low stock
+        ("Glucose GOD-POD Kit", "FBS", "Erba", "tests", 120, 50, 20),       # near expiry
+        ("Lipid Cholesterol Reagent", "CHOL", "Roche", "mL", 800, 200, -5), # expired
+    ]
+    n_reagent = 0
+    for name, test_code, vendor, unit, qty, reorder, days in reagent_defs:
+        test = created.get(test_code)
+        db.add(ReagentLot(
+            hospital_id=first_hosp.id if first_hosp else None,
+            test_id=test.id if test else None,
+            name=name, lot_number=f"RL-{test_code}-{abs(days):03d}",
+            vendor=vendor, unit=unit, quantity_on_hand=qty, reorder_level=reorder,
+            received_date=today - _dt.timedelta(days=30),
+            expiry_date=today + _dt.timedelta(days=days), is_active=True,
+        ))
+        n_reagent += 1
+
     await db.flush()
     print(
         f"✓ Seeded lab catalogue: {len(_TESTS)} tests, {len(_PANELS)} panels "
-        f"({n_links} components), {n_worklists} worklists, {n_qc} QC materials"
+        f"({n_links} components), {n_worklists} worklists, {n_qc} QC materials, "
+        f"{n_reagent} reagent lots"
     )

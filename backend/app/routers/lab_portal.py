@@ -30,10 +30,12 @@ from app.database import get_db
 from app.dependencies import CurrentUser, get_optional_user
 from app.schemas.lab import (
     AccessionRequest,
+    AdjustReagentRequest,
     AnalyzerIngestRequest,
     AnalyzerIngestResponse,
     CollectSpecimenRequest,
     CreateOrderRequest,
+    CreateReagentLotRequest,
     EnterResultsRequest,
     InterpretationDraft,
     LabAuditPage,
@@ -47,6 +49,7 @@ from app.schemas.lab import (
     QcMaterialItem,
     QcRunResult,
     RecordQcRunRequest,
+    ReagentLotItem,
     RejectSpecimenRequest,
     ResultEntryForm,
     SimulateRunRequest,
@@ -57,6 +60,7 @@ from app.services import (
     lab_analyzer_service,
     lab_order_service,
     lab_qc_service,
+    lab_reagent_service,
     lab_result_service,
 )
 
@@ -442,6 +446,57 @@ async def qc_chart(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return LeveyJennings(**payload)
+
+
+# ── Reagent lots (L3-B) ────────────────────────────────────────────────────
+
+
+@router.get("/reagents", response_model=list[ReagentLotItem])
+async def reagent_lots(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[ReagentLotItem]:
+    """Reagent lots with derived status (ok / low / near_expiry / expired)."""
+    rows = await lab_reagent_service.list_lots(db, hospital_id=hospital_id)
+    return [ReagentLotItem(**r) for r in rows]
+
+
+@router.post("/reagents", response_model=ReagentLotItem, status_code=status.HTTP_201_CREATED)
+async def reagent_create(
+    body: CreateReagentLotRequest,
+    db: AsyncSession = Depends(get_db),
+) -> ReagentLotItem:
+    """Add a received reagent lot."""
+    try:
+        payload = await lab_reagent_service.create_lot(
+            db,
+            name=body.name,
+            lot_number=body.lot_number,
+            test_id=body.test_id,
+            vendor=body.vendor,
+            unit=body.unit,
+            quantity_on_hand=body.quantity_on_hand,
+            reorder_level=body.reorder_level,
+            received_date=body.received_date,
+            expiry_date=body.expiry_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return ReagentLotItem(**payload)
+
+
+@router.post("/reagents/{lot_id}/adjust", response_model=ReagentLotItem)
+async def reagent_adjust(
+    lot_id: UUID,
+    body: AdjustReagentRequest,
+    db: AsyncSession = Depends(get_db),
+) -> ReagentLotItem:
+    """Increment/decrement a lot's on-hand quantity."""
+    try:
+        payload = await lab_reagent_service.adjust_quantity(db, lot_id=lot_id, delta=body.delta)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return ReagentLotItem(**payload)
 
 
 # ── Audit (L1-E) ───────────────────────────────────────────────────────────

@@ -2658,6 +2658,21 @@ export interface LabLeveyJennings {
   points: LabLjPoint[];
 }
 
+export interface LabReagentLot {
+  id: string;
+  name: string;
+  lot_number: string;
+  vendor: string | null;
+  test_id: string | null;
+  test_name: string | null;
+  unit: string | null;
+  quantity_on_hand: number;
+  reorder_level: number;
+  received_date: string | null;
+  expiry_date: string | null;
+  status: string;
+}
+
 export const labApi = {
   catalog: (params?: { department?: string; q?: string }) => {
     const qs = new URLSearchParams();
@@ -2725,6 +2740,15 @@ export const labApi = {
     post<LabQcRunResult>(`/lab/qc/runs`, body),
   qcChart: (materialId: string) =>
     get<LabLeveyJennings>(`/lab/qc/materials/${materialId}/chart`),
+  // L3-B — reagent lots.
+  reagents: (hospitalId?: string) =>
+    get<LabReagentLot[]>(`/lab/reagents${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  reagentCreate: (body: {
+    name: string; lot_number: string; vendor?: string | null; unit?: string | null;
+    quantity_on_hand?: number; reorder_level?: number; expiry_date?: string | null;
+  }) => post<LabReagentLot>(`/lab/reagents`, body),
+  reagentAdjust: (lotId: string, delta: number) =>
+    post<LabReagentLot>(`/lab/reagents/${lotId}/adjust`, { delta }),
 };
 
 // ── Prescriptions (Patient Portal) ──────────────────────────────────────────

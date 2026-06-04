@@ -84,6 +84,7 @@ from app.models.lab_qc import (
     QcRun,
     QcStatus,
 )
+from app.models.lab_reagent import ReagentLot
 from app.models.prescription import (
     Prescription,
     PrescriptionStatus,
@@ -224,6 +225,7 @@ __all__ = [
     "QcMaterial",
     "QcRun",
     "QcStatus",
+    "ReagentLot",
     "Prescription",
     "PrescriptionStatus",
     "PrescriptionItem",
