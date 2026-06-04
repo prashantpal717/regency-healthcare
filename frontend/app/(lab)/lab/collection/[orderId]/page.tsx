@@ -182,6 +182,11 @@ export default function LabCollectionPage({ params }: PageProps) {
                           <Link href={`/lab/result-entry/${it.id}`}>{t.lab.resultEntry.title}</Link>
                         </Button>
                       )}
+                      {it.report_id && it.status === "released" && (
+                        <Button asChild size="sm" variant="outline">
+                          <Link href={`/lab/report/${it.report_id}`}>{t.lab.report.view}</Link>
+                        </Button>
+                      )}
                       {!["released", "cancelled", "referred"].includes(it.status) && (
                         <Button size="sm" variant="ghost" onClick={() => setReferItemId(referItemId === it.id ? null : it.id)}>
                           {t.lab.refer.action}

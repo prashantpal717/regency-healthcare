@@ -76,6 +76,7 @@ class LabOrderItemOut(BaseModel):
     released_at: datetime | None = None
     tat_seconds: int | None = None
     referred_to: str | None = None
+    report_id: UUID | None = None
 
 
 class SpecimenOut(BaseModel):

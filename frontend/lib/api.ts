@@ -2410,6 +2410,7 @@ export interface LabOrderItemOut {
   released_at: string | null;
   tat_seconds: number | null;
   referred_to: string | null;
+  report_id: string | null;
 }
 
 export interface LabSpecimenOut {

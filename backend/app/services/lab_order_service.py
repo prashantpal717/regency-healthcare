@@ -531,6 +531,20 @@ async def get_order_detail(db: AsyncSession, order_id: UUID) -> dict[str, Any] |
             .order_by(TestCatalog.name_en.asc())
         )
     ).all()
+    # Map each order item → its report (for the NABL print link, L3-D).
+    from app.models.lab_report import LabReport
+
+    report_by_item = {
+        r[0]: r[1]
+        for r in (
+            await db.execute(
+                select(LabReport.lab_order_item_id, LabReport.id).where(
+                    LabReport.lab_order_id == order_id
+                )
+            )
+        ).all()
+        if r[0] is not None
+    }
     items = [
         {
             "id": it.id,
@@ -549,6 +563,7 @@ async def get_order_detail(db: AsyncSession, order_id: UUID) -> dict[str, Any] |
             "released_at": it.released_at,
             "tat_seconds": it.tat_seconds,
             "referred_to": it.referred_to,
+            "report_id": report_by_item.get(it.id),
         }
         for it, tc in item_rows
     ]
