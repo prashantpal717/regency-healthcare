@@ -901,6 +901,7 @@ export const en = {
     demoPharmacist: "pharmacist@regencyhealth.co.in / Pharmacist@4321",
     demoNurse: "nurse@regencyhealth.co.in / Nurse@4321",
     demoReception: "reception@regencyhealth.co.in / Reception@4321",
+    demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
     backToHome: "← Back to home",
     backToHub: "Staff Portal",
     sessionExpired: "Session expired — please sign in again.",
@@ -915,6 +916,7 @@ export const en = {
       nurse: "Nurse role required",
       hub: "Any staff role",
       frontdesk: "Front Desk / Admin role required",
+      billing: "Finance / Billing / Cashier / Admin role required",
     },
     portalTitles: {
       operations: "Sign in to Operations Portal",
@@ -924,6 +926,7 @@ export const en = {
       nurse: "Sign in to Nurse Station",
       hub: "Sign in to Staff Portal",
       frontdesk: "Sign in to Front Desk",
+      billing: "Sign in to Billing & Payments",
     },
     portalSubtitles: {
       operations: "Real-time hospital operations and AI alerts.",
@@ -933,6 +936,7 @@ export const en = {
       nurse: "Ward rounds, vitals recording, and nursing tasks.",
       hub: "Single sign-on for all hospital staff tools.",
       frontdesk: "Register patients, book appointments, check-in, and collect fees.",
+      billing: "Tariffs, billing desk, IPD bills, and insurance claims.",
     },
     wrongRole:
       "Your account doesn't have permission for this portal. Try a different account.",
@@ -969,6 +973,10 @@ export const en = {
       frontdesk: {
         title: "Front Desk",
         description: "Register patients, book appointments, check in, and collect fees.",
+      },
+      billing: {
+        title: "Billing & Payments",
+        description: "Tariffs, billing desk, collections, IPD bills, and insurance claims.",
       },
     },
     // Profile menu (top-right of every admin page)

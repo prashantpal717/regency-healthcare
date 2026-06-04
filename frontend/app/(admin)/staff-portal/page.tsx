@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, BarChart3, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse, MonitorCheck } from "lucide-react";
+import { ArrowRight, BarChart3, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse, MonitorCheck, IndianRupee } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 interface PortalCardConfig {
   href: string;
-  key: "doctor" | "operations" | "pharmacy" | "grievance" | "nurse" | "frontdesk";
+  key: "doctor" | "operations" | "pharmacy" | "grievance" | "nurse" | "frontdesk" | "billing";
   icon: typeof BarChart3;
   allow: StaffRole[];
   accent: string;
@@ -60,6 +60,15 @@ const PORTALS: PortalCardConfig[] = [
     icon: MonitorCheck,
     allow: ["front_desk", "admin"],
     accent: "from-violet-500/15 to-violet-500/5 ring-violet-500/20",
+  },
+  {
+    // Finance lands on the catalogue config; cashier/billing_exec land on the
+    // desk dashboard. /billing/dashboard is reachable by all billing roles.
+    href: "/billing/dashboard",
+    key: "billing",
+    icon: IndianRupee,
+    allow: ["finance", "billing_exec", "cashier", "admin"],
+    accent: "from-emerald-500/15 to-emerald-500/5 ring-emerald-500/20",
   },
 ];
 
