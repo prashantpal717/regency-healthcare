@@ -75,6 +75,8 @@ class LabOrderItemOut(BaseModel):
     validated_at: datetime | None = None
     released_at: datetime | None = None
     tat_seconds: int | None = None
+    referred_to: str | None = None
+    report_id: UUID | None = None
 
 
 class SpecimenOut(BaseModel):
@@ -101,6 +103,9 @@ class LabOrderDetail(BaseModel):
     status: str
     clinical_notes: str | None = None
     fasting_confirmed: bool = False
+    collection_type: str = "lab"
+    home_address: str | None = None
+    scheduled_at: datetime | None = None
     ordered_by_name: str | None = None
     hospital_name: str | None = None
     account_id: UUID | None = None
@@ -346,3 +351,148 @@ class LabDisplayBoard(BaseModel):
     in_lab: int
     awaiting_signout: int
     released_today: int
+
+
+# ── Quality control (L3-A) ─────────────────────────────────────────────────
+
+
+class QcMaterialItem(BaseModel):
+    id: UUID
+    name: str
+    level: str
+    test_id: UUID
+    test_name: str | None = None
+    lot_number: str | None = None
+    target_mean: float
+    target_sd: float
+    unit: str | None = None
+    latest_status: str | None = None
+    latest_run_at: datetime | None = None
+
+
+class RecordQcRunRequest(BaseModel):
+    material_id: UUID
+    measured_value: float
+    comment: str | None = None
+
+
+class QcRunResult(BaseModel):
+    id: UUID
+    material_id: UUID
+    measured_value: float
+    z_score: float
+    status: str
+    westgard_flags: list[str] = []
+    run_at: datetime | None = None
+
+
+class LjPoint(BaseModel):
+    run_at: datetime | None = None
+    value: float
+    z_score: float
+    status: str
+    westgard_flags: list[str] = []
+
+
+class LeveyJennings(BaseModel):
+    material_id: UUID
+    name: str
+    level: str
+    unit: str | None = None
+    target_mean: float
+    target_sd: float
+    points: list[LjPoint] = []
+
+
+# ── Reagent lots (L3-B) ────────────────────────────────────────────────────
+
+
+class ReagentLotItem(BaseModel):
+    id: UUID
+    name: str
+    lot_number: str
+    vendor: str | None = None
+    test_id: UUID | None = None
+    test_name: str | None = None
+    unit: str | None = None
+    quantity_on_hand: int
+    reorder_level: int
+    received_date: date | None = None
+    expiry_date: date | None = None
+    status: str
+
+
+class CreateReagentLotRequest(BaseModel):
+    name: str
+    lot_number: str
+    test_id: UUID | None = None
+    vendor: str | None = None
+    unit: str | None = None
+    quantity_on_hand: int = 0
+    reorder_level: int = 5
+    received_date: date | None = None
+    expiry_date: date | None = None
+
+
+class AdjustReagentRequest(BaseModel):
+    delta: int
+
+
+# ── Home collection + referral (L3-C) ──────────────────────────────────────
+
+
+class HomeCollectionRequest(BaseModel):
+    home_address: str
+    scheduled_at: datetime | None = None
+
+
+class HomeCollectionItem(BaseModel):
+    id: UUID
+    patient_name: str | None = None
+    priority: str
+    status: str
+    home_address: str | None = None
+    scheduled_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class ReferItemRequest(BaseModel):
+    external_lab: str
+
+
+# ── Histopathology / cytology (L3-E) ───────────────────────────────────────
+
+
+class HistopathCaseItem(BaseModel):
+    id: UUID
+    patient_id: UUID
+    patient_name: str | None = None
+    accession_number: str | None = None
+    specimen_type: str
+    clinical_history: str | None = None
+    gross_description: str | None = None
+    microscopic_description: str | None = None
+    diagnosis: str | None = None
+    status: str
+    pathologist_name: str | None = None
+    reported_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class CreateHistopathRequest(BaseModel):
+    patient_id: UUID
+    specimen_type: str
+    clinical_history: str | None = None
+    order_id: UUID | None = None
+    hospital_id: UUID | None = None
+
+
+class UpdateHistopathRequest(BaseModel):
+    gross_description: str | None = None
+    microscopic_description: str | None = None
+    diagnosis: str | None = None
+    status: str | None = None
+
+
+class ReportHistopathRequest(BaseModel):
+    pathologist_id: UUID | None = None

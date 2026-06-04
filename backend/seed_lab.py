@@ -179,8 +179,59 @@ async def seed_lab_catalog(db: AsyncSession, hospitals: dict[str, Hospital]) -> 
             ))
             n_worklists += 1
 
+    # QC control materials (L3-A) — two levels for a couple of analytes.
+    from app.models.lab_qc import QcMaterial
+
+    # (test_code, level, name, target_mean, target_sd, unit)
+    qc_defs = [
+        ("HB", "Normal", "Haematology Control L1", 14.0, 0.4, "g/dL"),
+        ("HB", "Abnormal", "Haematology Control L2", 8.0, 0.3, "g/dL"),
+        ("FBS", "Normal", "Chemistry Control L1", 90.0, 4.0, "mg/dL"),
+        ("FBS", "Abnormal", "Chemistry Control L2", 250.0, 10.0, "mg/dL"),
+    ]
+    n_qc = 0
+    first_hosp = next(iter(hospitals.values()), None)
+    for test_code, level, name, mean, sd, unit in qc_defs:
+        test = created.get(test_code)
+        if test is None:
+            continue
+        db.add(QcMaterial(
+            hospital_id=first_hosp.id if first_hosp else None,
+            test_id=test.id, name=name, level=level,
+            lot_number=f"LOT-{test_code}-{level[:3].upper()}",
+            target_mean=mean, target_sd=sd, unit=unit, is_active=True,
+        ))
+        n_qc += 1
+
+    # Reagent lots (L3-B) — a few with varied expiry to exercise the alerts.
+    import datetime as _dt
+
+    from app.models.lab_reagent import ReagentLot
+
+    today = _dt.date.today()
+    # (name, test_code, vendor, unit, qty, reorder, days_to_expiry)
+    reagent_defs = [
+        ("CBC Diluent", "HB", "Sysmex", "mL", 2000, 500, 180),
+        ("Cyanide-free Hb Reagent", "HB", "Sysmex", "mL", 300, 500, 60),   # low stock
+        ("Glucose GOD-POD Kit", "FBS", "Erba", "tests", 120, 50, 20),       # near expiry
+        ("Lipid Cholesterol Reagent", "CHOL", "Roche", "mL", 800, 200, -5), # expired
+    ]
+    n_reagent = 0
+    for name, test_code, vendor, unit, qty, reorder, days in reagent_defs:
+        test = created.get(test_code)
+        db.add(ReagentLot(
+            hospital_id=first_hosp.id if first_hosp else None,
+            test_id=test.id if test else None,
+            name=name, lot_number=f"RL-{test_code}-{abs(days):03d}",
+            vendor=vendor, unit=unit, quantity_on_hand=qty, reorder_level=reorder,
+            received_date=today - _dt.timedelta(days=30),
+            expiry_date=today + _dt.timedelta(days=days), is_active=True,
+        ))
+        n_reagent += 1
+
     await db.flush()
     print(
         f"✓ Seeded lab catalogue: {len(_TESTS)} tests, {len(_PANELS)} panels "
-        f"({n_links} components), {n_worklists} worklists"
+        f"({n_links} components), {n_worklists} worklists, {n_qc} QC materials, "
+        f"{n_reagent} reagent lots"
     )

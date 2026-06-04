@@ -15,7 +15,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { FlaskConical, LayoutDashboard, ClipboardCheck, ScanLine, History, LogOut, ChevronRight } from "lucide-react";
+import { FlaskConical, LayoutDashboard, ClipboardCheck, ScanLine, Activity, FlaskRound, Home, Microscope, History, LogOut, ChevronRight } from "lucide-react";
 
 import { AdminGuard } from "@/components/layout/AdminGuard";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
@@ -29,6 +29,10 @@ const NAV = [
   { href: "/lab", icon: LayoutDashboard, key: "dashboard" as const, exact: true },
   { href: "/lab/accession", icon: ScanLine, key: "accession" as const },
   { href: "/lab/validations", icon: ClipboardCheck, key: "validations" as const },
+  { href: "/lab/home-collections", icon: Home, key: "home" as const },
+  { href: "/lab/histopath", icon: Microscope, key: "histopath" as const },
+  { href: "/lab/qc", icon: Activity, key: "qc" as const },
+  { href: "/lab/reagents", icon: FlaskRound, key: "reagents" as const },
   { href: "/lab/audit", icon: History, key: "audit" as const },
 ];
 

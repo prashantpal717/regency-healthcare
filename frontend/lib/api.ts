@@ -2409,6 +2409,8 @@ export interface LabOrderItemOut {
   validated_at: string | null;
   released_at: string | null;
   tat_seconds: number | null;
+  referred_to: string | null;
+  report_id: string | null;
 }
 
 export interface LabSpecimenOut {
@@ -2431,12 +2433,25 @@ export interface LabOrderDetail {
   status: string;
   clinical_notes: string | null;
   fasting_confirmed: boolean;
+  collection_type: string;
+  home_address: string | null;
+  scheduled_at: string | null;
   ordered_by_name: string | null;
   hospital_name: string | null;
   account_id: string | null;
   created_at: string | null;
   items: LabOrderItemOut[];
   specimens: LabSpecimenOut[];
+}
+
+export interface LabHomeCollectionItem {
+  id: string;
+  patient_name: string | null;
+  priority: string;
+  status: string;
+  home_address: string | null;
+  scheduled_at: string | null;
+  created_at: string | null;
 }
 
 export interface LabOrderListItem {
@@ -2616,6 +2631,79 @@ export interface LabDisplayBoard {
   released_today: number;
 }
 
+export interface LabQcMaterial {
+  id: string;
+  name: string;
+  level: string;
+  test_id: string;
+  test_name: string | null;
+  lot_number: string | null;
+  target_mean: number;
+  target_sd: number;
+  unit: string | null;
+  latest_status: string | null;
+  latest_run_at: string | null;
+}
+
+export interface LabQcRunResult {
+  id: string;
+  material_id: string;
+  measured_value: number;
+  z_score: number;
+  status: string;
+  westgard_flags: string[];
+  run_at: string | null;
+}
+
+export interface LabLjPoint {
+  run_at: string | null;
+  value: number;
+  z_score: number;
+  status: string;
+  westgard_flags: string[];
+}
+
+export interface LabLeveyJennings {
+  material_id: string;
+  name: string;
+  level: string;
+  unit: string | null;
+  target_mean: number;
+  target_sd: number;
+  points: LabLjPoint[];
+}
+
+export interface LabReagentLot {
+  id: string;
+  name: string;
+  lot_number: string;
+  vendor: string | null;
+  test_id: string | null;
+  test_name: string | null;
+  unit: string | null;
+  quantity_on_hand: number;
+  reorder_level: number;
+  received_date: string | null;
+  expiry_date: string | null;
+  status: string;
+}
+
+export interface LabHistopathCase {
+  id: string;
+  patient_id: string;
+  patient_name: string | null;
+  accession_number: string | null;
+  specimen_type: string;
+  clinical_history: string | null;
+  gross_description: string | null;
+  microscopic_description: string | null;
+  diagnosis: string | null;
+  status: string;
+  pathologist_name: string | null;
+  reported_at: string | null;
+  created_at: string | null;
+}
+
 export const labApi = {
   catalog: (params?: { department?: string; q?: string }) => {
     const qs = new URLSearchParams();
@@ -2676,6 +2764,43 @@ export const labApi = {
     get<LabMetrics>(`/lab/metrics${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
   display: (hospitalId?: string) =>
     get<LabDisplayBoard>(`/lab/display${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  // L3-A — quality control.
+  qcMaterials: (hospitalId?: string) =>
+    get<LabQcMaterial[]>(`/lab/qc/materials${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  qcRecordRun: (body: { material_id: string; measured_value: number; comment?: string }) =>
+    post<LabQcRunResult>(`/lab/qc/runs`, body),
+  qcChart: (materialId: string) =>
+    get<LabLeveyJennings>(`/lab/qc/materials/${materialId}/chart`),
+  // L3-B — reagent lots.
+  reagents: (hospitalId?: string) =>
+    get<LabReagentLot[]>(`/lab/reagents${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  reagentCreate: (body: {
+    name: string; lot_number: string; vendor?: string | null; unit?: string | null;
+    quantity_on_hand?: number; reorder_level?: number; expiry_date?: string | null;
+  }) => post<LabReagentLot>(`/lab/reagents`, body),
+  reagentAdjust: (lotId: string, delta: number) =>
+    post<LabReagentLot>(`/lab/reagents/${lotId}/adjust`, { delta }),
+  // L3-C — home collection + referral / send-out.
+  homeCollections: (hospitalId?: string) =>
+    get<LabHomeCollectionItem[]>(`/lab/home-collections${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  scheduleHomeCollection: (orderId: string, body: { home_address: string; scheduled_at?: string | null }) =>
+    post<LabOrderDetail>(`/lab/orders/${orderId}/home-collection`, body),
+  referItem: (orderItemId: string, externalLab: string) =>
+    post<LabOrderDetail>(`/lab/order-items/${orderItemId}/refer`, { external_lab: externalLab }),
+  // L3-E — histopathology / cytology.
+  histopath: (caseStatus?: string) =>
+    get<LabHistopathCase[]>(`/lab/histopath${caseStatus ? `?status=${caseStatus}` : ""}`),
+  histopathGet: (caseId: string) => get<LabHistopathCase>(`/lab/histopath/${caseId}`),
+  histopathCreate: (body: {
+    patient_id: string; specimen_type: string; clinical_history?: string | null;
+    hospital_id?: string | null;
+  }) => post<LabHistopathCase>(`/lab/histopath`, body),
+  histopathUpdate: (caseId: string, body: {
+    gross_description?: string | null; microscopic_description?: string | null;
+    diagnosis?: string | null; status?: string | null;
+  }) => patch<LabHistopathCase>(`/lab/histopath/${caseId}`, body),
+  histopathReport: (caseId: string, pathologistId?: string | null) =>
+    post<LabHistopathCase>(`/lab/histopath/${caseId}/report`, { pathologist_id: pathologistId ?? null }),
 };
 
 // ── Prescriptions (Patient Portal) ──────────────────────────────────────────

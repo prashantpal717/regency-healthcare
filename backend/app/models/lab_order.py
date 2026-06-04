@@ -30,6 +30,7 @@ from sqlalchemy import (
     Enum as SAEnum,
     ForeignKey,
     Integer,
+    String,
     Text,
     Uuid,
 )
@@ -75,6 +76,7 @@ class LabOrderItemStatus(str, enum.Enum):
     released = "released"
     cancelled = "cancelled"
     rejected = "rejected"        # specimen rejected — needs recollection
+    referred = "referred"        # sent out to an external/referral lab (L3-C)
 
 
 class LabOrder(Base, TimestampMixin):
@@ -132,6 +134,15 @@ class LabOrder(Base, TimestampMixin):
     fasting_confirmed: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
+    # Where the specimen is collected: "lab" (default) or "home" (L3-C).
+    collection_type: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="lab"
+    )
+    home_address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Requested home-collection slot (phlebotomy worklist).
+    scheduled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # User (any role) who created the order — doctor or front-desk staff.
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True),
@@ -186,6 +197,8 @@ class LabOrderItem(Base, TimestampMixin):
     released_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # Total collection→release turnaround in seconds, computed on release.
     tat_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # External lab this test was sent out to (L3-C send-out); null = in-house.
+    referred_to: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
 
     order: Mapped[LabOrder] = relationship(
         "LabOrder", back_populates="items", lazy="noload"

@@ -79,6 +79,13 @@ from app.models.lab_analyzer import (
     AnalyzerResult,
     AnalyzerResultStatus,
 )
+from app.models.lab_qc import (
+    QcMaterial,
+    QcRun,
+    QcStatus,
+)
+from app.models.lab_reagent import ReagentLot
+from app.models.lab_histopath import HistopathCase, HistopathStatus
 from app.models.prescription import (
     Prescription,
     PrescriptionStatus,
@@ -216,6 +223,12 @@ __all__ = [
     "AnalyzerProtocol",
     "AnalyzerResult",
     "AnalyzerResultStatus",
+    "QcMaterial",
+    "QcRun",
+    "QcStatus",
+    "ReagentLot",
+    "HistopathCase",
+    "HistopathStatus",
     "Prescription",
     "PrescriptionStatus",
     "PrescriptionItem",

@@ -303,10 +303,14 @@ async def clear_tables(db: AsyncSession) -> None:
     # tables (0011) added at the top — they FK into drug_master / hospitals
     # / prescription_fulfillments / users so they wipe first.
     tables = [
-        # Lab portal (0021) — leaves first. lab_reports.lab_order_id refs
+        # Lab portal (0021-0024) — leaves first. lab_reports.lab_order_id refs
         # lab_orders so the lab_report* rows wipe before lab_orders; test_catalog
         # refs tariffs and lab_orders refs billing_accounts, so the whole block
-        # wipes ahead of the billing catalogue + patients below.
+        # wipes ahead of the billing catalogue + patients below. QC + analyzer
+        # rows reference materials/test_catalog/lab_orders, so they wipe first.
+        "histopath_cases",
+        "qc_runs", "qc_materials", "reagent_lots",
+        "analyzer_results",
         "lab_specimens", "lab_order_items",
         "lab_report_summaries", "lab_result_items", "lab_reports",
         "lab_orders", "test_panel_items", "test_catalog", "lab_worklists",
