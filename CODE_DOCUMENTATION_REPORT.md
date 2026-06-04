@@ -1,7 +1,7 @@
 # Code Documentation Report — Regency Healthcare
 
 **Last refreshed:** 2026-06-03 (Billing & Payments programme E1–E6 + Front Desk)
-**Companion:** [`Architecture.md`](./Architecture.md) — system design.
+**Companion:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) — system design.
 
 To reduce token consumption and improve LLM parsing speed, the monolithic code documentation report has been split into modular files located in the `docs/` directory. Please refer to the specific documents below:
 

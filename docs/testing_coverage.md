@@ -4,7 +4,7 @@
 - Framework: `pytest` + `pytest-asyncio` (`asyncio_mode = "auto"`).
 - Coverage gate: `fail_under = 70` (configured in `pyproject.toml`,
   enforced by `make test`).
-- Layout: 9 test modules under `backend/tests/` (see Architecture §27.1).
+- Layout: 17 test modules under `backend/tests/` (see [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §10).
 - Run: `make test` or `pytest -v --cov=app --cov-report=term-missing`.
 
 ### 6.2 Frontend
