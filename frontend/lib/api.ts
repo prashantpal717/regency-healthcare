@@ -2616,6 +2616,48 @@ export interface LabDisplayBoard {
   released_today: number;
 }
 
+export interface LabQcMaterial {
+  id: string;
+  name: string;
+  level: string;
+  test_id: string;
+  test_name: string | null;
+  lot_number: string | null;
+  target_mean: number;
+  target_sd: number;
+  unit: string | null;
+  latest_status: string | null;
+  latest_run_at: string | null;
+}
+
+export interface LabQcRunResult {
+  id: string;
+  material_id: string;
+  measured_value: number;
+  z_score: number;
+  status: string;
+  westgard_flags: string[];
+  run_at: string | null;
+}
+
+export interface LabLjPoint {
+  run_at: string | null;
+  value: number;
+  z_score: number;
+  status: string;
+  westgard_flags: string[];
+}
+
+export interface LabLeveyJennings {
+  material_id: string;
+  name: string;
+  level: string;
+  unit: string | null;
+  target_mean: number;
+  target_sd: number;
+  points: LabLjPoint[];
+}
+
 export const labApi = {
   catalog: (params?: { department?: string; q?: string }) => {
     const qs = new URLSearchParams();
@@ -2676,6 +2718,13 @@ export const labApi = {
     get<LabMetrics>(`/lab/metrics${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
   display: (hospitalId?: string) =>
     get<LabDisplayBoard>(`/lab/display${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  // L3-A — quality control.
+  qcMaterials: (hospitalId?: string) =>
+    get<LabQcMaterial[]>(`/lab/qc/materials${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  qcRecordRun: (body: { material_id: string; measured_value: number; comment?: string }) =>
+    post<LabQcRunResult>(`/lab/qc/runs`, body),
+  qcChart: (materialId: string) =>
+    get<LabLeveyJennings>(`/lab/qc/materials/${materialId}/chart`),
 };
 
 // ── Prescriptions (Patient Portal) ──────────────────────────────────────────

@@ -14,6 +14,7 @@ Backend: `routers/lab_portal.py` (services `lab_order_service` +
 | `/lab/collection/[orderId]`     | `lab/collection/[orderId]/page.tsx`     | `admin` | `routers/lab_portal.py` | ✅ Live |
 | `/lab/result-entry/[itemId]`    | `lab/result-entry/[itemId]/page.tsx`    | `admin` | `routers/lab_portal.py` | ✅ Live |
 | `/lab/validate/[reportId]`      | `lab/validate/[reportId]/page.tsx`      | `admin` | `routers/lab_portal.py` | ✅ Live |
+| `/lab/qc`                       | `lab/qc/page.tsx`                       | `admin` | `routers/lab_portal.py` (`/api/lab/qc/*`) | ✅ Live (L3-A: Levey-Jennings + Westgard) |
 | `/lab/audit`                    | `lab/audit/page.tsx`                    | `admin` | `routers/lab_portal.py` (`GET /api/lab/audit`) | ✅ Live |
 | `/lab-display`                  | `lab-display/page.tsx`                  | **none (public)** | `GET /api/lab/display` | ✅ Live (L2-D, outside the guarded shell) |
 
