@@ -16,6 +16,10 @@ Backend: `routers/lab_portal.py` (services `lab_order_service` +
 | `/lab/validate/[reportId]`      | `lab/validate/[reportId]/page.tsx`      | `admin` | `routers/lab_portal.py` | ✅ Live |
 | `/lab/qc`                       | `lab/qc/page.tsx`                       | `admin` | `routers/lab_portal.py` (`/api/lab/qc/*`) | ✅ Live (L3-A: Levey-Jennings + Westgard) |
 | `/lab/reagents`                 | `lab/reagents/page.tsx`                 | `admin` | `routers/lab_portal.py` (`/api/lab/reagents*`) | ✅ Live (L3-B: lot traceability + alerts) |
+| `/lab/home-collections`         | `lab/home-collections/page.tsx`         | `admin` | `routers/lab_portal.py` (`/api/lab/home-collections`) | ✅ Live (L3-C: phlebotomy worklist) |
+
+L3-C also adds home-collection scheduling + referral/send-out on the order
+workspace (`/lab/collection/[orderId]`).
 | `/lab/audit`                    | `lab/audit/page.tsx`                    | `admin` | `routers/lab_portal.py` (`GET /api/lab/audit`) | ✅ Live |
 | `/lab-display`                  | `lab-display/page.tsx`                  | **none (public)** | `GET /api/lab/display` | ✅ Live (L2-D, outside the guarded shell) |
 

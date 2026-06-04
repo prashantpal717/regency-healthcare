@@ -548,6 +548,7 @@ async def get_order_detail(db: AsyncSession, order_id: UUID) -> dict[str, Any] |
             "validated_at": it.validated_at,
             "released_at": it.released_at,
             "tat_seconds": it.tat_seconds,
+            "referred_to": it.referred_to,
         }
         for it, tc in item_rows
     ]
@@ -582,6 +583,9 @@ async def get_order_detail(db: AsyncSession, order_id: UUID) -> dict[str, Any] |
         "status": order.status.value,
         "clinical_notes": order.clinical_notes,
         "fasting_confirmed": order.fasting_confirmed,
+        "collection_type": order.collection_type,
+        "home_address": order.home_address,
+        "scheduled_at": order.scheduled_at,
         "ordered_by_name": doctor.full_name if doctor else None,
         "hospital_name": hospital.name_en if hospital else None,
         "account_id": order.account_id,
@@ -589,6 +593,111 @@ async def get_order_detail(db: AsyncSession, order_id: UUID) -> dict[str, Any] |
         "items": items,
         "specimens": specimen_out,
     }
+
+
+# ── Home collection + referral / send-out (L3-C) ────────────────────────────
+
+
+async def schedule_home_collection(
+    db: AsyncSession,
+    *,
+    order_id: UUID,
+    home_address: str,
+    scheduled_at: datetime | None = None,
+    user_id: UUID | None = None,
+) -> dict[str, Any]:
+    """Flag an order for home collection with an address + optional slot.
+
+    Raises:
+        LookupError: order not found.
+        ValueError: order already collected, or empty address.
+    """
+    if not (home_address or "").strip():
+        raise ValueError("A home-collection address is required.")
+    order = (
+        await db.execute(select(LabOrder).where(LabOrder.id == order_id))
+    ).scalar_one_or_none()
+    if order is None:
+        raise LookupError("Lab order not found")
+    if order.status != LabOrderStatus.ordered:
+        raise ValueError("Home collection can only be scheduled before collection.")
+
+    order.collection_type = "home"
+    order.home_address = home_address.strip()
+    order.scheduled_at = scheduled_at
+    _audit(
+        db, user_id=user_id, action="lab.order.home_collection",
+        resource_type="lab_order", resource_id=order.id,
+        metadata={"scheduled_at": scheduled_at.isoformat() if scheduled_at else None},
+    )
+    await db.commit()
+    log.info("lab_home_collection_scheduled", order_id=str(order_id))
+    return await get_order_detail(db, order_id)  # type: ignore[return-value]
+
+
+async def list_home_collections(
+    db: AsyncSession, *, hospital_id: UUID | None = None
+) -> list[dict[str, Any]]:
+    """Pending home-collection orders for the phlebotomy worklist."""
+    stmt = (
+        select(LabOrder, Patient.full_name)
+        .outerjoin(Patient, LabOrder.patient_id == Patient.id)
+        .where(
+            LabOrder.collection_type == "home",
+            LabOrder.status == LabOrderStatus.ordered,
+        )
+    )
+    if hospital_id:
+        stmt = stmt.where(LabOrder.hospital_id == hospital_id)
+    stmt = stmt.order_by(LabOrder.scheduled_at.asc().nullslast())
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": order.id,
+            "patient_name": name,
+            "priority": order.priority.value,
+            "status": order.status.value,
+            "home_address": order.home_address,
+            "scheduled_at": order.scheduled_at,
+            "created_at": order.created_at,
+        }
+        for order, name in rows
+    ]
+
+
+async def refer_item(
+    db: AsyncSession,
+    *,
+    order_item_id: UUID,
+    external_lab: str,
+    user_id: UUID | None = None,
+) -> dict[str, Any]:
+    """Mark a test as a send-out to an external/referral lab.
+
+    Raises:
+        LookupError: item not found.
+        ValueError: empty lab name, or item already released.
+    """
+    if not (external_lab or "").strip():
+        raise ValueError("An external lab name is required.")
+    item = (
+        await db.execute(select(LabOrderItem).where(LabOrderItem.id == order_item_id))
+    ).scalar_one_or_none()
+    if item is None:
+        raise LookupError("Lab order item not found")
+    if item.status in (LabOrderItemStatus.released, LabOrderItemStatus.cancelled):
+        raise ValueError("This test is already finalised and can't be referred.")
+
+    item.referred_to = external_lab.strip()
+    item.status = LabOrderItemStatus.referred
+    _audit(
+        db, user_id=user_id, action="lab.item.refer",
+        resource_type="lab_order_item", resource_id=item.id,
+        metadata={"external_lab": external_lab.strip()},
+    )
+    await db.commit()
+    log.info("lab_item_referred", item_id=str(order_item_id), lab=external_lab.strip())
+    return await get_order_detail(db, item.order_id)  # type: ignore[return-value]
 
 
 # ── Patient live tracker (L1-E) ─────────────────────────────────────────────

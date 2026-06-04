@@ -2409,6 +2409,7 @@ export interface LabOrderItemOut {
   validated_at: string | null;
   released_at: string | null;
   tat_seconds: number | null;
+  referred_to: string | null;
 }
 
 export interface LabSpecimenOut {
@@ -2431,12 +2432,25 @@ export interface LabOrderDetail {
   status: string;
   clinical_notes: string | null;
   fasting_confirmed: boolean;
+  collection_type: string;
+  home_address: string | null;
+  scheduled_at: string | null;
   ordered_by_name: string | null;
   hospital_name: string | null;
   account_id: string | null;
   created_at: string | null;
   items: LabOrderItemOut[];
   specimens: LabSpecimenOut[];
+}
+
+export interface LabHomeCollectionItem {
+  id: string;
+  patient_name: string | null;
+  priority: string;
+  status: string;
+  home_address: string | null;
+  scheduled_at: string | null;
+  created_at: string | null;
 }
 
 export interface LabOrderListItem {
@@ -2749,6 +2763,13 @@ export const labApi = {
   }) => post<LabReagentLot>(`/lab/reagents`, body),
   reagentAdjust: (lotId: string, delta: number) =>
     post<LabReagentLot>(`/lab/reagents/${lotId}/adjust`, { delta }),
+  // L3-C — home collection + referral / send-out.
+  homeCollections: (hospitalId?: string) =>
+    get<LabHomeCollectionItem[]>(`/lab/home-collections${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  scheduleHomeCollection: (orderId: string, body: { home_address: string; scheduled_at?: string | null }) =>
+    post<LabOrderDetail>(`/lab/orders/${orderId}/home-collection`, body),
+  referItem: (orderItemId: string, externalLab: string) =>
+    post<LabOrderDetail>(`/lab/order-items/${orderItemId}/refer`, { external_lab: externalLab }),
 };
 
 // ── Prescriptions (Patient Portal) ──────────────────────────────────────────

@@ -37,6 +37,8 @@ from app.schemas.lab import (
     CreateOrderRequest,
     CreateReagentLotRequest,
     EnterResultsRequest,
+    HomeCollectionItem,
+    HomeCollectionRequest,
     InterpretationDraft,
     LabAuditPage,
     LabDisplayBoard,
@@ -48,8 +50,9 @@ from app.schemas.lab import (
     PendingValidationItem,
     QcMaterialItem,
     QcRunResult,
-    RecordQcRunRequest,
     ReagentLotItem,
+    RecordQcRunRequest,
+    ReferItemRequest,
     RejectSpecimenRequest,
     ResultEntryForm,
     SimulateRunRequest,
@@ -174,6 +177,64 @@ async def collect_specimen(
             container_type=body.container_type,
             collection_site=body.collection_site,
             fasting_confirmed=body.fasting_confirmed,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LabOrderDetail(**payload)
+
+
+# ── Home collection + referral (L3-C) ──────────────────────────────────────
+
+
+@router.get("/home-collections", response_model=list[HomeCollectionItem])
+async def home_collections(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[HomeCollectionItem]:
+    """Pending home-collection orders for the phlebotomy worklist."""
+    rows = await lab_order_service.list_home_collections(db, hospital_id=hospital_id)
+    return [HomeCollectionItem(**r) for r in rows]
+
+
+@router.post("/orders/{order_id}/home-collection", response_model=LabOrderDetail)
+async def schedule_home_collection(
+    order_id: UUID,
+    body: HomeCollectionRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabOrderDetail:
+    """Flag an order for home collection (address + optional slot)."""
+    try:
+        payload = await lab_order_service.schedule_home_collection(
+            db,
+            order_id=order_id,
+            home_address=body.home_address,
+            scheduled_at=body.scheduled_at,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LabOrderDetail(**payload)
+
+
+@router.post("/order-items/{order_item_id}/refer", response_model=LabOrderDetail)
+async def refer_item(
+    order_item_id: UUID,
+    body: ReferItemRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> LabOrderDetail:
+    """Mark a test as a send-out to an external/referral lab."""
+    try:
+        payload = await lab_order_service.refer_item(
+            db,
+            order_item_id=order_item_id,
+            external_lab=body.external_lab,
             user_id=user.user_id if user else None,
         )
     except LookupError as exc:

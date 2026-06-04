@@ -11,7 +11,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, FlaskConical, TestTube } from "lucide-react";
+import { ArrowLeft, FlaskConical, TestTube, Home } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,10 @@ export default function LabCollectionPage({ params }: PageProps) {
   const [site, setSite] = useState("");
   const [fasting, setFasting] = useState(false);
   const [simMode, setSimMode] = useState("normal");
+  const [homeAddr, setHomeAddr] = useState("");
+  const [homeSched, setHomeSched] = useState("");
+  const [referItemId, setReferItemId] = useState<string | null>(null);
+  const [referLab, setReferLab] = useState("");
 
   const order = useQuery({
     queryKey: ["lab", "order", orderId],
@@ -76,6 +80,34 @@ export default function LabCollectionPage({ params }: PageProps) {
       toast({ title: t.lab.common.error, description: (e as ApiError)?.message, variant: "destructive" }),
   });
 
+  const scheduleHome = useMutation({
+    mutationFn: () =>
+      labApi.scheduleHomeCollection(orderId, {
+        home_address: homeAddr.trim(),
+        scheduled_at: homeSched ? new Date(homeSched).toISOString() : null,
+      }),
+    onSuccess: () => {
+      toast({ title: t.lab.home.saved });
+      setHomeAddr("");
+      setHomeSched("");
+      qc.invalidateQueries({ queryKey: ["lab", "order", orderId] });
+    },
+    onError: (e: unknown) =>
+      toast({ title: t.lab.common.error, description: (e as ApiError)?.message, variant: "destructive" }),
+  });
+
+  const refer = useMutation({
+    mutationFn: (vars: { itemId: string; lab: string }) => labApi.referItem(vars.itemId, vars.lab),
+    onSuccess: () => {
+      toast({ title: t.lab.refer.done });
+      setReferItemId(null);
+      setReferLab("");
+      qc.invalidateQueries({ queryKey: ["lab", "order", orderId] });
+    },
+    onError: (e: unknown) =>
+      toast({ title: t.lab.common.error, description: (e as ApiError)?.message, variant: "destructive" }),
+  });
+
   const statusLabel = (s: string) => (t.lab.status as Record<string, string>)[s] ?? s;
   const priorityLabel = (p: string) => (t.lab.priority as Record<string, string>)[p] ?? p;
 
@@ -102,6 +134,12 @@ export default function LabCollectionPage({ params }: PageProps) {
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-lg">{d.patient_name ?? "—"}</CardTitle>
                 <div className="flex items-center gap-2">
+                  {d.collection_type === "home" && (
+                    <Badge variant="secondary" className="gap-1">
+                      <Home className="h-3 w-3" aria-hidden />
+                      {t.lab.home.badge}
+                    </Badge>
+                  )}
                   <Badge variant={priorityVariant(d.priority)}>{priorityLabel(d.priority)}</Badge>
                   <Badge variant={orderStatusVariant(d.status)}>{statusLabel(d.status)}</Badge>
                 </div>
@@ -128,23 +166,84 @@ export default function LabCollectionPage({ params }: PageProps) {
             </CardHeader>
             <CardContent className="space-y-2">
               {d.items.map((it) => (
-                <div key={it.id} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">{it.test_name_en}</p>
-                    <p className="text-xs text-muted-foreground">{it.test_code} · {it.department}</p>
+                <div key={it.id} className="rounded-md border px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-foreground truncate">{it.test_name_en}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {it.test_code} · {it.department}
+                        {it.referred_to && ` · ${t.lab.refer.referred.replace("{lab}", it.referred_to)}`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge variant={orderStatusVariant(it.status)}>{statusLabel(it.status)}</Badge>
+                      {it.status === "received" && (
+                        <Button asChild size="sm" variant="outline">
+                          <Link href={`/lab/result-entry/${it.id}`}>{t.lab.resultEntry.title}</Link>
+                        </Button>
+                      )}
+                      {!["released", "cancelled", "referred"].includes(it.status) && (
+                        <Button size="sm" variant="ghost" onClick={() => setReferItemId(referItemId === it.id ? null : it.id)}>
+                          {t.lab.refer.action}
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Badge variant={orderStatusVariant(it.status)}>{statusLabel(it.status)}</Badge>
-                    {it.status === "received" && (
-                      <Button asChild size="sm" variant="outline">
-                        <Link href={`/lab/result-entry/${it.id}`}>{t.lab.resultEntry.title}</Link>
+                  {referItemId === it.id && (
+                    <div className="mt-2 flex gap-2">
+                      <Input
+                        value={referLab}
+                        onChange={(e) => setReferLab(e.target.value)}
+                        placeholder={t.lab.refer.lab}
+                        className="h-9"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={() => refer.mutate({ itemId: it.id, lab: referLab.trim() })}
+                        disabled={!referLab.trim() || refer.isPending}
+                      >
+                        {t.lab.refer.action}
                       </Button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </CardContent>
           </Card>
+
+          {/* Home collection scheduling (L3-C) — before collection */}
+          {d.status === "ordered" && d.collection_type !== "home" && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Home className="h-4 w-4 text-teal-600" aria-hidden />
+                  {t.lab.home.schedule}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap items-end gap-3">
+                <div className="flex-1 min-w-[12rem]">
+                  <label className="text-xs font-medium text-muted-foreground">{t.lab.home.address}</label>
+                  <Input value={homeAddr} onChange={(e) => setHomeAddr(e.target.value)} className="mt-1" />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-muted-foreground">{t.lab.home.scheduled}</label>
+                  <Input
+                    type="datetime-local"
+                    value={homeSched}
+                    onChange={(e) => setHomeSched(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <Button
+                  onClick={() => scheduleHome.mutate()}
+                  disabled={!homeAddr.trim() || scheduleHome.isPending}
+                  variant="outline"
+                >
+                  {t.lab.home.schedule}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Analyzer simulator (L2-A) — available once accessioned */}
           {(d.status === "received" || d.status === "in_progress") && (

@@ -75,6 +75,7 @@ class LabOrderItemOut(BaseModel):
     validated_at: datetime | None = None
     released_at: datetime | None = None
     tat_seconds: int | None = None
+    referred_to: str | None = None
 
 
 class SpecimenOut(BaseModel):
@@ -101,6 +102,9 @@ class LabOrderDetail(BaseModel):
     status: str
     clinical_notes: str | None = None
     fasting_confirmed: bool = False
+    collection_type: str = "lab"
+    home_address: str | None = None
+    scheduled_at: datetime | None = None
     ordered_by_name: str | None = None
     hospital_name: str | None = None
     account_id: UUID | None = None
@@ -431,3 +435,25 @@ class CreateReagentLotRequest(BaseModel):
 
 class AdjustReagentRequest(BaseModel):
     delta: int
+
+
+# ── Home collection + referral (L3-C) ──────────────────────────────────────
+
+
+class HomeCollectionRequest(BaseModel):
+    home_address: str
+    scheduled_at: datetime | None = None
+
+
+class HomeCollectionItem(BaseModel):
+    id: UUID
+    patient_name: str | None = None
+    priority: str
+    status: str
+    home_address: str | None = None
+    scheduled_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class ReferItemRequest(BaseModel):
+    external_lab: str
