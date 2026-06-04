@@ -346,3 +346,54 @@ class LabDisplayBoard(BaseModel):
     in_lab: int
     awaiting_signout: int
     released_today: int
+
+
+# ── Quality control (L3-A) ─────────────────────────────────────────────────
+
+
+class QcMaterialItem(BaseModel):
+    id: UUID
+    name: str
+    level: str
+    test_id: UUID
+    test_name: str | None = None
+    lot_number: str | None = None
+    target_mean: float
+    target_sd: float
+    unit: str | None = None
+    latest_status: str | None = None
+    latest_run_at: datetime | None = None
+
+
+class RecordQcRunRequest(BaseModel):
+    material_id: UUID
+    measured_value: float
+    comment: str | None = None
+
+
+class QcRunResult(BaseModel):
+    id: UUID
+    material_id: UUID
+    measured_value: float
+    z_score: float
+    status: str
+    westgard_flags: list[str] = []
+    run_at: datetime | None = None
+
+
+class LjPoint(BaseModel):
+    run_at: datetime | None = None
+    value: float
+    z_score: float
+    status: str
+    westgard_flags: list[str] = []
+
+
+class LeveyJennings(BaseModel):
+    material_id: UUID
+    name: str
+    level: str
+    unit: str | None = None
+    target_mean: float
+    target_sd: float
+    points: list[LjPoint] = []

@@ -179,8 +179,32 @@ async def seed_lab_catalog(db: AsyncSession, hospitals: dict[str, Hospital]) -> 
             ))
             n_worklists += 1
 
+    # QC control materials (L3-A) — two levels for a couple of analytes.
+    from app.models.lab_qc import QcMaterial
+
+    # (test_code, level, name, target_mean, target_sd, unit)
+    qc_defs = [
+        ("HB", "Normal", "Haematology Control L1", 14.0, 0.4, "g/dL"),
+        ("HB", "Abnormal", "Haematology Control L2", 8.0, 0.3, "g/dL"),
+        ("FBS", "Normal", "Chemistry Control L1", 90.0, 4.0, "mg/dL"),
+        ("FBS", "Abnormal", "Chemistry Control L2", 250.0, 10.0, "mg/dL"),
+    ]
+    n_qc = 0
+    first_hosp = next(iter(hospitals.values()), None)
+    for test_code, level, name, mean, sd, unit in qc_defs:
+        test = created.get(test_code)
+        if test is None:
+            continue
+        db.add(QcMaterial(
+            hospital_id=first_hosp.id if first_hosp else None,
+            test_id=test.id, name=name, level=level,
+            lot_number=f"LOT-{test_code}-{level[:3].upper()}",
+            target_mean=mean, target_sd=sd, unit=unit, is_active=True,
+        ))
+        n_qc += 1
+
     await db.flush()
     print(
         f"✓ Seeded lab catalogue: {len(_TESTS)} tests, {len(_PANELS)} panels "
-        f"({n_links} components), {n_worklists} worklists"
+        f"({n_links} components), {n_worklists} worklists, {n_qc} QC materials"
     )

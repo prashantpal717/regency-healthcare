@@ -42,14 +42,23 @@ from app.schemas.lab import (
     LabOrderDetail,
     LabOrderListItem,
     LabReportStaffDetail,
+    LeveyJennings,
     PendingValidationItem,
+    QcMaterialItem,
+    QcRunResult,
+    RecordQcRunRequest,
     RejectSpecimenRequest,
     ResultEntryForm,
     SimulateRunRequest,
     TestCatalogItem,
     ValidateReportRequest,
 )
-from app.services import lab_analyzer_service, lab_order_service, lab_result_service
+from app.services import (
+    lab_analyzer_service,
+    lab_order_service,
+    lab_qc_service,
+    lab_result_service,
+)
 
 router = APIRouter(prefix="/api/lab", tags=["lab"])
 
@@ -385,6 +394,54 @@ async def simulate_order(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return AnalyzerIngestResponse(**payload)
+
+
+# ── Quality control (L3-A) ─────────────────────────────────────────────────
+
+
+@router.get("/qc/materials", response_model=list[QcMaterialItem])
+async def qc_materials(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[QcMaterialItem]:
+    """Active control materials with their latest QC status."""
+    rows = await lab_qc_service.list_materials(db, hospital_id=hospital_id)
+    return [QcMaterialItem(**r) for r in rows]
+
+
+@router.post("/qc/runs", response_model=QcRunResult)
+async def qc_record_run(
+    body: RecordQcRunRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> QcRunResult:
+    """Record a control measurement; compute z-score + Westgard outcome."""
+    try:
+        payload = await lab_qc_service.record_run(
+            db,
+            material_id=body.material_id,
+            measured_value=body.measured_value,
+            run_by=user.user_id if user else None,
+            comment=body.comment,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return QcRunResult(**payload)
+
+
+@router.get("/qc/materials/{material_id}/chart", response_model=LeveyJennings)
+async def qc_chart(
+    material_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> LeveyJennings:
+    """Levey-Jennings chart payload (target mean + SD bands + run series)."""
+    try:
+        payload = await lab_qc_service.levey_jennings(db, material_id=material_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return LeveyJennings(**payload)
 
 
 # ── Audit (L1-E) ───────────────────────────────────────────────────────────
