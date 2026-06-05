@@ -55,7 +55,7 @@ deployable portals.
 
 - **Development turn:** Do NOT proactively read, load, or edit documentation files (like `CODE_DOCUMENTATION_REPORT.md`, `ARCHITECTURE.md`, or anything in the `docs/` folder) to document edits on every turn. Document features inside PR / commit summaries. Update documentation only at the end when explicitly requested.
 - **Documentation work** → use `/doc-feature <feature>` slash command (writes to the right scoped doc, not a root file).
-- **Coding standards** → the `document-fullstack-codebase` skill (a managed Claude skill, invoked by name — not vendored in-repo) holds the detailed backend + frontend standards the scoped `CLAUDE.md` files reference (`references/{backend,frontend}-standards.md`).
+- **Coding standards** → the `document-fullstack-codebase` skill, vendored in-repo at [`.claude/skills/document-fullstack-codebase/`](./.claude/skills/document-fullstack-codebase/SKILL.md) (so it loads in Claude Code sandbox/web sessions, not just the desktop app). It holds the detailed backend + frontend standards the scoped `CLAUDE.md` files reference (`references/{backend,frontend}-standards.md`, plus `production-code-quality.md` + `architecture-update.md`).
 
 ---
 

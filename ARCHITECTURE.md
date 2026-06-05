@@ -170,10 +170,11 @@ Per-file roles:
 - **`README.md`** — humans-onboarding-the-project doc. Quick-start +
   demo creds + cities + emergency phone + cross-links.
 
-When adding a new feature: the `document-fullstack-codebase` skill (a
-managed Claude skill, invoked by name — not vendored in this repo)
-carries the detailed standards; run `/doc-feature <feature>` after the
-feature lands to route doc updates to the right scoped file
+When adding a new feature: the `document-fullstack-codebase` skill —
+vendored in-repo at [`.claude/skills/document-fullstack-codebase/`](./.claude/skills/document-fullstack-codebase/SKILL.md)
+so Claude Code loads it in sandbox/web sessions (not only the desktop
+app) — carries the detailed standards; run `/doc-feature <feature>`
+after the feature lands to route doc updates to the right scoped file
 automatically.
 
 **Drift-guard:** `make docs-check` (`scripts/check_docs.py`, also a CI
