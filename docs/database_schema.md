@@ -170,3 +170,21 @@ accession / validation / TAT / amendment columns rather than duplicating.
 
 ---
 
+### 3.10 Front Desk / Reception (migrations 0014–0015)
+
+The Front Desk portal (M19.10) introduces **no tables of its own** — it
+reuses `patients`, `appointments`, and `invoices`, plus two nullable
+column additions:
+
+| Migration | Change | Purpose |
+|---|---|---|
+| `0014` `appointment_checkin` | `appointments.checked_in_at` — nullable `DateTime(timezone=True)` | Reception arrival stamp; `NULL` = not yet checked in. Powers the idempotent check-in board. |
+| `0015` `invoice_appointment` | `invoices.appointment_id` — nullable `Uuid` FK → `appointments.id` (index `ix_invoices_appointment_id`, FK `fk_invoices_appointment_id`) | Links a consult-fee invoice to its appointment; `NULL` for legacy/encounter invoices. Drives the billing board and makes `collect_fee` idempotent (one paid invoice per appointment). |
+
+Booking, registration, and fee collection at the desk delegate to the
+existing appointment / slot / billing services — see
+[`docs/domains/appointment.md`](./domains/appointment.md) and
+[`api_reference.md`](./api_reference.md) §2.15.
+
+---
+
