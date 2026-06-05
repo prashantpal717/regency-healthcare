@@ -258,7 +258,87 @@ the authoritative contract — read `routers/doctor_portal.py`.
 
 See the router table in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §4 for the full endpoint surface.
 
-### 2.14 Auto-attached request headers (frontend → backend)
+### 2.14 Lab & Pathology portal (`routers/lab_portal.py`)
+
+Prefix `/api/lab`. Auth: `admin` via `get_optional_user` (dedicated lab
+roles are a later slice; audit rows attributed when a token is present).
+The public status board is unauthenticated.
+
+**Metrics & catalogue**
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/lab/metrics` | KPI strip (turnaround, pending, SLA) |
+| `GET` | `/api/lab/display` | **Public** status board (no auth) |
+| `GET` | `/api/lab/catalog` | Test catalogue |
+
+**Orders, collection & send-out**
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/lab/orders` | Create lab order |
+| `GET`  | `/api/lab/orders` | Worklist |
+| `GET`  | `/api/lab/orders/{order_id}` | Order detail / workspace |
+| `POST` | `/api/lab/orders/{order_id}/collect` | Record sample collection |
+| `POST` | `/api/lab/orders/{order_id}/home-collection` | Schedule home collection (L3-C) |
+| `POST` | `/api/lab/orders/{order_id}/simulate` | Analyzer simulation feed (L2) |
+| `GET`  | `/api/lab/home-collections` | Phlebotomy worklist (L3-C) |
+| `POST` | `/api/lab/order-items/{order_item_id}/refer` | Referral / send-out (L3-C) |
+| `GET`  | `/api/lab/order-items/{order_item_id}/result-form` | Result-entry form |
+| `POST` | `/api/lab/order-items/{order_item_id}/results` | Enter results |
+
+**Specimens**
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/lab/specimens/accession` | Accession a specimen |
+| `POST` | `/api/lab/specimens/{specimen_id}/reject` | Reject (with reason) |
+
+**Validation & reporting** (HITL — results never auto-release)
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`  | `/api/lab/validations` | Sign-out queue |
+| `GET`  | `/api/lab/reports/{report_id}/validation` | Validation canvas data |
+| `POST` | `/api/lab/reports/{report_id}/validate` | Release after human sign-out |
+| `POST` | `/api/lab/reports/{report_id}/autoverify` | Auto-verify (rules-passed) |
+| `POST` | `/api/lab/reports/{report_id}/interpret` | AI interpretation (HITL edit surface) |
+| `POST` | `/api/lab/analyzer/ingest` | Analyzer result ingestion |
+
+**QC · Reagents · Histopathology · Audit**
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`  | `/api/lab/qc/materials` | QC materials |
+| `POST` | `/api/lab/qc/runs` | Record a QC run (Westgard eval, L3-A) |
+| `GET`  | `/api/lab/qc/materials/{material_id}/chart` | Levey-Jennings chart |
+| `GET`  | `/api/lab/reagents` | Reagent lots + alerts (L3-B) |
+| `POST` | `/api/lab/reagents` | Register reagent lot |
+| `POST` | `/api/lab/reagents/{lot_id}/adjust` | Adjust lot quantity |
+| `GET`  | `/api/lab/histopath` | Histopath/cytology cases (L3-E) |
+| `POST` | `/api/lab/histopath` | Create case |
+| `GET`  | `/api/lab/histopath/{case_id}` | Case detail |
+| `PATCH`| `/api/lab/histopath/{case_id}` | Update case |
+| `POST` | `/api/lab/histopath/{case_id}/report` | Issue case report |
+| `GET`  | `/api/lab/audit` | Lab audit log |
+
+Patient-facing lab views live under `routers/lab_reports.py` — see §2.5.
+
+### 2.15 Front Desk / Reception (`routers/front_desk.py`)
+
+Prefix `/api/front-desk`. Roles `front_desk` / `admin` (clinical roles
+blocked). Billing endpoints also summarised in §2.8.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`  | `/api/front-desk/today` | Reception dashboard (counts + per-doctor strip) |
+| `GET`  | `/api/front-desk/patients` | Roster |
+| `GET`  | `/api/front-desk/patients/search` | Search patients |
+| `POST` | `/api/front-desk/patients` | Register patient (no-OTP) → `201` |
+| `POST` | `/api/front-desk/book/opd` | OPD token; `is_walk_in` overrides booking guard → `overlap_warning` |
+| `POST` | `/api/front-desk/book/slot` | Teleconsult slot (normal or forced) |
+| `GET`  | `/api/front-desk/checkin` | Check-in board |
+| `POST` | `/api/front-desk/checkin/{appointment_id}` | Arrival stamp (idempotent) |
+| `GET`  | `/api/front-desk/billing` | Billing board |
+| `POST` | `/api/front-desk/billing/collect` | Collect consult fee → invoice (idempotent), `201` |
+| `GET`  | `/api/front-desk/billing/invoice/{invoice_id}` | Invoice detail |
+
+### 2.16 Auto-attached request headers (frontend → backend)
 
 | Header | Source | Sent when |
 |---|---|---|
@@ -267,7 +347,7 @@ See the router table in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) 
 | `Content-Type: application/json` | Hard-coded | All requests |
 | `X-Request-ID` (response only) | `RequestIDMiddleware` | Every response — quote in bug reports |
 
-### 2.15 Example: book an appointment as a caregiver
+### 2.17 Example: book an appointment as a caregiver
 
 Request:
 ```http
