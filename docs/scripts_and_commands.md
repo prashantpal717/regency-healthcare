@@ -34,6 +34,10 @@
 | `import_doctors_csv.py` | Bulk-import doctors from CSV. Idempotent on `registration_number`. Pushes to Postgres + Meili. Run from inside the container: `python scripts/import_doctors_csv.py path/to/file.csv` |
 | `seed_shivani_demo.py`  | Idempotent seed for the "Shivani Khanna" reference patient (vitals, meds, appointments, prescriptions, lab reports, invoices). Used in QA + the May 26 hotfix smoke test. |
 | `seed_pharmacy.py`      | Idempotent pharmacy MVP seed: 50 drugs across 12 therapeutic classes, 19 known interactions, 450 inventory batches (3 per drug × 3 hospitals), 12 counters. Demo edge cases: Atorvastatin Lipitor = 0 stock at Kanpur, Metformin low batch, Amoxicillin Syrup near-expiry. Called automatically at the end of `seed.py:main()` after hospitals seed. Standalone: `python seed_pharmacy.py` (preserves existing DB). |
+| `seed_lab.py`           | Lab & Pathology catalogue seed (L1-A): `test_catalog` (common orderable tests + CBC / Lipid Profile panels with LOINC codes, units, age/sex reference ranges, critical thresholds), `test_panel_items`, and one `lab_worklists` row per department per hospital. Tests link to the billing tariffs seeded by `seed.seed_billing_catalog` so a released result posts a priced `charges.source="lab"` line. Imported + called from `seed.py:main()` **after** the billing catalogue (so tariff lookups resolve). Not standalone — runs via `seed.py`. |
+
+> `seed_pharmacy.py` and `seed_lab.py` live at the **backend root** (not
+> `backend/scripts/`); both are orchestrated by `seed.py:main()`.
 
 ### 5.4 Local-dev quick-start (no Docker)
 
