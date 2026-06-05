@@ -48,8 +48,9 @@ added later.
    - Define request + response interfaces
 
 5. **MSW handler:**
-   - Create `frontend/mocks/handlers/<name>.ts` returning mock data
-   - Register in `mocks/handlers/index.ts`
+   - Add handlers inline in `frontend/mocks/handlers.ts`, or create a
+     `frontend/mocks/handlers/<name>.ts` split and import it into the
+     `handlers.ts` barrel
    - The page must work standalone with `npm run dev:mock`
 
 6. **Backend (optional — flag if deferring):**

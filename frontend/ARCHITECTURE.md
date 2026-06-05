@@ -209,11 +209,20 @@ subcomponents in the same folder.
 
 ---
 
-## 7. MSW handlers (`mocks/handlers/`)
+## 7. MSW handlers (`mocks/`)
 
-Per-domain handler files mirror the API contract:
-- `auth.ts`, `patient.ts`, `doctor.ts`, `appointments.ts`,
-  `aria.ts`, `operations.ts`, `pharmacy.ts`, `caregiver.ts`, etc.
+`mocks/handlers.ts` is the **barrel** — it defines the public-facing
+domain handlers inline (auth, hospitals, specialties, doctors,
+appointments, patient portal, operations, pharmacy, grievance, search,
+staff auth) plus co-located seed data, and merges in the two split
+files:
+- `mocks/handlers/doctor.ts` (`doctorHandlers`)
+- `mocks/handlers/aria.ts` (`ariaHandlers`)
+
+The exported `handlers` array is consumed by `mocks/browser.ts`
+(`setupWorker`) and `mocks/server.ts` (`setupServer`); `mocks/init.ts`
+wires it up. To add a domain, extend `handlers.ts` directly or add a
+`handlers/<domain>.ts` split and import it into the barrel.
 
 Toggled via `NEXT_PUBLIC_USE_MSW=true` — `dev:mock` script.
 
@@ -415,7 +424,7 @@ For each upcoming portal (`employee`, `inventory`, `super-admin` —
 2. Add the role to `StaffRole` in `lib/store.ts`.
 3. Add a `PORTAL_ROLES.<name>` entry in `app/(public)/staff-login/page.tsx`.
 4. Add a card to `app/(admin)/staff-portal/page.tsx`.
-5. Add MSW handlers in `mocks/handlers/<name>.ts` if backend isn't ready.
+5. Add MSW handlers to the `mocks/handlers.ts` barrel (inline, or a `mocks/handlers/<name>.ts` split imported there) if backend isn't ready.
 6. Backend: add `routers/<name>.py` + `services/<name>_service.py` once
    the surface is settled — run `/add-endpoint <name>` to scaffold.
 

@@ -29,6 +29,6 @@ Deep reference: [`frontend/ARCHITECTURE.md`](./ARCHITECTURE.md).
 | A new `xxxApi` block in `lib/api.ts` | `frontend/ARCHITECTURE.md` API client section |
 | A new i18n namespace | Both `en.ts` and `hi.ts` (mandatory) |
 | A new Zustand slice | `frontend/ARCHITECTURE.md` state section |
-| A new MSW handler | `mocks/handlers/<domain>.ts` + reference from the page that uses it |
+| A new MSW handler | inline in `mocks/handlers.ts`, or a `mocks/handlers/<domain>.ts` split imported into the barrel |
 
 Run `/doc-feature <feature>` to update all the right places at once.
