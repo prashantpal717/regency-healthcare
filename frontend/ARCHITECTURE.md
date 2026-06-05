@@ -88,7 +88,7 @@ consent (captured at registration / per-appointment).
 > An earlier iteration (M13) routed `/home` + `/doctors` "Book
 > Appointment" CTAs through `openAriaWithBooking()` so consent + booking
 > shared one gate. **Reverted in M18** — see
-> `CODE_DOCUMENTATION_REPORT.md §M18`. Don't reintroduce; routing the
+> [`docs/adr/0006`](../docs/adr/0006-aria-booking-consent-separation.md). Don't reintroduce; routing the
 > formal booking through a chatbot's consent gate confuses users.
 
 ### Caregiver-aware cache keys
@@ -172,7 +172,7 @@ browser's **native `EventSource`** against `GET /api/sessions/{id}/stream`
 - `lib/i18n/en.ts` is the source of truth — type inference uses it.
 - `lib/i18n/hi.ts` must mirror every key (the type model enforces it,
   though some pre-existing literal-type drift exists — see
-  `CODE_DOCUMENTATION_REPORT.md §7.5`).
+  [`docs/known_issues.md`](../docs/known_issues.md) §7.5).
 - `useI18n()` hook returns `{ t, isHindi, setLanguage }`.
 - Toggle persists in localStorage via Zustand.
 
@@ -303,7 +303,7 @@ available on every public page.
 > `StaffRole` (`lib/store.ts`) still types `"admin" | "doctor" | "pharmacist" | "nurse"`.
 > Backend seed already mints `senior_pharmacist` + `inventory_manager`
 > accounts; the frontend enum needs updating before role-aware UI
-> (senior approval inbox) lands. Tracked in `CODE_DOCUMENTATION_REPORT.md §M14`
+> (senior approval inbox) lands. Tracked in [`docs/changelog.md`](../docs/changelog.md)
 > Outstanding.
 
 ---

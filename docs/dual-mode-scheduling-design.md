@@ -1,7 +1,7 @@
 # Dual-Mode Healthcare Scheduling — Design Doc
 
 > **Status:** Design locked, awaiting implementation green-light.
-> **Tracking:** `CODE_DOCUMENTATION_REPORT.md` §M19.9-P2.
+> **Tracking:** [`docs/changelog.md`](./changelog.md) (M19.9-P2).
 > **Locked decisions** (from the May 30 design questionnaire): per-time-block
 > OPD/Teleconsult, sensitive-fields-only approval, block-removal-if-bookings,
 > Slot=Teleconsult-only with new OpdSession table, walk-ins to end of queue,

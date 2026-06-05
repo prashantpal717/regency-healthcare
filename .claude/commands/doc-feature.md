@@ -33,7 +33,7 @@ update to the **right scoped file** instead of the root monolith.
     | New `xxxApi` block | `frontend/ARCHITECTURE.md §4` |
     | New i18n namespace | Mention in scoped `CLAUDE.md`; verify parity in `en.ts` + `hi.ts` |
     | New background job | `backend/ARCHITECTURE.md §8` |
-    | New compliance rule | Root `claude.md` hard rules + the relevant scoped `CLAUDE.md` |
+    | New compliance rule | Root `CLAUDE.md` hard rules + `docs/compliance.md` + the relevant scoped `CLAUDE.md` |
     | New portal | `docs/portals.md` + `docs/features_delivered.md` + `docs/changelog.md` |
     | Anything user-visible | `docs/features_delivered.md` |
 

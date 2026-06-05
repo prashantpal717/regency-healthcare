@@ -8,9 +8,9 @@ argument-hint: <portal-name: employee|lab|inventory|front-desk|super-admin|...>
 Bootstrap a fresh portal — full folder, chrome, scoped `CLAUDE.md`,
 sample page, MSW handler stub, and all integration points.
 
-Use this for the planned-but-not-yet-built portals listed in the root
-`claude.md` (employee, lab, inventory, front-desk, super-admin) or any
-future portal added later.
+Use this for the planned-but-not-yet-built portals listed in
+`docs/portals.md` (employee, inventory, super-admin) or any future portal
+added later.
 
 ## Argument
 - `$1` (portal name) — kebab-case (`employee`, `lab-diagnostic`,
