@@ -115,10 +115,13 @@ as `acting ?? selfPatientId` and the slot naturally pivots.
 Single file, ~2,000 lines, single source of truth for:
 
 - Every request/response TypeScript interface.
-- Every API function grouped by domain (`portalApi`, `appointmentsApi`,
-  `caregiverApi`, `doctorAiApi`, `patientPrescriptionsApi`,
-  `billingApi`, `labReportsApi`, `notificationsApi`, `availabilityApi`,
-  `sessionsApi`, etc.).
+- Every API function grouped by domain (~39 `xxxApi` blocks). Common ones:
+  `portalApi`, `appointmentsApi`, `caregiverApi`, `doctorAiApi`,
+  `patientPrescriptionsApi`, `billingApi`, `labReportsApi`,
+  `notificationsApi`, `availabilityApi`, `sessionsApi`. Newer surfaces:
+  `billingConfigApi` / `billingPortalApi` / `billingClaimsApi` (Billing
+  E2–E6), `labApi` (Lab portal), `frontDeskApi` (Reception). Per-domain
+  ownership: [`../docs/domains/`](../docs/domains/).
 - M19.9-P2B OPD booking: `sessionsApi.forDoctor` (OPD sessions +
   Teleconsult days) + `appointmentsApi.bookOpdToken` (token issuance,
   409 on full session). `AppointmentSummary` carries `token_number` /
