@@ -8,9 +8,9 @@ argument-hint: <portal-name: employee|lab|inventory|front-desk|super-admin|...>
 Bootstrap a fresh portal — full folder, chrome, scoped `CLAUDE.md`,
 sample page, MSW handler stub, and all integration points.
 
-Use this for the planned-but-not-yet-built portals listed in the root
-`claude.md` (employee, lab, inventory, front-desk, super-admin) or any
-future portal added later.
+Use this for the planned-but-not-yet-built portals listed in
+`docs/portals.md` (employee, inventory, super-admin) or any future portal
+added later.
 
 ## Argument
 - `$1` (portal name) — kebab-case (`employee`, `lab-diagnostic`,
@@ -48,8 +48,9 @@ future portal added later.
    - Define request + response interfaces
 
 5. **MSW handler:**
-   - Create `frontend/mocks/handlers/<name>.ts` returning mock data
-   - Register in `mocks/handlers/index.ts`
+   - Add handlers inline in `frontend/mocks/handlers.ts`, or create a
+     `frontend/mocks/handlers/<name>.ts` split and import it into the
+     `handlers.ts` barrel
    - The page must work standalone with `npm run dev:mock`
 
 6. **Backend (optional — flag if deferring):**

@@ -43,7 +43,7 @@ convention from the portal's `CLAUDE.md` automatically.
    - Add to the right `xxxApi` block.
    - For backend `name_en` / `name_hi` shapes, add a transformer.
 
-6. **Add MSW handler** in `mocks/handlers/<domain>.ts` if backend isn't ready.
+6. **Add MSW handler** to the `mocks/handlers.ts` barrel (inline, or a `mocks/handlers/<domain>.ts` split imported there) if backend isn't ready.
 
 7. **Add sidebar link** if the page belongs in the portal nav:
    - Patient: `frontend/components/patient/shell/PatientSidebar.tsx`

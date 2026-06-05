@@ -1,4 +1,4 @@
-.PHONY: dev seed seed-keep migrate test lint clean logs build shell
+.PHONY: dev seed seed-keep migrate test lint docs-check clean logs build shell
 
 ## Start full stack (first run: builds images)
 dev:
@@ -27,6 +27,10 @@ test:
 lint:
 	docker compose exec backend ruff check . && mypy .
 	cd frontend && npm run lint && npm run typecheck
+
+## Documentation drift-guard — broken links, case traps, stale anchors
+docs-check:
+	python3 scripts/check_docs.py
 
 ## Tail logs for backend + frontend
 logs:

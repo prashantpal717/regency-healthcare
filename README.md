@@ -58,6 +58,9 @@ for quick iteration on a laptop without a container runtime.
 | Finance (billing config) | Email login — `finance@regencyhealth.co.in`, password `Finance@4321`. Owns the **Billing Configuration** screen (`/billing`) — tariff master, rate plans, payers, packages. |
 | Billing executive    | Email login — `billing@regencyhealth.co.in`, password `Billing@4321`. Billing desk: accounts, IPD bills, claims (`/billing/*`). |
 | Cashier              | Email login — `cashier@regencyhealth.co.in`, password `Cashier@4321`. Counter collection + day-close. |
+| Front Desk (Reception) | Email login — `reception@regencyhealth.co.in`, password `Reception@4321`. Reception dashboard, register/search, OPD/Teleconsult booking + walk-in, check-in, consult-fee collection (`/frontdesk/*`). |
+| Lab & Pathology      | Staff login — username `admin`, password `admin123` (lab portal is gated on the `admin` role; dedicated lab_tech / phlebotomist / pathologist roles are a later auth slice). Worklist + QC + validation at `/lab/*`. |
+| Lab status board (TV) | Open `http://localhost:3000/lab-display` — **no auth**, public lab status board. |
 | Counter display (TV) | Open `http://localhost:3000/pharmacy/counter-display` — **no auth**, polls every 3 s, designed for an unattended waiting-area TV. |
 
 Aria works in deterministic-stub mode without any API key. Set

@@ -93,7 +93,8 @@ patient = (
 Necessary because a caregiver's `User` can legitimately have multiple
 `Patient` rows (self + dependents that share their phone). The oldest
 is always the self-Patient because dependents are created later. See
-the §19.2 narrative in the root index for full root-cause.
+the 0010 data-leak hotfix entry in [`docs/changelog.md`](../docs/changelog.md)
+for the full root-cause.
 
 ---
 
@@ -126,7 +127,7 @@ the §19.2 narrative in the root index for full root-cause.
 | `billing_claims.py`  | `/api/billing/claims` | **Billing E6** — insurance/TPA cashless claims: eligibility → preauth → submitted → queried → approved → settled\|denied, with event history + co-pay (NHCX-shaped) |
 | `lab_portal.py`      | `/api/lab` | **Lab L1–L3** (role `admin`, `get_optional_user`) — worklist, collection, accession, result entry, validation/sign-out, QC (Levey-Jennings + Westgard), reagents, home-collections, histopath, AI interpretation, metrics, public `/display`, audit |
 
-Full endpoint tables: [`CODE_DOCUMENTATION_REPORT.md §2`](../CODE_DOCUMENTATION_REPORT.md#2-api-reference).
+Full endpoint tables: [`docs/api_reference.md`](../docs/api_reference.md).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
 
 ---
@@ -190,7 +191,7 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 40+ SQLAlchemy models in `app/models/`. Migration head: **0027**.
 
-Full field-by-field catalogue: [`CODE_DOCUMENTATION_REPORT.md §3`](../CODE_DOCUMENTATION_REPORT.md#3-data-models--database-schema).
+Full field-by-field catalogue: [`docs/database_schema.md`](../docs/database_schema.md).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
 
 Recent migrations:
@@ -290,7 +291,7 @@ Adding a job: drop a module in `app/tasks/` exposing `start(scheduler)`
 and `stop(scheduler)`, register both calls inside the `lifespan`
 context manager in `main.py`.
 
-Pending jobs documented in `CODE_DOCUMENTATION_REPORT.md §7.2`:
+Pending jobs documented in [`docs/known_issues.md`](../docs/known_issues.md) §7.2:
 - `minor_turns_18` (caregiver — flip `parent_of_minor` relationships on the 18th birthday)
 - `annual_reconsent` (caregiver — annual re-consent ping for `adult_child_of_elder`)
 
@@ -341,7 +342,8 @@ notifications, pharmacy, frontend. See [`docs/testing_coverage.md`](../docs/test
 
 The `X-Acting-For: <patient_uuid>` header is the contract that lets a
 caregiver act as their dependent across every `/me/*` endpoint without
-changing URL shapes. See `Architecture.md §19.11` (root index).
+changing URL shapes. See §3 above (authentication + `get_active_patient_id`)
+and [`docs/domains/patient.md`](../docs/domains/patient.md).
 
 ### Audit + consent
 
@@ -362,9 +364,9 @@ for "what did I agree to" requests.
 
 The largest non-doctor service surface. Replaces the legacy single-tab
 refill queue with a 10-feature end-to-end pipeline. See
-[`CODE_DOCUMENTATION_REPORT.md §1.16`](../CODE_DOCUMENTATION_REPORT.md#116-pharmacy-portal--mvp-b1b4)
+[`docs/features_delivered.md §1.16`](../docs/features_delivered.md)
 for the feature-by-feature breakdown and
-[`§2.7`](../CODE_DOCUMENTATION_REPORT.md#27-pharmacy-routerspharmacypy)
+[`api_reference.md §2.7`](../docs/api_reference.md)
 for the full endpoint reference.
 
 ### 12.1 Module map
@@ -418,7 +420,7 @@ async def _pick_fefo_batch(drug_id, hospital_id, required_qty, db) -> InventoryB
 Always `.scalars().first()` — never `.scalar_one_or_none()`. Multiple
 brands per generic name make uniqueness assumptions unsafe (this
 caused the May 28 `MultipleResultsFound` regression — see
-`CODE_DOCUMENTATION_REPORT.md §M14`).
+[`docs/changelog.md`](../docs/changelog.md)).
 
 ### 12.4 Validation pipeline (F2)
 

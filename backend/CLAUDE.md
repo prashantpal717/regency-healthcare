@@ -26,8 +26,8 @@ Deep reference: [`backend/ARCHITECTURE.md`](./ARCHITECTURE.md).
 | A new endpoint | `backend/ARCHITECTURE.md` endpoint table + `docs/api_reference.md` |
 | A new model / column | `backend/ARCHITECTURE.md` + `docs/database_schema.md` |
 | A new service | `backend/ARCHITECTURE.md` services section |
-| A new background job | `backend/ARCHITECTURE.md` §26 + `docs/features_delivered.md` |
+| A new background job | `backend/ARCHITECTURE.md` §8 + `docs/features_delivered.md` |
 | A new env var | `backend/app/config.py` docstring + `docs/config_and_env.md` + `.env.example` |
-| A breaking auth/PII rule | Root `claude.md` hard rules section |
+| A breaking auth/PII rule | Root `CLAUDE.md` hard rules + `docs/compliance.md` |
 
 Run `/doc-feature <feature>` to update all the right places at once.

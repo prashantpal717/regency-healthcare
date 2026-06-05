@@ -120,10 +120,10 @@ context.
 | Auth model + JWT contract + caregiver acting-for | [`backend/ARCHITECTURE.md §3`](./backend/ARCHITECTURE.md#3-authentication) |
 | Middleware stack (request-id / audit / consent) | [`backend/ARCHITECTURE.md §2`](./backend/ARCHITECTURE.md#2-middleware-stack) |
 | AI streaming protocol (SSE event types) | [`frontend/app/(doctor)/CLAUDE.md`](./frontend/app/(doctor)/CLAUDE.md) — "Streaming SSE" |
-| Aria chatbot (LangGraph + BM25 RAG) | [`backend/ARCHITECTURE.md §7.2`](./backend/ARCHITECTURE.md#72-aria-chatbot-appariа) |
+| Aria chatbot (LangGraph + BM25 RAG) | [`backend/ARCHITECTURE.md §7.2`](./backend/ARCHITECTURE.md#72-aria-chatbot-apparia) |
 | Patient health-insights pipeline | [`backend/ARCHITECTURE.md §7.3`](./backend/ARCHITECTURE.md#73-patient-health-insights-pipeline-appaihealth_insights) |
 | Background jobs + lifespan contract | [`backend/ARCHITECTURE.md §1`](./backend/ARCHITECTURE.md#1-lifespan--startup-contract) and `§8` |
-| Caregiver subsystem schema (0009 + 0010) | [`backend/ARCHITECTURE.md §11`](./backend/ARCHITECTURE.md#11-cross-cutting-concerns) + `CODE_DOCUMENTATION_REPORT.md §3.2` |
+| Caregiver subsystem schema (0009 + 0010) | [`backend/ARCHITECTURE.md §11`](./backend/ARCHITECTURE.md#11-cross-cutting-concerns) + [`docs/database_schema.md §3.2`](./docs/database_schema.md) |
 | Caregiver-aware cache keys (frontend) | [`frontend/app/(portal)/CLAUDE.md`](./frontend/app/(portal)/CLAUDE.md) |
 | HITL gate pattern | [`frontend/app/(doctor)/CLAUDE.md`](./frontend/app/(doctor)/CLAUDE.md) |
 | i18n parity rule | Root [`CLAUDE.md`](./CLAUDE.md) + [`frontend/CLAUDE.md`](./frontend/CLAUDE.md) |
@@ -131,7 +131,7 @@ context.
 | Operations dashboard + metrics jitter | [`backend/ARCHITECTURE.md §8`](./backend/ARCHITECTURE.md#8-background-jobs-apptasks) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
 | Grievance system | [`backend/ARCHITECTURE.md §4`](./backend/ARCHITECTURE.md#4-routers-24-total-mounted-in-mainpy) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
 | Search backend (Meilisearch) | [`backend/ARCHITECTURE.md §9`](./backend/ARCHITECTURE.md#9-search-backend-meilisearch) |
-| Pharmacy MVP (3-lane queue · FEFO · validation · emergency · inventory · substitution · token display · audit) | [`backend/ARCHITECTURE.md §12`](./backend/ARCHITECTURE.md#12-pharmacy-mvp) + [`CODE_DOCUMENTATION_REPORT.md §1.16`](./CODE_DOCUMENTATION_REPORT.md#116-pharmacy-portal--mvp-b1b4) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
+| Pharmacy MVP (3-lane queue · FEFO · validation · emergency · inventory · substitution · token display · audit) | [`backend/ARCHITECTURE.md §12`](./backend/ARCHITECTURE.md#12-pharmacy-mvp) + [`docs/features_delivered.md §1.16`](./docs/features_delivered.md) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
 | Testing strategy | [`backend/ARCHITECTURE.md §10`](./backend/ARCHITECTURE.md#10-testing) + [`docs/testing_coverage.md`](./docs/testing_coverage.md) |
 | DPDP / IT Act compliance | [`docs/compliance.md`](./docs/compliance.md) + root [`CLAUDE.md`](./CLAUDE.md) hard rules + [`backend/ARCHITECTURE.md §11`](./backend/ARCHITECTURE.md#11-cross-cutting-concerns) |
 | Billing & Finance (paise ledger, tariffs, IPD, TPA claims) | [`docs/billing-payments-portal-design.md`](./docs/billing-payments-portal-design.md) + [`docs/domains/billing.md`](./docs/domains/billing.md) |
@@ -176,6 +176,11 @@ carries the detailed standards; run `/doc-feature <feature>` after the
 feature lands to route doc updates to the right scoped file
 automatically.
 
+**Drift-guard:** `make docs-check` (`scripts/check_docs.py`, also a CI
+job) fails the build on broken relative links, filename case traps, and
+stale monolith `§NN` anchors — the exact regressions this audit cleaned
+up. Run it before pushing doc changes.
+
 ---
 
 ## Adding a new portal (the future-portals list)
@@ -185,7 +190,7 @@ For each upcoming portal in `{employee, inventory, super_admin}`:
 1. Run `/new-portal <name>` (frontend scaffold + `CLAUDE.md`).
 2. Run `/add-endpoint <name>` for each backend route surface needed.
 3. Update root `CLAUDE.md` portal inventory table.
-4. Update `CODE_DOCUMENTATION_REPORT.md §1 features delivered`.
+4. Update [`docs/features_delivered.md`](./docs/features_delivered.md) §1.
 5. Don't touch this index file unless cross-cutting plumbing changed.
 
 ---

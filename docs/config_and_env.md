@@ -33,6 +33,15 @@ env. Source of truth: `backend/app/config.py`. Frontend reads
 | `ARIA_MAX_TOKENS`            | No  | `200` | Per-turn cap |
 | `ARIA_TEMPERATURE`           | No  | `0.3` | Low for factual replies |
 | `ARIA_KNOWLEDGE_PATH`        | No  | `knowledge_base/regency_knowledge.md` | BM25 RAG source |
+| `ETA_ROLLING_WINDOW`         | No  | `50` | OPD ETA engine averages this many most-recent **completed** consultations to predict a token's visit time (M19.9-P2). |
+| `ETA_MIN_SAMPLES`            | No  | `5` | Minimum completions before the rolling average is trusted; below it, the cold-start default is used. |
+| `ETA_DEFAULT_MINUTES`        | No  | `10.0` | Cold-start per-consultation minutes (on `doctor_analytics`) until enough samples exist. |
+| `OPD_SESSION_WINDOW_DAYS`    | No  | `14` | How many days ahead OPD sessions are materialised + bookable (nightly sweep horizon). |
+| `BOOKING_ACTIVE_CAP`         | No  | `3` | Max active upcoming appointments (OPD + Teleconsult) a patient may hold within `BOOKING_WINDOW_DAYS`; beyond it online booking is blocked (M19.9-FIX6). |
+| `BOOKING_WINDOW_DAYS`        | No  | `7` | Look-ahead window for the active-cap rule. |
+| `NOSHOW_BLOCK_THRESHOLD`     | No  | `3` | `≥` this many no-shows in `NOSHOW_WINDOW_DAYS` soft-blocks **online** booking (front-desk walk-ins still allowed). |
+| `NOSHOW_WINDOW_DAYS`         | No  | `7` | No-show look-back window. |
+| `BOOKING_VERIFY_TTL`         | No  | `300` | Seconds a phone stays OTP-verified to complete a guest booking. |
 | `APP_ENV`                    | No  | `development` | Controls log format + dev OTP visibility + CORS |
 | `LOG_LEVEL`                  | No  | `INFO` | `DEBUG` / `INFO` / `WARNING` … |
 | `CORS_ORIGINS`               | No  | `http://localhost:3000` | Comma-separated |
