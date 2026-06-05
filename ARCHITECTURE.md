@@ -120,7 +120,7 @@ context.
 | Auth model + JWT contract + caregiver acting-for | [`backend/ARCHITECTURE.md §3`](./backend/ARCHITECTURE.md#3-authentication) |
 | Middleware stack (request-id / audit / consent) | [`backend/ARCHITECTURE.md §2`](./backend/ARCHITECTURE.md#2-middleware-stack) |
 | AI streaming protocol (SSE event types) | [`frontend/app/(doctor)/CLAUDE.md`](./frontend/app/(doctor)/CLAUDE.md) — "Streaming SSE" |
-| Aria chatbot (LangGraph + BM25 RAG) | [`backend/ARCHITECTURE.md §7.2`](./backend/ARCHITECTURE.md#72-aria-chatbot-appariа) |
+| Aria chatbot (LangGraph + BM25 RAG) | [`backend/ARCHITECTURE.md §7.2`](./backend/ARCHITECTURE.md#72-aria-chatbot-apparia) |
 | Patient health-insights pipeline | [`backend/ARCHITECTURE.md §7.3`](./backend/ARCHITECTURE.md#73-patient-health-insights-pipeline-appaihealth_insights) |
 | Background jobs + lifespan contract | [`backend/ARCHITECTURE.md §1`](./backend/ARCHITECTURE.md#1-lifespan--startup-contract) and `§8` |
 | Caregiver subsystem schema (0009 + 0010) | [`backend/ARCHITECTURE.md §11`](./backend/ARCHITECTURE.md#11-cross-cutting-concerns) + [`docs/database_schema.md §3.2`](./docs/database_schema.md) |

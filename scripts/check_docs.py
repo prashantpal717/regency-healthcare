@@ -19,6 +19,8 @@ E. Lowercase `` `claude.md` `` literals in prose (root file is `CLAUDE.md`).
 F. Section-existence — a `path.md §N` / `path.md §M19` reference must
    resolve to a top-level section that actually exists in the target file.
    Catches refs into a doc's *old* numbering (e.g. `§26`, `§19.2`, `§M14`).
+G. Non-ASCII in a link target — a look-alike char (e.g. Cyrillic `а`,
+   U+0430) in an anchor slug silently breaks the jump.
 
 Why a custom script and not a linter: it encodes repo-specific invariants
 (case traps, the split-monolith section drift) that generic tools miss.
@@ -154,6 +156,11 @@ def main() -> int:
                     )
 
         for target in iter_links(text):
+            # Check G — non-ASCII in a link target (e.g. a Cyrillic look-alike
+            # in an anchor slug) silently breaks the jump.
+            if target.startswith((".", "/", "#")) and any(ord(c) > 127 for c in target):
+                bad = ", ".join(f"U+{ord(c):04X}" for c in target if ord(c) > 127)
+                findings.append(f"G: {rel(f)}: non-ASCII in link target '{target}' [{bad}]")
             if not target.startswith((".", "/")):
                 continue
             link = target.split("#", 1)[0]
