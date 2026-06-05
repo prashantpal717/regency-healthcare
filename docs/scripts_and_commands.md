@@ -9,6 +9,7 @@
 | `make migrate` | `docker compose exec backend alembic upgrade head` |
 | `make test`    | `docker compose exec backend pytest -v --tb=short --cov=app --cov-report=term-missing` |
 | `make lint`    | Backend (`ruff check . && mypy .`) + frontend (`npm run lint && npm run typecheck`) |
+| `make docs-check` | Documentation drift-guard (`scripts/check_docs.py`) — fails on broken relative links, case traps (`Architecture.md`/`claude.md`), and stale monolith `§NN` anchors. Runs in CI (`docs` job). |
 | `make logs`    | `docker compose logs -f backend frontend` |
 | `make shell`   | `docker compose exec backend bash` |
 | `make build`   | `docker compose build --no-cache` |

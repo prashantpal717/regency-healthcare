@@ -176,6 +176,11 @@ carries the detailed standards; run `/doc-feature <feature>` after the
 feature lands to route doc updates to the right scoped file
 automatically.
 
+**Drift-guard:** `make docs-check` (`scripts/check_docs.py`, also a CI
+job) fails the build on broken relative links, filename case traps, and
+stale monolith `§NN` anchors — the exact regressions this audit cleaned
+up. Run it before pushing doc changes.
+
 ---
 
 ## Adding a new portal (the future-portals list)

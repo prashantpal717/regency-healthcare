@@ -7,6 +7,16 @@ on:
     branches: [main]
 
 jobs:
+  docs:
+    name: Docs — drift-guard (links + case + anchors)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 scripts/check_docs.py
+
   backend:
     name: Backend — lint + type + test
     runs-on: ubuntu-latest

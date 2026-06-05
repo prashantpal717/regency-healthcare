@@ -341,7 +341,8 @@ notifications, pharmacy, frontend. See [`docs/testing_coverage.md`](../docs/test
 
 The `X-Acting-For: <patient_uuid>` header is the contract that lets a
 caregiver act as their dependent across every `/me/*` endpoint without
-changing URL shapes. See `Architecture.md §19.11` (root index).
+changing URL shapes. See §3 above (authentication + `get_active_patient_id`)
+and [`docs/domains/patient.md`](../docs/domains/patient.md).
 
 ### Audit + consent
 
