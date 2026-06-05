@@ -17,12 +17,14 @@ nothing to the URL — to get `/doctor/dashboard` you place files at
 | `(public)` | `/`, `/home`, `/doctors`, `/hospitals`, `/specialties`, `/appointments`, `/grievance`, `/staff-login` | Navbar + Footer + Aria widget | None | [`app/(public)/CLAUDE.md`](./app/(public)/CLAUDE.md) |
 | `(portal)` | `/portal/*` | `PatientShell` (sidebar + header + `ManagingBanner` + mobile nav) | Patient JWT | [`app/(portal)/CLAUDE.md`](./app/(portal)/CLAUDE.md) |
 | `(doctor)` | `/doctor/*` | `DoctorShell` (sidebar + header + notification bell) | Doctor JWT | [`app/(doctor)/CLAUDE.md`](./app/(doctor)/CLAUDE.md) |
-| `(admin)`  | `/operations`, `/pharmacy`, `/nurse`, `/admin/grievances`, `/staff-portal`, `/staff/profile` | Navbar; each page wraps `<AdminGuard>` | Staff role-specific | [`app/(admin)/CLAUDE.md`](./app/(admin)/CLAUDE.md) |
+| `(admin)`  | `/operations`, `/pharmacy`, `/nurse`, `/admin/grievances`, `/billing/*`, `/staff-portal`, `/staff/profile` | Navbar; each page wraps `<AdminGuard>` | Staff role-specific | [`app/(admin)/CLAUDE.md`](./app/(admin)/CLAUDE.md) |
+| `(frontdesk)` | `/frontdesk/*` | `FrontDeskShell` (from `(frontdesk)/frontdesk/layout.tsx`) + `FrontDeskHospitalProvider` | `FrontDeskGuard` (`front_desk` / `admin`) | [`app/(frontdesk)/CLAUDE.md`](./app/(frontdesk)/CLAUDE.md) |
+| `(lab)` | `/lab/*` + public `/lab-display` | Lab shell (`lab/layout.tsx`) wraps `<AdminGuard allow={["admin"]} portal="lab">` | Staff (`admin`; dedicated lab roles are a later slice) | [`app/(lab)/CLAUDE.md`](./app/(lab)/CLAUDE.md) |
 
-When adding a new portal (`employee`, `lab`, `inventory`,
-`front-desk`, `super-admin`) run `/new-portal <name>` — it creates the
-route group + chrome + scoped `CLAUDE.md` following the established
-shape.
+When adding a new portal (`employee`, `inventory`, `super-admin`) run
+`/new-portal <name>` — it creates the route group + chrome + scoped
+`CLAUDE.md` following the established shape. The `(frontdesk)` and `(lab)`
+groups were built this way (M19.10 / L1–L3) and are now live.
 
 ---
 
@@ -306,6 +308,57 @@ available on every public page.
 
 ---
 
+## 11.5 Front Desk portal — page map (M19.10)
+
+Route group `(frontdesk)`. One `FrontDeskGuard` (roles `front_desk` /
+`admin`) from the group layout — never add a second guard. Hospital scope
+comes from `FrontDeskHospitalProvider` (`lib/frontdesk/hospital-context.tsx`),
+not a global Zustand slice. No clinical data (no SOAP / Rx / labs).
+
+| Page | Path | API |
+|---|---|---|
+| Dashboard      | `/frontdesk`          | `frontDeskApi.today` |
+| Patients       | `/frontdesk/patients` | `frontDeskApi.{searchPatients,roster,registerPatient}` (no-OTP register) |
+| Booking        | `/frontdesk/book`     | `frontDeskApi.{bookOpd,bookSlot}` + `doctorsApi` + `sessionsApi` (`is_walk_in` override → `overlap_warning`) |
+| Check-in       | `/frontdesk/checkin`  | `frontDeskApi.{checkinBoard,checkIn}` (idempotent) |
+| Billing        | `/frontdesk/billing`  | `frontDeskApi.{billingBoard,collectFee,getInvoice}` (idempotent consult-fee invoice) |
+| Enquiry        | `/frontdesk/enquiry`  | `doctorsApi` + `sessionsApi` |
+
+i18n under `t.frontDesk.*`. Page-specific rules: `app/(frontdesk)/CLAUDE.md`.
+
+---
+
+## 11.6 Lab & Pathology portal — page map (L1–L3)
+
+Route group `(lab)`. Shell (`lab/layout.tsx`) wraps every page in
+`<AdminGuard allow={["admin"]} portal="lab">`; the public status board sits
+outside the guard. Dedicated lab roles (lab_tech / phlebotomist /
+pathologist) are a later auth slice — backend uses `get_optional_user`.
+All calls go through `labApi`; badge variants via `lib/lab/labStatus.ts`.
+
+| Page | Path | Phase |
+|---|---|---|
+| Worklist            | `/lab`                        | L1 |
+| Sample collection   | `/lab/collection/[orderId]`   | L1 (+ home-collection / send-out L3-C) |
+| Accession           | `/lab/accession`              | L1 |
+| Result entry        | `/lab/result-entry/[itemId]`  | L1 |
+| Validation / sign-out | `/lab/validate/[reportId]`  | L1–L2 (HITL release; AI interpret L2) |
+| Validation queue    | `/lab/validations`            | L1 |
+| QC                  | `/lab/qc`                     | L3-A (Levey-Jennings + Westgard) |
+| Reagents            | `/lab/reagents`               | L3-B (lot traceability + alerts) |
+| Home collections    | `/lab/home-collections`       | L3-C (phlebotomy worklist) |
+| NABL report print   | `/lab/report/[reportId]`      | L3-D |
+| Histopathology      | `/lab/histopath`              | L3-E (anatomic pathology / cytology) |
+| Audit               | `/lab/audit`                  | L1 |
+| Public status board | `/lab-display`                | L2-D (no guard) |
+
+Patient-facing tracker: `components/patient/LabTracker.tsx` (mounted on
+`/portal/reports`). HITL gate: results never auto-release — only via the
+validation canvas. Worklist + sign-out queue poll at 5 s. i18n under
+`t.lab.*`. Page-specific rules: `app/(lab)/CLAUDE.md`.
+
+---
+
 ## 12. Conventions reused across portals
 
 ### Empty states
@@ -354,8 +407,8 @@ The pharmacy MVP spans **3 portals** with different chrome:
 
 ## 13. Adding a new portal (the future-portals list)
 
-For each upcoming portal (`employee`, `lab`, `inventory`,
-`front-desk`, `super-admin`):
+For each upcoming portal (`employee`, `inventory`, `super-admin` —
+`front-desk` and `lab` already shipped this way):
 
 1. Run `/new-portal <name>` — bootstraps the folder + chrome +
    `CLAUDE.md`.
