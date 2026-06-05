@@ -62,6 +62,12 @@ class UserRole(str, enum.Enum):
     cashier = "cashier"
     billing_exec = "billing_exec"
     finance = "finance"
+    # Lab & Pathology portal roles (M19.11). VARCHAR (native_enum=False) →
+    # no migration needed.
+    #   lab_technician — accessioning, sample handling, result entry
+    #   pathologist    — result validation/sign-out, histopathology
+    lab_technician = "lab_technician"
+    pathologist = "pathologist"
 
 
 class User(Base, TimestampMixin):

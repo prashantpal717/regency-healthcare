@@ -9,11 +9,13 @@
  * the forms accept rupees and convert at the edge.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Pencil, Receipt, Users, Layers, Loader2 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
+import { useAppStore } from "@/lib/store";
 import { useToast } from "@/lib/hooks/useToast";
 import {
   billingConfigApi,
@@ -64,11 +66,29 @@ function apiError(err: unknown, fallback: string): string {
 }
 
 export default function BillingConfigPage() {
+  // All billing-portal roles are allowed *into* the route (so a valid billing
+  // user is never bounced to the login screen — which previously caused a
+  // login ⇄ /billing redirect blink for billing_exec / cashier). Config
+  // itself stays admin/finance-only: non-config roles are forwarded to the
+  // billing dashboard, the landing every billing role can use.
   return (
-    <AdminGuard allow={["admin", "finance"]} portal="billing">
-      <BillingConfigInner />
+    <AdminGuard allow={["admin", "finance", "billing_exec", "cashier"]} portal="billing">
+      <BillingConfigGate />
     </AdminGuard>
   );
+}
+
+function BillingConfigGate() {
+  const router = useRouter();
+  const role = useAppStore((s) => s.role);
+  const canConfigure = role === "admin" || role === "finance";
+
+  useEffect(() => {
+    if (!canConfigure) router.replace("/billing/dashboard");
+  }, [canConfigure, router]);
+
+  if (!canConfigure) return null;
+  return <BillingConfigInner />;
 }
 
 function BillingConfigInner() {

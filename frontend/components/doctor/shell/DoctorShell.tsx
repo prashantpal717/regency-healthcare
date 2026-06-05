@@ -1,5 +1,6 @@
 "use client";
 
+import { PageTransition } from "@/components/layout/PageTransition";
 import { DoctorSidebar } from "./DoctorSidebar";
 import { DoctorHeader } from "./DoctorHeader";
 
@@ -21,7 +22,7 @@ export function DoctorShell({ children }: { children: React.ReactNode }) {
           id="main-content"
           className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8"
         >
-          {children}
+          <PageTransition>{children}</PageTransition>
         </main>
       </div>
     </div>

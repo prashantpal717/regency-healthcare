@@ -16,17 +16,17 @@
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, UserSearch, CalendarPlus, CheckSquare, Receipt, Search,
-  LogOut, ChevronRight, Building2, ConciergeBell,
+  ChevronRight, Building2, ConciergeBell,
 } from "lucide-react";
 
 import { FrontDeskGuard } from "@/components/layout/FrontDeskGuard";
+import { StaffUserMenu } from "@/components/layout/StaffUserMenu";
+import { PageTransition } from "@/components/layout/PageTransition";
 import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
-import { useAppStore } from "@/lib/store";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   FrontDeskHospitalProvider, useFrontDeskHospital,
@@ -130,11 +130,7 @@ function HospitalSelector() {
 // ── Header (breadcrumb + actions) ────────────────────────────────────
 function FrontDeskHeader() {
   const { t } = useI18n();
-  const router = useRouter();
   const pathname = usePathname();
-  const clearAuth = useAppStore((s) => s.clearAuth);
-  const displayName = useAppStore((s) => s.displayName);
-  const username = useAppStore((s) => s.username);
 
   const breadcrumb = useMemo(() => {
     const out: { key: string; label: string }[] = [
@@ -148,11 +144,6 @@ function FrontDeskHeader() {
     }
     return out;
   }, [pathname, t]);
-
-  function handleSignOut() {
-    clearAuth();
-    router.replace("/staff-login?portal=frontdesk");
-  }
 
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-background/90 backdrop-blur px-4 sm:px-6 py-3 print:hidden">
@@ -171,31 +162,17 @@ function FrontDeskHeader() {
         ))}
       </nav>
 
-      {/* Right actions */}
+      {/* Right actions — hospital picker + consolidated profile dropdown
+          (profile + portal home + logout). No standalone Sign Out. */}
       <div className="flex items-center gap-2 shrink-0">
         <HospitalSelector />
-
-        {(displayName || username) && (
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-violet-500/5 border border-violet-500/15">
-            <div className="h-6 w-6 rounded-full bg-violet-500/15 flex items-center justify-center">
-              <ConciergeBell className="h-3.5 w-3.5 text-violet-600" aria-hidden />
-            </div>
-            <div className="flex flex-col leading-tight">
-              <span className="text-xs font-semibold text-foreground">{displayName ?? username}</span>
-              <span className="text-[10px] text-muted-foreground">{t.frontDesk.greeting}</span>
-            </div>
-          </div>
-        )}
-
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handleSignOut}
-          className="text-muted-foreground hover:text-destructive"
-        >
-          <LogOut className="h-4 w-4 mr-1.5" aria-hidden />
-          {t.frontDesk.signOut}
-        </Button>
+        <StaffUserMenu
+          accent="violet"
+          icon={ConciergeBell}
+          portalHomeHref="/frontdesk"
+          portalHomeLabel={t.frontDesk.portal}
+          loginRedirect="/staff-login?portal=frontdesk"
+        />
       </div>
     </header>
   );
@@ -243,7 +220,7 @@ export default function FrontDeskShellLayout({ children }: { children: ReactNode
             <FrontDeskHeader />
             <FrontDeskMobileNav />
             <main id="main-content" className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-              {children}
+              <PageTransition>{children}</PageTransition>
             </main>
           </div>
         </div>

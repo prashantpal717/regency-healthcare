@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Shield, Loader2, Eye, EyeOff, AlertCircle, ArrowRight,
-  BarChart3, Stethoscope, Pill, MessageSquareWarning, HeartPulse, IndianRupee,
+  BarChart3, Stethoscope, Pill, MessageSquareWarning, HeartPulse, IndianRupee, Microscope,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-type PortalKey = "operations" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub" | "frontdesk" | "billing";
+type PortalKey = "operations" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub" | "frontdesk" | "billing" | "lab";
 
 const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   operations: BarChart3,
@@ -28,6 +28,7 @@ const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   hub: Shield,
   frontdesk: Shield,
   billing: IndianRupee,
+  lab: Microscope,
 };
 
 const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
@@ -36,9 +37,10 @@ const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
   grievance:  ["admin"],
   doctor:     ["doctor"],
   nurse:      ["nurse"],
-  hub:        ["admin", "doctor", "pharmacist", "nurse", "front_desk", "finance", "billing_exec", "cashier"],
+  hub:        ["admin", "doctor", "pharmacist", "nurse", "front_desk", "finance", "billing_exec", "cashier", "lab_technician", "pathologist"],
   frontdesk:  ["front_desk", "admin"],
   billing:    ["finance", "billing_exec", "cashier", "admin"],
+  lab:        ["admin", "lab_technician", "pathologist"],
 };
 
 function inferPortalFromNext(next: string): PortalKey {
@@ -50,6 +52,7 @@ function inferPortalFromNext(next: string): PortalKey {
   if (next.startsWith("/nurse"))           return "nurse";
   if (next.startsWith("/frontdesk"))       return "frontdesk";
   if (next.startsWith("/billing"))         return "billing";
+  if (next.startsWith("/lab"))             return "lab";
   return "hub";
 }
 
@@ -64,7 +67,7 @@ function StaffLoginInner() {
   const next = params.get("next") || "/staff-portal";
   const portalParam = (params.get("portal") || inferPortalFromNext(next)) as PortalKey;
   const portal: PortalKey =
-    (["operations", "pharmacy", "grievance", "doctor", "nurse", "hub", "frontdesk", "billing"] as PortalKey[]).includes(portalParam)
+    (["operations", "pharmacy", "grievance", "doctor", "nurse", "hub", "frontdesk", "billing", "lab"] as PortalKey[]).includes(portalParam)
       ? portalParam
       : "hub";
   const reason = params.get("reason");
@@ -76,12 +79,19 @@ function StaffLoginInner() {
   const [error, setError] = useState("");
 
   // If already signed in WITH a permitted role, jump straight in.
+  //
+  // Skip this when we arrived via a guard bounce (`reason` set: expired/auth).
+  // Otherwise a role that `PORTAL_ROLES` lets into a portal but the target
+  // page's own guard rejects (e.g. billing_exec → /billing config) would
+  // ping-pong login ⇄ page forever. With `reason` present we show the form
+  // instead, so the worst case is "log in again", never an infinite blink.
   useEffect(() => {
+    if (reason) return;
     const allowed = PORTAL_ROLES[portal];
     if (token && role && allowed.includes(role as StaffRole)) {
       router.replace(next);
     }
-  }, [role, token, next, portal, router]);
+  }, [role, token, next, portal, router, reason]);
 
   const Icon = PORTAL_ICON[portal];
   const portalTitle    = t.staffLogin.portalTitles[portal];
@@ -98,6 +108,8 @@ function StaffLoginInner() {
     if (allowed.includes("front_desk"))  out.push(t.staffLogin.demoReception);
     if (allowed.includes("finance") || allowed.includes("billing_exec") || allowed.includes("cashier"))
       out.push(t.staffLogin.demoBilling);
+    if (allowed.includes("lab_technician") || allowed.includes("pathologist"))
+      out.push(t.staffLogin.demoLab);
     return out;
   }, [portal, t]);
 

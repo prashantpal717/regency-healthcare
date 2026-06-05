@@ -51,7 +51,10 @@ export type StaffRole =
   // Billing & Payments programme (Epic E2+).
   | "finance"
   | "billing_exec"
-  | "cashier";
+  | "cashier"
+  // Lab & Pathology portal (M19.11).
+  | "lab_technician"
+  | "pathologist";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;

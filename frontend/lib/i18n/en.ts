@@ -902,6 +902,7 @@ export const en = {
     demoNurse: "nurse@regencyhealth.co.in / Nurse@4321",
     demoReception: "reception@regencyhealth.co.in / Reception@4321",
     demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
+    demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
     backToHome: "← Back to home",
     backToHub: "Staff Portal",
     sessionExpired: "Session expired — please sign in again.",
@@ -917,6 +918,7 @@ export const en = {
       hub: "Any staff role",
       frontdesk: "Front Desk / Admin role required",
       billing: "Finance / Billing / Cashier / Admin role required",
+      lab: "Lab Technician / Pathologist / Admin role required",
     },
     portalTitles: {
       operations: "Sign in to Operations Portal",
@@ -927,6 +929,7 @@ export const en = {
       hub: "Sign in to Staff Portal",
       frontdesk: "Sign in to Front Desk",
       billing: "Sign in to Billing & Payments",
+      lab: "Sign in to Lab & Pathology",
     },
     portalSubtitles: {
       operations: "Real-time hospital operations and AI alerts.",
@@ -937,6 +940,7 @@ export const en = {
       hub: "Single sign-on for all hospital staff tools.",
       frontdesk: "Register patients, book appointments, check-in, and collect fees.",
       billing: "Tariffs, billing desk, IPD bills, and insurance claims.",
+      lab: "Accessioning, sample validation, histopathology, and reagents.",
     },
     wrongRole:
       "Your account doesn't have permission for this portal. Try a different account.",
@@ -977,6 +981,10 @@ export const en = {
       billing: {
         title: "Billing & Payments",
         description: "Tariffs, billing desk, collections, IPD bills, and insurance claims.",
+      },
+      lab: {
+        title: "Lab & Pathology",
+        description: "Accessioning, sample validation, histopathology, and reagents.",
       },
     },
     // Profile menu (top-right of every admin page)

@@ -10,6 +10,8 @@ const STAFF_ROLES: StaffRole[] = [
   "admin", "doctor", "pharmacist", "nurse", "front_desk",
   // Billing & Payments roles — needed so they reach the staff-portal hub.
   "finance", "billing_exec", "cashier",
+  // Lab & Pathology roles (M19.11).
+  "lab_technician", "pathologist",
 ];
 
 interface AdminGuardProps {

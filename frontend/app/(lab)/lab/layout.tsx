@@ -14,15 +14,15 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { FlaskConical, LayoutDashboard, ClipboardCheck, ScanLine, Activity, FlaskRound, Home, Microscope, History, LogOut, ChevronRight } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { FlaskConical, LayoutDashboard, ClipboardCheck, ScanLine, Activity, FlaskRound, Home, Microscope, History, ChevronRight } from "lucide-react";
 
 import { AdminGuard } from "@/components/layout/AdminGuard";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
+import { StaffUserMenu } from "@/components/layout/StaffUserMenu";
+import { PageTransition } from "@/components/layout/PageTransition";
 import { LogoMark, LogoText } from "@/components/ui/LogoMark";
-import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/hooks/useI18n";
-import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -95,15 +95,6 @@ function LabSidebar() {
 
 function LabHeader() {
   const { t } = useI18n();
-  const router = useRouter();
-  const clearAuth = useAppStore((s) => s.clearAuth);
-  const displayName = useAppStore((s) => s.displayName);
-  const username = useAppStore((s) => s.username);
-
-  function handleSignOut() {
-    clearAuth();
-    router.replace("/staff-login?portal=lab");
-  }
 
   return (
     <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-background/90 backdrop-blur px-4 sm:px-6 py-3 print:hidden">
@@ -113,26 +104,15 @@ function LabHeader() {
       </div>
       <div className="flex items-center gap-2 shrink-0">
         <LanguageToggle />
-        {(displayName || username) && (
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-teal-500/5 border border-teal-500/15">
-            <div className="h-6 w-6 rounded-full bg-teal-500/15 flex items-center justify-center">
-              <FlaskConical className="h-3.5 w-3.5 text-teal-600" aria-hidden />
-            </div>
-            <div className="flex flex-col leading-tight">
-              <span className="text-xs font-semibold text-foreground">{displayName ?? username}</span>
-              <span className="text-[10px] text-muted-foreground">{t.lab.greeting}</span>
-            </div>
-          </div>
-        )}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handleSignOut}
-          className="text-muted-foreground hover:text-destructive"
-        >
-          <LogOut className="h-4 w-4 mr-1.5" aria-hidden />
-          {t.lab.signOut}
-        </Button>
+        {/* Consolidated profile dropdown (profile + portal home + logout) —
+            see docs/portal-design-system.md §5. No standalone Sign Out. */}
+        <StaffUserMenu
+          accent="teal"
+          icon={FlaskConical}
+          portalHomeHref="/lab"
+          portalHomeLabel={t.lab.portal}
+          loginRedirect="/staff-login?portal=lab"
+        />
       </div>
     </header>
   );
@@ -171,14 +151,14 @@ function LabMobileNav() {
 
 export default function LabShellLayout({ children }: { children: ReactNode }) {
   return (
-    <AdminGuard allow={["admin"]} portal="lab">
+    <AdminGuard allow={["admin", "lab_technician", "pathologist"]} portal="lab">
       <div className="min-h-screen flex w-full max-w-[100rem] mx-auto bg-background">
         <LabSidebar />
         <div className="flex-1 flex flex-col min-w-0">
           <LabHeader />
           <LabMobileNav />
           <main id="main-content" className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-            {children}
+            <PageTransition>{children}</PageTransition>
           </main>
         </div>
       </div>
