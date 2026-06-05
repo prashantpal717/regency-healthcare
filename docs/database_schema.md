@@ -146,3 +146,27 @@ integer paise (0016) and both gained nullable `account_id` (0018);
 
 ---
 
+### 3.9 Lab & Pathology programme (migrations 0021–0027)
+
+Models in `app/models/lab_*.py` + `test_catalog.py`. The patient-facing
+`lab_reports` table (§3.3) is **shared** — the portal extends it with
+accession / validation / TAT / amendment columns rather than duplicating.
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `test_catalog` / `test_panel_items` | `code`, `loinc_code`, `name_en/hi`, `department` (TestDepartment), `specimen_type`, `container_type`, `method`, `unit`, `reference_ranges JSON`, `critical_low/high`, `tat_minutes`, `tariff_id? FK`, `is_panel`, `requires_fasting`, `is_active`; panel items link `panel_id`→`component_id` | Orderable test/panel master with reference ranges + critical limits (L1). |
+| `lab_orders` / `lab_order_items` | order: `patient_id FK`, `encounter_id?`, `ordered_by?`, `hospital_id?`, `account_id?` (billing link), `priority` (LabOrderPriority), `status` (LabOrderStatus), `collection_type`, `fasting_confirmed`, `scheduled_at`, `home_address`; item: `order_id FK`, `test_id FK`, `status`, `sla_target_seconds`, `queued_at`/`collected_at`/`received_at` | Order header + per-test line with SLA stamps (L1; home-collection L3-C). |
+| `lab_specimens` | `order_id FK`, `barcode`, `accession_number`, `container_type`, `collection_site`, `collected_by/at`, `received_by/at`, `status` (SpecimenStatus), `rejection_reason` (SpecimenRejectionReason) | Specimen tracking + accession/reject (L1). |
+| `lab_worklists` | `hospital_id FK`, `department` (TestDepartment), `analyzer_name`, `label_en/hi`, `is_active` | Bench/analyzer worklist grouping (L1–L2). |
+| `analyzer_results` | `worklist_id?`, `barcode`, `protocol` (AnalyzerProtocol), `analyzer_name`, `raw_payload JSON`, `received_at`, `matched_order_id?`, `status` (AnalyzerResultStatus), `result_count`, `message` | Simulated analyzer ingestion + auto-match (L2). |
+| `qc_materials` / `qc_runs` | material: `test_id FK`, `name`, `level`, `lot_number`, `target_mean`, `target_sd`, `unit`, `expiry_date`; run: `material_id FK`, `measured_value`, `z_score`, `status` (QcStatus), `westgard_flags JSON`, `run_by/at` | QC: Levey-Jennings inputs + Westgard rule outcomes (L3-A). |
+| `reagent_lots` | `test_id?`, `name`, `lot_number`, `vendor`, `unit`, `quantity_on_hand`, `reorder_level`, `received_date`, `expiry_date`, `is_active` | Reagent lot traceability + reorder/expiry alerts (L3-B). |
+| `histopath_cases` | `patient_id FK`, `order_id?`, `accession_number`, `specimen_type`, `clinical_history`, `gross_description`, `microscopic_description`, `diagnosis`, `status` (HistopathStatus), `pathologist_id?`, `reported_at` | Anatomic-pathology / cytology case workflow (L3-E). |
+
+**Extended `lab_reports` columns (portal):** `lab_order_id?`,
+`lab_order_item_id?`, `accession_number`, `validated_by/at`, `released_by`,
+`tat_seconds`, `autoverified`, `ai_enriched`, `amended` + `amendment_reason`
+/ `amended_by` / `amended_at` — release is HITL via the validation canvas.
+
+---
+
