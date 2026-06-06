@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Shield, Loader2, Eye, EyeOff, AlertCircle, ArrowRight,
-  BarChart3, Stethoscope, Pill, MessageSquareWarning, HeartPulse, IndianRupee, Microscope,
+  BarChart3, Stethoscope, Pill, MessageSquareWarning, HeartPulse, IndianRupee, Microscope, Users,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-type PortalKey = "operations" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub" | "frontdesk" | "billing" | "lab";
+type PortalKey = "operations" | "pharmacy" | "grievance" | "doctor" | "nurse" | "hub" | "frontdesk" | "billing" | "lab" | "employee";
 
 const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   operations: BarChart3,
@@ -29,6 +29,7 @@ const PORTAL_ICON: Record<PortalKey, typeof Shield> = {
   frontdesk: Shield,
   billing: IndianRupee,
   lab: Microscope,
+  employee: Users,
 };
 
 const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
@@ -37,10 +38,11 @@ const PORTAL_ROLES: Record<PortalKey, StaffRole[]> = {
   grievance:  ["admin"],
   doctor:     ["doctor"],
   nurse:      ["nurse"],
-  hub:        ["admin", "doctor", "pharmacist", "nurse", "front_desk", "finance", "billing_exec", "cashier", "lab_technician", "pathologist"],
+  hub:        ["admin", "doctor", "pharmacist", "nurse", "front_desk", "finance", "billing_exec", "cashier", "lab_technician", "pathologist", "employee", "hr_manager", "payroll_admin"],
   frontdesk:  ["front_desk", "admin"],
   billing:    ["finance", "billing_exec", "cashier", "admin"],
   lab:        ["admin", "lab_technician", "pathologist"],
+  employee:   ["employee", "hr_manager", "payroll_admin", "admin"],
 };
 
 function inferPortalFromNext(next: string): PortalKey {
@@ -53,6 +55,7 @@ function inferPortalFromNext(next: string): PortalKey {
   if (next.startsWith("/frontdesk"))       return "frontdesk";
   if (next.startsWith("/billing"))         return "billing";
   if (next.startsWith("/lab"))             return "lab";
+  if (next.startsWith("/employee"))        return "employee";
   return "hub";
 }
 
@@ -67,7 +70,7 @@ function StaffLoginInner() {
   const next = params.get("next") || "/staff-portal";
   const portalParam = (params.get("portal") || inferPortalFromNext(next)) as PortalKey;
   const portal: PortalKey =
-    (["operations", "pharmacy", "grievance", "doctor", "nurse", "hub", "frontdesk", "billing", "lab"] as PortalKey[]).includes(portalParam)
+    (["operations", "pharmacy", "grievance", "doctor", "nurse", "hub", "frontdesk", "billing", "lab", "employee"] as PortalKey[]).includes(portalParam)
       ? portalParam
       : "hub";
   const reason = params.get("reason");
@@ -110,6 +113,8 @@ function StaffLoginInner() {
       out.push(t.staffLogin.demoBilling);
     if (allowed.includes("lab_technician") || allowed.includes("pathologist"))
       out.push(t.staffLogin.demoLab);
+    if (allowed.includes("employee") || allowed.includes("hr_manager") || allowed.includes("payroll_admin"))
+      out.push(t.staffLogin.demoEmployee);
     return out;
   }, [portal, t]);
 

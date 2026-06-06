@@ -54,7 +54,11 @@ export type StaffRole =
   | "cashier"
   // Lab & Pathology portal (M19.11).
   | "lab_technician"
-  | "pathologist";
+  | "pathologist"
+  // Employee / HR & Workforce ERP portal (HR programme S0).
+  | "employee"
+  | "hr_manager"
+  | "payroll_admin";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;

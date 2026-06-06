@@ -874,6 +874,7 @@ export const hi: Translations = {
     demoReception: "reception@regencyhealth.co.in / Reception@4321",
     demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
     demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
+    demoEmployee: "employee@regencyhealth.co.in / Employee@4321  ·  hr@regencyhealth.co.in / HrManager@4321",
     backToHome: "← होम पर वापस जाएँ",
     backToHub: "स्टाफ पोर्टल",
     sessionExpired: "सत्र समाप्त — कृपया फिर से साइन इन करें।",
@@ -890,6 +891,7 @@ export const hi: Translations = {
       frontdesk: "फ्रंट डेस्क / एडमिन भूमिका आवश्यक",
       billing: "फाइनेंस / बिलिंग / कैशियर / एडमिन भूमिका आवश्यक",
       lab: "लैब टेक्निशियन / पैथोलॉजिस्ट / एडमिन भूमिका आवश्यक",
+      employee: "कर्मचारी / एचआर / पेरोल / एडमिन भूमिका आवश्यक",
     },
     portalTitles: {
       operations: "ऑपरेशंस पोर्टल में साइन इन करें",
@@ -901,6 +903,7 @@ export const hi: Translations = {
       frontdesk: "फ्रंट डेस्क में साइन इन करें",
       billing: "बिलिंग और भुगतान में साइन इन करें",
       lab: "लैब और पैथोलॉजी में साइन इन करें",
+      employee: "कर्मचारी पोर्टल में साइन इन करें",
     },
     portalSubtitles: {
       operations: "वास्तविक समय अस्पताल संचालन और AI अलर्ट।",
@@ -912,9 +915,63 @@ export const hi: Translations = {
       frontdesk: "रोगी पंजीकरण, अपॉइंटमेंट, चेक-इन और शुल्क संग्रह।",
       billing: "टैरिफ़, बिलिंग डेस्क, आईपीडी बिल और बीमा क्लेम।",
       lab: "एक्सेशनिंग, सैंपल सत्यापन, हिस्टोपैथोलॉजी और रीएजेंट।",
+      employee: "आपकी प्रोफ़ाइल, उपस्थिति, अवकाश, वेतन पर्ची और लाइसेंस।",
     },
     wrongRole:
       "आपके खाते को इस पोर्टल के लिए अनुमति नहीं है। अलग खाता आज़माएँ।",
+  },
+
+  // ── कर्मचारी स्व-सेवा (ESS) पोर्टल (HR प्रोग्राम S0) ──────────────────────────
+  employee: {
+    eyebrow: "कर्मचारी पोर्टल",
+    portal: "कर्मचारी पोर्टल",
+    staffPortal: "स्टाफ पोर्टल",
+    nav: {
+      dashboard: "डैशबोर्ड",
+      profile: "मेरी प्रोफ़ाइल",
+      attendance: "उपस्थिति",
+      leave: "अवकाश",
+      payslips: "वेतन पर्चियाँ",
+      licenses: "मेरे लाइसेंस",
+      roster: "मेरा रोस्टर",
+    },
+    dashboard: {
+      title: "कर्मचारी स्व-सेवा",
+      subtitle: "आपका कार्यस्थल, एक ही जगह।",
+      welcome: "स्वागत है",
+      foundationNote:
+        "कर्मचारी पोर्टल चरणों में शुरू किया जा रहा है। प्रत्येक मॉड्यूल तैयार होते ही नीचे सक्रिय होगा।",
+      statusLive: "उपलब्ध",
+      statusPlanned: "जल्द आ रहा है",
+    },
+    modules: {
+      profile: {
+        title: "मेरी प्रोफ़ाइल",
+        description: "व्यक्तिगत, व्यावसायिक और सांविधिक विवरण — आपकी एकल कर्मचारी फ़ाइल।",
+      },
+      attendance: {
+        title: "उपस्थिति",
+        description: "शिफ्ट, पंच-इन/आउट, और आपका मासिक उपस्थिति रजिस्टर।",
+      },
+      leave: {
+        title: "अवकाश",
+        description: "अवकाश के लिए आवेदन करें, शेष देखें, और अवकाश बही देखें।",
+      },
+      payslips: {
+        title: "वेतन पर्चियाँ",
+        description: "मासिक द्विभाषी वेतन पर्चियाँ और आपका वेतन रजिस्टर।",
+      },
+      licenses: {
+        title: "मेरे लाइसेंस",
+        description: "पंजीकरण और लाइसेंस समाप्ति ट्रैकिंग के साथ नवीनीकरण अनुस्मारक।",
+      },
+      roster: {
+        title: "मेरा रोस्टर",
+        description: "24×7 वार्ड शेड्यूल में आपका आगामी ड्यूटी रोस्टर।",
+      },
+    },
+    noData: "अभी दिखाने के लिए कुछ नहीं है।",
+    loading: "लोड हो रहा है…",
   },
 
   staffPortal: {
@@ -955,6 +1012,10 @@ export const hi: Translations = {
       lab: {
         title: "लैब और पैथोलॉजी",
         description: "एक्सेशनिंग, सैंपल सत्यापन, हिस्टोपैथोलॉजी और रीएजेंट।",
+      },
+      employee: {
+        title: "कर्मचारी पोर्टल",
+        description: "स्व-सेवा: प्रोफ़ाइल, उपस्थिति, अवकाश, वेतन पर्चियाँ और लाइसेंस।",
       },
     },
     editProfile: "प्रोफ़ाइल संपादित करें",

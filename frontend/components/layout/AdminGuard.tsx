@@ -12,6 +12,9 @@ const STAFF_ROLES: StaffRole[] = [
   "finance", "billing_exec", "cashier",
   // Lab & Pathology roles (M19.11).
   "lab_technician", "pathologist",
+  // Employee / HR & Workforce ERP roles (HR programme S0) — so they reach
+  // the staff-portal hub and see the Employee Portal card.
+  "employee", "hr_manager", "payroll_admin",
 ];
 
 interface AdminGuardProps {

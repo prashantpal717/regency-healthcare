@@ -507,6 +507,10 @@ STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
     # Lab & Pathology portal (M19.11).
     (UserRole.lab_technician,    "labtech@regencyhealth.co.in",           "LabTech@4321"),
     (UserRole.pathologist,       "pathologist@regencyhealth.co.in",       "Patho@4321"),
+    # Employee / HR & Workforce ERP portal (HR programme S0).
+    (UserRole.employee,          "employee@regencyhealth.co.in",          "Employee@4321"),
+    (UserRole.hr_manager,        "hr@regencyhealth.co.in",                "HrManager@4321"),
+    (UserRole.payroll_admin,     "payroll@regencyhealth.co.in",           "Payroll@4321"),
 ]
 
 

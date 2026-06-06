@@ -305,6 +305,52 @@ async def get_current_billing_admin(
     return user
 
 
+async def get_current_employee(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller may reach the Employee Self-Service (ESS) surface.
+
+    ESS is open to every internal staff identity: the employee themselves,
+    their HR managers, payroll admins, and hospital ``admin`` (who can
+    oversee). Patients and unrelated roles are excluded. HR programme S0;
+    see ``docs/employee-hr-erp-portal-design.md``.
+
+    Raises:
+        HTTPException 403: Caller's role is outside the ESS allow-list.
+    """
+    if user.role not in ("employee", "hr_manager", "payroll_admin", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Employees only")
+    return user
+
+
+async def get_current_hr(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller may operate the HR admin surface.
+
+    Employee lifecycle (onboard→exit), leave/attendance policy, directory and
+    credentialing review are owned by ``hr_manager`` and hospital ``admin``.
+
+    Raises:
+        HTTPException 403: Caller's role is not ``hr_manager`` or ``admin``.
+    """
+    if user.role not in ("hr_manager", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="HR staff only")
+    return user
+
+
+async def get_current_payroll(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller may operate payroll.
+
+    Salary structures, payroll runs and statutory outputs are owned by
+    ``payroll_admin``, ``finance`` (shared with the billing programme) and
+    hospital ``admin``.
+
+    Raises:
+        HTTPException 403: Caller's role is not ``payroll_admin``, ``finance``
+            or ``admin``.
+    """
+    if user.role not in ("payroll_admin", "finance", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Payroll staff only")
+    return user
+
+
 async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     """Ensure the caller is an admin or doctor (admin-shared endpoints).
 
