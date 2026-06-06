@@ -301,6 +301,22 @@ const HR_LICENSES: Record<string, unknown[]> = {
   emp2: [{ id: "lic2", license_type: "nursing_council", license_number: "UPN-44521", issuing_authority: "UP Nurses & Midwives Council", issued_on: "2021-06-01", expires_on: _plusDays(25), status: "expiring_soon", days_to_expiry: 25 }],
 };
 
+// Mutable in-memory leave requests for the S2 ESS + HR approval mocks.
+interface MockLeaveRequest {
+  id: string; employee_id: string; employee_name: string | null;
+  leave_type_id: string; leave_code: string; leave_name_en: string;
+  start_date: string; end_date: string; days: number; reason: string | null;
+  status: string; decided_at: string | null; decision_note: string | null;
+}
+const LEAVE_REQUESTS: MockLeaveRequest[] = [
+  {
+    id: "lr1", employee_id: "emp2", employee_name: "Anita Verma",
+    leave_type_id: "lt-cl", leave_code: "CL", leave_name_en: "Casual Leave",
+    start_date: _plusDays(10), end_date: _plusDays(11), days: 2, reason: "Family function",
+    status: "pending", decided_at: null, decision_note: null,
+  },
+];
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -379,6 +395,52 @@ const HR_HANDLERS = [
   }),
   http.get("/api/hr/departments", () => HttpResponse.json(HR_DEPARTMENTS)),
   http.get("/api/hr/designations", () => HttpResponse.json(HR_DESIGNATIONS)),
+
+  // ── Attendance & Leave (S2) ──
+  http.get("/api/employee/me/attendance", () =>
+    HttpResponse.json({
+      present: 18, absent: 1, late: 2, on_leave: 1, week_off: 4, holiday: 0, half_day: 0, total: 26,
+      records: [
+        { id: "ar1", employee_id: "emp2", date: _plusDays(-1), check_in: null, check_out: null, status: "present", source: "import", worked_minutes: 480, is_regularized: false },
+        { id: "ar2", employee_id: "emp2", date: _plusDays(-2), check_in: null, check_out: null, status: "late", source: "import", worked_minutes: 450, is_regularized: false },
+        { id: "ar3", employee_id: "emp2", date: _plusDays(-3), check_in: null, check_out: null, status: "on_leave", source: "manual", worked_minutes: null, is_regularized: false },
+      ],
+    })
+  ),
+  http.get("/api/employee/me/roster", () => HttpResponse.json([])),
+  http.get("/api/employee/me/leave/balances", () =>
+    HttpResponse.json([
+      { leave_type_id: "lt-cl", code: "CL", name_en: "Casual Leave", year: 2026, allocated: 12, used: 3, balance: 9 },
+      { leave_type_id: "lt-sl", code: "SL", name_en: "Sick Leave", year: 2026, allocated: 12, used: 1, balance: 11 },
+      { leave_type_id: "lt-pl", code: "PL", name_en: "Privilege Leave", year: 2026, allocated: 18, used: 5, balance: 13 },
+    ])
+  ),
+  http.get("/api/employee/me/leave/requests", () => HttpResponse.json(LEAVE_REQUESTS)),
+  http.post("/api/employee/me/leave/requests", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, string>;
+    const req = {
+      id: `lr${LEAVE_REQUESTS.length + 1}`, employee_id: "emp2", employee_name: "Anita Verma",
+      leave_type_id: b.leave_type_id ?? "lt-cl", leave_code: "CL", leave_name_en: "Casual Leave",
+      start_date: b.start_date, end_date: b.end_date, days: 1, reason: b.reason ?? null,
+      status: "pending", decided_at: null, decision_note: null,
+    };
+    LEAVE_REQUESTS.unshift(req);
+    return HttpResponse.json(req, { status: 201 });
+  }),
+  http.post("/api/employee/me/leave/requests/:id/cancel", ({ params }) => {
+    const r = LEAVE_REQUESTS.find((x) => x.id === params.id);
+    if (r) r.status = "cancelled";
+    return HttpResponse.json(r ?? {});
+  }),
+  http.get("/api/hr/leave/requests", () =>
+    HttpResponse.json(LEAVE_REQUESTS.filter((r) => r.status === "pending"))
+  ),
+  http.post("/api/hr/leave/requests/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const r = LEAVE_REQUESTS.find((x) => x.id === params.id);
+    if (r) r.status = b.action === "approve" ? "approved" : "rejected";
+    return HttpResponse.json(r ?? {});
+  }),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
