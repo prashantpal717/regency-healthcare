@@ -368,22 +368,156 @@ export const doctorPortalApi = {
 
 // ── Employee / HR & Workforce ERP (HR programme) ──────────────────────────────
 //
-// S0 scaffolds the Employee Self-Service (ESS) surface only. The dashboard is
-// a placeholder until S1 lands the employee master, attendance and leave
-// services. Backend route is not built yet — the MSW handler serves this so
-// the page runs standalone under `npm run dev:mock`.
-// TODO(prashant): swap to the real backend ESS endpoint when S1 ships.
+// S1 lands the Employee Master + ESS read surface. Statutory IDs are returned
+// masked by the backend (PAN masked, Aadhaar/bank as last-4) — never in full.
 
 export interface EmployeeDashboard {
-  /** Friendly name for the greeting strip (falls back to the role label). */
   display_name: string;
-  /** ESS modules that will light up across the HR programme phases. */
+  employee_code: string | null;
+  licenses_total: number;
+  licenses_expiring: number;
   modules: { key: string; status: "live" | "planned" }[];
 }
 
+export interface EmployeeLicenseInfo {
+  id: string;
+  license_type: string;
+  license_number: string | null;
+  issuing_authority: string | null;
+  issued_on: string | null;
+  expires_on: string | null;
+  status: string;
+  days_to_expiry: number | null;
+}
+
+export interface MyProfile {
+  id: string;
+  employee_code: string;
+  full_name: string;
+  employment_type: string;
+  status: string;
+  hospital_name_en: string;
+  department_name_en: string | null;
+  designation_name_en: string | null;
+  date_of_joining: string | null;
+  blood_group: string | null;
+  personal_email: string | null;
+  personal_phone: string | null;
+  licenses: EmployeeLicenseInfo[];
+}
+
 export const employeeApi = {
-  /** ESS landing summary. Placeholder shape — see TODO above. */
+  /** ESS landing summary. Degrades gracefully if no employee is linked. */
   dashboard: () => get<EmployeeDashboard>("/employee/me/dashboard"),
+  /** The signed-in employee's read-only profile. 404 if not linked yet. */
+  profile: () => get<MyProfile>("/employee/me/profile"),
+};
+
+// ── HR admin (hr_manager / admin) ─────────────────────────────────────────────
+export interface DepartmentSummary {
+  id: string;
+  hospital_id: string;
+  name_en: string;
+  name_hi: string | null;
+  code: string | null;
+  is_active: boolean;
+}
+
+export interface DesignationSummary {
+  id: string;
+  name_en: string;
+  name_hi: string | null;
+  grade: string | null;
+  is_active: boolean;
+}
+
+export interface EmployeeSummary {
+  id: string;
+  employee_code: string;
+  full_name: string;
+  employment_type: string;
+  status: string;
+  is_active: boolean;
+  hospital_id: string;
+  hospital_name_en: string;
+  department_id: string | null;
+  department_name_en: string | null;
+  designation_id: string | null;
+  designation_name_en: string | null;
+  date_of_joining: string | null;
+}
+
+export interface EmployeeDetail extends EmployeeSummary {
+  user_id: string | null;
+  doctor_id: string | null;
+  date_of_birth: string | null;
+  gender: string | null;
+  blood_group: string | null;
+  personal_email: string | null;
+  personal_phone: string | null;
+  emergency_contact: Record<string, unknown> | null;
+  reporting_manager_id: string | null;
+  reporting_manager_name: string | null;
+  date_of_exit: string | null;
+  qualifications: string[];
+  uan: string | null;
+  esic_number: string | null;
+  pan_masked: string | null;
+  aadhaar_masked: string | null;
+  bank_account_masked: string | null;
+  bank_ifsc: string | null;
+  bank_name: string | null;
+  immunizations: string[];
+  last_health_check: string | null;
+  documents: { id: string; doc_type: string; title: string; file_url: string | null; is_verified: boolean }[];
+  licenses: EmployeeLicenseInfo[];
+}
+
+export interface EmployeeListResponse {
+  items: EmployeeSummary[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface EmployeeCreatePayload {
+  full_name: string;
+  hospital_id: string;
+  employment_type: string;
+  status?: string;
+  department_id?: string | null;
+  designation_id?: string | null;
+  date_of_joining?: string | null;
+  date_of_birth?: string | null;
+  gender?: string | null;
+  blood_group?: string | null;
+  personal_email?: string | null;
+  personal_phone?: string | null;
+}
+
+export const hrApi = {
+  listEmployees: (params: {
+    hospital_id?: string;
+    department_id?: string;
+    status?: string;
+    q?: string;
+    page?: number;
+    size?: number;
+  } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return get<EmployeeListResponse>(`/hr/employees${suffix}`);
+  },
+  getEmployee: (id: string) => get<EmployeeDetail>(`/hr/employees/${id}`),
+  createEmployee: (body: EmployeeCreatePayload) => post<EmployeeDetail>("/hr/employees", body),
+  updateEmployee: (id: string, body: Partial<EmployeeDetail>) =>
+    patch<EmployeeDetail>(`/hr/employees/${id}`, body),
+  listDepartments: (hospitalId?: string) =>
+    get<DepartmentSummary[]>(`/hr/departments${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  listDesignations: () => get<DesignationSummary[]>("/hr/designations"),
 };
 
 // ── Hospitals ─────────────────────────────────────────────────────────────────

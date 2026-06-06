@@ -36,7 +36,7 @@ type NavKey = "dashboard" | "profile" | "attendance" | "leave" | "payslips" | "l
 
 const NAV: { href: string; icon: typeof LayoutDashboard; key: NavKey; exact?: boolean; ready: boolean }[] = [
   { href: "/employee",            icon: LayoutDashboard, key: "dashboard",  exact: true, ready: true },
-  { href: "/employee/profile",    icon: UserCircle,      key: "profile",    ready: false },
+  { href: "/employee/profile",    icon: UserCircle,      key: "profile",    ready: true },
   { href: "/employee/attendance", icon: CalendarClock,   key: "attendance", ready: false },
   { href: "/employee/leave",      icon: CalendarDays,    key: "leave",      ready: false },
   { href: "/employee/payslips",   icon: Receipt,         key: "payslips",   ready: false },
