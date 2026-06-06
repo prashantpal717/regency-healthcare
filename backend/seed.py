@@ -44,6 +44,16 @@ from app.models.doctor_availability import DoctorAvailability, AvailabilityMode
 from app.models.doctor_analytics import DoctorAnalytics
 from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.services.auth_service import hash_password
+from app.models.employee import (
+    Department,
+    Designation,
+    Employee,
+    EmployeeLicense,
+    EmploymentType,
+    EmployeeStatus,
+    LicenseStatus,
+    LicenseType,
+)
 
 # Default password baked into every seeded patient. Documented to the user
 # on the login screen; safe because seed data is never used in production.
@@ -527,6 +537,127 @@ async def seed_staff_accounts(db: AsyncSession) -> None:
         db.add(user)
     await db.flush()
     print(f"✓ Seeded {len(STAFF_ACCOUNTS)} shared staff accounts")
+
+
+async def seed_hr(
+    db: AsyncSession, hospitals: dict[str, Hospital], doctors: list[Doctor]
+) -> None:
+    """Seed the Employee/HR domain (HR programme S1).
+
+    Builds departments + designations, then employee records — clinicians are
+    linked to their existing :class:`Doctor` row (never duplicated) and carry
+    an NMC licence with a staggered expiry so the licence-expiry tracker has a
+    live "expiring soon" hook for the demo. Also links the seeded
+    ``employee@`` login to one nurse so ESS my-profile works end-to-end.
+    """
+    hosp_list = list(hospitals.values())
+    if not hosp_list:
+        print("✗ Skipped HR seed (no hospitals)")
+        return
+    primary = hosp_list[0]
+
+    # Departments (a couple per hospital branch).
+    dept_names = [("Nursing", "नर्सिंग"), ("Administration", "प्रशासन"), ("ICU", "आईसीयू")]
+    departments: list[Department] = []
+    for hosp in hosp_list:
+        for name_en, name_hi in dept_names:
+            dept = Department(hospital_id=hosp.id, name_en=name_en, name_hi=name_hi)
+            db.add(dept)
+            departments.append(dept)
+
+    # Designations (grade bands).
+    desig_specs = [
+        ("Consultant", "परामर्शदाता", "C1"),
+        ("Resident Doctor", "रेजिडेंट डॉक्टर", "R1"),
+        ("Staff Nurse", "स्टाफ नर्स", "N2"),
+        ("Administrator", "प्रशासक", "A1"),
+    ]
+    designations: dict[str, Designation] = {}
+    for name_en, name_hi, grade in desig_specs:
+        d = Designation(name_en=name_en, name_hi=name_hi, grade=grade)
+        db.add(d)
+        designations[name_en] = d
+    await db.flush()
+
+    consultant_desig = designations["Consultant"]
+    nursing_dept_by_hosp = {
+        hosp.id: next((d for d in departments if d.hospital_id == hosp.id and d.name_en == "Nursing"), None)
+        for hosp in hosp_list
+    }
+
+    seq = 1
+    licence_rows: list[EmployeeLicense] = []
+    # Clinicians → Employee linked by doctor_id, with an NMC licence.
+    for idx, doc in enumerate(doctors[:12]):
+        emp = Employee(
+            employee_code=f"REG-{seq:04d}",
+            doctor_id=doc.id,
+            user_id=doc.user_id,
+            full_name=doc.full_name,
+            hospital_id=doc.hospital_id,
+            designation_id=consultant_desig.id,
+            employment_type=EmploymentType.consultant,
+            status=EmployeeStatus.active,
+            date_of_joining=date.today() - timedelta(days=365 * 2 + idx * 30),
+            qualifications=[doc.qualification] if doc.qualification else [],
+            immunizations=["Hepatitis B", "COVID-19"],
+        )
+        db.add(emp)
+        await db.flush()
+        # Stagger expiries: first few expire within 30 days → demo hook.
+        days = 18 + idx * 60
+        status = LicenseStatus.expiring_soon if days <= 30 else LicenseStatus.active
+        licence_rows.append(
+            EmployeeLicense(
+                employee_id=emp.id,
+                license_type=LicenseType.nmc,
+                license_number=doc.registration_number or f"NMC{10000 + idx}",
+                issuing_authority="National Medical Commission",
+                issued_on=date.today() - timedelta(days=365 * 5),
+                expires_on=date.today() + timedelta(days=days),
+                status=status,
+            )
+        )
+        seq += 1
+
+    for lic in licence_rows:
+        db.add(lic)
+
+    # Link the seeded `employee@` login to a Staff Nurse so ESS works.
+    ess_user = (
+        await db.execute(select(User).where(User.email == "employee@regencyhealth.co.in"))
+    ).scalar_one_or_none()
+    nurse_emp = Employee(
+        employee_code=f"REG-{seq:04d}",
+        user_id=ess_user.id if ess_user else None,
+        full_name="Anita Verma",
+        hospital_id=primary.id,
+        department_id=nursing_dept_by_hosp.get(primary.id).id if nursing_dept_by_hosp.get(primary.id) else None,
+        designation_id=designations["Staff Nurse"].id,
+        employment_type=EmploymentType.full_time,
+        status=EmployeeStatus.active,
+        date_of_joining=date.today() - timedelta(days=540),
+        blood_group="B+",
+        personal_email="anita.verma@example.com",
+        immunizations=["Hepatitis B", "Tetanus", "COVID-19"],
+        last_health_check=date.today() - timedelta(days=120),
+    )
+    db.add(nurse_emp)
+    await db.flush()
+    db.add(
+        EmployeeLicense(
+            employee_id=nurse_emp.id,
+            license_type=LicenseType.nursing_council,
+            license_number="UPN-44521",
+            issuing_authority="UP Nurses & Midwives Council",
+            issued_on=date.today() - timedelta(days=365 * 3),
+            expires_on=date.today() + timedelta(days=25),
+            status=LicenseStatus.expiring_soon,
+        )
+    )
+    seq += 1
+    await db.flush()
+    print(f"✓ Seeded HR: {len(departments)} departments, {len(designations)} designations, {seq - 1} employees")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:
@@ -1395,6 +1526,9 @@ async def seed_support_data_preserving_doctors() -> None:
         print("\nSeeding staff accounts...")
         await seed_staff_accounts(db)
 
+        print("\nSeeding HR (departments, designations, employees)...")
+        await seed_hr(db, hospitals, doctors)
+
         print("\nSeeding billing catalogue...")
         await seed_billing_catalog(db)
 
@@ -1503,6 +1637,9 @@ async def main() -> None:
 
         print("\nSeeding staff accounts...")
         await seed_staff_accounts(db)
+
+        print("\nSeeding HR (departments, designations, employees)...")
+        await seed_hr(db, hospitals, doctors)
 
         print("\nSeeding billing catalogue...")
         await seed_billing_catalog(db)

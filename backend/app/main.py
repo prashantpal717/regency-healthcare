@@ -245,6 +245,8 @@ def _mount_routers(app: FastAPI) -> None:
         billing_config,
         billing_portal,
         billing_claims,
+        hr,
+        employee,
     )
 
     app.include_router(health.router)
@@ -271,6 +273,8 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(billing_config.router)  # E2 Billing tariff/payer config
     app.include_router(billing_portal.router)  # E4 Billing desk (accounts/collect)
     app.include_router(billing_claims.router)  # E6 Insurance/TPA claims
+    app.include_router(hr.router)  # HR programme S1 — HR admin (Employee Master)
+    app.include_router(employee.router)  # HR programme S1 — Employee Self-Service
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.

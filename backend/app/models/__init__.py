@@ -154,6 +154,18 @@ from app.models.notification import (
     NotificationChannel,
     NotificationStatus,
 )
+# Employee / HR & Workforce ERP portal (HR programme S1 — Employee Master)
+from app.models.employee import (
+    Department,
+    Designation,
+    Employee,
+    EmployeeDocument,
+    EmployeeLicense,
+    EmploymentType,
+    EmployeeStatus,
+    LicenseType,
+    LicenseStatus,
+)
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -283,5 +295,15 @@ __all__ = [
     "NotificationEventType",
     "NotificationChannel",
     "NotificationStatus",
+    # Employee / HR & Workforce ERP portal (HR programme S1)
+    "Department",
+    "Designation",
+    "Employee",
+    "EmployeeDocument",
+    "EmployeeLicense",
+    "EmploymentType",
+    "EmployeeStatus",
+    "LicenseType",
+    "LicenseStatus",
     *_DUAL_MODE_SCHEDULING,
 ]
