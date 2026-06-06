@@ -335,7 +335,7 @@ export interface StaffLoginResponse {
   access_token: string;
   refresh_token: string;
   token_type: string;
-  role: "admin" | "doctor" | "pharmacist" | "nurse";
+  role: "admin" | "doctor" | "pharmacist" | "nurse" | "employee" | "hr_manager" | "payroll_admin";
   display_name: string;
   username: string;
   doctor_id: string | null;
@@ -364,6 +364,26 @@ export const doctorPortalApi = {
    */
   myQueue: (target?: string) =>
     get<AppointmentSummary[]>(`/doctors/me/queue${target ? `?date=${target}` : ""}`),
+};
+
+// ── Employee / HR & Workforce ERP (HR programme) ──────────────────────────────
+//
+// S0 scaffolds the Employee Self-Service (ESS) surface only. The dashboard is
+// a placeholder until S1 lands the employee master, attendance and leave
+// services. Backend route is not built yet — the MSW handler serves this so
+// the page runs standalone under `npm run dev:mock`.
+// TODO(prashant): swap to the real backend ESS endpoint when S1 ships.
+
+export interface EmployeeDashboard {
+  /** Friendly name for the greeting strip (falls back to the role label). */
+  display_name: string;
+  /** ESS modules that will light up across the HR programme phases. */
+  modules: { key: string; status: "live" | "planned" }[];
+}
+
+export const employeeApi = {
+  /** ESS landing summary. Placeholder shape — see TODO above. */
+  dashboard: () => get<EmployeeDashboard>("/employee/me/dashboard"),
 };
 
 // ── Hospitals ─────────────────────────────────────────────────────────────────

@@ -1,0 +1,50 @@
+# Employee Self-Service (ESS) Portal — Claude Code Context
+
+Employee / HR & Workforce ERP portal (HR programme). Blueprint:
+[`docs/employee-hr-erp-portal-design.md`](../../../docs/employee-hr-erp-portal-design.md).
+
+Refer to the `document-fullstack-codebase` skill
+(`references/frontend-standards.md`) for component, state, query-key, i18n
+and MSW standards.
+
+## Local Inventory
+
+| Path | File | Guard | Backend | Status |
+|---|---|---|---|---|
+| `/employee` | `employee/page.tsx` | `EmployeeGuard` (employee, hr_manager, payroll_admin, admin) | MSW stub (`employeeApi.dashboard`) | 🟡 S0 foundation (placeholder) |
+
+Planned (S1+): `/employee/profile`, `/attendance`, `/leave`, `/payslips`,
+`/licenses`, `/roster`. They appear as **disabled** nav items in the shell
+until each page lands — flip `ready: true` in `employee/layout.tsx`.
+
+## Local Invariants
+
+1. **Guard wrap:** the shell (`employee/layout.tsx`) wraps everything in
+   `<EmployeeGuard>`. HR-admin-only pages must additionally gate with
+   `<HRGuard>`; payroll pages with `<PayrollGuard>`.
+2. **Shell, not duplicate chrome:** the shell renders the sidebar + header
+   (`StaffUserMenu`, accent `blue`). Never add a second header or a
+   standalone Sign Out button (see `docs/portal-design-system.md` §5).
+3. **i18n namespace:** all strings live under `t.employee.*` in BOTH
+   `lib/i18n/en.ts` and `hi.ts` (parity enforced by TS).
+4. **HITL + DPDP:** any AI-assisted mutation (resume parsing, attrition,
+   anomaly detection in later phases) passes the accept/reject gate; HR
+   mutations write to `audit_logs`; statutory PII (Aadhaar/PAN/bank) is
+   encrypted — see root `CLAUDE.md` hard rules.
+5. **Backend pending:** S0 is frontend-only. The dashboard runs off an MSW
+   stub. `TODO(prashant): swap employeeApi to the real ESS endpoint at S1.`
+
+## Roles (HR programme)
+
+| Role | Reaches | Backend dep |
+|---|---|---|
+| `employee` | ESS (own data) | `get_current_employee` |
+| `hr_manager` | ESS + HR admin | `get_current_hr` |
+| `payroll_admin` | ESS + payroll | `get_current_payroll` |
+| `admin` | everything | — |
+
+## When to update
+
+Adding a new ESS page → table above + flip its nav item to `ready: true`
+in `employee/layout.tsx`. Adding a whole new module → update
+`docs/portals.md` + `frontend/ARCHITECTURE.md` (when requested).

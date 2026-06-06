@@ -43,6 +43,9 @@ const STAFF_ROLE_LABELS: Record<string, string> = {
   cashier: "Cashier",
   lab_technician: "Lab Technician",
   pathologist: "Pathologist",
+  employee: "Employee",
+  hr_manager: "HR Manager",
+  payroll_admin: "Payroll Admin",
 };
 
 /** Accent → literal Tailwind classes (kept literal so they survive purging). */

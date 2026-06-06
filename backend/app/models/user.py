@@ -68,6 +68,17 @@ class UserRole(str, enum.Enum):
     #   pathologist    — result validation/sign-out, histopathology
     lab_technician = "lab_technician"
     pathologist = "pathologist"
+    # Employee / HR & Workforce ERP portal roles (HR programme S0 — see
+    # docs/employee-hr-erp-portal-design.md). VARCHAR (native_enum=False) →
+    # no migration needed.
+    #   employee      — Employee Self-Service (ESS): own profile, attendance,
+    #                   leave, payslips, my-licenses. No admin reach.
+    #   hr_manager    — HR admin: employee lifecycle (onboard→exit), leave /
+    #                   attendance policy, directory, credentialing review
+    #   payroll_admin — salary structures, payroll runs, statutory outputs
+    employee = "employee"
+    hr_manager = "hr_manager"
+    payroll_admin = "payroll_admin"
 
 
 class User(Base, TimestampMixin):

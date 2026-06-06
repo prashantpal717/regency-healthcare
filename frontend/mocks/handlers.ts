@@ -278,7 +278,11 @@ export const handlers = [
     // Demo credentials
     const STAFF_USERS: Record<
       string,
-      { password: string; role: "admin" | "doctor" | "pharmacist" | "nurse"; displayName: string }
+      {
+        password: string;
+        role: "admin" | "doctor" | "pharmacist" | "nurse" | "employee" | "hr_manager" | "payroll_admin";
+        displayName: string;
+      }
     > = {
       admin:      { password: "admin123",  role: "admin",      displayName: "Hospital Administrator" },
       ops:        { password: "ops123",    role: "admin",      displayName: "Operations Lead" },
@@ -287,6 +291,10 @@ export const handlers = [
       pharmacist: { password: "pharma123", role: "pharmacist", displayName: "Pharmacy Lead" },
       pharma:     { password: "pharma123", role: "pharmacist", displayName: "Pharmacy Lead" },
       nurse:      { password: "nurse123",  role: "nurse",      displayName: "Head Nurse Anjali" },
+      // Employee / HR & Workforce ERP portal (HR programme S0).
+      employee:   { password: "employee123", role: "employee",      displayName: "Anita Verma" },
+      hr:         { password: "hr123",       role: "hr_manager",    displayName: "HR Manager" },
+      payroll:    { password: "payroll123",  role: "payroll_admin", displayName: "Payroll Admin" },
     };
 
     const user = STAFF_USERS[username];
@@ -306,6 +314,22 @@ export const handlers = [
       display_name: user.displayName,
     });
   }),
+
+  // Employee Self-Service (ESS) — HR programme S0 placeholder.
+  // TODO(prashant): replace with the real backend ESS endpoint at S1.
+  http.get("/api/employee/me/dashboard", () =>
+    HttpResponse.json({
+      display_name: "Anita Verma",
+      modules: [
+        { key: "profile", status: "planned" },
+        { key: "attendance", status: "planned" },
+        { key: "leave", status: "planned" },
+        { key: "payslips", status: "planned" },
+        { key: "licenses", status: "planned" },
+        { key: "roster", status: "planned" },
+      ],
+    })
+  ),
 
   // Hospitals
   http.get("/api/hospitals", () => HttpResponse.json(HOSPITALS)),

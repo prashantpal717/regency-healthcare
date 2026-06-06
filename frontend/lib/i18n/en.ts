@@ -903,6 +903,7 @@ export const en = {
     demoReception: "reception@regencyhealth.co.in / Reception@4321",
     demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
     demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
+    demoEmployee: "employee@regencyhealth.co.in / Employee@4321  ·  hr@regencyhealth.co.in / HrManager@4321",
     backToHome: "← Back to home",
     backToHub: "Staff Portal",
     sessionExpired: "Session expired — please sign in again.",
@@ -919,6 +920,7 @@ export const en = {
       frontdesk: "Front Desk / Admin role required",
       billing: "Finance / Billing / Cashier / Admin role required",
       lab: "Lab Technician / Pathologist / Admin role required",
+      employee: "Employee / HR / Payroll / Admin role required",
     },
     portalTitles: {
       operations: "Sign in to Operations Portal",
@@ -930,6 +932,7 @@ export const en = {
       frontdesk: "Sign in to Front Desk",
       billing: "Sign in to Billing & Payments",
       lab: "Sign in to Lab & Pathology",
+      employee: "Sign in to Employee Portal",
     },
     portalSubtitles: {
       operations: "Real-time hospital operations and AI alerts.",
@@ -941,9 +944,63 @@ export const en = {
       frontdesk: "Register patients, book appointments, check-in, and collect fees.",
       billing: "Tariffs, billing desk, IPD bills, and insurance claims.",
       lab: "Accessioning, sample validation, histopathology, and reagents.",
+      employee: "Your profile, attendance, leave, payslips, and licences.",
     },
     wrongRole:
       "Your account doesn't have permission for this portal. Try a different account.",
+  },
+
+  // ── Employee Self-Service (ESS) portal (HR programme S0) ─────────────────────
+  employee: {
+    eyebrow: "EMPLOYEE PORTAL",
+    portal: "Employee Portal",
+    staffPortal: "Staff Portal",
+    nav: {
+      dashboard: "Dashboard",
+      profile: "My Profile",
+      attendance: "Attendance",
+      leave: "Leave",
+      payslips: "Payslips",
+      licenses: "My Licences",
+      roster: "My Roster",
+    },
+    dashboard: {
+      title: "Employee Self-Service",
+      subtitle: "Your workplace, all in one place.",
+      welcome: "Welcome",
+      foundationNote:
+        "The Employee Portal is rolling out in phases. The modules below light up as each one ships.",
+      statusLive: "Live",
+      statusPlanned: "Coming soon",
+    },
+    modules: {
+      profile: {
+        title: "My Profile",
+        description: "Personal, professional and statutory details — your single employee file.",
+      },
+      attendance: {
+        title: "Attendance",
+        description: "Shifts, punch-in/out, and your monthly attendance register.",
+      },
+      leave: {
+        title: "Leave",
+        description: "Apply for leave, track balances, and view your leave ledger.",
+      },
+      payslips: {
+        title: "Payslips",
+        description: "Monthly bilingual payslips and your salary register.",
+      },
+      licenses: {
+        title: "My Licences",
+        description: "Registration & licence expiry tracking with renewal reminders.",
+      },
+      roster: {
+        title: "My Roster",
+        description: "Your upcoming duty roster across the 24×7 ward schedule.",
+      },
+    },
+    noData: "Nothing to show yet.",
+    loading: "Loading…",
   },
 
   // ── Staff portal hub ───────────────────────────────────────────────────────
@@ -985,6 +1042,10 @@ export const en = {
       lab: {
         title: "Lab & Pathology",
         description: "Accessioning, sample validation, histopathology, and reagents.",
+      },
+      employee: {
+        title: "Employee Portal",
+        description: "Self-service: profile, attendance, leave, payslips, and licences.",
       },
     },
     // Profile menu (top-right of every admin page)

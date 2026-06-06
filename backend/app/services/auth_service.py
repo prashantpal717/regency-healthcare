@@ -445,10 +445,11 @@ async def staff_login(
     ):
         raise ValueError("Invalid username or password")
 
-    # Resolve doctor_id + display name for doctors. Admin / pharmacist /
-    # nurse fall back to a humanised role label.
+    # Resolve doctor_id + display name for doctors. All other staff fall back
+    # to a humanised role label ("hr_manager" → "Hr Manager") so seeded,
+    # name-less accounts read cleanly in the staff UI.
     doctor_id: UUID | None = None
-    display_name = user.role.value.capitalize()
+    display_name = user.role.value.replace("_", " ").title()
     if user.role == UserRole.doctor:
         doctor = (
             await db.execute(select(Doctor).where(Doctor.user_id == user.id))
