@@ -252,6 +252,135 @@ const OPERATIONS_BY_FACILITY: Record<string, any> = {
   },
 };
 
+// ── HR / Employee mock data (HR programme S1) ───────────────────────────────────
+const _today = new Date();
+const _plusDays = (n: number) => new Date(_today.getTime() + n * 86400000).toISOString().slice(0, 10);
+
+interface MockEmployee {
+  id: string;
+  employee_code: string;
+  full_name: string;
+  employment_type: string;
+  status: string;
+  is_active: boolean;
+  hospital_id: string;
+  hospital_name_en: string;
+  department_id: string | null;
+  department_name_en: string | null;
+  designation_id: string | null;
+  designation_name_en: string | null;
+  date_of_joining: string | null;
+}
+
+const HR_DEPARTMENTS = [
+  { id: "dep1", hospital_id: "h1", name_en: "Nursing", name_hi: "नर्सिंग", code: "NUR", is_active: true },
+  { id: "dep2", hospital_id: "h1", name_en: "ICU", name_hi: "आईसीयू", code: "ICU", is_active: true },
+];
+const HR_DESIGNATIONS = [
+  { id: "des1", name_en: "Consultant", name_hi: "परामर्शदाता", grade: "C1", is_active: true },
+  { id: "des2", name_en: "Staff Nurse", name_hi: "स्टाफ नर्स", grade: "N2", is_active: true },
+];
+const HR_EMPLOYEES: MockEmployee[] = [
+  {
+    id: "emp1", employee_code: "REG-0001", full_name: "Dr. Rajesh Sharma",
+    employment_type: "consultant", status: "active", is_active: true,
+    hospital_id: "h1", hospital_name_en: "Regency Kanpur",
+    department_id: null, department_name_en: null,
+    designation_id: "des1", designation_name_en: "Consultant", date_of_joining: "2022-04-01",
+  },
+  {
+    id: "emp2", employee_code: "REG-0002", full_name: "Anita Verma",
+    employment_type: "full_time", status: "active", is_active: true,
+    hospital_id: "h1", hospital_name_en: "Regency Kanpur",
+    department_id: "dep1", department_name_en: "Nursing",
+    designation_id: "des2", designation_name_en: "Staff Nurse", date_of_joining: "2024-12-01",
+  },
+];
+const HR_LICENSES: Record<string, unknown[]> = {
+  emp1: [{ id: "lic1", license_type: "nmc", license_number: "NMC10001", issuing_authority: "National Medical Commission", issued_on: "2019-01-01", expires_on: _plusDays(18), status: "expiring_soon", days_to_expiry: 18 }],
+  emp2: [{ id: "lic2", license_type: "nursing_council", license_number: "UPN-44521", issuing_authority: "UP Nurses & Midwives Council", issued_on: "2021-06-01", expires_on: _plusDays(25), status: "expiring_soon", days_to_expiry: 25 }],
+};
+
+function _employeeDetail(e: MockEmployee) {
+  return {
+    ...e,
+    user_id: null, doctor_id: null, date_of_birth: null, gender: null,
+    blood_group: "B+", personal_email: "staff@example.com", personal_phone: null,
+    emergency_contact: null, reporting_manager_id: null, reporting_manager_name: null,
+    date_of_exit: null, qualifications: [], uan: "100200300400", esic_number: null,
+    pan_masked: "XXXXXX234F", aadhaar_masked: "XXXX-XXXX-9012", bank_account_masked: "XXXX2333",
+    bank_ifsc: "HDFC0001234", bank_name: "HDFC Bank",
+    immunizations: ["Hepatitis B", "COVID-19"], last_health_check: "2026-02-01",
+    documents: [], licenses: HR_LICENSES[e.id] ?? [],
+  };
+}
+
+const HR_HANDLERS = [
+  http.get("/api/employee/me/dashboard", () =>
+    HttpResponse.json({
+      display_name: "Anita Verma", employee_code: "REG-0002",
+      licenses_total: 1, licenses_expiring: 1,
+      modules: [
+        { key: "profile", status: "live" },
+        { key: "attendance", status: "planned" },
+        { key: "leave", status: "planned" },
+        { key: "payslips", status: "planned" },
+        { key: "licenses", status: "planned" },
+        { key: "roster", status: "planned" },
+      ],
+    })
+  ),
+  http.get("/api/employee/me/profile", () => {
+    const e = HR_EMPLOYEES[1];
+    return HttpResponse.json({
+      id: e.id, employee_code: e.employee_code, full_name: e.full_name,
+      employment_type: e.employment_type, status: e.status,
+      hospital_name_en: e.hospital_name_en, department_name_en: e.department_name_en,
+      designation_name_en: e.designation_name_en, date_of_joining: e.date_of_joining,
+      blood_group: "B+", personal_email: "anita.verma@example.com", personal_phone: null,
+      licenses: HR_LICENSES[e.id] ?? [],
+    });
+  }),
+  http.get("/api/hr/employees", ({ request }) => {
+    const url = new URL(request.url);
+    const q = (url.searchParams.get("q") ?? "").toLowerCase();
+    const hid = url.searchParams.get("hospital_id");
+    let items = HR_EMPLOYEES;
+    if (hid) items = items.filter((e) => e.hospital_id === hid);
+    if (q) items = items.filter((e) => e.full_name.toLowerCase().includes(q) || e.employee_code.toLowerCase().includes(q));
+    return HttpResponse.json({ items, total: items.length, page: 1, size: 50 });
+  }),
+  http.post("/api/hr/employees", async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as Partial<MockEmployee>;
+    const e: MockEmployee = {
+      id: `emp${HR_EMPLOYEES.length + 1}`,
+      employee_code: `REG-${String(HR_EMPLOYEES.length + 1).padStart(4, "0")}`,
+      full_name: body.full_name ?? "New Employee",
+      employment_type: body.employment_type ?? "full_time",
+      status: body.status ?? "active", is_active: true,
+      hospital_id: body.hospital_id ?? "h1", hospital_name_en: "Regency Kanpur",
+      department_id: body.department_id ?? null, department_name_en: null,
+      designation_id: body.designation_id ?? null, designation_name_en: null,
+      date_of_joining: body.date_of_joining ?? null,
+    };
+    HR_EMPLOYEES.push(e);
+    return HttpResponse.json(_employeeDetail(e), { status: 201 });
+  }),
+  http.get("/api/hr/employees/:id", ({ params }) => {
+    const e = HR_EMPLOYEES.find((x) => x.id === params.id);
+    if (!e) return HttpResponse.json({ detail: "Employee not found" }, { status: 404 });
+    return HttpResponse.json(_employeeDetail(e));
+  }),
+  http.patch("/api/hr/employees/:id", async ({ params, request }) => {
+    const e = HR_EMPLOYEES.find((x) => x.id === params.id);
+    if (!e) return HttpResponse.json({ detail: "Employee not found" }, { status: 404 });
+    Object.assign(e, (await request.json().catch(() => ({}))) as object);
+    return HttpResponse.json(_employeeDetail(e));
+  }),
+  http.get("/api/hr/departments", () => HttpResponse.json(HR_DEPARTMENTS)),
+  http.get("/api/hr/designations", () => HttpResponse.json(HR_DESIGNATIONS)),
+];
+
 // ── Handlers ──────────────────────────────────────────────────────────────────
 export const handlers = [
   // Auth
@@ -315,21 +444,8 @@ export const handlers = [
     });
   }),
 
-  // Employee Self-Service (ESS) — HR programme S0 placeholder.
-  // TODO(prashant): replace with the real backend ESS endpoint at S1.
-  http.get("/api/employee/me/dashboard", () =>
-    HttpResponse.json({
-      display_name: "Anita Verma",
-      modules: [
-        { key: "profile", status: "planned" },
-        { key: "attendance", status: "planned" },
-        { key: "leave", status: "planned" },
-        { key: "payslips", status: "planned" },
-        { key: "licenses", status: "planned" },
-        { key: "roster", status: "planned" },
-      ],
-    })
-  ),
+  // ── Employee / HR & Workforce ERP (HR programme S1) ──────────────────────────
+  ...HR_HANDLERS,
 
   // Hospitals
   http.get("/api/hospitals", () => HttpResponse.json(HOSPITALS)),
