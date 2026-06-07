@@ -65,13 +65,12 @@ from app.models.leave import LeaveBalance, LeaveRequest, LeaveRequestStatus, Lea
 from app.models.payroll import (
     CalcType,
     ComponentType,
-    PayrollRun,
-    PayrollRunStatus,
-    Payslip,
     SalaryComponent,
     SalaryStructure,
 )
 from app.models.statutory import Statute, StatutoryConfig
+from app.services import payroll_service
+from app.schemas.payroll import PayrollRunRequest
 
 # Default password baked into every seeded patient. Documented to the user
 # on the login screen; safe because seed data is never used in production.
@@ -751,64 +750,10 @@ async def seed_hr(
     await db.flush()
     print(f"✓ Seeded workforce: {len(shifts)} shifts, {len(leave_types)} leave types, sample attendance + leave")
 
-    # ── S3: salary structure + a finalised sample payslip for the nurse ──
-    structure = SalaryStructure(
-        employee_id=nurse_emp.id, name="Staff Nurse — Default",
-        ctc_monthly_paise=to_paise(35000),
-    )
-    db.add(structure)
-    await db.flush()
-    # Earnings only — statutory deductions (PF/ESIC/PT/LWF) come from the
-    # S4 statutory config, not manual components (single source of truth).
-    comp_specs = [
-        ("BASIC", "Basic", "मूल", ComponentType.earning, CalcType.fixed, to_paise(20000), 0.0, 1),
-        ("HRA", "House Rent Allowance", "मकान किराया भत्ता", ComponentType.earning, CalcType.percent_of_basic, 0, 40.0, 2),
-        ("DA", "Dearness Allowance", "महंगाई भत्ता", ComponentType.earning, CalcType.fixed, to_paise(2000), 0.0, 3),
-        ("SPECIAL", "Special Allowance", "विशेष भत्ता", ComponentType.earning, CalcType.fixed, to_paise(5000), 0.0, 4),
-    ]
-    for code, en, hi, ctype, calc, amt, pct, seqn in comp_specs:
-        db.add(SalaryComponent(
-            structure_id=structure.id, code=code, name_en=en, name_hi=hi,
-            component_type=ctype, calc_type=calc, amount_paise=amt, percent=pct, sequence=seqn,
-        ))
-
-    # A finalised run for last month so ESS shows a real payslip. PF is
-    # statutory (12% of basic ₹20,000 = ₹2,400); UP levies no PT.
-    last = date.today().replace(day=1) - timedelta(days=1)
-    earnings = [
-        {"code": "BASIC", "name_en": "Basic", "name_hi": "मूल", "amount_paise": to_paise(20000)},
-        {"code": "HRA", "name_en": "House Rent Allowance", "name_hi": "मकान किराया भत्ता", "amount_paise": to_paise(8000)},
-        {"code": "DA", "name_en": "Dearness Allowance", "name_hi": "महंगाई भत्ता", "amount_paise": to_paise(2000)},
-        {"code": "SPECIAL", "name_en": "Special Allowance", "name_hi": "विशेष भत्ता", "amount_paise": to_paise(5000)},
-    ]
-    deductions = [
-        {"code": "PF", "name_en": "Provident Fund", "name_hi": "भविष्य निधि", "amount_paise": to_paise(2400)},
-    ]
-    employer_contributions = [
-        {"code": "PF_ER", "name_en": "PF (employer)", "name_hi": "पीएफ (नियोक्ता)", "amount_paise": to_paise(2400)},
-    ]
-    gross, ded = to_paise(35000), to_paise(2400)
-    run = PayrollRun(
-        period_month=last.month, period_year=last.year, status=PayrollRunStatus.finalised,
-        run_date=datetime.now(timezone.utc), gross_total_paise=gross,
-        deductions_total_paise=ded, net_total_paise=gross - ded, employee_count=1,
-    )
-    db.add(run)
-    await db.flush()
-    import calendar as _cal
-    db.add(Payslip(
-        payroll_run_id=run.id, employee_id=nurse_emp.id, employee_name=nurse_emp.full_name,
-        period_month=last.month, period_year=last.year,
-        total_calendar_days=_cal.monthrange(last.year, last.month)[1],
-        paid_days=float(_cal.monthrange(last.year, last.month)[1]), lop_days=0.0,
-        gross_paise=gross, deductions_paise=ded, net_paise=gross - ded,
-        earnings=earnings, deductions=deductions, employer_contributions=employer_contributions,
-    ))
-    await db.flush()
-    print("✓ Seeded payroll: 1 salary structure + 1 finalised payslip")
-
-    # ── S4: statutory config (effective-dated, table-driven) ──
+    # ── S4: statutory config (effective-dated, table-driven) — seed FIRST
+    # so the payroll engine run below applies PF/ESIC/PT/LWF/TDS. ──
     # ⚠️ Verify all rates/slabs against EPFO/ESIC/state/IT portals before use.
+    last = date.today().replace(day=1) - timedelta(days=1)
     fy_start = date(last.year, 4, 1) if last.month >= 4 else date(last.year - 1, 4, 1)
     statutory_specs = [
         (Statute.pf, None, "EPF — central (12%, ceiling ₹15,000)",
@@ -826,8 +771,7 @@ async def seed_hr(
         (Statute.lwf, "Maharashtra", "Labour Welfare Fund — Maharashtra (sample)",
          {"employee_paise": to_paise(25), "employer_paise": to_paise(75), "months": [6, 12]}),
         # TDS (S4.1) — illustrative FY24-25-style slabs; VERIFY vs IT portal.
-        # All money in paise (₹3,00,000 = 30000000). 87A rebate zeroes tax up
-        # to ₹7L taxable (new) / ₹5L (old); 4% cess on tax.
+        # 87A rebate zeroes tax up to ₹7L taxable (new) / ₹5L (old); 4% cess.
         (Statute.tds, None, "TDS — regime slabs (illustrative)", {
             "enabled": True,
             "new": {
@@ -862,6 +806,70 @@ async def seed_hr(
         ))
     await db.flush()
     print(f"✓ Seeded statutory config: {len(statutory_specs)} rows")
+
+    # ── S3: salary structures (earnings only — statutory is auto-injected) ──
+    # Nurse (low earner → no TDS) + consultants (high earner → TDS applies),
+    # so the demo payroll shows PF/ESIC + TDS + Form 16 / 24Q with real data.
+    def _add_structure(emp_id, name, ctc):
+        s = SalaryStructure(employee_id=emp_id, name=name, ctc_monthly_paise=ctc)
+        db.add(s)
+        return s
+
+    nurse_struct = _add_structure(nurse_emp.id, "Staff Nurse — Default", to_paise(35000))
+    await db.flush()
+    nurse_comps = [
+        ("BASIC", "Basic", "मूल", CalcType.fixed, to_paise(20000), 0.0, 1),
+        ("HRA", "House Rent Allowance", "मकान किराया भत्ता", CalcType.percent_of_basic, 0, 40.0, 2),
+        ("DA", "Dearness Allowance", "महंगाई भत्ता", CalcType.fixed, to_paise(2000), 0.0, 3),
+        ("SPECIAL", "Special Allowance", "विशेष भत्ता", CalcType.fixed, to_paise(5000), 0.0, 4),
+    ]
+    for code, en, hi, calc, amt, pct, seqn in nurse_comps:
+        db.add(SalaryComponent(
+            structure_id=nurse_struct.id, code=code, name_en=en, name_hi=hi,
+            component_type=ComponentType.earning, calc_type=calc, amount_paise=amt,
+            percent=pct, sequence=seqn,
+        ))
+
+    # Consultant structures for the clinician employees (gross ≈ ₹1.5L/mo).
+    clinical = (
+        await db.execute(select(Employee).where(Employee.doctor_id.is_not(None)))
+    ).scalars().all()
+    cons_comps = [
+        ("BASIC", "Basic", "मूल", CalcType.fixed, to_paise(80000), 0.0, 1),
+        ("HRA", "House Rent Allowance", "मकान किराया भत्ता", CalcType.percent_of_basic, 0, 40.0, 2),
+        ("DA", "Dearness Allowance", "महंगाई भत्ता", CalcType.fixed, to_paise(8000), 0.0, 3),
+        ("SPECIAL", "Special Allowance", "विशेष भत्ता", CalcType.fixed, to_paise(30000), 0.0, 4),
+    ]
+    for emp in clinical:
+        cs = _add_structure(emp.id, "Consultant — Default", to_paise(150000))
+        await db.flush()
+        for code, en, hi, calc, amt, pct, seqn in cons_comps:
+            db.add(SalaryComponent(
+                structure_id=cs.id, code=code, name_en=en, name_hi=hi,
+                component_type=ComponentType.earning, calc_type=calc, amount_paise=amt,
+                percent=pct, sequence=seqn,
+            ))
+    await db.flush()
+
+    # A couple of absent days last month for the nurse → LOP proration on her
+    # payslip (the engine prorates earnings by paid days).
+    for d in (5, 6):
+        db.add(AttendanceRecord(
+            employee_id=nurse_emp.id, date=date(last.year, last.month, d),
+            status=AttendanceStatus.absent, source=AttendanceSource.imported,
+        ))
+    await db.flush()
+
+    # Run + finalise last month's payroll through the real engine so HR
+    # payroll, statutory summary, Form 16 and 24Q all show genuine data.
+    run = await payroll_service.run_payroll(
+        db, PayrollRunRequest(period_month=last.month, period_year=last.year), actor_id=None
+    )
+    await payroll_service.finalise_run(db, run["id"], actor_id=None)
+    print(
+        f"✓ Seeded payroll: {1 + len(clinical)} salary structures + finalised run "
+        f"for {last.month:02d}/{last.year} ({run['employee_count']} payslips)"
+    )
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:
