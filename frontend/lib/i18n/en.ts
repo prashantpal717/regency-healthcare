@@ -1176,6 +1176,23 @@ export const en = {
     loading: "Loading…",
   },
 
+  // ── Statutory (S4) ──────────────────────────────────────────────────────────
+  statutory: {
+    title: "Statutory",
+    summary: "Statutory summary",
+    config: "Statutory configuration",
+    statute: "Statute",
+    state: "State",
+    central: "Central",
+    employee: "Employee",
+    employer: "Employer",
+    exportEcr: "Export PF ECR",
+    noData: "No statutory data.",
+    effectiveFrom: "Effective from",
+    verifyNote: "Indicative rates — verify against government portals before filing.",
+    loading: "Loading…",
+  },
+
   // ── Staff portal hub ───────────────────────────────────────────────────────
   staffPortal: {
     eyebrow: "STAFF PORTAL",

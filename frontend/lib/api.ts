@@ -547,6 +547,32 @@ export interface PayrollRunInfo {
   employee_count: number;
 }
 
+// ── Statutory (HR programme S4) ───────────────────────────────────────────────
+export interface StatutoryLine {
+  code: string;
+  name_en: string;
+  employee_paise: number;
+  employer_paise: number;
+}
+
+export interface StatutorySummary {
+  run_id: string;
+  period_month: number;
+  period_year: number;
+  employee_count: number;
+  items: StatutoryLine[];
+}
+
+export interface StatutoryConfigInfo {
+  id: string;
+  statute: string;
+  state: string | null;
+  label: string;
+  params: Record<string, unknown>;
+  effective_from: string;
+  is_active: boolean;
+}
+
 export const payrollApi = {
   listRuns: () => get<PayrollRunInfo[]>("/hr/payroll/runs"),
   runPayroll: (period_month: number, period_year: number, hospital_id?: string) =>
@@ -554,6 +580,18 @@ export const payrollApi = {
   finaliseRun: (id: string) => post<PayrollRunInfo>(`/hr/payroll/runs/${id}/finalise`),
   runPayslips: (id: string) => get<PayslipSummary[]>(`/hr/payroll/runs/${id}/payslips`),
   payslip: (id: string) => get<PayslipDetail>(`/hr/payroll/payslips/${id}`),
+  // ── S4: statutory ──
+  statutorySummary: (id: string) => get<StatutorySummary>(`/hr/payroll/runs/${id}/statutory`),
+  statutoryConfig: () => get<StatutoryConfigInfo[]>("/hr/payroll/statutory-config"),
+  /** Fetch the PF ECR as plain text (not JSON) for client-side download. */
+  ecrText: async (id: string): Promise<string> => {
+    const token = useAppStore.getState().token;
+    const res = await fetch(`${BASE}/hr/payroll/runs/${id}/ecr`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) throw new Error("ECR export failed");
+    return res.text();
+  },
 };
 
 // ── HR admin (hr_manager / admin) ─────────────────────────────────────────────

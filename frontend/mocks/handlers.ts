@@ -510,6 +510,32 @@ const HR_HANDLERS = [
     }])
   ),
   http.get("/api/hr/payroll/payslips/:id", () => HttpResponse.json(PAYSLIP_DETAIL)),
+
+  // ── Statutory (S4) ──
+  http.get("/api/hr/payroll/runs/:id/statutory", ({ params }) =>
+    HttpResponse.json({
+      run_id: params.id, period_month: PAYSLIP_DETAIL.period_month,
+      period_year: PAYSLIP_DETAIL.period_year, employee_count: 1,
+      items: [
+        { code: "PF", name_en: "Provident Fund", employee_paise: 240000, employer_paise: 240000 },
+        { code: "ESIC", name_en: "ESIC", employee_paise: 0, employer_paise: 0 },
+        { code: "PT", name_en: "Professional Tax", employee_paise: 0, employer_paise: 0 },
+        { code: "LWF", name_en: "Labour Welfare Fund", employee_paise: 0, employer_paise: 0 },
+      ],
+    })
+  ),
+  http.get("/api/hr/payroll/runs/:id/ecr", () =>
+    HttpResponse.text(
+      "#~UAN\tName\tGross\tEPFWages\tEE_Share\tER_Share\n100200300400\tAnita Verma\t3500000\t3500000\t240000\t240000\n",
+    )
+  ),
+  http.get("/api/hr/payroll/statutory-config", () =>
+    HttpResponse.json([
+      { id: "sc1", statute: "pf", state: null, label: "EPF — central (12%)", params: {}, effective_from: "2024-04-01", is_active: true },
+      { id: "sc2", statute: "esic", state: null, label: "ESIC — central", params: {}, effective_from: "2024-04-01", is_active: true },
+      { id: "sc3", statute: "pt", state: "Maharashtra", label: "PT — Maharashtra (sample)", params: {}, effective_from: "2024-04-01", is_active: true },
+    ])
+  ),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
