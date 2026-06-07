@@ -34,6 +34,11 @@ function PayrollInner() {
   const [year, setYear] = useState(now.getFullYear());
   const [openRun, setOpenRun] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [qtr, setQtr] = useState(1);
+  const q24 = useQuery({
+    queryKey: ["hr", "payroll", "24q", year, qtr],
+    queryFn: () => payrollApi.form24q(year, qtr),
+  });
 
   const runs = useQuery({ queryKey: ["hr", "payroll", "runs"], queryFn: () => payrollApi.listRuns() });
 
@@ -104,6 +109,49 @@ function PayrollInner() {
               <AlertCircle className="h-3.5 w-3.5" aria-hidden />
               {error}
             </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* 24Q quarterly TDS summary (S4.1) */}
+      <Card className="mb-6">
+        <CardContent className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <h2 className="text-sm font-semibold">{t.tax.form24q}</h2>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">{t.tax.quarter}</span>
+              <select
+                value={qtr}
+                onChange={(e) => setQtr(Number(e.target.value))}
+                aria-label={t.tax.quarter}
+                className="rounded-md border bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                {[1, 2, 3, 4].map((q) => <option key={q} value={q}>Q{q}</option>)}
+              </select>
+            </div>
+          </div>
+          {!q24.data || q24.data.deductees.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t.tax.noForm16}</p>
+          ) : (
+            <>
+              <p className="text-sm mb-2">
+                {t.tax.totalTds}: <span className="font-semibold tabular-nums">{formatINR(q24.data.total_tds_paise)}</span>
+                <span className="text-muted-foreground"> · {q24.data.financial_year}</span>
+              </p>
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-muted-foreground">
+                  <tr><th className="py-1 font-medium">{t.tax.employee}</th><th className="py-1 font-medium text-right">{t.tax.tds}</th></tr>
+                </thead>
+                <tbody>
+                  {q24.data.deductees.map((d) => (
+                    <tr key={d.employee_id} className="border-t">
+                      <td className="py-1">{d.employee_name}</td>
+                      <td className="py-1 text-right tabular-nums">{formatINR(d.tds_paise)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
         </CardContent>
       </Card>

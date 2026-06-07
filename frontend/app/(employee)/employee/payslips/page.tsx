@@ -10,7 +10,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Receipt, ChevronRight } from "lucide-react";
+import { Receipt, ChevronRight, FileText } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { employeeApi } from "@/lib/api";
@@ -23,12 +23,23 @@ const MONTHS = [
   "", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+function _currentFY(): number {
+  const now = new Date();
+  return now.getMonth() + 1 >= 4 ? now.getFullYear() : now.getFullYear() - 1;
+}
+
 export default function EmployeePayslipsPage() {
   const { t, isHindi } = useI18n();
   const p = t.payroll;
+  const tx = t.tax;
   const { data, isLoading } = useQuery({
     queryKey: ["employee", "me", "payslips"],
     queryFn: () => employeeApi.payslips(),
+    retry: false,
+  });
+  const f16 = useQuery({
+    queryKey: ["employee", "me", "form16", _currentFY()],
+    queryFn: () => employeeApi.form16(_currentFY()),
     retry: false,
   });
 
@@ -38,6 +49,30 @@ export default function EmployeePayslipsPage() {
         <h1 className={cn("text-2xl font-bold tracking-tight", isHindi && "font-hindi")}>{p.payslips}</h1>
         <p className="text-sm text-muted-foreground mt-1">{t.employee.modules.payslips.description}</p>
       </div>
+
+      {/* Form 16 summary (S4.1) */}
+      {f16.data && f16.data.months > 0 && (
+        <Card className="mb-6 border-blue-500/15 bg-blue-500/[0.03]">
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold flex items-center gap-2">
+                <FileText className="h-4 w-4 text-blue-600" aria-hidden />
+                {tx.form16}
+              </h2>
+              <span className="text-xs text-muted-foreground">
+                {tx.financialYear} {f16.data.financial_year} · {f16.data.tax_regime.toUpperCase()}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+              <div><p className="text-muted-foreground text-xs">{tx.grossEarnings}</p><p className="font-semibold tabular-nums">{formatINR(f16.data.gross_paise)}</p></div>
+              <div><p className="text-muted-foreground text-xs">{tx.pf}</p><p className="font-semibold tabular-nums">{formatINR(f16.data.pf_paise)}</p></div>
+              <div><p className="text-muted-foreground text-xs">{tx.tds}</p><p className="font-semibold tabular-nums">{formatINR(f16.data.tds_paise)}</p></div>
+              <div><p className="text-muted-foreground text-xs">{tx.netPaid}</p><p className="font-semibold tabular-nums text-emerald-700">{formatINR(f16.data.net_paise)}</p></div>
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-3">{tx.verifyNote}</p>
+          </CardContent>
+        </Card>
+      )}
 
       {isLoading ? (
         <Skeleton className="h-48 w-full rounded-xl" />

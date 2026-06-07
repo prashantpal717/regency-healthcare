@@ -495,6 +495,7 @@ export const employeeApi = {
     const s = qs.toString() ? `?${qs.toString()}` : "";
     return get<ShiftAssignmentInfo[]>(`/employee/me/roster${s}`);
   },
+  form16: (year: number) => get<Form16Info>(`/employee/me/form16?year=${year}`),
   leaveBalances: () => get<LeaveBalanceInfo[]>("/employee/me/leave/balances"),
   leaveRequests: () => get<LeaveRequestInfo[]>("/employee/me/leave/requests"),
   applyLeave: (body: LeaveApplyPayload) =>
@@ -573,6 +574,33 @@ export interface StatutoryConfigInfo {
   is_active: boolean;
 }
 
+export interface Form16Info {
+  employee_id: string;
+  employee_name: string;
+  pan_masked: string | null;
+  financial_year: string;
+  tax_regime: string;
+  months: number;
+  gross_paise: number;
+  deductions_paise: number;
+  pf_paise: number;
+  tds_paise: number;
+  net_paise: number;
+}
+
+export interface Form24QDeductee {
+  employee_id: string;
+  employee_name: string;
+  tds_paise: number;
+}
+
+export interface Form24QInfo {
+  financial_year: string;
+  quarter: number;
+  total_tds_paise: number;
+  deductees: Form24QDeductee[];
+}
+
 export const payrollApi = {
   listRuns: () => get<PayrollRunInfo[]>("/hr/payroll/runs"),
   runPayroll: (period_month: number, period_year: number, hospital_id?: string) =>
@@ -583,6 +611,10 @@ export const payrollApi = {
   // ── S4: statutory ──
   statutorySummary: (id: string) => get<StatutorySummary>(`/hr/payroll/runs/${id}/statutory`),
   statutoryConfig: () => get<StatutoryConfigInfo[]>("/hr/payroll/statutory-config"),
+  form16: (employeeId: string, year: number) =>
+    get<Form16Info>(`/hr/payroll/form16/${employeeId}?year=${year}`),
+  form24q: (year: number, quarter: number) =>
+    get<Form24QInfo>(`/hr/payroll/24q?year=${year}&quarter=${quarter}`),
   /** Fetch the PF ECR as plain text (not JSON) for client-side download. */
   ecrText: async (id: string): Promise<string> => {
     const token = useAppStore.getState().token;

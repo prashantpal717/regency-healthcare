@@ -536,6 +536,33 @@ const HR_HANDLERS = [
       { id: "sc3", statute: "pt", state: "Maharashtra", label: "PT — Maharashtra (sample)", params: {}, effective_from: "2024-04-01", is_active: true },
     ])
   ),
+
+  // ── TDS / Form 16 / 24Q (S4.1) ──
+  http.get("/api/employee/me/form16", () =>
+    HttpResponse.json({
+      employee_id: "emp2", employee_name: "Anita Verma", pan_masked: "XXXXXX234F",
+      financial_year: "2025-26", tax_regime: "new", months: 3,
+      gross_paise: 10500000, deductions_paise: 720000, pf_paise: 720000, tds_paise: 0,
+      net_paise: 9780000,
+    })
+  ),
+  http.get("/api/hr/payroll/form16/:id", ({ params }) =>
+    HttpResponse.json({
+      employee_id: params.id, employee_name: "Anita Verma", pan_masked: "XXXXXX234F",
+      financial_year: "2025-26", tax_regime: "new", months: 3,
+      gross_paise: 10500000, deductions_paise: 720000, pf_paise: 720000, tds_paise: 0,
+      net_paise: 9780000,
+    })
+  ),
+  http.get("/api/hr/payroll/24q", ({ request }) => {
+    const q = new URL(request.url).searchParams.get("quarter") ?? "1";
+    return HttpResponse.json({
+      financial_year: "2025-26", quarter: Number(q), total_tds_paise: 2275000,
+      deductees: [
+        { employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", tds_paise: 2275000 },
+      ],
+    });
+  }),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
