@@ -62,14 +62,22 @@ function PayrollInner() {
     enabled: !!openRun,
   });
 
-  async function downloadEcr(runId: string) {
-    const text = await payrollApi.ecrText(runId);
+  function saveText(text: string, filename: string) {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `ecr_${runId}.txt`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  }
+  async function downloadEcr(runId: string) {
+    saveText(await payrollApi.ecrText(runId), `ecr_${runId}.txt`);
+  }
+  async function downloadEsic(runId: string) {
+    saveText(await payrollApi.esicCsv(runId), `esic_${runId}.csv`);
+  }
+  async function download24q() {
+    saveText(await payrollApi.tds24qCsv(year, qtr), `24q_${year}_q${qtr}.csv`);
   }
 
   return (
@@ -128,6 +136,10 @@ function PayrollInner() {
               >
                 {[1, 2, 3, 4].map((q) => <option key={q} value={q}>Q{q}</option>)}
               </select>
+              <Button size="sm" variant="outline" onClick={() => download24q()}>
+                <FileDown className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+                {t.tax.q24Csv}
+              </Button>
             </div>
           </div>
           {!q24.data || q24.data.deductees.length === 0 ? (
@@ -202,10 +214,16 @@ function PayrollInner() {
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <h3 className="text-xs font-semibold text-muted-foreground">{t.statutory.summary}</h3>
-                          <Button size="sm" variant="outline" onClick={() => downloadEcr(r.id)}>
-                            <FileDown className="h-3.5 w-3.5 mr-1.5" aria-hidden />
-                            {t.statutory.exportEcr}
-                          </Button>
+                          <div className="flex gap-2">
+                            <Button size="sm" variant="outline" onClick={() => downloadEcr(r.id)}>
+                              <FileDown className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+                              {t.statutory.exportEcr}
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => downloadEsic(r.id)}>
+                              <FileDown className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+                              {t.tax.esicCsv}
+                            </Button>
+                          </div>
                         </div>
                         <table className="w-full text-sm">
                           <thead className="text-left text-xs text-muted-foreground">
