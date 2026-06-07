@@ -259,7 +259,16 @@ async def _compute_payslip(
     # TODO(prashant): a dedicated employee work-state field for multi-state PT/LWF.
     on_date = date(year, month, total_days)
     statutory_deductions, employer_contributions = await statutory_service.compute_for_payslip(
-        db, basic_paise=basic, gross_paise=gross, state=None, on_date=on_date
+        db,
+        basic_paise=basic,
+        gross_paise=gross,
+        state=None,
+        on_date=on_date,
+        # Simplified annual projection: current month's gross × 12. TDS uses
+        # the employee's regime + declared deductions (S4.1).
+        annual_gross_paise=gross * 12,
+        tax_regime=getattr(employee, "tax_regime", "new"),
+        declared_deductions_paise=getattr(employee, "declared_deductions_paise", 0),
     )
     for item in statutory_deductions:
         deductions.append(item)
@@ -462,6 +471,92 @@ async def statutory_summary(db: AsyncSession, run_id: uuid.UUID) -> dict[str, An
         "employee_count": len(rows),
         "items": items,
     }
+
+
+def _fy_contains(fy_year: int, period_year: int, period_month: int) -> bool:
+    """True if a period falls in financial year Apr ``fy_year`` – Mar ``fy_year+1``."""
+    if period_year == fy_year and period_month >= 4:
+        return True
+    return period_year == fy_year + 1 and period_month <= 3
+
+
+_QUARTER_MONTHS = {1: (4, 5, 6), 2: (7, 8, 9), 3: (10, 11, 12), 4: (1, 2, 3)}
+
+
+async def _finalised_payslips(db: AsyncSession) -> list[Payslip]:
+    q = select(PayrollRun.id).where(PayrollRun.status == PayrollRunStatus.finalised)
+    final_ids = (await db.execute(q)).scalars().all()
+    if not final_ids:
+        return []
+    return (
+        await db.execute(select(Payslip).where(Payslip.payroll_run_id.in_(final_ids)))
+    ).scalars().all()
+
+
+async def form16(db: AsyncSession, employee_id: uuid.UUID, fy_year: int) -> dict[str, Any]:
+    """Annual Form 16-style certificate summary for an employee over an FY.
+
+    Aggregates finalised payslips. This is the computation/summary, not the
+    official TRACES Part-A PDF (out of scope — S4.2).
+    """
+    from app.models.employee import Employee
+
+    emp = await db.get(Employee, employee_id)
+    if emp is None:
+        raise LookupError("Employee not found")
+    rows = [
+        p for p in await _finalised_payslips(db)
+        if p.employee_id == employee_id and _fy_contains(fy_year, p.period_year, p.period_month)
+    ]
+    gross = sum(p.gross_paise for p in rows)
+    ded = sum(p.deductions_paise for p in rows)
+    tds = _sum_by_code(rows, "deductions", "TDS")
+    pf = _sum_by_code(rows, "deductions", "PF")
+    return {
+        "employee_id": emp.id,
+        "employee_name": emp.full_name,
+        "pan_masked": ("XXXXXX" + emp.pan[-4:]) if emp.pan else None,
+        "financial_year": f"{fy_year}-{(fy_year + 1) % 100:02d}",
+        "tax_regime": getattr(emp, "tax_regime", "new"),
+        "months": len(rows),
+        "gross_paise": gross,
+        "deductions_paise": ded,
+        "pf_paise": pf,
+        "tds_paise": tds,
+        "net_paise": gross - ded,
+    }
+
+
+async def form24q(db: AsyncSession, fy_year: int, quarter: int) -> dict[str, Any]:
+    """Quarterly 24Q TDS summary (per-employee TDS for the quarter)."""
+    if quarter not in _QUARTER_MONTHS:
+        raise ValueError("quarter must be 1-4")
+    months = _QUARTER_MONTHS[quarter]
+    # Q4 (Jan-Mar) falls in the next calendar year of the FY.
+    q_year = fy_year + 1 if quarter == 4 else fy_year
+    rows = [
+        p for p in await _finalised_payslips(db)
+        if p.period_year == q_year and p.period_month in months
+    ]
+    by_emp: dict[str, dict[str, Any]] = {}
+    for p in rows:
+        e = by_emp.setdefault(
+            str(p.employee_id),
+            {"employee_id": str(p.employee_id), "employee_name": p.employee_name, "tds_paise": 0},
+        )
+        e["tds_paise"] += _sum_by_code([p], "deductions", "TDS")
+    deductees = [d for d in by_emp.values() if d["tds_paise"] > 0]
+    return {
+        "financial_year": f"{fy_year}-{(fy_year + 1) % 100:02d}",
+        "quarter": quarter,
+        "total_tds_paise": sum(d["tds_paise"] for d in deductees),
+        "deductees": deductees,
+    }
+
+
+async def get_my_form16(db: AsyncSession, user_id: uuid.UUID, fy_year: int) -> dict[str, Any]:
+    emp_id = await _resolve_employee_id(db, user_id)
+    return await form16(db, emp_id, fy_year)
 
 
 async def generate_ecr(db: AsyncSession, run_id: uuid.UUID) -> str:

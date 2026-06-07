@@ -27,6 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_payroll
 from app.schemas.payroll import (
+    Form16Info,
+    Form24QInfo,
     PayrollRunInfo,
     PayrollRunRequest,
     PayslipDetail,
@@ -170,3 +172,34 @@ async def statutory_config(
 ) -> list[StatutoryConfigInfo]:
     rows = await statutory_service.list_configs(db)
     return [StatutoryConfigInfo.model_validate(r) for r in rows]
+
+
+# ── TDS — Form 16 / 24Q (S4.1) ────────────────────────────────────────
+@router.get("/form16/{employee_id}", response_model=Form16Info)
+async def employee_form16(
+    employee_id: UUID,
+    year: int,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> Form16Info:
+    """Form 16 certificate summary for an employee for FY starting ``year``."""
+    try:
+        data = await payroll_service.form16(db, employee_id, year)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return Form16Info.model_validate(data)
+
+
+@router.get("/24q", response_model=Form24QInfo)
+async def form_24q(
+    year: int,
+    quarter: int,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> Form24QInfo:
+    """Quarterly 24Q TDS summary for FY starting ``year``, quarter 1-4."""
+    try:
+        data = await payroll_service.form24q(db, year, quarter)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return Form24QInfo.model_validate(data)

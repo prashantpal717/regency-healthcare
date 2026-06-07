@@ -825,8 +825,36 @@ async def seed_hr(
          ]}),
         (Statute.lwf, "Maharashtra", "Labour Welfare Fund — Maharashtra (sample)",
          {"employee_paise": to_paise(25), "employer_paise": to_paise(75), "months": [6, 12]}),
-        (Statute.tds, None, "TDS — disabled (full computation in S4.1)",
-         {"enabled": False}),
+        # TDS (S4.1) — illustrative FY24-25-style slabs; VERIFY vs IT portal.
+        # All money in paise (₹3,00,000 = 30000000). 87A rebate zeroes tax up
+        # to ₹7L taxable (new) / ₹5L (old); 4% cess on tax.
+        (Statute.tds, None, "TDS — regime slabs (illustrative)", {
+            "enabled": True,
+            "new": {
+                "std_deduction_paise": to_paise(75000),
+                "rebate_taxable_upto_paise": to_paise(700000),
+                "cess_pct": 4,
+                "slabs": [
+                    {"upto_paise": to_paise(300000), "rate": 0},
+                    {"upto_paise": to_paise(700000), "rate": 5},
+                    {"upto_paise": to_paise(1000000), "rate": 10},
+                    {"upto_paise": to_paise(1200000), "rate": 15},
+                    {"upto_paise": to_paise(1500000), "rate": 20},
+                    {"upto_paise": None, "rate": 30},
+                ],
+            },
+            "old": {
+                "std_deduction_paise": to_paise(50000),
+                "rebate_taxable_upto_paise": to_paise(500000),
+                "cess_pct": 4,
+                "slabs": [
+                    {"upto_paise": to_paise(250000), "rate": 0},
+                    {"upto_paise": to_paise(500000), "rate": 5},
+                    {"upto_paise": to_paise(1000000), "rate": 20},
+                    {"upto_paise": None, "rate": 30},
+                ],
+            },
+        }),
     ]
     for statute, st, label, params in statutory_specs:
         db.add(StatutoryConfig(
