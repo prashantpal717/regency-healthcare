@@ -10,12 +10,13 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Receipt, ChevronRight, FileText } from "lucide-react";
+import { Receipt, ChevronRight, FileText, FileDown } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { employeeApi } from "@/lib/api";
 import { formatINR } from "@/lib/utils/format";
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +44,16 @@ export default function EmployeePayslipsPage() {
     retry: false,
   });
 
+  async function downloadPartB() {
+    const text = await employeeApi.form16PartB(_currentFY());
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `form16_partb_${_currentFY()}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="max-w-3xl">
       <div className="mb-6">
@@ -59,9 +70,15 @@ export default function EmployeePayslipsPage() {
                 <FileText className="h-4 w-4 text-blue-600" aria-hidden />
                 {tx.form16}
               </h2>
-              <span className="text-xs text-muted-foreground">
-                {tx.financialYear} {f16.data.financial_year} · {f16.data.tax_regime.toUpperCase()}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-muted-foreground">
+                  {tx.financialYear} {f16.data.financial_year} · {f16.data.tax_regime.toUpperCase()}
+                </span>
+                <Button size="sm" variant="outline" onClick={downloadPartB}>
+                  <FileDown className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+                  {tx.partB}
+                </Button>
+              </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
               <div><p className="text-muted-foreground text-xs">{tx.grossEarnings}</p><p className="font-semibold tabular-nums">{formatINR(f16.data.gross_paise)}</p></div>

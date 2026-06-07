@@ -38,7 +38,13 @@ from app.schemas.payroll import (
     StatutoryConfigInfo,
     StatutorySummary,
 )
-from app.services import payroll_service, statutory_service
+from app.services import payroll_service, statutory_export_service, statutory_service
+
+
+def _attach(text: str, filename: str) -> PlainTextResponse:
+    return PlainTextResponse(
+        text, headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
 
 router = APIRouter(prefix="/api/hr/payroll", tags=["payroll"])
 
@@ -155,14 +161,57 @@ async def run_ecr(
     user: CurrentUser = Depends(get_current_payroll),
     db: AsyncSession = Depends(get_db),
 ) -> PlainTextResponse:
-    """PF ECR text for the run (indicative format — verify vs EPFO spec)."""
+    """PF ECR text — EPFO v2.0 layout (S4.2). Verify via the EPFO portal."""
     try:
-        text = await payroll_service.generate_ecr(db, run_id)
+        text = await statutory_export_service.pf_ecr(db, run_id)
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
-    return PlainTextResponse(
-        text, headers={"Content-Disposition": f"attachment; filename=ecr_{run_id}.txt"}
-    )
+    return _attach(text, f"ecr_{run_id}.txt")
+
+
+# ── Statutory file exports (S4.2) ─────────────────────────────────────
+@router.get("/runs/{run_id}/esic", response_class=PlainTextResponse)
+async def run_esic(
+    run_id: UUID,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> PlainTextResponse:
+    """ESIC contribution return CSV for the run."""
+    try:
+        text = await statutory_export_service.esic_csv(db, run_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return _attach(text, f"esic_{run_id}.csv")
+
+
+@router.get("/24q/export", response_class=PlainTextResponse)
+async def export_24q(
+    year: int,
+    quarter: int,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> PlainTextResponse:
+    """24Q Annexure-II deductee CSV for FY ``year`` quarter 1-4."""
+    try:
+        text = await statutory_export_service.tds_24q_csv(db, year, quarter)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _attach(text, f"24q_{year}_q{quarter}.csv")
+
+
+@router.get("/form16/{employee_id}/partb", response_class=PlainTextResponse)
+async def form16_part_b(
+    employee_id: UUID,
+    year: int,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> PlainTextResponse:
+    """Form 16 Part-B computation sheet for an employee for FY ``year``."""
+    try:
+        text = await statutory_export_service.form16_part_b(db, employee_id, year)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return _attach(text, f"form16_partb_{employee_id}_{year}.txt")
 
 
 @router.get("/statutory-config", response_model=list[StatutoryConfigInfo])

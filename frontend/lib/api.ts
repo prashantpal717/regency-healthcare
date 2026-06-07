@@ -211,6 +211,20 @@ const put = <T>(path: string, body?: unknown) =>
 const del = <T>(path: string) =>
   request<T>(path, { method: "DELETE" });
 
+/**
+ * Fetch a plain-text / CSV endpoint with the bearer token, returning the raw
+ * body — for statutory file downloads (ECR / ESIC / 24Q / Form 16 Part B)
+ * that aren't JSON. Callers turn the string into a Blob to trigger download.
+ */
+async function getText(path: string): Promise<string> {
+  const token = useAppStore.getState().token;
+  const res = await fetch(`${BASE}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (!res.ok) throw new Error("Download failed");
+  return res.text();
+}
+
 // ── Auth ──────────────────────────────────────────────────────────────────────
 //
 // Patient auth is a two-step flow:
@@ -496,6 +510,7 @@ export const employeeApi = {
     return get<ShiftAssignmentInfo[]>(`/employee/me/roster${s}`);
   },
   form16: (year: number) => get<Form16Info>(`/employee/me/form16?year=${year}`),
+  form16PartB: (year: number) => getText(`/employee/me/form16/partb?year=${year}`),
   leaveBalances: () => get<LeaveBalanceInfo[]>("/employee/me/leave/balances"),
   leaveRequests: () => get<LeaveRequestInfo[]>("/employee/me/leave/requests"),
   applyLeave: (body: LeaveApplyPayload) =>
@@ -615,15 +630,13 @@ export const payrollApi = {
     get<Form16Info>(`/hr/payroll/form16/${employeeId}?year=${year}`),
   form24q: (year: number, quarter: number) =>
     get<Form24QInfo>(`/hr/payroll/24q?year=${year}&quarter=${quarter}`),
-  /** Fetch the PF ECR as plain text (not JSON) for client-side download. */
-  ecrText: async (id: string): Promise<string> => {
-    const token = useAppStore.getState().token;
-    const res = await fetch(`${BASE}/hr/payroll/runs/${id}/ecr`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
-    if (!res.ok) throw new Error("ECR export failed");
-    return res.text();
-  },
+  // ── S4.2: statutory file exports (plain text / CSV downloads) ──
+  ecrText: (id: string) => getText(`/hr/payroll/runs/${id}/ecr`),
+  esicCsv: (id: string) => getText(`/hr/payroll/runs/${id}/esic`),
+  tds24qCsv: (year: number, quarter: number) =>
+    getText(`/hr/payroll/24q/export?year=${year}&quarter=${quarter}`),
+  form16PartB: (employeeId: string, year: number) =>
+    getText(`/hr/payroll/form16/${employeeId}/partb?year=${year}`),
 };
 
 // ── HR admin (hr_manager / admin) ─────────────────────────────────────────────

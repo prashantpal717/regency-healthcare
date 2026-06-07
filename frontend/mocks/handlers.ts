@@ -563,6 +563,20 @@ const HR_HANDLERS = [
       ],
     });
   }),
+
+  // ── Statutory file exports (S4.2) — plain text / CSV ──
+  http.get("/api/hr/payroll/runs/:id/esic", () =>
+    HttpResponse.text("IP Number,IP Name,No of Days,Total Monthly Wages,Reason Code,Last Working Day\n3100000000,Anita Verma,30,35000,0,\n")
+  ),
+  http.get("/api/hr/payroll/24q/export", () =>
+    HttpResponse.text("PAN,Deductee Name,Amount Paid,Total Deductions,TDS Deducted\nXXXXXX234F,Dr. Rajesh Sharma,360000,30000,22750\n")
+  ),
+  http.get("/api/hr/payroll/form16/:id/partb", () =>
+    HttpResponse.text("FORM 16 — PART B (computation summary)  [VERIFY / not a TRACES Part-A certificate]\nGross salary paid : Rs 4,20,000\n")
+  ),
+  http.get("/api/employee/me/form16/partb", () =>
+    HttpResponse.text("FORM 16 — PART B (computation summary)  [VERIFY / not a TRACES Part-A certificate]\nEmployee : Anita Verma\n")
+  ),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
