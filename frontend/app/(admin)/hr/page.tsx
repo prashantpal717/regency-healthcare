@@ -10,7 +10,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Search, UserPlus, Users, ChevronRight } from "lucide-react";
+import { Search, UserPlus, Users, ChevronRight, CalendarCheck, IndianRupee } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { hrApi, hospitalsApi } from "@/lib/api";
@@ -47,12 +47,26 @@ function HRDirectoryInner() {
           </h1>
           <p className="text-sm text-muted-foreground mt-2">{t.hr.subtitle}</p>
         </div>
-        <Button asChild>
-          <Link href="/hr/onboard">
-            <UserPlus className="h-4 w-4 mr-2" aria-hidden />
-            {t.hr.onboard}
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/hr/leave">
+              <CalendarCheck className="h-4 w-4 mr-2" aria-hidden />
+              {t.leave.queueTitle}
+            </Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/hr/payroll">
+              <IndianRupee className="h-4 w-4 mr-2" aria-hidden />
+              {t.payroll.title}
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link href="/hr/onboard">
+              <UserPlus className="h-4 w-4 mr-2" aria-hidden />
+              {t.hr.onboard}
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}

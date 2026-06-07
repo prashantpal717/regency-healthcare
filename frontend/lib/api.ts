@@ -501,6 +501,59 @@ export const employeeApi = {
     post<LeaveRequestInfo>("/employee/me/leave/requests", body),
   cancelLeave: (id: string) =>
     post<LeaveRequestInfo>(`/employee/me/leave/requests/${id}/cancel`),
+  // ── S3: payslips ──
+  payslips: () => get<PayslipSummary[]>("/employee/me/payslips"),
+  payslip: (id: string) => get<PayslipDetail>(`/employee/me/payslips/${id}`),
+};
+
+// ── Payroll (payroll_admin / finance / admin) — HR programme S3 ────────────────
+export interface PayslipLine {
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  amount_paise: number;
+}
+
+export interface PayslipSummary {
+  id: string;
+  payroll_run_id: string;
+  employee_id: string;
+  employee_name: string;
+  period_month: number;
+  period_year: number;
+  gross_paise: number;
+  deductions_paise: number;
+  net_paise: number;
+  paid_days: number;
+  lop_days: number;
+}
+
+export interface PayslipDetail extends PayslipSummary {
+  total_calendar_days: number;
+  earnings: PayslipLine[];
+  deductions: PayslipLine[];
+}
+
+export interface PayrollRunInfo {
+  id: string;
+  hospital_id: string | null;
+  period_month: number;
+  period_year: number;
+  status: string;
+  run_date: string | null;
+  gross_total_paise: number;
+  deductions_total_paise: number;
+  net_total_paise: number;
+  employee_count: number;
+}
+
+export const payrollApi = {
+  listRuns: () => get<PayrollRunInfo[]>("/hr/payroll/runs"),
+  runPayroll: (period_month: number, period_year: number, hospital_id?: string) =>
+    post<PayrollRunInfo>("/hr/payroll/runs", { period_month, period_year, hospital_id }),
+  finaliseRun: (id: string) => post<PayrollRunInfo>(`/hr/payroll/runs/${id}/finalise`),
+  runPayslips: (id: string) => get<PayslipSummary[]>(`/hr/payroll/runs/${id}/payslips`),
+  payslip: (id: string) => get<PayslipDetail>(`/hr/payroll/payslips/${id}`),
 };
 
 // ── HR admin (hr_manager / admin) ─────────────────────────────────────────────

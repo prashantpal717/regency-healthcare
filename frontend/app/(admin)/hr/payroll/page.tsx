@@ -1,0 +1,178 @@
+"use client";
+
+/**
+ * HR Payroll — /hr/payroll (HR programme S3).
+ *
+ * Gated to payroll_admin / finance / admin. Run a month, list runs, finalise
+ * (release to ESS), and drill into a run's payslips. Money is integer paise →
+ * formatINR. Statutory deductions are added in S4.
+ */
+
+import { useState } from "react";
+import Link from "next/link";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Play, CheckCircle2, IndianRupee, Loader2, AlertCircle } from "lucide-react";
+
+import { useI18n } from "@/lib/hooks/useI18n";
+import { payrollApi } from "@/lib/api";
+import { formatINR } from "@/lib/utils/format";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { AdminGuard } from "@/components/layout/AdminGuard";
+import { cn } from "@/lib/utils";
+
+const now = new Date();
+
+function PayrollInner() {
+  const { t, isHindi } = useI18n();
+  const p = t.payroll;
+  const qc = useQueryClient();
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
+  const [openRun, setOpenRun] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  const runs = useQuery({ queryKey: ["hr", "payroll", "runs"], queryFn: () => payrollApi.listRuns() });
+
+  const run = useMutation({
+    mutationFn: () => payrollApi.runPayroll(month, year),
+    onSuccess: () => { setError(""); qc.invalidateQueries({ queryKey: ["hr", "payroll", "runs"] }); },
+    onError: (e: Error) => setError(e.message?.includes("already") ? p.alreadyRun : p.runFailed),
+  });
+  const finalise = useMutation({
+    mutationFn: (id: string) => payrollApi.finaliseRun(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["hr", "payroll", "runs"] }),
+  });
+  const payslips = useQuery({
+    queryKey: ["hr", "payroll", "payslips", openRun],
+    queryFn: () => payrollApi.runPayslips(openRun as string),
+    enabled: !!openRun,
+  });
+
+  return (
+    <div className="max-w-4xl">
+      <Link href="/hr" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary mb-4">
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+        {t.hr.back}
+      </Link>
+
+      <div className="mb-6">
+        <h1 className={cn("text-2xl font-bold tracking-tight", isHindi && "font-hindi")}>{p.title}</h1>
+        <p className="text-sm text-muted-foreground mt-1">{p.subtitle}</p>
+      </div>
+
+      {/* Run form */}
+      <Card className="mb-6">
+        <CardContent className="p-5">
+          <h2 className="text-sm font-semibold mb-3">{p.runTitle}</h2>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="text-xs font-medium" htmlFor="m">{p.month}</label>
+              <Input id="m" type="number" min={1} max={12} value={month}
+                onChange={(e) => setMonth(Number(e.target.value))} className="mt-1 w-24" />
+            </div>
+            <div>
+              <label className="text-xs font-medium" htmlFor="y">{p.year}</label>
+              <Input id="y" type="number" min={2000} max={2100} value={year}
+                onChange={(e) => setYear(Number(e.target.value))} className="mt-1 w-28" />
+            </div>
+            <Button onClick={() => run.mutate()} disabled={run.isPending}>
+              {run.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden /> : <Play className="h-4 w-4 mr-2" aria-hidden />}
+              {p.run}
+            </Button>
+          </div>
+          {error && (
+            <p className="text-sm text-destructive flex items-center gap-1.5 mt-2" role="alert">
+              <AlertCircle className="h-3.5 w-3.5" aria-hidden />
+              {error}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Runs */}
+      <h2 className="text-sm font-semibold mb-2">{p.runs}</h2>
+      {runs.isLoading ? (
+        <Skeleton className="h-40 w-full rounded-xl" />
+      ) : !runs.data || runs.data.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
+            <IndianRupee className="h-8 w-8" aria-hidden />
+            <p className="text-sm">{p.noRuns}</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {runs.data.map((r) => (
+            <Card key={r.id}>
+              <CardContent className="p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold">{String(r.period_month).padStart(2, "0")}/{r.period_year}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {r.employee_count} {p.employees.toLowerCase()} · {p.net}: {formatINR(r.net_total_paise)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={r.status === "finalised" ? "default" : "secondary"}>
+                      {r.status === "finalised" ? p.finalised : r.status === "paid" ? p.paid : p.draft}
+                    </Badge>
+                    <Button size="sm" variant="ghost" onClick={() => setOpenRun(openRun === r.id ? null : r.id)}>
+                      {p.viewPayslips}
+                    </Button>
+                    {r.status === "draft" && (
+                      <Button size="sm" onClick={() => finalise.mutate(r.id)} disabled={finalise.isPending}>
+                        <CheckCircle2 className="h-4 w-4 mr-1.5" aria-hidden />
+                        {p.finalise}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {openRun === r.id && (
+                  <div className="mt-3 border-t pt-3">
+                    {payslips.isLoading ? (
+                      <Skeleton className="h-20 w-full" />
+                    ) : (
+                      <table className="w-full text-sm">
+                        <thead className="text-left text-xs text-muted-foreground">
+                          <tr>
+                            <th className="py-1.5 font-medium">{p.employee}</th>
+                            <th className="py-1.5 font-medium text-right">{p.gross}</th>
+                            <th className="py-1.5 font-medium text-right">{p.deductions}</th>
+                            <th className="py-1.5 font-medium text-right">{p.net}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(payslips.data ?? []).map((s) => (
+                            <tr key={s.id} className="border-t">
+                              <td className="py-1.5">{s.employee_name}</td>
+                              <td className="py-1.5 text-right tabular-nums">{formatINR(s.gross_paise)}</td>
+                              <td className="py-1.5 text-right tabular-nums">{formatINR(s.deductions_paise)}</td>
+                              <td className="py-1.5 text-right tabular-nums font-medium">{formatINR(s.net_paise)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function HRPayrollPage() {
+  return (
+    <AdminGuard allow={["payroll_admin", "finance", "admin"]} portal="employee">
+      <PayrollInner />
+    </AdminGuard>
+  );
+}
