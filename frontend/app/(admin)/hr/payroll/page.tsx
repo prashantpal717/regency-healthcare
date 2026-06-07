@@ -11,7 +11,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Play, CheckCircle2, IndianRupee, Loader2, AlertCircle } from "lucide-react";
+import { ArrowLeft, Play, CheckCircle2, IndianRupee, Loader2, AlertCircle, FileDown } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { payrollApi } from "@/lib/api";
@@ -51,6 +51,21 @@ function PayrollInner() {
     queryFn: () => payrollApi.runPayslips(openRun as string),
     enabled: !!openRun,
   });
+  const statutory = useQuery({
+    queryKey: ["hr", "payroll", "statutory", openRun],
+    queryFn: () => payrollApi.statutorySummary(openRun as string),
+    enabled: !!openRun,
+  });
+
+  async function downloadEcr(runId: string) {
+    const text = await payrollApi.ecrText(runId);
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ecr_${runId}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   return (
     <div className="max-w-4xl">
@@ -133,7 +148,40 @@ function PayrollInner() {
                 </div>
 
                 {openRun === r.id && (
-                  <div className="mt-3 border-t pt-3">
+                  <div className="mt-3 border-t pt-3 space-y-4">
+                    {/* Statutory summary (S4) */}
+                    {statutory.data && statutory.data.items.some((i) => i.employee_paise || i.employer_paise) && (
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <h3 className="text-xs font-semibold text-muted-foreground">{t.statutory.summary}</h3>
+                          <Button size="sm" variant="outline" onClick={() => downloadEcr(r.id)}>
+                            <FileDown className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+                            {t.statutory.exportEcr}
+                          </Button>
+                        </div>
+                        <table className="w-full text-sm">
+                          <thead className="text-left text-xs text-muted-foreground">
+                            <tr>
+                              <th className="py-1 font-medium">{t.statutory.statute}</th>
+                              <th className="py-1 font-medium text-right">{t.statutory.employee}</th>
+                              <th className="py-1 font-medium text-right">{t.statutory.employer}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {statutory.data.items
+                              .filter((i) => i.employee_paise || i.employer_paise)
+                              .map((i) => (
+                                <tr key={i.code} className="border-t">
+                                  <td className="py-1">{i.name_en}</td>
+                                  <td className="py-1 text-right tabular-nums">{formatINR(i.employee_paise)}</td>
+                                  <td className="py-1 text-right tabular-nums">{formatINR(i.employer_paise)}</td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
                     {payslips.isLoading ? (
                       <Skeleton className="h-20 w-full" />
                     ) : (

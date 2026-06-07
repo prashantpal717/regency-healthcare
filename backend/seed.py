@@ -71,6 +71,7 @@ from app.models.payroll import (
     SalaryComponent,
     SalaryStructure,
 )
+from app.models.statutory import Statute, StatutoryConfig
 
 # Default password baked into every seeded patient. Documented to the user
 # on the login screen; safe because seed data is never used in production.
@@ -757,13 +758,13 @@ async def seed_hr(
     )
     db.add(structure)
     await db.flush()
+    # Earnings only — statutory deductions (PF/ESIC/PT/LWF) come from the
+    # S4 statutory config, not manual components (single source of truth).
     comp_specs = [
         ("BASIC", "Basic", "मूल", ComponentType.earning, CalcType.fixed, to_paise(20000), 0.0, 1),
         ("HRA", "House Rent Allowance", "मकान किराया भत्ता", ComponentType.earning, CalcType.percent_of_basic, 0, 40.0, 2),
         ("DA", "Dearness Allowance", "महंगाई भत्ता", ComponentType.earning, CalcType.fixed, to_paise(2000), 0.0, 3),
         ("SPECIAL", "Special Allowance", "विशेष भत्ता", ComponentType.earning, CalcType.fixed, to_paise(5000), 0.0, 4),
-        ("PF", "Provident Fund", "भविष्य निधि", ComponentType.deduction, CalcType.percent_of_basic, 0, 12.0, 5),
-        ("PT", "Professional Tax", "व्यवसाय कर", ComponentType.deduction, CalcType.fixed, to_paise(200), 0.0, 6),
     ]
     for code, en, hi, ctype, calc, amt, pct, seqn in comp_specs:
         db.add(SalaryComponent(
@@ -771,7 +772,8 @@ async def seed_hr(
             component_type=ctype, calc_type=calc, amount_paise=amt, percent=pct, sequence=seqn,
         ))
 
-    # A finalised run for last month so ESS shows a real payslip.
+    # A finalised run for last month so ESS shows a real payslip. PF is
+    # statutory (12% of basic ₹20,000 = ₹2,400); UP levies no PT.
     last = date.today().replace(day=1) - timedelta(days=1)
     earnings = [
         {"code": "BASIC", "name_en": "Basic", "name_hi": "मूल", "amount_paise": to_paise(20000)},
@@ -781,9 +783,11 @@ async def seed_hr(
     ]
     deductions = [
         {"code": "PF", "name_en": "Provident Fund", "name_hi": "भविष्य निधि", "amount_paise": to_paise(2400)},
-        {"code": "PT", "name_en": "Professional Tax", "name_hi": "व्यवसाय कर", "amount_paise": to_paise(200)},
     ]
-    gross, ded = to_paise(35000), to_paise(2600)
+    employer_contributions = [
+        {"code": "PF_ER", "name_en": "PF (employer)", "name_hi": "पीएफ (नियोक्ता)", "amount_paise": to_paise(2400)},
+    ]
+    gross, ded = to_paise(35000), to_paise(2400)
     run = PayrollRun(
         period_month=last.month, period_year=last.year, status=PayrollRunStatus.finalised,
         run_date=datetime.now(timezone.utc), gross_total_paise=gross,
@@ -798,10 +802,38 @@ async def seed_hr(
         total_calendar_days=_cal.monthrange(last.year, last.month)[1],
         paid_days=float(_cal.monthrange(last.year, last.month)[1]), lop_days=0.0,
         gross_paise=gross, deductions_paise=ded, net_paise=gross - ded,
-        earnings=earnings, deductions=deductions,
+        earnings=earnings, deductions=deductions, employer_contributions=employer_contributions,
     ))
     await db.flush()
     print("✓ Seeded payroll: 1 salary structure + 1 finalised payslip")
+
+    # ── S4: statutory config (effective-dated, table-driven) ──
+    # ⚠️ Verify all rates/slabs against EPFO/ESIC/state/IT portals before use.
+    fy_start = date(last.year, 4, 1) if last.month >= 4 else date(last.year - 1, 4, 1)
+    statutory_specs = [
+        (Statute.pf, None, "EPF — central (12%, ceiling ₹15,000)",
+         {"employee_pct": 12, "employer_pct": 12, "wage_ceiling_paise": to_paise(15000)}),
+        (Statute.esic, None, "ESIC — central (0.75% / 3.25%, ≤ ₹21,000)",
+         {"employee_pct": 0.75, "employer_pct": 3.25, "wage_ceiling_paise": to_paise(21000)}),
+        # Sample state (Maharashtra) PT slabs — demonstrates configurability.
+        # Regency's UP cities have no PT, so no UP row is seeded.
+        (Statute.pt, "Maharashtra", "Professional Tax — Maharashtra (sample)",
+         {"slabs": [
+             {"upto_paise": to_paise(7500), "amount_paise": 0},
+             {"upto_paise": to_paise(10000), "amount_paise": to_paise(175)},
+             {"upto_paise": None, "amount_paise": to_paise(200)},
+         ]}),
+        (Statute.lwf, "Maharashtra", "Labour Welfare Fund — Maharashtra (sample)",
+         {"employee_paise": to_paise(25), "employer_paise": to_paise(75), "months": [6, 12]}),
+        (Statute.tds, None, "TDS — disabled (full computation in S4.1)",
+         {"enabled": False}),
+    ]
+    for statute, st, label, params in statutory_specs:
+        db.add(StatutoryConfig(
+            statute=statute, state=st, label=label, params=params, effective_from=fy_start,
+        ))
+    await db.flush()
+    print(f"✓ Seeded statutory config: {len(statutory_specs)} rows")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:
