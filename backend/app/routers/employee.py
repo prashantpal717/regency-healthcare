@@ -21,6 +21,7 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -29,7 +30,13 @@ from app.schemas.attendance import AttendanceSummary, ShiftAssignmentInfo
 from app.schemas.employee import EmployeeDashboard, MyProfile
 from app.schemas.leave import LeaveApply, LeaveBalanceInfo, LeaveRequestInfo
 from app.schemas.payroll import Form16Info, PayslipDetail, PayslipSummary
-from app.services import attendance_service, employee_service, leave_service, payroll_service
+from app.services import (
+    attendance_service,
+    employee_service,
+    leave_service,
+    payroll_service,
+    statutory_export_service,
+)
 
 router = APIRouter(prefix="/api/employee", tags=["employee"])
 
@@ -186,3 +193,19 @@ async def my_form16(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return Form16Info.model_validate(data)
+
+
+@router.get("/me/form16/partb", response_class=PlainTextResponse)
+async def my_form16_part_b(
+    year: int,
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> PlainTextResponse:
+    """The signed-in employee's Form 16 Part-B computation sheet (download)."""
+    try:
+        text = await statutory_export_service.my_form16_part_b(db, user.user_id, year)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return PlainTextResponse(
+        text, headers={"Content-Disposition": f"attachment; filename=form16_partb_{year}.txt"}
+    )
