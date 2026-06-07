@@ -54,6 +54,14 @@ from app.models.employee import (
     LicenseStatus,
     LicenseType,
 )
+from app.models.attendance import (
+    AttendanceRecord,
+    AttendanceSource,
+    AttendanceStatus,
+    Shift,
+    ShiftAssignment,
+)
+from app.models.leave import LeaveBalance, LeaveRequest, LeaveRequestStatus, LeaveType
 
 # Default password baked into every seeded patient. Documented to the user
 # on the login screen; safe because seed data is never used in production.
@@ -658,6 +666,80 @@ async def seed_hr(
     seq += 1
     await db.flush()
     print(f"✓ Seeded HR: {len(departments)} departments, {len(designations)} designations, {seq - 1} employees")
+
+    # ── S2: shifts, leave policy, balances, sample attendance + leave ──
+    shifts = [
+        Shift(name_en="Morning", name_hi="सुबह", code="M", start_time=time(8, 0), end_time=time(16, 0)),
+        Shift(name_en="Evening", name_hi="शाम", code="E", start_time=time(16, 0), end_time=time(0, 0)),
+        Shift(name_en="Night", name_hi="रात", code="N", start_time=time(0, 0), end_time=time(8, 0)),
+    ]
+    for s in shifts:
+        db.add(s)
+    await db.flush()
+
+    leave_type_specs = [
+        ("CL", "Casual Leave", "आकस्मिक अवकाश", 12.0, True, False),
+        ("SL", "Sick Leave", "बीमारी अवकाश", 12.0, True, False),
+        ("PL", "Privilege Leave", "विशेषाधिकार अवकाश", 18.0, True, True),
+        ("COMP", "Compensatory Off", "प्रतिकर अवकाश", 0.0, True, False),
+    ]
+    leave_types: dict[str, LeaveType] = {}
+    for code, en, hi, quota, paid, cf in leave_type_specs:
+        lt = LeaveType(code=code, name_en=en, name_hi=hi, annual_quota=quota, is_paid=paid, carry_forward=cf)
+        db.add(lt)
+        leave_types[code] = lt
+    await db.flush()
+
+    year = date.today().year
+    # Opening balances for the demo nurse (some leave already used).
+    for code, used in (("CL", 3.0), ("SL", 1.0), ("PL", 5.0), ("COMP", 0.0)):
+        db.add(
+            LeaveBalance(
+                employee_id=nurse_emp.id,
+                leave_type_id=leave_types[code].id,
+                year=year,
+                allocated=leave_types[code].annual_quota,
+                used=used,
+            )
+        )
+
+    # A week of recent attendance + a rolling roster for the nurse.
+    statuses = [
+        AttendanceStatus.present, AttendanceStatus.present, AttendanceStatus.late,
+        AttendanceStatus.present, AttendanceStatus.on_leave, AttendanceStatus.week_off,
+        AttendanceStatus.present,
+    ]
+    for i, st in enumerate(statuses):
+        day = date.today() - timedelta(days=i + 1)
+        db.add(
+            AttendanceRecord(
+                employee_id=nurse_emp.id, date=day, status=st,
+                source=AttendanceSource.imported,
+            )
+        )
+    for i in range(7):
+        db.add(
+            ShiftAssignment(
+                employee_id=nurse_emp.id,
+                shift_id=shifts[i % 3].id,
+                date=date.today() + timedelta(days=i),
+            )
+        )
+
+    # One pending leave request awaiting manager approval (demo queue item).
+    db.add(
+        LeaveRequest(
+            employee_id=nurse_emp.id,
+            leave_type_id=leave_types["CL"].id,
+            start_date=date.today() + timedelta(days=10),
+            end_date=date.today() + timedelta(days=11),
+            days=2.0,
+            reason="Family function",
+            status=LeaveRequestStatus.pending,
+        )
+    )
+    await db.flush()
+    print(f"✓ Seeded workforce: {len(shifts)} shifts, {len(leave_types)} leave types, sample attendance + leave")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:

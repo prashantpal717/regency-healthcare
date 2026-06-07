@@ -19,6 +19,7 @@ Endpoint catalogue
 
 from __future__ import annotations
 
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -26,6 +27,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_hr
+from app.schemas.attendance import (
+    AttendanceRecordCreate,
+    AttendanceRecordInfo,
+    AttendanceSummary,
+    ShiftAssignmentCreate,
+    ShiftAssignmentInfo,
+    ShiftCreate,
+    ShiftSummary,
+)
 from app.schemas.employee import (
     DepartmentCreate,
     DepartmentSummary,
@@ -36,7 +46,13 @@ from app.schemas.employee import (
     EmployeeListResponse,
     EmployeeUpdate,
 )
-from app.services import hr_service
+from app.schemas.leave import (
+    LeaveDecision,
+    LeaveRequestInfo,
+    LeaveTypeCreate,
+    LeaveTypeSummary,
+)
+from app.services import attendance_service, hr_service, leave_service
 
 router = APIRouter(prefix="/api/hr", tags=["hr"])
 
@@ -164,3 +180,121 @@ async def create_designation(
 ) -> DesignationSummary:
     data = await hr_service.create_designation(db, body, user.user_id)
     return DesignationSummary.model_validate(data)
+
+
+# ── Shifts & roster (S2) ──────────────────────────────────────────────
+@router.get("/shifts", response_model=list[ShiftSummary])
+async def list_shifts(
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> list[ShiftSummary]:
+    return [ShiftSummary.model_validate(s) for s in await attendance_service.list_shifts(db)]
+
+
+@router.post("/shifts", response_model=ShiftSummary, status_code=status.HTTP_201_CREATED)
+async def create_shift(
+    body: ShiftCreate,
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> ShiftSummary:
+    data = await attendance_service.create_shift(db, body, user.user_id)
+    return ShiftSummary.model_validate(data)
+
+
+@router.post(
+    "/shift-assignments", response_model=ShiftAssignmentInfo, status_code=status.HTTP_201_CREATED
+)
+async def assign_shift(
+    body: ShiftAssignmentCreate,
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> ShiftAssignmentInfo:
+    try:
+        data = await attendance_service.assign_shift(db, body, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return ShiftAssignmentInfo.model_validate(data)
+
+
+# ── Attendance (S2) ───────────────────────────────────────────────────
+@router.post(
+    "/attendance", response_model=AttendanceRecordInfo, status_code=status.HTTP_201_CREATED
+)
+async def record_attendance(
+    body: AttendanceRecordCreate,
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> AttendanceRecordInfo:
+    try:
+        data = await attendance_service.record_attendance(db, body, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return AttendanceRecordInfo.model_validate(data)
+
+
+@router.get("/attendance", response_model=AttendanceSummary)
+async def employee_attendance(
+    employee_id: UUID = Query(...),
+    date_from: date | None = Query(None, alias="from"),
+    date_to: date | None = Query(None, alias="to"),
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> AttendanceSummary:
+    data = await attendance_service.get_attendance(
+        db, employee_id=employee_id, date_from=date_from, date_to=date_to
+    )
+    return AttendanceSummary.model_validate(data)
+
+
+# ── Leave types + approval queue (S2) ─────────────────────────────────
+@router.get("/leave-types", response_model=list[LeaveTypeSummary])
+async def list_leave_types(
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> list[LeaveTypeSummary]:
+    return [LeaveTypeSummary.model_validate(t) for t in await leave_service.list_leave_types(db)]
+
+
+@router.post("/leave-types", response_model=LeaveTypeSummary, status_code=status.HTTP_201_CREATED)
+async def create_leave_type(
+    body: LeaveTypeCreate,
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveTypeSummary:
+    try:
+        data = await leave_service.create_leave_type(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LeaveTypeSummary.model_validate(data)
+
+
+@router.get("/leave/requests", response_model=list[LeaveRequestInfo])
+async def leave_queue(
+    status_filter: str | None = Query("pending", alias="status"),
+    employee_id: UUID | None = Query(None),
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> list[LeaveRequestInfo]:
+    try:
+        data = await leave_service.list_requests(db, employee_id=employee_id, status=status_filter)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return [LeaveRequestInfo.model_validate(r) for r in data]
+
+
+@router.post("/leave/requests/{request_id}/decision", response_model=LeaveRequestInfo)
+async def decide_leave(
+    request_id: UUID,
+    body: LeaveDecision,
+    user: CurrentUser = Depends(get_current_hr),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveRequestInfo:
+    try:
+        data = await leave_service.decide_request(db, request_id, body, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LeaveRequestInfo.model_validate(data)

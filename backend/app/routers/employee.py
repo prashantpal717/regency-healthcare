@@ -6,19 +6,29 @@ payroll_admin / admin). Read-only in S1.
 
 Endpoint catalogue
 ------------------
-- ``GET /api/employee/me/dashboard`` — ESS landing summary
-- ``GET /api/employee/me/profile``   — the signed-in employee's profile
+- ``GET  /api/employee/me/dashboard``       — ESS landing summary
+- ``GET  /api/employee/me/profile``         — the signed-in employee's profile
+- ``GET  /api/employee/me/attendance``      — my attendance (date range)
+- ``GET  /api/employee/me/roster``          — my upcoming shift assignments
+- ``GET  /api/employee/me/leave/balances``  — my leave balances
+- ``GET  /api/employee/me/leave/requests``  — my leave requests
+- ``POST /api/employee/me/leave/requests``  — apply for leave
+- ``POST /api/employee/me/leave/requests/{id}/cancel`` — cancel my pending request
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_employee
+from app.schemas.attendance import AttendanceSummary, ShiftAssignmentInfo
 from app.schemas.employee import EmployeeDashboard, MyProfile
-from app.services import employee_service
+from app.schemas.leave import LeaveApply, LeaveBalanceInfo, LeaveRequestInfo
+from app.services import attendance_service, employee_service, leave_service
 
 router = APIRouter(prefix="/api/employee", tags=["employee"])
 
@@ -44,3 +54,91 @@ async def my_profile(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return MyProfile.model_validate(data)
+
+
+# ── Attendance & roster (S2) ──────────────────────────────────────────
+@router.get("/me/attendance", response_model=AttendanceSummary)
+async def my_attendance(
+    date_from: date | None = Query(None, alias="from"),
+    date_to: date | None = Query(None, alias="to"),
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> AttendanceSummary:
+    try:
+        data = await attendance_service.get_my_attendance(db, user.user_id, date_from, date_to)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return AttendanceSummary.model_validate(data)
+
+
+@router.get("/me/roster", response_model=list[ShiftAssignmentInfo])
+async def my_roster(
+    date_from: date | None = Query(None, alias="from"),
+    date_to: date | None = Query(None, alias="to"),
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> list[ShiftAssignmentInfo]:
+    try:
+        data = await attendance_service.get_my_roster(db, user.user_id, date_from, date_to)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return [ShiftAssignmentInfo.model_validate(r) for r in data]
+
+
+# ── Leave (S2) ────────────────────────────────────────────────────────
+@router.get("/me/leave/balances", response_model=list[LeaveBalanceInfo])
+async def my_leave_balances(
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> list[LeaveBalanceInfo]:
+    try:
+        data = await leave_service.get_my_balances(db, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return [LeaveBalanceInfo.model_validate(b) for b in data]
+
+
+@router.get("/me/leave/requests", response_model=list[LeaveRequestInfo])
+async def my_leave_requests(
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> list[LeaveRequestInfo]:
+    try:
+        data = await leave_service.get_my_requests(db, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return [LeaveRequestInfo.model_validate(r) for r in data]
+
+
+@router.post(
+    "/me/leave/requests", response_model=LeaveRequestInfo, status_code=status.HTTP_201_CREATED
+)
+async def apply_leave(
+    body: LeaveApply,
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveRequestInfo:
+    try:
+        data = await leave_service.apply_leave(db, user.user_id, body)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LeaveRequestInfo.model_validate(data)
+
+
+@router.post("/me/leave/requests/{request_id}/cancel", response_model=LeaveRequestInfo)
+async def cancel_leave(
+    request_id: str,
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> LeaveRequestInfo:
+    from uuid import UUID
+
+    try:
+        data = await leave_service.cancel_request(db, UUID(request_id), user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return LeaveRequestInfo.model_validate(data)

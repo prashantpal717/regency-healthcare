@@ -166,6 +166,20 @@ from app.models.employee import (
     LicenseType,
     LicenseStatus,
 )
+# HR programme S2 — Attendance & Leave
+from app.models.attendance import (
+    Shift,
+    ShiftAssignment,
+    AttendanceRecord,
+    AttendanceStatus,
+    AttendanceSource,
+)
+from app.models.leave import (
+    LeaveType,
+    LeaveBalance,
+    LeaveRequest,
+    LeaveRequestStatus,
+)
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -305,5 +319,15 @@ __all__ = [
     "EmployeeStatus",
     "LicenseType",
     "LicenseStatus",
+    # HR programme S2 — Attendance & Leave
+    "Shift",
+    "ShiftAssignment",
+    "AttendanceRecord",
+    "AttendanceStatus",
+    "AttendanceSource",
+    "LeaveType",
+    "LeaveBalance",
+    "LeaveRequest",
+    "LeaveRequestStatus",
     *_DUAL_MODE_SCHEDULING,
 ]

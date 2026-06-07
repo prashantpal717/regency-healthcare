@@ -121,6 +121,7 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     # ── Background jobs ───────────────────────────────────────────────────
     # Tiny APScheduler that jitters in-memory operations metrics so the
     # ops dashboard "feels alive" between manual refreshes.
+    from app.tasks.leave_accrual import register_leave_accrual
     from app.tasks.metrics_jitter import start_scheduler, stop_scheduler
     from app.tasks.opd_materialiser import register_opd_materialiser
     from app.tasks.queue_keepalive import register_queue_keepalive
@@ -130,6 +131,8 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     register_opd_materialiser(scheduler)
     # M19.9 P2D — periodic ETA re-anchor for late-running ACTIVE sessions.
     register_queue_keepalive(scheduler)
+    # HR S2 — daily leave-balance accrual (idempotent current-year top-up).
+    register_leave_accrual(scheduler)
 
     # ── Aria knowledge base warm-up ───────────────────────────────────────
     # Parse the markdown chunks once at startup so the first user request

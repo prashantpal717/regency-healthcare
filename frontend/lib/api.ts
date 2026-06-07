@@ -406,11 +406,101 @@ export interface MyProfile {
   licenses: EmployeeLicenseInfo[];
 }
 
+// ── Attendance & Leave shared shapes (HR programme S2) ────────────────────────
+export interface AttendanceRecordInfo {
+  id: string;
+  employee_id: string;
+  date: string;
+  check_in: string | null;
+  check_out: string | null;
+  status: string;
+  source: string;
+  worked_minutes: number | null;
+  is_regularized: boolean;
+}
+
+export interface AttendanceSummary {
+  present: number;
+  absent: number;
+  late: number;
+  on_leave: number;
+  week_off: number;
+  holiday: number;
+  half_day: number;
+  total: number;
+  records: AttendanceRecordInfo[];
+}
+
+export interface ShiftAssignmentInfo {
+  id: string;
+  date: string;
+  shift_id: string;
+  shift_name_en: string;
+  start_time: string | null;
+  end_time: string | null;
+  employee_id: string;
+}
+
+export interface LeaveBalanceInfo {
+  leave_type_id: string;
+  code: string;
+  name_en: string;
+  year: number;
+  allocated: number;
+  used: number;
+  balance: number;
+}
+
+export interface LeaveRequestInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  leave_type_id: string;
+  leave_code: string;
+  leave_name_en: string;
+  start_date: string;
+  end_date: string;
+  days: number;
+  reason: string | null;
+  status: string;
+  decided_at: string | null;
+  decision_note: string | null;
+}
+
+export interface LeaveApplyPayload {
+  leave_type_id: string;
+  start_date: string;
+  end_date: string;
+  reason?: string;
+  half_day?: boolean;
+}
+
 export const employeeApi = {
   /** ESS landing summary. Degrades gracefully if no employee is linked. */
   dashboard: () => get<EmployeeDashboard>("/employee/me/dashboard"),
   /** The signed-in employee's read-only profile. 404 if not linked yet. */
   profile: () => get<MyProfile>("/employee/me/profile"),
+  // ── S2 ──
+  myAttendance: (params: { from?: string; to?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<AttendanceSummary>(`/employee/me/attendance${s}`);
+  },
+  myRoster: (params: { from?: string; to?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<ShiftAssignmentInfo[]>(`/employee/me/roster${s}`);
+  },
+  leaveBalances: () => get<LeaveBalanceInfo[]>("/employee/me/leave/balances"),
+  leaveRequests: () => get<LeaveRequestInfo[]>("/employee/me/leave/requests"),
+  applyLeave: (body: LeaveApplyPayload) =>
+    post<LeaveRequestInfo>("/employee/me/leave/requests", body),
+  cancelLeave: (id: string) =>
+    post<LeaveRequestInfo>(`/employee/me/leave/requests/${id}/cancel`),
 };
 
 // ── HR admin (hr_manager / admin) ─────────────────────────────────────────────
@@ -518,6 +608,11 @@ export const hrApi = {
   listDepartments: (hospitalId?: string) =>
     get<DepartmentSummary[]>(`/hr/departments${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
   listDesignations: () => get<DesignationSummary[]>("/hr/designations"),
+  // ── S2: leave approval queue ──
+  leaveQueue: (status = "pending") =>
+    get<LeaveRequestInfo[]>(`/hr/leave/requests?status=${encodeURIComponent(status)}`),
+  decideLeave: (id: string, action: "approve" | "reject", note?: string) =>
+    post<LeaveRequestInfo>(`/hr/leave/requests/${id}/decision`, { action, note }),
 };
 
 // ── Hospitals ─────────────────────────────────────────────────────────────────
