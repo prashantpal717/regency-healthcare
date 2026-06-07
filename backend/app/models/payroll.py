@@ -180,5 +180,10 @@ class Payslip(Base, TimestampMixin):
     # Frozen line items: [{code, name_en, name_hi, amount_paise}].
     earnings: Mapped[list[Any]] = mapped_column(JSON, server_default="[]", nullable=False)
     deductions: Mapped[list[Any]] = mapped_column(JSON, server_default="[]", nullable=False)
+    # Employer-side statutory contributions (PF/ESIC employer share) — not
+    # deducted from the employee; captured for compliance reporting (S4).
+    employer_contributions: Mapped[list[Any]] = mapped_column(
+        JSON, server_default="[]", nullable=False
+    )
 
     employee: Mapped[Employee] = relationship("Employee", lazy="noload")

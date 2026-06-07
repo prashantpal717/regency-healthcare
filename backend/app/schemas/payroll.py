@@ -95,3 +95,30 @@ class PayslipDetail(PayslipSummary):
     total_calendar_days: int
     earnings: list[PayslipLine] = []
     deductions: list[PayslipLine] = []
+    employer_contributions: list[PayslipLine] = []
+
+
+# ── Statutory (S4) ────────────────────────────────────────────────────
+class StatutoryLine(BaseModel):
+    code: str
+    name_en: str
+    employee_paise: int
+    employer_paise: int
+
+
+class StatutorySummary(BaseModel):
+    run_id: UUID
+    period_month: int
+    period_year: int
+    employee_count: int
+    items: list[StatutoryLine] = []
+
+
+class StatutoryConfigInfo(BaseModel):
+    id: UUID
+    statute: str
+    state: str | None = None
+    label: str
+    params: dict = {}
+    effective_from: date
+    is_active: bool

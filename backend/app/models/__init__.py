@@ -190,6 +190,8 @@ from app.models.payroll import (
     CalcType,
     PayrollRunStatus,
 )
+# HR programme S4 — Statutory compliance
+from app.models.statutory import StatutoryConfig, Statute
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -347,5 +349,8 @@ __all__ = [
     "ComponentType",
     "CalcType",
     "PayrollRunStatus",
+    # HR programme S4 — Statutory
+    "StatutoryConfig",
+    "Statute",
     *_DUAL_MODE_SCHEDULING,
 ]

@@ -21,6 +21,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -32,8 +33,10 @@ from app.schemas.payroll import (
     PayslipSummary,
     SalaryStructureCreate,
     SalaryStructureInfo,
+    StatutoryConfigInfo,
+    StatutorySummary,
 )
-from app.services import payroll_service
+from app.services import payroll_service, statutory_service
 
 router = APIRouter(prefix="/api/hr/payroll", tags=["payroll"])
 
@@ -128,3 +131,42 @@ async def payslip_detail(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return PayslipDetail.model_validate(data)
+
+
+# ── Statutory (S4) ────────────────────────────────────────────────────
+@router.get("/runs/{run_id}/statutory", response_model=StatutorySummary)
+async def run_statutory(
+    run_id: UUID,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> StatutorySummary:
+    try:
+        data = await payroll_service.statutory_summary(db, run_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return StatutorySummary.model_validate(data)
+
+
+@router.get("/runs/{run_id}/ecr", response_class=PlainTextResponse)
+async def run_ecr(
+    run_id: UUID,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> PlainTextResponse:
+    """PF ECR text for the run (indicative format — verify vs EPFO spec)."""
+    try:
+        text = await payroll_service.generate_ecr(db, run_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return PlainTextResponse(
+        text, headers={"Content-Disposition": f"attachment; filename=ecr_{run_id}.txt"}
+    )
+
+
+@router.get("/statutory-config", response_model=list[StatutoryConfigInfo])
+async def statutory_config(
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> list[StatutoryConfigInfo]:
+    rows = await statutory_service.list_configs(db)
+    return [StatutoryConfigInfo.model_validate(r) for r in rows]

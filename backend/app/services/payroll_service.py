@@ -34,6 +34,7 @@ from app.models.payroll import (
     SalaryComponent,
     SalaryStructure,
 )
+from app.services import statutory_service
 from app.services.billing.money import apply_pct
 
 
@@ -251,6 +252,19 @@ async def _compute_payslip(
             )
             ded_total += amount
 
+    # ── S4: auto-inject statutory deductions + employer contributions ──
+    # Computed from the effective-dated config table (no-op when no config
+    # rows exist, e.g. in unit tests). State is resolved from the work
+    # location; UP (Regency's cities) has no PT, so central PF/ESIC apply.
+    # TODO(prashant): a dedicated employee work-state field for multi-state PT/LWF.
+    on_date = date(year, month, total_days)
+    statutory_deductions, employer_contributions = await statutory_service.compute_for_payslip(
+        db, basic_paise=basic, gross_paise=gross, state=None, on_date=on_date
+    )
+    for item in statutory_deductions:
+        deductions.append(item)
+        ded_total += item["amount_paise"]
+
     return {
         "employee_id": employee.id,
         "employee_name": employee.full_name,
@@ -264,6 +278,7 @@ async def _compute_payslip(
         "net_paise": gross - ded_total,
         "earnings": earnings,
         "deductions": deductions,
+        "employer_contributions": employer_contributions,
     }
 
 
@@ -399,9 +414,80 @@ def _slip_detail(p: Payslip) -> dict[str, Any]:
             "total_calendar_days": p.total_calendar_days,
             "earnings": p.earnings or [],
             "deductions": p.deductions or [],
+            "employer_contributions": p.employer_contributions or [],
         }
     )
     return out
+
+
+def _sum_by_code(payslips: list[Payslip], field: str, code: str) -> int:
+    """Sum a line-item amount across payslips for a given component code."""
+    total = 0
+    for p in payslips:
+        for item in (getattr(p, field) or []):
+            if item.get("code") == code:
+                total += int(item.get("amount_paise", 0))
+    return total
+
+
+async def statutory_summary(db: AsyncSession, run_id: uuid.UUID) -> dict[str, Any]:
+    """Per-run statutory totals (employee deductions vs employer share)."""
+    run = await db.get(PayrollRun, run_id)
+    if run is None:
+        raise LookupError("Payroll run not found")
+    rows = (
+        await db.execute(select(Payslip).where(Payslip.payroll_run_id == run_id))
+    ).scalars().all()
+
+    def line(code: str, name: str, er_code: str | None = None) -> dict[str, Any]:
+        return {
+            "code": code,
+            "name_en": name,
+            "employee_paise": _sum_by_code(rows, "deductions", code),
+            "employer_paise": (
+                _sum_by_code(rows, "employer_contributions", er_code) if er_code else 0
+            ),
+        }
+
+    items = [
+        line("PF", "Provident Fund", "PF_ER"),
+        line("ESIC", "ESIC", "ESIC_ER"),
+        line("PT", "Professional Tax"),
+        line("LWF", "Labour Welfare Fund", "LWF_ER"),
+    ]
+    return {
+        "run_id": run.id,
+        "period_month": run.period_month,
+        "period_year": run.period_year,
+        "employee_count": len(rows),
+        "items": items,
+    }
+
+
+async def generate_ecr(db: AsyncSession, run_id: uuid.UUID) -> str:
+    """Build a PF ECR (Electronic Challan-cum-Return) text for the run.
+
+    Indicative tab-delimited layout (UAN, name, gross/EPF wages, EE, ER…).
+    TODO(prashant): align exactly to the EPFO Unified Portal ECR spec (S4.1).
+    """
+    run = await db.get(PayrollRun, run_id)
+    if run is None:
+        raise LookupError("Payroll run not found")
+    from app.models.employee import Employee
+
+    rows = (
+        await db.execute(select(Payslip).where(Payslip.payroll_run_id == run_id))
+    ).scalars().all()
+    lines = ["#~UAN\tName\tGross\tEPFWages\tEE_Share\tER_Share"]
+    for p in rows:
+        ee = _sum_by_code([p], "deductions", "PF")
+        er = _sum_by_code([p], "employer_contributions", "PF_ER")
+        if ee == 0 and er == 0:
+            continue
+        emp = await db.get(Employee, p.employee_id)
+        uan = (emp.uan if emp and emp.uan else "UNALLOTTED")
+        lines.append(f"{uan}\t{p.employee_name}\t{p.gross_paise}\t{p.gross_paise}\t{ee}\t{er}")
+    return "\n".join(lines) + "\n"
 
 
 async def list_payslips(db: AsyncSession, run_id: uuid.UUID) -> list[dict[str, Any]]:
