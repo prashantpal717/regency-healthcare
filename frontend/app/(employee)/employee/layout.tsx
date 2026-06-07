@@ -39,7 +39,7 @@ const NAV: { href: string; icon: typeof LayoutDashboard; key: NavKey; exact?: bo
   { href: "/employee/profile",    icon: UserCircle,      key: "profile",    ready: true },
   { href: "/employee/attendance", icon: CalendarClock,   key: "attendance", ready: true },
   { href: "/employee/leave",      icon: CalendarDays,    key: "leave",      ready: true },
-  { href: "/employee/payslips",   icon: Receipt,         key: "payslips",   ready: false },
+  { href: "/employee/payslips",   icon: Receipt,         key: "payslips",   ready: true },
   { href: "/employee/licenses",   icon: BadgeCheck,      key: "licenses",   ready: false },
   { href: "/employee/roster",     icon: CalendarRange,   key: "roster",     ready: false },
 ];

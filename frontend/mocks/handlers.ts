@@ -317,6 +317,32 @@ const LEAVE_REQUESTS: MockLeaveRequest[] = [
   },
 ];
 
+// Payroll mock data (S3) — one finalised run + the nurse's payslip.
+const _lastMonth = new Date(_today.getFullYear(), _today.getMonth(), 0); // last day of prev month
+const PAYSLIP_DETAIL = {
+  id: "ps1", payroll_run_id: "pr1", employee_id: "emp2", employee_name: "Anita Verma",
+  period_month: _lastMonth.getMonth() + 1, period_year: _lastMonth.getFullYear(),
+  total_calendar_days: 30, paid_days: 30, lop_days: 0,
+  gross_paise: 3500000, deductions_paise: 260000, net_paise: 3240000,
+  earnings: [
+    { code: "BASIC", name_en: "Basic", name_hi: "मूल", amount_paise: 2000000 },
+    { code: "HRA", name_en: "House Rent Allowance", name_hi: "मकान किराया भत्ता", amount_paise: 800000 },
+    { code: "DA", name_en: "Dearness Allowance", name_hi: "महंगाई भत्ता", amount_paise: 200000 },
+    { code: "SPECIAL", name_en: "Special Allowance", name_hi: "विशेष भत्ता", amount_paise: 500000 },
+  ],
+  deductions: [
+    { code: "PF", name_en: "Provident Fund", name_hi: "भविष्य निधि", amount_paise: 240000 },
+    { code: "PT", name_en: "Professional Tax", name_hi: "व्यवसाय कर", amount_paise: 20000 },
+  ],
+};
+const PAYROLL_RUNS: Record<string, unknown>[] = [
+  {
+    id: "pr1", hospital_id: null, period_month: PAYSLIP_DETAIL.period_month,
+    period_year: PAYSLIP_DETAIL.period_year, status: "finalised", run_date: _lastMonth.toISOString(),
+    gross_total_paise: 3500000, deductions_total_paise: 260000, net_total_paise: 3240000, employee_count: 1,
+  },
+];
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -441,6 +467,49 @@ const HR_HANDLERS = [
     if (r) r.status = b.action === "approve" ? "approved" : "rejected";
     return HttpResponse.json(r ?? {});
   }),
+
+  // ── Payroll (S3) ──
+  http.get("/api/employee/me/payslips", () =>
+    HttpResponse.json([{
+      id: PAYSLIP_DETAIL.id, payroll_run_id: PAYSLIP_DETAIL.payroll_run_id,
+      employee_id: PAYSLIP_DETAIL.employee_id, employee_name: PAYSLIP_DETAIL.employee_name,
+      period_month: PAYSLIP_DETAIL.period_month, period_year: PAYSLIP_DETAIL.period_year,
+      gross_paise: PAYSLIP_DETAIL.gross_paise, deductions_paise: PAYSLIP_DETAIL.deductions_paise,
+      net_paise: PAYSLIP_DETAIL.net_paise, paid_days: PAYSLIP_DETAIL.paid_days, lop_days: PAYSLIP_DETAIL.lop_days,
+    }])
+  ),
+  http.get("/api/employee/me/payslips/:id", () => HttpResponse.json(PAYSLIP_DETAIL)),
+  http.get("/api/hr/payroll/runs", () => HttpResponse.json(PAYROLL_RUNS)),
+  http.post("/api/hr/payroll/runs", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as { period_month?: number; period_year?: number };
+    const exists = PAYROLL_RUNS.some(
+      (r) => r.period_month === b.period_month && r.period_year === b.period_year,
+    );
+    if (exists) return HttpResponse.json({ detail: "Payroll already exists for this period" }, { status: 400 });
+    const run = {
+      id: `pr${PAYROLL_RUNS.length + 1}`, hospital_id: null,
+      period_month: b.period_month, period_year: b.period_year, status: "draft",
+      run_date: new Date().toISOString(), gross_total_paise: 3500000,
+      deductions_total_paise: 260000, net_total_paise: 3240000, employee_count: 1,
+    };
+    PAYROLL_RUNS.unshift(run);
+    return HttpResponse.json(run, { status: 201 });
+  }),
+  http.post("/api/hr/payroll/runs/:id/finalise", ({ params }) => {
+    const r = PAYROLL_RUNS.find((x) => x.id === params.id);
+    if (r) r.status = "finalised";
+    return HttpResponse.json(r ?? {});
+  }),
+  http.get("/api/hr/payroll/runs/:id/payslips", () =>
+    HttpResponse.json([{
+      id: PAYSLIP_DETAIL.id, payroll_run_id: PAYSLIP_DETAIL.payroll_run_id,
+      employee_id: PAYSLIP_DETAIL.employee_id, employee_name: PAYSLIP_DETAIL.employee_name,
+      period_month: PAYSLIP_DETAIL.period_month, period_year: PAYSLIP_DETAIL.period_year,
+      gross_paise: PAYSLIP_DETAIL.gross_paise, deductions_paise: PAYSLIP_DETAIL.deductions_paise,
+      net_paise: PAYSLIP_DETAIL.net_paise, paid_days: PAYSLIP_DETAIL.paid_days, lop_days: PAYSLIP_DETAIL.lop_days,
+    }])
+  ),
+  http.get("/api/hr/payroll/payslips/:id", () => HttpResponse.json(PAYSLIP_DETAIL)),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────

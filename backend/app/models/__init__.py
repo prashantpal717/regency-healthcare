@@ -180,6 +180,16 @@ from app.models.leave import (
     LeaveRequest,
     LeaveRequestStatus,
 )
+# HR programme S3 — Payroll engine
+from app.models.payroll import (
+    SalaryStructure,
+    SalaryComponent,
+    PayrollRun,
+    Payslip,
+    ComponentType,
+    CalcType,
+    PayrollRunStatus,
+)
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -329,5 +339,13 @@ __all__ = [
     "LeaveBalance",
     "LeaveRequest",
     "LeaveRequestStatus",
+    # HR programme S3 — Payroll engine
+    "SalaryStructure",
+    "SalaryComponent",
+    "PayrollRun",
+    "Payslip",
+    "ComponentType",
+    "CalcType",
+    "PayrollRunStatus",
     *_DUAL_MODE_SCHEDULING,
 ]
