@@ -42,6 +42,47 @@ async def _active_config(
     return (await db.execute(q)).scalars().first()
 
 
+def _progressive_tax(slabs: list[dict[str, Any]], taxable_paise: int) -> int:
+    """Marginal-band income tax over ascending slabs ``[{upto_paise, rate}]``
+    (``upto_paise`` None = top, open-ended band)."""
+    ordered = sorted(slabs, key=lambda s: s.get("upto_paise") or float("inf"))
+    tax = 0.0
+    prev = 0
+    for slab in ordered:
+        upto = slab.get("upto_paise")
+        cap = taxable_paise if upto is None else min(taxable_paise, upto)
+        if cap > prev:
+            tax += (cap - prev) * float(slab.get("rate", 0)) / 100
+        prev = upto if upto is not None else prev
+        if upto is not None and taxable_paise <= upto:
+            break
+    return int(round(tax))
+
+
+def compute_tds(
+    tds_config: StatutoryConfig,
+    regime: str,
+    annual_gross_paise: int,
+    declared_paise: int,
+) -> int:
+    """Monthly TDS = annual tax / 12. Regime-aware: standard deduction always
+    applies; declared 80C-style deductions reduce taxable only under ``old``;
+    87A rebate zeroes tax up to the configured taxable ceiling; 4% cess added.
+
+    ⚠️ Slabs/rates are illustrative — verify against the Income-Tax portal.
+    """
+    rp = tds_config.params.get(regime) or tds_config.params.get("new") or {}
+    taxable = annual_gross_paise - int(rp.get("std_deduction_paise", 0))
+    if regime == "old":
+        taxable -= declared_paise
+    taxable = max(0, taxable)
+    if taxable <= int(rp.get("rebate_taxable_upto_paise", 0)):
+        return 0
+    tax = _progressive_tax(rp.get("slabs", []), taxable)
+    tax += apply_pct(tax, rp.get("cess_pct", 4))  # health & education cess
+    return int(round(tax / 12))
+
+
 def _pt_for_gross(slabs: list[dict[str, Any]], gross_paise: int) -> int:
     """Resolve the monthly PT amount for a gross from ascending slabs."""
     if not slabs:
@@ -61,6 +102,9 @@ async def compute_for_payslip(
     gross_paise: int,
     state: str | None,
     on_date: date,
+    annual_gross_paise: int | None = None,
+    tax_regime: str = "new",
+    declared_deductions_paise: int = 0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Return ``(employee_deductions, employer_contributions)`` line items.
 
@@ -153,11 +197,16 @@ async def compute_for_payslip(
                 }
             )
 
-    # ── TDS (central) — config-gated; full computation is S4.1 ──
+    # ── TDS (central) — regime-aware monthly deduction (S4.1) ──
     tds = await _active_config(db, Statute.tds, None, on_date)
-    if tds and tds.params.get("enabled"):
-        # Placeholder hook — real projection/regime maths lands in S4.1.
-        pass
+    if tds and tds.params.get("enabled") and annual_gross_paise:
+        monthly_tds = compute_tds(
+            tds, tax_regime, annual_gross_paise, declared_deductions_paise
+        )
+        if monthly_tds:
+            deductions.append(
+                {"code": "TDS", "name_en": "TDS", "name_hi": "टीडीएस", "amount_paise": monthly_tds}
+            )
 
     return deductions, employer
 

@@ -1193,6 +1193,28 @@ export const en = {
     loading: "Loading…",
   },
 
+  // ── Tax — TDS / Form 16 / 24Q (S4.1) ────────────────────────────────────────
+  tax: {
+    form16: "Form 16",
+    form24q: "Form 24Q (TDS return)",
+    financialYear: "Financial year",
+    quarter: "Quarter",
+    regime: "Tax regime",
+    grossEarnings: "Gross earnings",
+    totalDeductions: "Total deductions",
+    pf: "PF",
+    tds: "TDS deducted",
+    netPaid: "Net paid",
+    pan: "PAN",
+    months: "Months",
+    noForm16: "No Form 16 data for this year yet.",
+    totalTds: "Total TDS",
+    employee: "Employee",
+    view: "View",
+    verifyNote: "Computed summary — not a TRACES Part-A certificate.",
+    loading: "Loading…",
+  },
+
   // ── Staff portal hub ───────────────────────────────────────────────────────
   staffPortal: {
     eyebrow: "STAFF PORTAL",

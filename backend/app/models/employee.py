@@ -33,6 +33,7 @@ from sqlalchemy import (
     Boolean,
     Date,
     ForeignKey,
+    Integer,
     String,
     Uuid,
 )
@@ -200,6 +201,12 @@ class Employee(Base, TimestampMixin):
     bank_account_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
     bank_ifsc: Mapped[str | None] = mapped_column(String(15), nullable=True)
     bank_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+    # ── Income-tax (S4.1) ───────────────────────────────────────────────
+    # "new" (default) or "old" regime; declared 80C-style deductions (paise)
+    # only reduce taxable income under the old regime.
+    tax_regime: Mapped[str] = mapped_column(String(10), default="new", nullable=False)
+    declared_deductions_paise: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     # ── Staff health / occupational (NABH HRM.9) ────────────────────────
     immunizations: Mapped[list[Any]] = mapped_column(

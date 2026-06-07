@@ -122,3 +122,31 @@ class StatutoryConfigInfo(BaseModel):
     params: dict = {}
     effective_from: date
     is_active: bool
+
+
+# ── TDS / Form 16 / 24Q (S4.1) ────────────────────────────────────────
+class Form16Info(BaseModel):
+    employee_id: UUID
+    employee_name: str
+    pan_masked: str | None = None
+    financial_year: str
+    tax_regime: str
+    months: int
+    gross_paise: int
+    deductions_paise: int
+    pf_paise: int
+    tds_paise: int
+    net_paise: int
+
+
+class Form24QDeductee(BaseModel):
+    employee_id: str
+    employee_name: str
+    tds_paise: int
+
+
+class Form24QInfo(BaseModel):
+    financial_year: str
+    quarter: int
+    total_tds_paise: int
+    deductees: list[Form24QDeductee] = []

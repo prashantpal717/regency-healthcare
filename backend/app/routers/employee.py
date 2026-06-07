@@ -28,7 +28,7 @@ from app.dependencies import CurrentUser, get_current_employee
 from app.schemas.attendance import AttendanceSummary, ShiftAssignmentInfo
 from app.schemas.employee import EmployeeDashboard, MyProfile
 from app.schemas.leave import LeaveApply, LeaveBalanceInfo, LeaveRequestInfo
-from app.schemas.payroll import PayslipDetail, PayslipSummary
+from app.schemas.payroll import Form16Info, PayslipDetail, PayslipSummary
 from app.services import attendance_service, employee_service, leave_service, payroll_service
 
 router = APIRouter(prefix="/api/employee", tags=["employee"])
@@ -172,3 +172,17 @@ async def my_payslip(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return PayslipDetail.model_validate(data)
+
+
+@router.get("/me/form16", response_model=Form16Info)
+async def my_form16(
+    year: int,
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> Form16Info:
+    """The signed-in employee's Form 16 summary for FY starting ``year``."""
+    try:
+        data = await payroll_service.get_my_form16(db, user.user_id, year)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return Form16Info.model_validate(data)
