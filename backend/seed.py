@@ -62,6 +62,15 @@ from app.models.attendance import (
     ShiftAssignment,
 )
 from app.models.leave import LeaveBalance, LeaveRequest, LeaveRequestStatus, LeaveType
+from app.models.payroll import (
+    CalcType,
+    ComponentType,
+    PayrollRun,
+    PayrollRunStatus,
+    Payslip,
+    SalaryComponent,
+    SalaryStructure,
+)
 
 # Default password baked into every seeded patient. Documented to the user
 # on the login screen; safe because seed data is never used in production.
@@ -740,6 +749,59 @@ async def seed_hr(
     )
     await db.flush()
     print(f"✓ Seeded workforce: {len(shifts)} shifts, {len(leave_types)} leave types, sample attendance + leave")
+
+    # ── S3: salary structure + a finalised sample payslip for the nurse ──
+    structure = SalaryStructure(
+        employee_id=nurse_emp.id, name="Staff Nurse — Default",
+        ctc_monthly_paise=to_paise(35000),
+    )
+    db.add(structure)
+    await db.flush()
+    comp_specs = [
+        ("BASIC", "Basic", "मूल", ComponentType.earning, CalcType.fixed, to_paise(20000), 0.0, 1),
+        ("HRA", "House Rent Allowance", "मकान किराया भत्ता", ComponentType.earning, CalcType.percent_of_basic, 0, 40.0, 2),
+        ("DA", "Dearness Allowance", "महंगाई भत्ता", ComponentType.earning, CalcType.fixed, to_paise(2000), 0.0, 3),
+        ("SPECIAL", "Special Allowance", "विशेष भत्ता", ComponentType.earning, CalcType.fixed, to_paise(5000), 0.0, 4),
+        ("PF", "Provident Fund", "भविष्य निधि", ComponentType.deduction, CalcType.percent_of_basic, 0, 12.0, 5),
+        ("PT", "Professional Tax", "व्यवसाय कर", ComponentType.deduction, CalcType.fixed, to_paise(200), 0.0, 6),
+    ]
+    for code, en, hi, ctype, calc, amt, pct, seqn in comp_specs:
+        db.add(SalaryComponent(
+            structure_id=structure.id, code=code, name_en=en, name_hi=hi,
+            component_type=ctype, calc_type=calc, amount_paise=amt, percent=pct, sequence=seqn,
+        ))
+
+    # A finalised run for last month so ESS shows a real payslip.
+    last = date.today().replace(day=1) - timedelta(days=1)
+    earnings = [
+        {"code": "BASIC", "name_en": "Basic", "name_hi": "मूल", "amount_paise": to_paise(20000)},
+        {"code": "HRA", "name_en": "House Rent Allowance", "name_hi": "मकान किराया भत्ता", "amount_paise": to_paise(8000)},
+        {"code": "DA", "name_en": "Dearness Allowance", "name_hi": "महंगाई भत्ता", "amount_paise": to_paise(2000)},
+        {"code": "SPECIAL", "name_en": "Special Allowance", "name_hi": "विशेष भत्ता", "amount_paise": to_paise(5000)},
+    ]
+    deductions = [
+        {"code": "PF", "name_en": "Provident Fund", "name_hi": "भविष्य निधि", "amount_paise": to_paise(2400)},
+        {"code": "PT", "name_en": "Professional Tax", "name_hi": "व्यवसाय कर", "amount_paise": to_paise(200)},
+    ]
+    gross, ded = to_paise(35000), to_paise(2600)
+    run = PayrollRun(
+        period_month=last.month, period_year=last.year, status=PayrollRunStatus.finalised,
+        run_date=datetime.now(timezone.utc), gross_total_paise=gross,
+        deductions_total_paise=ded, net_total_paise=gross - ded, employee_count=1,
+    )
+    db.add(run)
+    await db.flush()
+    import calendar as _cal
+    db.add(Payslip(
+        payroll_run_id=run.id, employee_id=nurse_emp.id, employee_name=nurse_emp.full_name,
+        period_month=last.month, period_year=last.year,
+        total_calendar_days=_cal.monthrange(last.year, last.month)[1],
+        paid_days=float(_cal.monthrange(last.year, last.month)[1]), lop_days=0.0,
+        gross_paise=gross, deductions_paise=ded, net_paise=gross - ded,
+        earnings=earnings, deductions=deductions,
+    ))
+    await db.flush()
+    print("✓ Seeded payroll: 1 salary structure + 1 finalised payslip")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:

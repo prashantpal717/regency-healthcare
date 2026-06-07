@@ -28,7 +28,8 @@ from app.dependencies import CurrentUser, get_current_employee
 from app.schemas.attendance import AttendanceSummary, ShiftAssignmentInfo
 from app.schemas.employee import EmployeeDashboard, MyProfile
 from app.schemas.leave import LeaveApply, LeaveBalanceInfo, LeaveRequestInfo
-from app.services import attendance_service, employee_service, leave_service
+from app.schemas.payroll import PayslipDetail, PayslipSummary
+from app.services import attendance_service, employee_service, leave_service, payroll_service
 
 router = APIRouter(prefix="/api/employee", tags=["employee"])
 
@@ -142,3 +143,32 @@ async def cancel_leave(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return LeaveRequestInfo.model_validate(data)
+
+
+# ── Payslips (S3) ─────────────────────────────────────────────────────
+@router.get("/me/payslips", response_model=list[PayslipSummary])
+async def my_payslips(
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> list[PayslipSummary]:
+    """The employee's payslips from finalised payroll runs only."""
+    try:
+        data = await payroll_service.get_my_payslips(db, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return [PayslipSummary.model_validate(p) for p in data]
+
+
+@router.get("/me/payslips/{payslip_id}", response_model=PayslipDetail)
+async def my_payslip(
+    payslip_id: str,
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> PayslipDetail:
+    from uuid import UUID
+
+    try:
+        data = await payroll_service.get_my_payslip(db, user.user_id, UUID(payslip_id))
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return PayslipDetail.model_validate(data)
