@@ -7,6 +7,7 @@ point to the test DB — no patching needed.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime, timedelta, timezone
 from typing import AsyncGenerator
@@ -22,12 +23,17 @@ os.environ.setdefault("MEILISEARCH_URL", "http://localhost:7700")
 os.environ.setdefault("MEILISEARCH_KEY", "regency_meili_dev")
 os.environ.setdefault("EMERGENCY_PHONE", "9228052805")
 os.environ.setdefault("APP_ENV", "development")
+# Force NullPool on the app engine so its connections (used by middleware /
+# AsyncSessionLocal) are never reused across pytest-asyncio's per-test event
+# loops — the fix for "attached to a different loop".
+os.environ["DB_DISABLE_POOL"] = "1"
 
 # ── Now safe to import app ─────────────────────────────────────────────────────
 import pytest
 import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.database import Base, get_db
 from app.main import app
@@ -71,19 +77,49 @@ class FakeRedis:
 _TEST_DB_URL = os.environ["DATABASE_URL"]
 
 
-@pytest.fixture(scope="session")
-async def test_engine():
-    engine = create_async_engine(_TEST_DB_URL, echo=False, pool_pre_ping=True)
+async def _build_schema() -> None:
+    engine = create_async_engine(_TEST_DB_URL, echo=False, poolclass=NullPool)
     async with engine.begin() as conn:
-        # Drop and recreate all tables for a clean slate
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+    await engine.dispose()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema():
+    # Build the schema ONCE in a throwaway loop. A *synchronous* session
+    # fixture (no pytest-asyncio loop scope) so the per-test, function-scoped
+    # async fixtures below don't hit a ScopeMismatch against a session loop.
+    asyncio.run(_build_schema())
+    yield
+
+
+@pytest.fixture
+async def test_engine() -> AsyncGenerator:
+    # Function-scoped engine created in the test's own event loop, NullPool so
+    # connections are never reused across pytest-asyncio's per-test loops
+    # (the fix for "attached to a different loop").
+    engine = create_async_engine(_TEST_DB_URL, echo=False, poolclass=NullPool)
     yield engine
     await engine.dispose()
 
 
 @pytest.fixture
 async def db(test_engine) -> AsyncGenerator[AsyncSession, None]:
+    # Per-test isolation by wiping all rows BEFORE each test. Services commit
+    # real transactions (like production) and the app opens its own
+    # connections via ``AsyncSessionLocal`` (middleware), so we must NOT hold a
+    # long outer transaction here (that deadlocks against those connections). A
+    # fast TRUNCATE gives a clean slate with no held locks.
+    async with test_engine.begin() as conn:
+        if test_engine.dialect.name == "postgresql":
+            names = ", ".join(f'"{t.name}"' for t in reversed(Base.metadata.sorted_tables))
+            if names:
+                await conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+        else:  # sqlite / others — no TRUNCATE
+            for table in reversed(Base.metadata.sorted_tables):
+                await conn.execute(table.delete())
+
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     async with factory() as session:
         yield session
