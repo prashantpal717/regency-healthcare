@@ -153,12 +153,15 @@ async def test_leave_insufficient_balance_blocks_approval(
     assert rd.status_code == 400
 
 
-async def test_attendance_record_and_ess_read(client: httpx.AsyncClient, linked_employee) -> None:
+async def test_attendance_record_and_ess_read(
+    client: httpx.AsyncClient, linked_employee, hr_user
+) -> None:
     user_id, emp_id, _ = linked_employee
+    # marked_by is an FK to users.id, so the recorder must be a real user.
     r = await client.post(
         "/api/hr/attendance",
         json={"employee_id": str(emp_id), "date": date.today().isoformat(), "status": "present"},
-        headers=_auth("hr_manager"),
+        headers=_auth("hr_manager", hr_user),
     )
     assert r.status_code == 201, r.text
 

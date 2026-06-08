@@ -34,6 +34,7 @@ ORM conventions
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any  # noqa: F401  (kept for downstream type hints)
@@ -55,12 +56,23 @@ from app.config import settings
 # on the URL scheme so the same code works in dev (SQLite) and prod (Postgres).
 _is_sqlite = settings.DATABASE_URL.startswith("sqlite")
 
+# Test harness flag: when set, use NullPool so no asyncpg connection is ever
+# reused across event loops. pytest-asyncio runs each test in its own loop,
+# and a pooled connection created in one loop fails ("attached to a different
+# loop") when reused in another — NullPool opens a fresh connection per
+# checkout, eliminating the class of failure. No effect in dev/prod.
+_disable_pool = os.getenv("DB_DISABLE_POOL") == "1"
+
 if _is_sqlite:
     engine = create_async_engine(
         settings.DATABASE_URL,
         echo=False,
         connect_args={"check_same_thread": False},
     )
+elif _disable_pool:
+    from sqlalchemy.pool import NullPool
+
+    engine = create_async_engine(settings.DATABASE_URL, echo=False, poolclass=NullPool)
 else:
     engine = create_async_engine(
         settings.DATABASE_URL,
