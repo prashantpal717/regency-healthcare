@@ -262,13 +262,29 @@ from datetime import date as _date
 from sqlalchemy import select as _select
 from sqlalchemy.ext.asyncio import AsyncSession as _AsyncSession
 
+from uuid import UUID as _UUIDType
+
 from app.database import get_db as _get_db
 from app.dependencies import CurrentUser as _CurrentUser, get_current_doctor as _get_current_doctor
 # M19.9 Phase 1 — schedule endpoints now hit the real DB via doctor_service
 from app.services import doctor_service as _doctor_service
+# Nurse-portal Phase 0 — IPD now reads the real admissions table (one source
+# of truth shared with the nurse/billing/front-desk portals). The in-memory
+# ``_IPD`` seed below is retained only as a fallback when the DB has no
+# admissions yet (e.g. fresh test DB), so this rewire is zero-regression.
+from app.services import ipd_service as _ipd_service
 from app.models.appointment import Appointment as _Appointment, AppointmentStatus as _AppointmentStatus
 from app.models.doctor import Doctor as _Doctor
-from app.models.patient import Patient as _Patient
+from app.models.patient import Patient as _Patient, Vital as _Vital
+from app.models.medication import Medication as _Medication, MedicationStatus as _MedicationStatus
+
+
+def _try_uuid(value: str) -> _UUIDType | None:
+    """Parse a path id as a UUID, or ``None`` for legacy in-memory ids (``adm-1``)."""
+    try:
+        return _UUIDType(value)
+    except (ValueError, AttributeError):
+        return None
 
 
 def _persisted_to_live(s: _AppointmentStatus) -> QueueStatus:
@@ -1198,6 +1214,89 @@ def _build_admission_detail(adm: IPDAdmission) -> IPDAdmissionDetail:
     )
 
 
+# ── DB read-through mappers (Phase 0) ────────────────────────────────────────
+# Project a real ``admissions`` row (as returned by ipd_service) onto the
+# doctor-portal IPD contract so the existing frontend renders unchanged.
+
+def _db_status_to_portal(status: str) -> AdmissionStatus:
+    return "ADMITTED" if status == "admitted" else "DISCHARGED"
+
+
+def _db_admission_to_ipd(d: dict) -> IPDAdmission:
+    return IPDAdmission(
+        id=str(d["id"]),
+        patient_id=str(d["patient_id"]),
+        patient_name=d["patient_name"],
+        patient_age=d["patient_age"] or 0,
+        patient_gender=d["patient_gender"] or "O",
+        primary_doctor_id=str(d["attending_doctor_id"]) if d["attending_doctor_id"] else _DOCTOR_ID,
+        doctor_name=d["doctor_name"] or _DOCTOR_NAME,
+        ward=d["ward_name"] or "—",
+        bed_number=d["bed_number"] or "—",
+        admission_diagnosis=d["admission_diagnosis"] or "",
+        status=_db_status_to_portal(d["status"]),
+        admitted_at=d["admitted_at"],
+        discharged_at=d["discharged_at"],
+        notes_count=0,
+    )
+
+
+async def _db_admission_detail(
+    db: _AsyncSession, admission_id: _UUIDType
+) -> IPDAdmissionDetail | None:
+    """Build the IPD detail for a DB admission, or ``None`` if it doesn't exist.
+
+    Medications and vitals are pulled from the real ``medications`` / ``vitals``
+    tables for the admitted patient. Progress notes are left empty here (the
+    nursing-notes feature lands in a later nurse-portal phase).
+    """
+    try:
+        d = await _ipd_service.get_admission(db, admission_id)
+    except LookupError:
+        return None
+
+    patient_id = d["patient_id"]
+    meds = (
+        await db.execute(
+            _select(_Medication).where(
+                _Medication.patient_id == patient_id,
+                _Medication.status == _MedicationStatus.active,
+            )
+        )
+    ).scalars().all()
+    vitals = (
+        await db.execute(
+            _select(_Vital)
+            .where(_Vital.patient_id == patient_id)
+            .order_by(_Vital.recorded_at.desc())
+            .limit(10)
+        )
+    ).scalars().all()
+
+    return IPDAdmissionDetail(
+        **_db_admission_to_ipd(d).model_dump(),
+        progress_notes=[],
+        medications=[
+            CanvasMedication(
+                id=str(m.id), name=m.name, dose=m.dose, frequency=m.frequency,
+                start_date=m.prescribed_at.isoformat(), with_food=m.with_food,
+            )
+            for m in meds
+        ],
+        vitals=[
+            CanvasVital(
+                id=str(v.id), recorded_at=v.recorded_at,
+                bp_systolic=v.bp_systolic or 0, bp_diastolic=v.bp_diastolic or 0,
+                heart_rate=v.heart_rate or 0, spo2=v.spo2 or 0,
+                weight_kg=float(v.weight_kg) if v.weight_kg is not None else None,
+                blood_sugar=v.blood_sugar,
+            )
+            for v in vitals
+        ],
+        discharge_summary=None,
+    )
+
+
 @router.get("/prescriptions", response_model=list[Prescription])
 async def list_prescriptions() -> list[Prescription]:
     return sorted(_PRESCRIPTIONS, key=lambda p: p.created_at, reverse=True)
@@ -1257,12 +1356,30 @@ async def sign_prescription(rx_id: str) -> Prescription:
 
 
 @router.get("/ipd", response_model=list[IPDAdmission])
-async def list_ipd_admissions() -> list[IPDAdmission]:
+async def list_ipd_admissions(
+    db: _AsyncSession = Depends(_get_db),
+) -> list[IPDAdmission]:
+    """List IPD admissions for the doctor portal.
+
+    Reads the real ``admissions`` table (shared source of truth). Falls back to
+    the in-memory demo seed only when no admissions exist yet.
+    """
+    rows = await _ipd_service.list_admissions(db)
+    if rows:
+        return [_db_admission_to_ipd(r) for r in rows]
     return sorted(_IPD, key=lambda a: a.admitted_at, reverse=True)
 
 
 @router.get("/ipd/{admission_id}", response_model=IPDAdmissionDetail)
-async def get_admission(admission_id: str) -> IPDAdmissionDetail:
+async def get_admission(
+    admission_id: str, db: _AsyncSession = Depends(_get_db)
+) -> IPDAdmissionDetail:
+    uuid_id = _try_uuid(admission_id)
+    if uuid_id is not None:
+        detail = await _db_admission_detail(db, uuid_id)
+        if detail is not None:
+            return detail
+    # Legacy / fallback: in-memory demo admission (e.g. "adm-1").
     adm = _find_admission(admission_id)
     if not adm:
         raise HTTPException(404, "Admission not found")
@@ -1271,8 +1388,22 @@ async def get_admission(admission_id: str) -> IPDAdmissionDetail:
 
 @router.post("/ipd/{admission_id}/discharge", response_model=IPDAdmissionDetail)
 async def discharge_patient(
-    admission_id: str, body: DischargeRequest
+    admission_id: str, body: DischargeRequest, db: _AsyncSession = Depends(_get_db)
 ) -> IPDAdmissionDetail:
+    uuid_id = _try_uuid(admission_id)
+    if uuid_id is not None:
+        try:
+            await _ipd_service.discharge_admission(db, uuid_id)
+        except LookupError:
+            pass  # not a DB admission — fall through to the in-memory seed
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        else:
+            detail = await _db_admission_detail(db, uuid_id)
+            assert detail is not None
+            detail.discharge_summary = body.summary
+            return detail
+
     adm = _find_admission(admission_id)
     if not adm:
         raise HTTPException(404, "Admission not found")
@@ -1286,17 +1417,40 @@ async def discharge_patient(
 
 
 @router.post("/ai/discharge-summary")
-async def stream_discharge(body: DischargeSummaryRequest) -> StreamingResponse:
-    adm = _find_admission(body.admission_id)
+async def stream_discharge(
+    body: DischargeSummaryRequest, db: _AsyncSession = Depends(_get_db)
+) -> StreamingResponse:
+    # Resolve the admission from the DB first (Phase 0), then the in-memory seed.
+    adm: IPDAdmission | None = None
+    uuid_id = _try_uuid(body.admission_id)
+    if uuid_id is not None:
+        try:
+            adm = _db_admission_to_ipd(await _ipd_service.get_admission(db, uuid_id))
+        except LookupError:
+            adm = None
+    if adm is None:
+        adm = _find_admission(body.admission_id)
     if not adm:
         raise HTTPException(404, "Admission not found")
 
-    canvas = _CANVAS.get(adm.patient_id)
-    meds = (
-        ", ".join(f"{m.name} ({m.frequency})" for m in canvas.active_medications)
-        if canvas and canvas.active_medications
-        else "None"
-    )
+    # Build the medication context: real DB meds for a DB admission, else the
+    # in-memory canvas for a legacy seed admission.
+    meds = "None"
+    if uuid_id is not None:
+        rows = (
+            await db.execute(
+                _select(_Medication).where(
+                    _Medication.patient_id == _UUIDType(adm.patient_id),
+                    _Medication.status == _MedicationStatus.active,
+                )
+            )
+        ).scalars().all()
+        if rows:
+            meds = ", ".join(f"{m.name} ({m.frequency})" for m in rows)
+    else:
+        canvas = _CANVAS.get(adm.patient_id)
+        if canvas and canvas.active_medications:
+            meds = ", ".join(f"{m.name} ({m.frequency})" for m in canvas.active_medications)
     prompt = (
         f"Patient: {adm.patient_name}, {adm.patient_age}y {adm.patient_gender}\n"
         f"Ward: {adm.ward} bed {adm.bed_number}\n"
