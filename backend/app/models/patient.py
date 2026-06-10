@@ -214,6 +214,13 @@ class Vital(Base, TimestampMixin):
     weight_kg: Mapped[Optional[Decimal]] = mapped_column(
         __import__("sqlalchemy").Numeric(5, 2), nullable=True
     )
+    # Body temperature in Celsius (canonical clinical unit). The nurse UI
+    # captures °F and converts on write; the doctor canvas reads this directly.
+    temperature_c: Mapped[Optional[Decimal]] = mapped_column(
+        __import__("sqlalchemy").Numeric(4, 1), nullable=True
+    )
+    # Free-text bedside observation accompanying the reading (nurse notes).
+    notes: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     recorded_by: Mapped[Optional[RecordedBy]] = mapped_column(
         SAEnum(RecordedBy, name="recordedbytype", native_enum=False), nullable=True
     )

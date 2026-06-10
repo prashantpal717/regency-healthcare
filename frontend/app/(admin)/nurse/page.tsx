@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   HeartPulse, Users, AlertTriangle, CheckCircle, Clock,
   Loader2, Activity, Thermometer, ClipboardCheck, ArrowUpDown,
-  BedDouble,
+  BedDouble, Plus, Stethoscope, Droplet,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -14,8 +14,48 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import { AdminGuard } from "@/components/layout/AdminGuard";
+import { toast } from "@/lib/hooks/useToast";
 import { cn } from "@/lib/utils";
+
+/**
+ * NEWS2-inspired early-warning score (a colour cue, not a clinical-grade
+ * calculation). Aggregates SpO₂, heart rate, systolic BP and temperature into
+ * a coarse severity so the ward board can surface the sickest patients first.
+ */
+type RiskLevel = "stable" | "low" | "elevated" | "high";
+
+function news2(v: NurseWardPatient["last_vitals"]): RiskLevel | null {
+  if (!v) return null;
+  let score = 0;
+  if (v.spo2 != null) score += v.spo2 < 92 ? 3 : v.spo2 <= 93 ? 2 : v.spo2 <= 95 ? 1 : 0;
+  if (v.hr != null) {
+    score += v.hr <= 40 ? 3 : v.hr <= 50 ? 1 : v.hr <= 90 ? 0 : v.hr <= 110 ? 1 : v.hr <= 130 ? 2 : 3;
+  }
+  const sys = v.bp ? parseInt(v.bp.split("/")[0], 10) : NaN;
+  if (!Number.isNaN(sys)) {
+    score += sys <= 90 ? 3 : sys <= 100 ? 2 : sys <= 110 ? 1 : sys >= 220 ? 3 : 0;
+  }
+  if (v.temp != null) {
+    score += v.temp < 95 ? 3 : v.temp <= 96.8 ? 1 : v.temp <= 100.4 ? 0 : v.temp <= 102.2 ? 1 : 2;
+  }
+  if (score >= 5) return "high";
+  if (score >= 3) return "elevated";
+  if (score >= 1) return "low";
+  return "stable";
+}
+
+const RISK_STYLES: Record<RiskLevel, { ring: string; dot: string; text: string }> = {
+  stable:   { ring: "ring-emerald-400/40", dot: "bg-emerald-500", text: "text-emerald-700" },
+  low:      { ring: "ring-amber-400/50",   dot: "bg-amber-500",   text: "text-amber-700" },
+  elevated: { ring: "ring-orange-400/60",  dot: "bg-orange-500",  text: "text-orange-700" },
+  high:     { ring: "ring-rose-500/60",    dot: "bg-rose-500",    text: "text-rose-700" },
+};
 
 const REFETCH_MS = 30_000;
 
@@ -86,70 +126,224 @@ function MetricCard({ icon: Icon, label, value, alert }: {
   );
 }
 
-function WardTable({ patients }: { patients: NurseWardPatient[] }) {
+/** A single patient bed card on the ward board, colour-cued by NEWS2 risk. */
+function BedCard({ p, onRecord }: { p: NurseWardPatient; onRecord: (p: NurseWardPatient) => void }) {
   const { t } = useI18n();
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const risk = news2(p.last_vitals);
+  const style = risk ? RISK_STYLES[risk] : null;
 
+  return (
+    <div
+      className={cn(
+        "rounded-xl border bg-background p-3.5 shadow-sm transition-shadow hover:shadow-md ring-1",
+        style ? style.ring : "ring-transparent",
+        p.vitals_overdue && "border-amber-300"
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <BedDouble className="h-3.5 w-3.5 text-muted-foreground shrink-0" aria-hidden />
+            <span className="font-mono text-xs font-semibold">{p.bed}</span>
+            {risk && (
+              <span className="inline-flex items-center gap-1 ml-1">
+                <span className={cn("h-1.5 w-1.5 rounded-full", style!.dot)} aria-hidden />
+                <span className={cn("text-[10px] font-medium", style!.text)}>{t.nurse.risk[risk]}</span>
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 font-semibold text-sm truncate">{p.patient_name}</p>
+          <p className="text-[11px] text-muted-foreground">{p.age}y {p.gender} · {p.doctor_name}</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5 truncate" title={p.diagnosis}>
+            {p.diagnosis}
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          className="shrink-0 h-7 px-2 text-[11px]"
+          onClick={() => onRecord(p)}
+        >
+          <Plus className="h-3 w-3 mr-1" aria-hidden />
+          {t.nurse.recordVitals}
+        </Button>
+      </div>
+
+      <div className="mt-2.5 pt-2.5 border-t flex items-center justify-between gap-2">
+        {p.last_vitals ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 font-medium">
+              <HeartPulse className="h-3 w-3 text-rose-500" aria-hidden />{p.last_vitals.bp ?? "—"}
+            </span>
+            <span className="text-muted-foreground">HR {p.last_vitals.hr ?? "—"}</span>
+            <span className="text-muted-foreground">SpO₂ {p.last_vitals.spo2 ?? "—"}%</span>
+            {p.last_vitals.temp != null && (
+              <span className="text-muted-foreground inline-flex items-center gap-0.5">
+                <Thermometer className="h-3 w-3" aria-hidden />{p.last_vitals.temp}°F
+              </span>
+            )}
+          </div>
+        ) : (
+          <span className="text-[11px] text-amber-600 font-medium">⚠ {t.nurse.board.noVitals}</span>
+        )}
+        <span
+          className={cn(
+            "text-[10px] shrink-0",
+            p.vitals_overdue ? "text-amber-600 font-medium" : "text-muted-foreground"
+          )}
+        >
+          {p.vitals_overdue && "⚠ "}
+          {p.last_vitals?.recorded_at ? relativeTime(p.last_vitals.recorded_at) : t.nurse.board.overdue}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Ward board — patient bed cards grouped by ward. */
+function WardBoard({
+  patients,
+  onRecord,
+}: {
+  patients: NurseWardPatient[];
+  onRecord: (p: NurseWardPatient) => void;
+}) {
+  const { t } = useI18n();
   if (patients.length === 0) {
     return <p className="text-sm text-muted-foreground py-8 text-center">{t.nurse.noPatients}</p>;
   }
 
+  // Group by ward, preserving first-seen order.
+  const groups = new Map<string, NurseWardPatient[]>();
+  for (const p of patients) {
+    const list = groups.get(p.ward) ?? [];
+    list.push(p);
+    groups.set(p.ward, list);
+  }
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-[11px] text-muted-foreground">
-            <th className="text-left py-2 px-2 font-medium">{t.nurse.bed}</th>
-            <th className="text-left py-2 px-2 font-medium">{t.nurse.patient}</th>
-            <th className="text-left py-2 px-2 font-medium hidden sm:table-cell">{t.nurse.ward}</th>
-            <th className="text-left py-2 px-2 font-medium hidden md:table-cell">{t.nurse.diagnosis}</th>
-            <th className="text-left py-2 px-2 font-medium hidden lg:table-cell">{t.nurse.doctor}</th>
-            <th className="text-left py-2 px-2 font-medium">{t.nurse.lastVitals}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {patients.map((p) => (
-            <tr
-              key={p.id}
-              className={cn(
-                "border-b hover:bg-muted/30 cursor-pointer transition-colors",
-                p.vitals_overdue && "bg-amber-50/50"
-              )}
-              onClick={() => setExpandedId(expandedId === p.id ? null : p.id)}
-            >
-              <td className="py-2.5 px-2 font-mono text-xs">{p.bed}</td>
-              <td className="py-2.5 px-2">
-                <p className="font-medium">{p.patient_name}</p>
-                <p className="text-[11px] text-muted-foreground">{p.age}y {p.gender}</p>
-              </td>
-              <td className="py-2.5 px-2 text-muted-foreground hidden sm:table-cell">{p.ward}</td>
-              <td className="py-2.5 px-2 text-muted-foreground hidden md:table-cell max-w-[180px] truncate">{p.diagnosis}</td>
-              <td className="py-2.5 px-2 text-muted-foreground hidden lg:table-cell">{p.doctor_name}</td>
-              <td className="py-2.5 px-2">
-                {p.last_vitals ? (
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="font-medium">{p.last_vitals.bp}</span>
-                      <span className="text-muted-foreground">HR {p.last_vitals.hr}</span>
-                      <span className="text-muted-foreground">SpO₂ {p.last_vitals.spo2}%</span>
-                    </div>
-                    <p className={cn(
-                      "text-[10px]",
-                      p.vitals_overdue ? "text-amber-600 font-medium" : "text-muted-foreground"
-                    )}>
-                      {p.vitals_overdue && "⚠ "}
-                      {p.last_vitals.recorded_at ? relativeTime(p.last_vitals.recorded_at) : "—"}
-                    </p>
-                  </div>
-                ) : (
-                  <span className="text-[11px] text-amber-600 font-medium">⚠ Not recorded</span>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="space-y-6">
+      {Array.from(groups.entries()).map(([ward, list]) => (
+        <div key={ward}>
+          <div className="flex items-center gap-2 mb-2.5">
+            <Stethoscope className="h-4 w-4 text-primary" aria-hidden />
+            <h3 className="text-sm font-semibold">{ward}</h3>
+            <Badge variant="secondary" className="text-[10px]">
+              {list.length} {t.nurse.board.occupied}
+            </Badge>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {list.map((p) => (
+              <BedCard key={p.id} p={p} onRecord={onRecord} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
+  );
+}
+
+/** Bedside vitals-entry modal — writes a nurse reading via `nurseApi`. */
+function VitalsModal({
+  patient,
+  onClose,
+}: {
+  patient: NurseWardPatient | null;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const vf = t.nurse.vitalsForm;
+  const [form, setForm] = useState({ bp: "", hr: "", spo2: "", temp: "", sugar: "", weight: "", notes: "" });
+  const [error, setError] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: () => {
+      const num = (s: string) => (s.trim() === "" ? null : Number(s));
+      const payload: Record<string, unknown> = {
+        bp: form.bp.trim() || null,
+        hr: num(form.hr),
+        spo2: num(form.spo2),
+        temp: num(form.temp),
+        sugar: num(form.sugar),
+        weight: num(form.weight),
+        notes: form.notes.trim() || null,
+      };
+      return nurseApi.recordVitals(patient!.id, payload);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["nurse", "dashboard"] });
+      toast({ title: vf.recorded });
+      onClose();
+    },
+    onError: (e: unknown) => setError(e instanceof Error ? e.message : vf.atLeastOne),
+  });
+
+  const hasAny = Object.entries(form).some(([k, v]) => k !== "notes" && v.trim() !== "");
+
+  const field = (key: keyof typeof form, label: string, placeholder: string) => (
+    <div>
+      <label className="text-[11px] font-medium text-muted-foreground">{label}</label>
+      <Input
+        value={form[key]}
+        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+        placeholder={placeholder}
+        className="mt-1 h-9"
+        inputMode={key === "bp" ? "text" : "decimal"}
+      />
+    </div>
+  );
+
+  return (
+    <Dialog open={patient !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Activity className="h-4 w-4 text-primary" aria-hidden />
+            {vf.title}
+            {patient && <span className="text-muted-foreground font-normal">· {patient.patient_name}</span>}
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="grid grid-cols-2 gap-3">
+          {field("bp", vf.bp, vf.bpPlaceholder)}
+          {field("hr", vf.hr, vf.hrPlaceholder)}
+          {field("spo2", vf.spo2, vf.spo2Placeholder)}
+          {field("temp", vf.temp, vf.tempPlaceholder)}
+          {field("sugar", vf.sugar, vf.sugarPlaceholder)}
+          {field("weight", vf.weight, vf.weightPlaceholder)}
+        </div>
+        <div>
+          <label className="text-[11px] font-medium text-muted-foreground">{vf.notes}</label>
+          <Textarea
+            value={form.notes}
+            onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+            placeholder={vf.notesPlaceholder}
+            className="mt-1 min-h-[60px]"
+          />
+        </div>
+
+        {error && (
+          <div className="flex items-center gap-2 rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {error}
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={save.isPending}>
+            {vf.cancel}
+          </Button>
+          <Button onClick={() => { setError(null); save.mutate(); }} disabled={!hasAny || save.isPending}>
+            {save.isPending ? (
+              <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />{vf.saving}</>
+            ) : (
+              <><Droplet className="h-3.5 w-3.5 mr-1.5" aria-hidden />{vf.save}</>
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -231,6 +425,7 @@ function TaskList({ tasks }: { tasks: NurseTask[] }) {
 function NursePortalInner() {
   const { t, isHindi } = useI18n();
   const [tab, setTab] = useState<Tab>("ward");
+  const [recordFor, setRecordFor] = useState<NurseWardPatient | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["nurse", "dashboard"],
@@ -303,11 +498,7 @@ function NursePortalInner() {
       ) : data ? (
         <>
           {tab === "ward" && (
-            <Card>
-              <CardContent className="p-0 sm:p-2">
-                <WardTable patients={data.ward_patients} />
-              </CardContent>
-            </Card>
+            <WardBoard patients={data.ward_patients} onRecord={setRecordFor} />
           )}
 
           {tab === "tasks" && (
@@ -373,6 +564,8 @@ function NursePortalInner() {
           )}
         </>
       ) : null}
+
+      <VitalsModal patient={recordFor} onClose={() => setRecordFor(null)} />
     </div>
   );
 }

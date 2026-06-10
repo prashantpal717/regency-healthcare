@@ -1289,6 +1289,7 @@ async def _db_admission_detail(
                 bp_systolic=v.bp_systolic or 0, bp_diastolic=v.bp_diastolic or 0,
                 heart_rate=v.heart_rate or 0, spo2=v.spo2 or 0,
                 weight_kg=float(v.weight_kg) if v.weight_kg is not None else None,
+                temp_c=float(v.temperature_c) if v.temperature_c is not None else None,
                 blood_sugar=v.blood_sugar,
             )
             for v in vitals
