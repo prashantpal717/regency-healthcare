@@ -48,6 +48,16 @@ from app.models.encounter import (
     ConsultationNote,
     Diagnosis,
 )
+# IPD bed-management & admissions (nurse-portal Phase 0): wards, beds,
+# admissions — the in-patient source of truth shared across portals.
+from app.models.ipd import (
+    Ward,
+    Bed,
+    Admission,
+    WardType,
+    BedStatus,
+    AdmissionStatus,
+)
 from app.models.lab_report import (
     LabReport,
     LabReportStatus,
@@ -240,6 +250,12 @@ __all__ = [
     "EncounterType",
     "ConsultationNote",
     "Diagnosis",
+    "Ward",
+    "Bed",
+    "Admission",
+    "WardType",
+    "BedStatus",
+    "AdmissionStatus",
     "LabReport",
     "LabReportStatus",
     "LabResultItem",
