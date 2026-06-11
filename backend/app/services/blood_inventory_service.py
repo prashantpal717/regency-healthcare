@@ -34,6 +34,8 @@ from app.models.audit_log import AuditLog
 from app.models.blood_bank import (
     BloodDonation,
     BloodDonor,
+    BloodRequest,
+    BloodRequestStatus,
     BloodUnit,
     BloodUnitStatus,
     ComponentType,
@@ -649,6 +651,20 @@ async def get_metrics(
         )
     ).scalar_one()
 
+    # Phase 2 — clinical requests not yet fulfilled or cancelled.
+    open_requests = (
+        await db.execute(
+            _scope(
+                select(func.count(BloodRequest.id)).where(
+                    BloodRequest.status.notin_(
+                        [BloodRequestStatus.fulfilled, BloodRequestStatus.cancelled]
+                    )
+                ),
+                BloodRequest,
+            )
+        )
+    ).scalar_one()
+
     # Available stock grid (component × group) + by-group totals.
     grid_stmt = _scope(
         select(
@@ -679,6 +695,7 @@ async def get_metrics(
         "expired_units": expired,
         "pending_screening": pending_screening,
         "donations_today": donations_today,
+        "open_requests": open_requests,
         "by_group": by_group,
         "stock_grid": stock_grid,
     }

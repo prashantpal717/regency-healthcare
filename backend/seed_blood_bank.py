@@ -19,25 +19,33 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.blood_bank import (
+    BloodCrossmatch,
     BloodDonation,
     BloodDonor,
+    BloodRequest,
+    BloodRequestStatus,
     BloodUnit,
     BloodUnitStatus,
     ComponentType,
+    CrossmatchMethod,
+    CrossmatchResult,
+    CrossmatchStatus,
     DeferralType,
     DonationScreening,
     DonationStatus,
     DonationType,
     DonorStatus,
+    RequestPriority,
     ScreeningResult,
     ScreeningStatus,
 )
 from app.models.blood_bank import BloodGroup as BG
 from app.models.hospital import Hospital
-from app.models.patient import Gender
+from app.models.patient import Gender, Patient
 from app.services.blood_inventory_service import COMPONENT_SHELF_LIFE_DAYS
 
 CONSENT_VERSION = "2026-05-v1"
@@ -264,4 +272,68 @@ async def seed_blood_bank(db: AsyncSession, hospitals: dict[str, Hospital]) -> N
         )
 
     await db.flush()
-    print(f"✓ Seeded blood bank: {len(donors)} donors, {don_seq} donations, {unit_seq} units")
+
+    # ── Phase 2 — clinical requests (worklist + crossmatch queue demo) ────
+    patients = list((await db.execute(select(Patient).limit(3))).scalars().all())
+    req_seq = 0
+    if patients:
+        # 1) A pending emergency request (awaiting reservation).
+        req_seq += 1
+        db.add(
+            BloodRequest(
+                request_code=f"REQ-{req_seq:06d}",
+                patient_id=patients[0].id,
+                hospital_id=primary.id,
+                component_type=ComponentType.prbc,
+                blood_group=BG.o_pos,
+                units_required=2,
+                priority=RequestPriority.emergency,
+                indication="Post-partum haemorrhage",
+                status=BloodRequestStatus.pending,
+            )
+        )
+
+        # 2) A reserved request with a pending crossmatch (crossmatch worklist).
+        unit = (
+            await db.execute(
+                select(BloodUnit)
+                .where(
+                    BloodUnit.component_type == ComponentType.prbc,
+                    BloodUnit.blood_group == BG.o_pos,
+                    BloodUnit.status == BloodUnitStatus.available,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if unit is not None:
+            req_seq += 1
+            reserved_req = BloodRequest(
+                request_code=f"REQ-{req_seq:06d}",
+                patient_id=patients[min(1, len(patients) - 1)].id,
+                hospital_id=primary.id,
+                component_type=ComponentType.prbc,
+                blood_group=BG.o_pos,
+                units_required=1,
+                priority=RequestPriority.urgent,
+                indication="Pre-operative anaemia",
+                status=BloodRequestStatus.reserved,
+            )
+            db.add(reserved_req)
+            await db.flush()
+            unit.status = BloodUnitStatus.reserved
+            db.add(
+                BloodCrossmatch(
+                    request_id=reserved_req.id,
+                    unit_id=unit.id,
+                    patient_id=reserved_req.patient_id,
+                    method=CrossmatchMethod.immediate_spin,
+                    result=CrossmatchResult.pending,
+                    status=CrossmatchStatus.pending,
+                )
+            )
+
+    await db.flush()
+    print(
+        f"✓ Seeded blood bank: {len(donors)} donors, {don_seq} donations, "
+        f"{unit_seq} units, {req_seq} requests"
+    )

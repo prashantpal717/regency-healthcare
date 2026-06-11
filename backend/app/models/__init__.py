@@ -237,6 +237,19 @@ from app.models.blood_bank import (
     BloodUnitStatus,
     ScreeningResult,
     ScreeningStatus,
+    # Phase 2 — clinical transfusion loop
+    BloodRequest,
+    BloodCrossmatch,
+    BloodTransfusion,
+    TransfusionReaction,
+    RequestPriority,
+    BloodRequestStatus,
+    CrossmatchMethod,
+    CrossmatchResult,
+    CrossmatchStatus,
+    TransfusionStatus,
+    ReactionType,
+    ReactionSeverity,
 )
 
 _DUAL_MODE_SCHEDULING = [
@@ -435,5 +448,18 @@ __all__ = [
     "BloodUnitStatus",
     "ScreeningResult",
     "ScreeningStatus",
+    # Blood Bank Phase 2 — clinical transfusion loop
+    "BloodRequest",
+    "BloodCrossmatch",
+    "BloodTransfusion",
+    "TransfusionReaction",
+    "RequestPriority",
+    "BloodRequestStatus",
+    "CrossmatchMethod",
+    "CrossmatchResult",
+    "CrossmatchStatus",
+    "TransfusionStatus",
+    "ReactionType",
+    "ReactionSeverity",
     *_DUAL_MODE_SCHEDULING,
 ]

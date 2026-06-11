@@ -41,13 +41,15 @@ from sqlalchemy import (
     Boolean,
     Date,
     DateTime,
-    Enum as SAEnum,
     ForeignKey,
     Integer,
     Numeric,
     String,
     Text,
     Uuid,
+)
+from sqlalchemy import (
+    Enum as SAEnum,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -452,4 +454,305 @@ class BloodUnit(Base, TimestampMixin):
 
     donation: Mapped[BloodDonation] = relationship(
         "BloodDonation", back_populates="units", lazy="noload"
+    )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Phase 2 — clinical transfusion loop
+#
+#   request (doctor) → reserve compatible units → crossmatch → officer HITL
+#   review → issue (+ billing charge) → bedside transfusion → optional
+#   adverse-reaction (haemovigilance) report.
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class RequestPriority(str, enum.Enum):
+    """Clinical urgency of a blood request — drives the worklist ordering."""
+
+    routine = "routine"
+    urgent = "urgent"
+    emergency = "emergency"
+
+
+class BloodRequestStatus(str, enum.Enum):
+    """Requisition lifecycle (header state shown on the request worklist)."""
+
+    pending = "pending"            # raised, awaiting unit reservation
+    reserved = "reserved"          # compatible units earmarked
+    crossmatched = "crossmatched"  # at least one unit crossmatch-compatible
+    issued = "issued"              # at least one unit handed out
+    fulfilled = "fulfilled"        # all required units issued
+    cancelled = "cancelled"
+
+
+class CrossmatchMethod(str, enum.Enum):
+    """Compatibility-testing technique recorded on a crossmatch."""
+
+    immediate_spin = "immediate_spin"
+    coombs = "coombs"              # antiglobulin (AHG) phase
+    gel = "gel"                    # column agglutination
+
+
+class CrossmatchResult(str, enum.Enum):
+    """Outcome of a unit-vs-recipient crossmatch."""
+
+    pending = "pending"
+    compatible = "compatible"
+    incompatible = "incompatible"
+
+
+class CrossmatchStatus(str, enum.Enum):
+    """HITL release state of a crossmatch (officer sign-off gate)."""
+
+    pending = "pending"     # result entered, awaiting officer review
+    reviewed = "reviewed"   # officer accepted a compatible crossmatch
+    rejected = "rejected"   # officer rejected (incompatible / on review)
+
+
+class TransfusionStatus(str, enum.Enum):
+    """Bedside administration lifecycle of an issued unit."""
+
+    issued = "issued"        # unit handed out, not yet started
+    started = "started"      # transfusion in progress
+    completed = "completed"  # fully administered
+    stopped = "stopped"      # halted (often due to a reaction)
+
+
+class ReactionType(str, enum.Enum):
+    """Transfusion adverse-reaction category (haemovigilance)."""
+
+    febrile = "febrile"                  # febrile non-haemolytic
+    allergic = "allergic"
+    hemolytic = "hemolytic"              # acute/delayed haemolytic
+    anaphylactic = "anaphylactic"
+    taco = "taco"                        # transfusion-associated circulatory overload
+    trali = "trali"                      # transfusion-related acute lung injury
+    other = "other"
+
+
+class ReactionSeverity(str, enum.Enum):
+    """Severity grading of a transfusion reaction."""
+
+    mild = "mild"
+    moderate = "moderate"
+    severe = "severe"
+    life_threatening = "life_threatening"
+
+
+class BloodRequest(Base, TimestampMixin):
+    """A clinical request for blood for a specific recipient (patient).
+
+    Raised by a doctor/ward for ``units_required`` units of a component +
+    recipient group. The blood bank reserves compatible units against it,
+    crossmatches them, and issues them. The header ``status`` rolls up the
+    state of its reserved units.
+    """
+
+    __tablename__ = "blood_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    request_code: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("patients.id"),
+        nullable=False,
+        index=True,
+    )
+    # Ordering doctor (nullable for ward/front-desk-raised requests).
+    ordered_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=True
+    )
+    hospital_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("hospitals.id"),
+        nullable=True,
+        index=True,
+    )
+    component_type: Mapped[ComponentType] = mapped_column(
+        SAEnum(ComponentType, name="componenttype", native_enum=False), nullable=False
+    )
+    # Recipient's ABO/Rh group (the request target, not necessarily the unit's).
+    blood_group: Mapped[BloodGroup] = mapped_column(
+        SAEnum(BloodGroup, name="bloodgroup", native_enum=False), nullable=False, index=True
+    )
+    units_required: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    priority: Mapped[RequestPriority] = mapped_column(
+        SAEnum(RequestPriority, name="requestpriority", native_enum=False),
+        nullable=False,
+        default=RequestPriority.routine,
+        index=True,
+    )
+    indication: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    status: Mapped[BloodRequestStatus] = mapped_column(
+        SAEnum(BloodRequestStatus, name="bloodrequeststatus", native_enum=False),
+        nullable=False,
+        default=BloodRequestStatus.pending,
+        index=True,
+    )
+    required_by: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Billing account the issue charge accrues to (null → no charge posted).
+    account_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("billing_accounts.id"),
+        nullable=True,
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
+
+class BloodCrossmatch(Base, TimestampMixin):
+    """A compatibility test of one reserved unit against the recipient.
+
+    The ``status`` is the HITL gate: a technician records the ``method`` +
+    ``result``, then a blood-bank officer reviews and either accepts a
+    compatible crossmatch (the unit becomes ``crossmatched`` and issuable) or
+    rejects it (the unit is released back to ``available``).
+    """
+
+    __tablename__ = "blood_crossmatches"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    request_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("blood_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    unit_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("blood_units.id"),
+        nullable=False,
+        index=True,
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False
+    )
+    method: Mapped[CrossmatchMethod] = mapped_column(
+        SAEnum(CrossmatchMethod, name="crossmatchmethod", native_enum=False),
+        nullable=False,
+        default=CrossmatchMethod.immediate_spin,
+    )
+    result: Mapped[CrossmatchResult] = mapped_column(
+        SAEnum(CrossmatchResult, name="crossmatchresult", native_enum=False),
+        nullable=False,
+        default=CrossmatchResult.pending,
+    )
+    status: Mapped[CrossmatchStatus] = mapped_column(
+        SAEnum(CrossmatchStatus, name="crossmatchstatus", native_enum=False),
+        nullable=False,
+        default=CrossmatchStatus.pending,
+        index=True,
+    )
+    crossmatched_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    crossmatched_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # HITL release gate — the officer who accepted/rejected the crossmatch.
+    reviewed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    remarks: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+
+
+class BloodTransfusion(Base, TimestampMixin):
+    """An issued unit + its bedside administration record.
+
+    Created when a crossmatch-compatible unit is issued against a request
+    (unit → ``issued``). Tracks the bedside lifecycle (issued → started →
+    completed/stopped) and the billed processing charge.
+    """
+
+    __tablename__ = "blood_transfusions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    transfusion_code: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    request_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("blood_requests.id"),
+        nullable=False,
+        index=True,
+    )
+    unit_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("blood_units.id"),
+        nullable=False,
+        index=True,
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False
+    )
+    status: Mapped[TransfusionStatus] = mapped_column(
+        SAEnum(TransfusionStatus, name="transfusionstatus", native_enum=False),
+        nullable=False,
+        default=TransfusionStatus.issued,
+        index=True,
+    )
+    issued_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    issued_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    completed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    administered_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    # Processing/issue charge in integer paise (E1 money invariant).
+    charge_paise: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class TransfusionReaction(Base, TimestampMixin):
+    """A reported adverse reaction to a transfusion (haemovigilance record)."""
+
+    __tablename__ = "transfusion_reactions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    transfusion_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("blood_transfusions.id"),
+        nullable=False,
+        index=True,
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False
+    )
+    reaction_type: Mapped[ReactionType] = mapped_column(
+        SAEnum(ReactionType, name="reactiontype", native_enum=False), nullable=False
+    )
+    severity: Mapped[ReactionSeverity] = mapped_column(
+        SAEnum(ReactionSeverity, name="reactionseverity", native_enum=False), nullable=False
+    )
+    onset_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    symptoms: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    action_taken: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reported_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    reported_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )

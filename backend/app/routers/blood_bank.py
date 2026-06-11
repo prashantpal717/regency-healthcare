@@ -56,14 +56,22 @@ from app.schemas.blood_bank import (
     DonorEligibility,
     DonorListItem,
     DonorUpdate,
+    EnterCrossmatchRequest,
+    ReactionReportRequest,
+    RequestCreate,
+    RequestDetail,
+    RequestListItem,
+    ReserveResponse,
+    ReviewActionRequest,
     ScreeningDetail,
     ScreeningResultEntry,
     ScreeningReviewRequest,
     SeparateRequest,
+    TransfusionActionRequest,
     UnitDiscardRequest,
     UnitListItem,
 )
-from app.services import blood_donor_service, blood_inventory_service
+from app.services import blood_donor_service, blood_inventory_service, blood_request_service
 
 router = APIRouter(prefix="/api/blood-bank", tags=["blood-bank"])
 
@@ -344,6 +352,180 @@ async def discard_unit(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return UnitListItem(**payload)
+
+
+# ── Requests (Phase 2 — clinical transfusion loop) ────────────────────────────
+
+
+@router.post("/requests", response_model=RequestDetail, status_code=status.HTTP_201_CREATED)
+async def create_request(
+    body: RequestCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> RequestDetail:
+    """Raise a clinical blood request for a recipient patient."""
+    try:
+        request = await blood_request_service.create_request(
+            db, data=body.model_dump(), user_id=user.user_id if user else None
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    payload = await blood_request_service.get_request_detail(db, request.id)
+    return RequestDetail(**payload)
+
+
+@router.get("/requests", response_model=list[RequestListItem])
+async def list_requests(
+    hospital_id: UUID | None = Query(None),
+    request_status: str | None = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[RequestListItem]:
+    """List blood requests (newest first) with recipient name + status."""
+    rows = await blood_request_service.list_requests(
+        db, hospital_id=hospital_id, status=request_status, page=page, size=size
+    )
+    return [RequestListItem(**r) for r in rows]
+
+
+@router.get("/requests/{request_id}", response_model=RequestDetail)
+async def get_request(request_id: UUID, db: AsyncSession = Depends(get_db)) -> RequestDetail:
+    """Full request view — recipient, crossmatches, and transfusions."""
+    try:
+        payload = await blood_request_service.get_request_detail(db, request_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return RequestDetail(**payload)
+
+
+@router.post("/requests/{request_id}/reserve", response_model=ReserveResponse)
+async def reserve_units(
+    request_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> ReserveResponse:
+    """Auto-reserve FEFO, ABO/Rh-compatible available units for the request."""
+    try:
+        payload = await blood_request_service.reserve_units(
+            db, request_id=request_id, user_id=user.user_id if user else None
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return ReserveResponse(**payload)
+
+
+@router.post("/crossmatch/{crossmatch_id}/enter", response_model=RequestDetail)
+async def enter_crossmatch(
+    crossmatch_id: UUID,
+    body: EnterCrossmatchRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> RequestDetail:
+    """Technician records the crossmatch method + result (awaits officer review)."""
+    try:
+        xm = await blood_request_service.enter_crossmatch(
+            db, crossmatch_id=crossmatch_id, method=body.method, result=body.result,
+            remarks=body.remarks, user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    payload = await blood_request_service.get_request_detail(db, xm.request_id)
+    return RequestDetail(**payload)
+
+
+@router.post("/crossmatch/{crossmatch_id}/review", response_model=RequestDetail)
+async def review_crossmatch(
+    crossmatch_id: UUID,
+    body: ReviewActionRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> RequestDetail:
+    """Officer HITL gate: accept a compatible crossmatch or reject (release unit)."""
+    try:
+        xm = await blood_request_service.review_crossmatch(
+            db, crossmatch_id=crossmatch_id, action=body.action,
+            remarks=body.remarks, user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    payload = await blood_request_service.get_request_detail(db, xm.request_id)
+    return RequestDetail(**payload)
+
+
+@router.post("/crossmatch/{crossmatch_id}/issue", response_model=RequestDetail)
+async def issue_unit(
+    crossmatch_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> RequestDetail:
+    """Issue a crossmatch-cleared unit: open a transfusion + post the charge."""
+    try:
+        txn = await blood_request_service.issue_unit(
+            db, crossmatch_id=crossmatch_id, user_id=user.user_id if user else None
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    payload = await blood_request_service.get_request_detail(db, txn.request_id)
+    return RequestDetail(**payload)
+
+
+@router.post("/transfusions/{transfusion_id}/action", response_model=RequestDetail)
+async def transfusion_action(
+    transfusion_id: UUID,
+    body: TransfusionActionRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> RequestDetail:
+    """Advance a bedside transfusion: start | complete | stop."""
+    try:
+        txn = await blood_request_service.update_transfusion(
+            db, transfusion_id=transfusion_id, action=body.action,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    payload = await blood_request_service.get_request_detail(db, txn.request_id)
+    return RequestDetail(**payload)
+
+
+@router.post("/transfusions/{transfusion_id}/reaction", response_model=RequestDetail)
+async def report_reaction(
+    transfusion_id: UUID,
+    body: ReactionReportRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> RequestDetail:
+    """Record a transfusion adverse reaction (haemovigilance) — halts the transfusion."""
+    try:
+        await blood_request_service.report_reaction(
+            db,
+            transfusion_id=transfusion_id,
+            reaction_type=body.reaction_type,
+            severity=body.severity,
+            symptoms=body.symptoms,
+            action_taken=body.action_taken,
+            user_id=user.user_id if user else None,
+        )
+        request_id = await blood_request_service.request_id_for_transfusion(db, transfusion_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    payload = await blood_request_service.get_request_detail(db, request_id)
+    return RequestDetail(**payload)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

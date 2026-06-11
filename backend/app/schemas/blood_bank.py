@@ -20,14 +20,22 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.blood_bank import (
     BloodGroup,
+    BloodRequestStatus,
     BloodUnitStatus,
     ComponentType,
+    CrossmatchMethod,
+    CrossmatchResult,
+    CrossmatchStatus,
     DeferralType,
     DonationStatus,
     DonationType,
     DonorStatus,
+    ReactionSeverity,
+    ReactionType,
+    RequestPriority,
     ScreeningResult,
     ScreeningStatus,
+    TransfusionStatus,
 )
 from app.models.patient import Gender
 
@@ -315,6 +323,137 @@ class BloodBankMetrics(BaseModel):
     by_group: dict[str, int] = {}
     # Full (component × group) availability grid.
     stock_grid: list[StockCell] = []
+    # Phase 2 — open clinical requests awaiting fulfilment.
+    open_requests: int = 0
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Phase 2 — clinical transfusion loop
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class RequestCreate(BaseModel):
+    """Request body for ``POST /api/blood-bank/requests``."""
+
+    patient_id: UUID
+    component_type: ComponentType
+    blood_group: BloodGroup
+    units_required: int = Field(1, ge=1, le=20)
+    priority: RequestPriority = RequestPriority.routine
+    ordered_by: Optional[UUID] = None
+    hospital_id: Optional[UUID] = None
+    account_id: Optional[UUID] = None
+    indication: Optional[str] = Field(None, max_length=300)
+    required_by: Optional[datetime] = None
+    notes: Optional[str] = None
+
+
+class EnterCrossmatchRequest(BaseModel):
+    """Technician crossmatch entry for one reserved unit."""
+
+    method: CrossmatchMethod = CrossmatchMethod.immediate_spin
+    result: CrossmatchResult
+    remarks: Optional[str] = Field(None, max_length=300)
+
+
+class ReviewActionRequest(BaseModel):
+    """HITL accept/reject body (shared by crossmatch review)."""
+
+    action: str = Field(..., pattern="^(accept|reject)$")
+    remarks: Optional[str] = Field(None, max_length=300)
+
+
+class TransfusionActionRequest(BaseModel):
+    """Advance a bedside transfusion. ``action`` = start | complete | stop."""
+
+    action: str = Field(..., pattern="^(start|complete|stop)$")
+
+
+class ReactionReportRequest(BaseModel):
+    """Report a transfusion adverse reaction (haemovigilance)."""
+
+    reaction_type: ReactionType
+    severity: ReactionSeverity
+    symptoms: Optional[str] = None
+    action_taken: Optional[str] = None
+
+
+class RequestListItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    request_code: str
+    patient_id: UUID
+    patient_name: Optional[str] = None
+    component_type: ComponentType
+    blood_group: BloodGroup
+    units_required: int
+    priority: RequestPriority
+    status: BloodRequestStatus
+    indication: Optional[str] = None
+    required_by: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+
+
+class CrossmatchOut(BaseModel):
+    id: UUID
+    unit_id: UUID
+    unit_number: str
+    unit_group: BloodGroup
+    unit_status: BloodUnitStatus
+    component_type: ComponentType
+    method: CrossmatchMethod
+    result: CrossmatchResult
+    status: CrossmatchStatus
+    remarks: Optional[str] = None
+
+
+class ReactionOut(BaseModel):
+    id: UUID
+    reaction_type: ReactionType
+    severity: ReactionSeverity
+    symptoms: Optional[str] = None
+    action_taken: Optional[str] = None
+    onset_at: Optional[datetime] = None
+
+
+class TransfusionOut(BaseModel):
+    id: UUID
+    transfusion_code: str
+    unit_id: UUID
+    unit_number: str
+    status: TransfusionStatus
+    issued_at: Optional[datetime] = None
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    charge_paise: Optional[int] = None
+    reactions: list[ReactionOut] = []
+
+
+class RequestDetail(BaseModel):
+    id: UUID
+    request_code: str
+    patient_id: UUID
+    patient_name: Optional[str] = None
+    patient_group: Optional[str] = None
+    ordered_by: Optional[UUID] = None
+    hospital_id: Optional[UUID] = None
+    component_type: ComponentType
+    blood_group: BloodGroup
+    units_required: int
+    priority: RequestPriority
+    status: BloodRequestStatus
+    indication: Optional[str] = None
+    required_by: Optional[datetime] = None
+    account_id: Optional[UUID] = None
+    notes: Optional[str] = None
+    created_at: Optional[datetime] = None
+    crossmatches: list[CrossmatchOut] = []
+    transfusions: list[TransfusionOut] = []
+
+
+class ReserveResponse(BaseModel):
+    reserved: int
 
 
 DonationDetail.model_rebuild()
