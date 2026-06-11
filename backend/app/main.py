@@ -253,6 +253,7 @@ def _mount_routers(app: FastAPI) -> None:
         hr,
         employee,
         payroll,
+        blood_bank,
     )
 
     app.include_router(health.router)
@@ -284,6 +285,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(hr.router)  # HR programme S1 — HR admin (Employee Master)
     app.include_router(employee.router)  # HR programme S1 — Employee Self-Service
     app.include_router(payroll.router)  # HR programme S3 — Payroll engine
+    app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.

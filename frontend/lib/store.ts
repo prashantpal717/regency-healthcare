@@ -58,7 +58,10 @@ export type StaffRole =
   // Employee / HR & Workforce ERP portal (HR programme S0).
   | "employee"
   | "hr_manager"
-  | "payroll_admin";
+  | "payroll_admin"
+  // Blood Bank portal (Phase 1).
+  | "blood_bank_technician"
+  | "blood_bank_officer";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;

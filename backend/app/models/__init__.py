@@ -222,6 +222,22 @@ from app.models.payroll import (
 )
 # HR programme S4 — Statutory compliance
 from app.models.statutory import StatutoryConfig, Statute
+# Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
+from app.models.blood_bank import (
+    BloodDonor,
+    BloodDonation,
+    DonationScreening,
+    BloodUnit,
+    BloodGroup,
+    DonationType,
+    DonorStatus,
+    DeferralType,
+    DonationStatus,
+    ComponentType,
+    BloodUnitStatus,
+    ScreeningResult,
+    ScreeningStatus,
+)
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -405,5 +421,19 @@ __all__ = [
     # HR programme S4 — Statutory
     "StatutoryConfig",
     "Statute",
+    # Blood Bank portal (Phase 0–1)
+    "BloodDonor",
+    "BloodDonation",
+    "DonationScreening",
+    "BloodUnit",
+    "BloodGroup",
+    "DonationType",
+    "DonorStatus",
+    "DeferralType",
+    "DonationStatus",
+    "ComponentType",
+    "BloodUnitStatus",
+    "ScreeningResult",
+    "ScreeningStatus",
     *_DUAL_MODE_SCHEDULING,
 ]

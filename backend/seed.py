@@ -346,6 +346,10 @@ async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> N
     # tables (0011) added at the top — they FK into drug_master / hospitals
     # / prescription_fulfillments / users so they wipe first.
     tables = [
+        # Blood Bank (0038) — units ref donations; screenings ref donations;
+        # donations ref donors/hospitals/users; donors ref patients/hospitals/
+        # users. Wipe children → parents first, ahead of patients/hospitals/users.
+        "blood_units", "blood_donation_screenings", "blood_donations", "blood_donors",
         # IPD bed-management (0033) — admissions ref patients/doctors/beds/
         # encounters/billing_accounts; beds ref wards. Wipe admissions → beds →
         # wards first so the downstream patient/hospital wipes don't FK-fail.
@@ -549,6 +553,9 @@ STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
     (UserRole.employee,          "employee@regencyhealth.co.in",          "Employee@4321"),
     (UserRole.hr_manager,        "hr@regencyhealth.co.in",                "HrManager@4321"),
     (UserRole.payroll_admin,     "payroll@regencyhealth.co.in",           "Payroll@4321"),
+    # Blood Bank portal (Phase 1). Technician enters results; officer releases.
+    (UserRole.blood_bank_technician, "bloodbank.tech@regencyhealth.co.in", "BloodTech@4321"),
+    (UserRole.blood_bank_officer,    "bloodbank@regencyhealth.co.in",      "BloodBank@4321"),
 ]
 
 
@@ -2054,6 +2061,10 @@ async def main() -> None:
         print("\nSeeding lab catalogue (tests, panels, worklists)...")
         from seed_lab import seed_lab_catalog
         await seed_lab_catalog(db, hospitals)
+
+        print("\nSeeding blood bank (donors, donations, screening, units)...")
+        from seed_blood_bank import seed_blood_bank
+        await seed_blood_bank(db, hospitals)
 
         await db.commit()
         print("\n✓ All data committed to database")

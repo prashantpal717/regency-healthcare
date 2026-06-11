@@ -49,13 +49,15 @@ const STAFF_ROLE_LABELS: Record<string, string> = {
 };
 
 /** Accent → literal Tailwind classes (kept literal so they survive purging). */
-type Accent = "emerald" | "violet" | "teal" | "cyan" | "blue";
+type Accent = "emerald" | "violet" | "teal" | "cyan" | "blue" | "rose";
 const ACCENT: Record<Accent, { chip: string; ring: string; avatar: string; icon: string }> = {
   emerald: { chip: "bg-emerald-500/5 border-emerald-500/15 hover:bg-emerald-500/10", ring: "focus-visible:ring-emerald-500/40", avatar: "bg-emerald-500/15", icon: "text-emerald-600" },
   violet:  { chip: "bg-violet-500/5 border-violet-500/15 hover:bg-violet-500/10",   ring: "focus-visible:ring-violet-500/40",  avatar: "bg-violet-500/15",  icon: "text-violet-600" },
   teal:    { chip: "bg-teal-500/5 border-teal-500/15 hover:bg-teal-500/10",         ring: "focus-visible:ring-teal-500/40",    avatar: "bg-teal-500/15",    icon: "text-teal-600" },
   cyan:    { chip: "bg-cyan-500/5 border-cyan-500/15 hover:bg-cyan-500/10",         ring: "focus-visible:ring-cyan-500/40",    avatar: "bg-cyan-500/15",    icon: "text-cyan-600" },
   blue:    { chip: "bg-blue-500/5 border-blue-500/15 hover:bg-blue-500/10",         ring: "focus-visible:ring-blue-500/40",    avatar: "bg-blue-500/15",    icon: "text-blue-600" },
+  // Blood Bank portal accent — the universal blood-red cue.
+  rose:    { chip: "bg-rose-500/5 border-rose-500/15 hover:bg-rose-500/10",         ring: "focus-visible:ring-rose-500/40",    avatar: "bg-rose-500/15",    icon: "text-rose-600" },
 };
 
 interface StaffUserMenuProps {

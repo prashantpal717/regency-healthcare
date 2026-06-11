@@ -1,0 +1,320 @@
+"""Pydantic v2 request/response DTOs for the Blood Bank portal (Phase 0–1).
+
+Contracts for ``/api/blood-bank/*``. Read models set
+``from_attributes=True`` so they serialise straight from ORM rows. Enum-typed
+fields serialise to their string values (e.g. ``"A+"``, ``"available"``).
+
+The service layer owns business rules (eligibility, FEFO, the screening HITL
+gate); these schemas only shape the wire payloads and do light input
+validation.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Optional
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.blood_bank import (
+    BloodGroup,
+    BloodUnitStatus,
+    ComponentType,
+    DeferralType,
+    DonationStatus,
+    DonationType,
+    DonorStatus,
+    ScreeningResult,
+    ScreeningStatus,
+)
+from app.models.patient import Gender
+
+# ── Donors ──────────────────────────────────────────────────────────────────
+
+
+class DonorCreate(BaseModel):
+    """Request body for ``POST /api/blood-bank/donors``."""
+
+    full_name: str = Field(..., min_length=2, max_length=120)
+    blood_group: Optional[BloodGroup] = None
+    date_of_birth: Optional[date] = None
+    gender: Optional[Gender] = None
+    mobile: Optional[str] = Field(None, max_length=15)
+    email: Optional[str] = Field(None, max_length=120)
+    address_line1: Optional[str] = None
+    city: Optional[str] = None
+    district: Optional[str] = None
+    state: Optional[str] = None
+    pincode: Optional[str] = Field(None, max_length=10)
+    occupation: Optional[str] = None
+    weight_kg: Optional[Decimal] = None
+    last_donation_date: Optional[date] = None
+    registered_hospital_id: Optional[UUID] = None
+    patient_id: Optional[UUID] = None
+    # DPDP donor consent — must be captured at registration.
+    consent_data_processing: bool = False
+
+
+class DonorUpdate(BaseModel):
+    """Partial update for a donor profile. Only provided fields are written."""
+
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    blood_group: Optional[BloodGroup] = None
+    date_of_birth: Optional[date] = None
+    gender: Optional[Gender] = None
+    mobile: Optional[str] = Field(None, max_length=15)
+    email: Optional[str] = Field(None, max_length=120)
+    address_line1: Optional[str] = None
+    city: Optional[str] = None
+    district: Optional[str] = None
+    state: Optional[str] = None
+    pincode: Optional[str] = Field(None, max_length=10)
+    occupation: Optional[str] = None
+    weight_kg: Optional[Decimal] = None
+
+
+class DonorDeferRequest(BaseModel):
+    """Defer or reinstate a donor. ``action`` = ``defer`` | ``reinstate``."""
+
+    action: str = Field(..., pattern="^(defer|reinstate)$")
+    deferral_type: DeferralType = DeferralType.temporary
+    reason: Optional[str] = Field(None, max_length=300)
+    deferred_until: Optional[date] = None
+
+
+class DonorEligibility(BaseModel):
+    """Computed eligibility verdict shown on the donor card + collection form."""
+
+    eligible: bool
+    reasons: list[str] = []
+    next_eligible_date: Optional[date] = None
+
+
+class DonorListItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    donor_code: str
+    full_name: str
+    blood_group: Optional[BloodGroup] = None
+    gender: Optional[Gender] = None
+    mobile: Optional[str] = None
+    status: DonorStatus
+    total_donations: int
+    last_donation_date: Optional[date] = None
+
+
+class DonorDetail(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    donor_code: str
+    patient_id: Optional[UUID] = None
+    full_name: str
+    blood_group: Optional[BloodGroup] = None
+    date_of_birth: Optional[date] = None
+    gender: Optional[Gender] = None
+    mobile: Optional[str] = None
+    email: Optional[str] = None
+    address_line1: Optional[str] = None
+    city: Optional[str] = None
+    district: Optional[str] = None
+    state: Optional[str] = None
+    pincode: Optional[str] = None
+    occupation: Optional[str] = None
+    weight_kg: Optional[Decimal] = None
+    last_donation_date: Optional[date] = None
+    total_donations: int
+    status: DonorStatus
+    deferral_type: DeferralType
+    deferral_reason: Optional[str] = None
+    deferred_until: Optional[date] = None
+    registered_hospital_id: Optional[UUID] = None
+    consent_data_processing: bool
+    consent_policy_version: Optional[str] = None
+    created_at: Optional[datetime] = None
+    eligibility: Optional[DonorEligibility] = None
+
+
+# ── Donations ─────────────────────────────────────────────────────────────────
+
+
+class DonationCreate(BaseModel):
+    """Request body for ``POST /api/blood-bank/donations`` (record a collection)."""
+
+    donor_id: UUID
+    hospital_id: Optional[UUID] = None
+    donation_type: DonationType = DonationType.voluntary
+    bag_number: Optional[str] = Field(None, max_length=40)
+    volume_ml: Optional[int] = Field(None, ge=0, le=1000)
+    # Pre-donation eligibility vitals (NABH donor examination record).
+    hemoglobin: Optional[Decimal] = None
+    bp_systolic: Optional[int] = None
+    bp_diastolic: Optional[int] = None
+    pulse: Optional[int] = None
+    weight_kg: Optional[Decimal] = None
+    temperature_c: Optional[Decimal] = None
+    camp_name: Optional[str] = Field(None, max_length=120)
+    notes: Optional[str] = None
+
+
+class ComponentSpec(BaseModel):
+    """One component to prepare when separating a donation into units."""
+
+    component_type: ComponentType
+    volume_ml: Optional[int] = Field(None, ge=0, le=1000)
+    storage_location: Optional[str] = Field(None, max_length=60)
+
+
+class SeparateRequest(BaseModel):
+    """Request body for ``POST /api/blood-bank/donations/{id}/separate``."""
+
+    components: list[ComponentSpec] = Field(..., min_length=1)
+
+
+class DonationListItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    donation_code: str
+    donor_id: UUID
+    donor_name: Optional[str] = None
+    blood_group: Optional[BloodGroup] = None
+    donation_type: DonationType
+    donation_date: datetime
+    status: DonationStatus
+    screening_status: Optional[ScreeningStatus] = None
+    unit_count: int = 0
+
+
+class DonationDetail(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    donation_code: str
+    donor_id: UUID
+    donor_name: Optional[str] = None
+    donor_code: Optional[str] = None
+    hospital_id: Optional[UUID] = None
+    donation_type: DonationType
+    donation_date: datetime
+    bag_number: Optional[str] = None
+    blood_group: Optional[BloodGroup] = None
+    volume_ml: Optional[int] = None
+    hemoglobin: Optional[Decimal] = None
+    bp_systolic: Optional[int] = None
+    bp_diastolic: Optional[int] = None
+    pulse: Optional[int] = None
+    weight_kg: Optional[Decimal] = None
+    temperature_c: Optional[Decimal] = None
+    status: DonationStatus
+    camp_name: Optional[str] = None
+    notes: Optional[str] = None
+    created_at: Optional[datetime] = None
+    screening: Optional["ScreeningDetail"] = None
+    units: list["UnitListItem"] = []
+
+
+# ── Screening (self-contained typing + TTI, with HITL release gate) ───────────
+
+
+class ScreeningResultEntry(BaseModel):
+    """Request body for ``POST /api/blood-bank/donations/{id}/screening``.
+
+    Captures the confirmatory ABO group and the five mandatory TTI markers.
+    Leaves the screening in ``entered`` status, awaiting officer review.
+    """
+
+    abo_group: Optional[BloodGroup] = None
+    hiv: ScreeningResult = ScreeningResult.pending
+    hbsag: ScreeningResult = ScreeningResult.pending
+    hcv: ScreeningResult = ScreeningResult.pending
+    syphilis: ScreeningResult = ScreeningResult.pending
+    malaria: ScreeningResult = ScreeningResult.pending
+    remarks: Optional[str] = Field(None, max_length=300)
+
+
+class ScreeningReviewRequest(BaseModel):
+    """HITL gate body for ``POST .../screening/review``.
+
+    ``action`` = ``accept`` (release units to inventory) | ``reject`` (discard).
+    A reject — or any reactive marker — discards every unit from the donation.
+    """
+
+    action: str = Field(..., pattern="^(accept|reject)$")
+    remarks: Optional[str] = Field(None, max_length=300)
+
+
+class ScreeningDetail(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    donation_id: UUID
+    abo_group: Optional[BloodGroup] = None
+    hiv: ScreeningResult
+    hbsag: ScreeningResult
+    hcv: ScreeningResult
+    syphilis: ScreeningResult
+    malaria: ScreeningResult
+    status: ScreeningStatus
+    tested_at: Optional[datetime] = None
+    reviewed_at: Optional[datetime] = None
+    remarks: Optional[str] = None
+
+
+# ── Units / inventory ─────────────────────────────────────────────────────────
+
+
+class UnitListItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    unit_number: str
+    donation_id: UUID
+    component_type: ComponentType
+    blood_group: BloodGroup
+    volume_ml: Optional[int] = None
+    collected_at: datetime
+    expiry_date: datetime
+    status: BloodUnitStatus
+    storage_location: Optional[str] = None
+    # Computed convenience flags for the inventory board.
+    days_to_expiry: Optional[int] = None
+    is_expiring_soon: bool = False
+
+
+class UnitDiscardRequest(BaseModel):
+    """Request body for ``POST /api/blood-bank/units/{id}/discard``."""
+
+    reason: str = Field(..., min_length=2, max_length=200)
+
+
+class StockCell(BaseModel):
+    """Available-unit count for one (component, group) bucket."""
+
+    component_type: ComponentType
+    blood_group: BloodGroup
+    available: int
+
+
+class BloodBankMetrics(BaseModel):
+    """KPI roll-up for the blood-bank dashboard header."""
+
+    total_donors: int
+    active_donors: int
+    available_units: int
+    quarantine_units: int
+    reserved_units: int
+    expiring_soon: int          # available units within the expiry window
+    expired_units: int
+    pending_screening: int      # donations awaiting result entry or review
+    donations_today: int
+    # Available units grouped by blood group (for the stock-by-group chart).
+    by_group: dict[str, int] = {}
+    # Full (component × group) availability grid.
+    stock_grid: list[StockCell] = []
+
+
+DonationDetail.model_rebuild()
