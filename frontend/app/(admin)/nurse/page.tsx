@@ -6,7 +6,7 @@ import {
   HeartPulse, Users, AlertTriangle, CheckCircle, Clock,
   Loader2, Activity, Thermometer, ClipboardCheck, ArrowUpDown,
   BedDouble, Plus, Stethoscope, Droplet, Play, Sparkles, ClipboardList, Send,
-  Pill, ShieldCheck, PauseCircle, XCircle,
+  Pill, ShieldCheck, PauseCircle, XCircle, FileText, Siren, ArrowDownUp, Check,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -16,6 +16,8 @@ import {
   type NurseTask,
   type NurseHandover,
   type MARAdministration,
+  type CarePlanItem,
+  type ClinicalEscalation,
 } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -140,7 +142,17 @@ function MetricCard({ icon: Icon, label, value, alert }: {
 }
 
 /** A single patient bed card on the ward board, colour-cued by NEWS2 risk. */
-function BedCard({ p, onRecord }: { p: NurseWardPatient; onRecord: (p: NurseWardPatient) => void }) {
+function BedCard({
+  p,
+  onRecord,
+  onChart,
+  onEscalate,
+}: {
+  p: NurseWardPatient;
+  onRecord: (p: NurseWardPatient) => void;
+  onChart: (p: NurseWardPatient) => void;
+  onEscalate: (p: NurseWardPatient) => void;
+}) {
   const { t } = useI18n();
   const risk = news2(p.last_vitals);
   const style = risk ? RISK_STYLES[risk] : null;
@@ -171,15 +183,28 @@ function BedCard({ p, onRecord }: { p: NurseWardPatient; onRecord: (p: NurseWard
             {p.diagnosis}
           </p>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          className="shrink-0 h-7 px-2 text-[11px]"
-          onClick={() => onRecord(p)}
-        >
-          <Plus className="h-3 w-3 mr-1" aria-hidden />
-          {t.nurse.recordVitals}
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            size="sm" variant="outline" className="h-7 px-2 text-[11px]"
+            onClick={() => onRecord(p)}
+          >
+            <Plus className="h-3 w-3 mr-1" aria-hidden />
+            {t.nurse.recordVitals}
+          </Button>
+          <Button
+            size="icon" variant="ghost" className="h-7 w-7"
+            title={t.nurse.chart.title} onClick={() => onChart(p)}
+          >
+            <FileText className="h-3.5 w-3.5" aria-hidden />
+          </Button>
+          <Button
+            size="icon" variant="ghost"
+            className="h-7 w-7 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            title={t.nurse.escalate.action} onClick={() => onEscalate(p)}
+          >
+            <Siren className="h-3.5 w-3.5" aria-hidden />
+          </Button>
+        </div>
       </div>
 
       <div className="mt-2.5 pt-2.5 border-t flex items-center justify-between gap-2">
@@ -217,9 +242,13 @@ function BedCard({ p, onRecord }: { p: NurseWardPatient; onRecord: (p: NurseWard
 function WardBoard({
   patients,
   onRecord,
+  onChart,
+  onEscalate,
 }: {
   patients: NurseWardPatient[];
   onRecord: (p: NurseWardPatient) => void;
+  onChart: (p: NurseWardPatient) => void;
+  onEscalate: (p: NurseWardPatient) => void;
 }) {
   const { t } = useI18n();
   if (patients.length === 0) {
@@ -247,7 +276,10 @@ function WardBoard({
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {list.map((p) => (
-              <BedCard key={p.id} p={p} onRecord={onRecord} />
+              <BedCard
+                key={p.id} p={p}
+                onRecord={onRecord} onChart={onChart} onEscalate={onEscalate}
+              />
             ))}
           </div>
         </div>
@@ -963,10 +995,301 @@ function MedsPanel() {
   );
 }
 
+const SEVERITY_STYLE: Record<string, string> = {
+  low: "bg-amber-100 text-amber-800 border-amber-300",
+  medium: "bg-orange-100 text-orange-800 border-orange-300",
+  high: "bg-rose-100 text-rose-800 border-rose-300",
+  critical: "bg-red-200 text-red-900 border-red-400",
+};
+
+/** Ward-level strip of open escalations with one-tap acknowledge. */
+function EscalationsStrip() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const e = t.nurse.escalate;
+  const { data } = useQuery({
+    queryKey: ["nurse", "escalations"],
+    queryFn: () => nurseApi.listEscalations("open"),
+    refetchInterval: REFETCH_MS,
+  });
+  const ack = useMutation({
+    mutationFn: (id: string) => nurseApi.acknowledgeEscalation(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["nurse", "escalations"] }),
+  });
+
+  if (!data || data.length === 0) return null;
+  return (
+    <div className="mb-4 space-y-2">
+      {data.map((esc: ClinicalEscalation) => (
+        <div
+          key={esc.id}
+          className={cn(
+            "flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2",
+            SEVERITY_STYLE[esc.severity] ?? "bg-muted"
+          )}
+        >
+          <Siren className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="text-[10px] font-bold uppercase tracking-wider">
+            {e.severity[esc.severity as keyof typeof e.severity] ?? esc.severity}
+          </span>
+          <span className="text-sm font-medium">{esc.patient_name} · {esc.bed}</span>
+          <span className="text-xs">{esc.reason}</span>
+          {esc.vitals_summary && (
+            <span className="text-[11px] opacity-80">({esc.vitals_summary})</span>
+          )}
+          <Button
+            size="sm" variant="ghost" className="h-7 px-2 text-[11px] ml-auto"
+            disabled={ack.isPending}
+            onClick={() => ack.mutate(esc.id)}
+          >
+            <Check className="h-3 w-3 mr-1" aria-hidden />{e.acknowledge}
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Per-patient chart modal — care-plan checklist + intake/output charting. */
+function PatientChartModal({
+  patient,
+  onClose,
+}: {
+  patient: NurseWardPatient | null;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const c = t.nurse.chart;
+  const admissionId = patient?.id ?? "";
+  const [newItem, setNewItem] = useState("");
+  const [category, setCategory] = useState("intervention");
+  const [io, setIo] = useState({ kind: "intake", event_type: "iv", volume_ml: "" });
+
+  const carePlan = useQuery({
+    queryKey: ["nurse", "care-plan", admissionId],
+    queryFn: () => nurseApi.carePlan(admissionId),
+    enabled: patient !== null,
+  });
+  const ioSummary = useQuery({
+    queryKey: ["nurse", "io", admissionId],
+    queryFn: () => nurseApi.io(admissionId),
+    enabled: patient !== null,
+  });
+
+  const addItem = useMutation({
+    mutationFn: () => nurseApi.addCarePlanItem(admissionId, { description: newItem.trim(), category }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["nurse", "care-plan", admissionId] });
+      setNewItem("");
+    },
+  });
+  const toggleItem = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      nurseApi.updateCarePlanItem(id, status),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["nurse", "care-plan", admissionId] }),
+  });
+  const addIO = useMutation({
+    mutationFn: () =>
+      nurseApi.recordIO(admissionId, {
+        kind: io.kind, event_type: io.event_type, volume_ml: Number(io.volume_ml),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["nurse", "io", admissionId] });
+      setIo((s) => ({ ...s, volume_ml: "" }));
+    },
+  });
+
+  const selectCls =
+    "h-8 rounded-md border bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+
+  return (
+    <Dialog open={patient !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-primary" aria-hidden />
+            {c.title}
+            {patient && <span className="text-muted-foreground font-normal">· {patient.patient_name} · {patient.bed}</span>}
+          </DialogTitle>
+        </DialogHeader>
+
+        {/* Care plan */}
+        <div>
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
+            <ClipboardList className="h-3.5 w-3.5" aria-hidden />{c.carePlan}
+          </h4>
+          <div className="space-y-1.5">
+            {carePlan.data?.length ? (
+              carePlan.data.map((it: CarePlanItem) => (
+                <div key={it.id} className="flex items-center gap-2 text-sm">
+                  <button
+                    onClick={() => toggleItem.mutate({ id: it.id, status: it.status === "met" ? "open" : "met" })}
+                    className={cn(
+                      "h-4 w-4 rounded border flex items-center justify-center shrink-0",
+                      it.status === "met" ? "bg-emerald-500 border-emerald-500 text-white" : "border-muted-foreground/40"
+                    )}
+                    aria-label="toggle"
+                  >
+                    {it.status === "met" && <Check className="h-3 w-3" aria-hidden />}
+                  </button>
+                  <span className={cn("flex-1", it.status === "met" && "line-through text-muted-foreground")}>
+                    {it.description}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {c.categories[it.category as keyof typeof c.categories] ?? it.category}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-muted-foreground">{c.noCarePlan}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 mt-2">
+            <select className={selectCls} value={category} onChange={(ev) => setCategory(ev.target.value)}>
+              {(["goal", "intervention", "observation", "education"] as const).map((cat) => (
+                <option key={cat} value={cat}>{c.categories[cat]}</option>
+              ))}
+            </select>
+            <Input
+              value={newItem}
+              onChange={(ev) => setNewItem(ev.target.value)}
+              placeholder={c.itemPlaceholder}
+              className="h-8 flex-1"
+            />
+            <Button
+              size="sm" className="h-8 px-2.5 text-xs"
+              disabled={newItem.trim() === "" || addItem.isPending}
+              onClick={() => addItem.mutate()}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+          </div>
+        </div>
+
+        {/* Intake / Output */}
+        <div className="border-t pt-3">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
+            <ArrowDownUp className="h-3.5 w-3.5" aria-hidden />{c.io}
+          </h4>
+          <div className="grid grid-cols-3 gap-2 mb-2 text-center">
+            <div className="rounded-lg bg-sky-50 py-1.5">
+              <p className="text-[10px] text-muted-foreground uppercase">{c.intake}</p>
+              <p className="text-sm font-bold tabular-nums text-sky-700">{ioSummary.data?.intake_ml ?? 0}</p>
+            </div>
+            <div className="rounded-lg bg-amber-50 py-1.5">
+              <p className="text-[10px] text-muted-foreground uppercase">{c.output}</p>
+              <p className="text-sm font-bold tabular-nums text-amber-700">{ioSummary.data?.output_ml ?? 0}</p>
+            </div>
+            <div className="rounded-lg bg-muted py-1.5">
+              <p className="text-[10px] text-muted-foreground uppercase">{c.balance}</p>
+              <p className="text-sm font-bold tabular-nums">{ioSummary.data?.balance_ml ?? 0}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <select className={selectCls} value={io.kind} onChange={(ev) => setIo((s) => ({ ...s, kind: ev.target.value }))}>
+              <option value="intake">{c.intake}</option>
+              <option value="output">{c.output}</option>
+            </select>
+            <Input
+              value={io.event_type}
+              onChange={(ev) => setIo((s) => ({ ...s, event_type: ev.target.value }))}
+              placeholder={c.type}
+              className="h-8 w-24"
+            />
+            <Input
+              type="number" min={1} value={io.volume_ml}
+              onChange={(ev) => setIo((s) => ({ ...s, volume_ml: ev.target.value }))}
+              placeholder={c.volume}
+              className="h-8 flex-1"
+            />
+            <Button
+              size="sm" className="h-8 px-2.5 text-xs"
+              disabled={io.volume_ml.trim() === "" || Number(io.volume_ml) <= 0 || addIO.isPending}
+              onClick={() => addIO.mutate()}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Escalate-to-attending dialog (severity auto-graded server-side). */
+function EscalateDialog({
+  patient,
+  onClose,
+}: {
+  patient: NurseWardPatient | null;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const e = t.nurse.escalate;
+  const [reason, setReason] = useState("");
+
+  const raise = useMutation({
+    mutationFn: () => nurseApi.raiseEscalation(patient!.id, { reason: reason.trim() }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["nurse", "escalations"] });
+      toast({ title: e.raised });
+      setReason("");
+      onClose();
+    },
+  });
+
+  return (
+    <Dialog open={patient !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Siren className="h-4 w-4 text-rose-600" aria-hidden />
+            {e.title}
+            {patient && <span className="text-muted-foreground font-normal">· {patient.patient_name}</span>}
+          </DialogTitle>
+        </DialogHeader>
+        <div>
+          <label className="text-[11px] font-medium text-muted-foreground">{e.reason}</label>
+          <Textarea
+            value={reason}
+            onChange={(ev) => setReason(ev.target.value)}
+            placeholder={e.reasonPlaceholder}
+            className="mt-1 min-h-[70px]"
+          />
+          <p className="text-[11px] text-muted-foreground mt-1.5 flex items-center gap-1">
+            <ShieldCheck className="h-3 w-3" aria-hidden />{e.severityAuto}
+          </p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={raise.isPending}>
+            {t.nurse.vitalsForm.cancel}
+          </Button>
+          <Button
+            className="bg-rose-600 hover:bg-rose-700"
+            disabled={reason.trim() === "" || raise.isPending}
+            onClick={() => raise.mutate()}
+          >
+            {raise.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />
+            ) : (
+              <Siren className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+            )}
+            {e.raise}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function NursePortalInner() {
   const { t, isHindi } = useI18n();
   const [tab, setTab] = useState<Tab>("ward");
   const [showTaskModal, setShowTaskModal] = useState(false);
+  const [chartFor, setChartFor] = useState<NurseWardPatient | null>(null);
+  const [escalateFor, setEscalateFor] = useState<NurseWardPatient | null>(null);
   const [recordFor, setRecordFor] = useState<NurseWardPatient | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -1042,7 +1365,15 @@ function NursePortalInner() {
       ) : data ? (
         <>
           {tab === "ward" && (
-            <WardBoard patients={data.ward_patients} onRecord={setRecordFor} />
+            <>
+              <EscalationsStrip />
+              <WardBoard
+                patients={data.ward_patients}
+                onRecord={setRecordFor}
+                onChart={setChartFor}
+                onEscalate={setEscalateFor}
+              />
+            </>
           )}
 
           {tab === "tasks" && (
@@ -1130,6 +1461,8 @@ function NursePortalInner() {
         wardPatients={data?.ward_patients ?? []}
         onClose={() => setShowTaskModal(false)}
       />
+      <PatientChartModal patient={chartFor} onClose={() => setChartFor(null)} />
+      <EscalateDialog patient={escalateFor} onClose={() => setEscalateFor(null)} />
     </div>
   );
 }

@@ -26,22 +26,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import CurrentUser, get_optional_user
 from app.schemas.nurse import (
+    AddCarePlanItemRequest,
     AdmissionMAR,
+    CarePlanItemOut,
     CreateHandoverRequest,
     CreateTaskRequest,
+    EscalationOut,
     HandoverDraftRequest,
     HandoverItem,
     HandoverSBAR,
+    IOSummary,
     MARAdministration,
     NurseAdmissionDetail,
     NurseDashboard,
+    RaiseEscalationRequest,
     RecordAdministrationRequest,
+    RecordIORequest,
     RecordVitalsRequest,
     TaskItem,
+    UpdateCarePlanItemRequest,
     UpdateTaskRequest,
     VitalReadingItem,
 )
-from app.services import nurse_mar_service, nurse_service, nurse_task_service
+from app.services import (
+    nurse_chart_service,
+    nurse_mar_service,
+    nurse_service,
+    nurse_task_service,
+)
 
 
 def _parse_day(value: str | None):
@@ -307,6 +319,155 @@ async def record_administration(
             reason=body.reason,
             notes=body.notes,
             actor=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ── Care plan (Phase 4) ──────────────────────────────────────────────────────
+
+
+@router.get("/admissions/{admission_id}/care-plan", response_model=list[CarePlanItemOut])
+async def list_care_plan(
+    admission_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> list[dict]:
+    """List a patient's nursing care-plan checklist."""
+    return await nurse_chart_service.list_care_plan(db, admission_id)
+
+
+@router.post(
+    "/admissions/{admission_id}/care-plan",
+    response_model=CarePlanItemOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_care_plan_item(
+    admission_id: UUID,
+    body: AddCarePlanItemRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Add a goal/intervention to the care plan."""
+    try:
+        return await nurse_chart_service.add_care_plan_item(
+            db, admission_id, description=body.description, category=body.category,
+            created_by=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.patch("/care-plan/{item_id}", response_model=CarePlanItemOut)
+async def update_care_plan_item(
+    item_id: UUID,
+    body: UpdateCarePlanItemRequest,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Mark a care-plan item open | met | cancelled."""
+    try:
+        return await nurse_chart_service.update_care_plan_item(db, item_id, body.status)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ── Intake / Output (Phase 4) ────────────────────────────────────────────────
+
+
+@router.get("/admissions/{admission_id}/io", response_model=IOSummary)
+async def get_io(
+    admission_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Today's intake/output events plus the running balance (ml)."""
+    try:
+        return await nurse_chart_service.io_summary(db, admission_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post(
+    "/admissions/{admission_id}/io",
+    response_model=IOSummary,
+    status_code=status.HTTP_201_CREATED,
+)
+async def record_io(
+    admission_id: UUID,
+    body: RecordIORequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Record an intake or output measurement, returning the updated summary."""
+    try:
+        await nurse_chart_service.record_io(
+            db, admission_id, kind=body.kind, event_type=body.event_type,
+            volume_ml=body.volume_ml, notes=body.notes,
+            recorded_by=user.user_id if user else None,
+        )
+        return await nurse_chart_service.io_summary(db, admission_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ── Escalation (Phase 4) ─────────────────────────────────────────────────────
+
+
+@router.get("/escalations", response_model=list[EscalationOut])
+async def list_escalations(
+    hospital_id: UUID | None = Query(default=None),
+    escalation_status: str | None = Query(default=None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> list[dict]:
+    """List clinical escalations (newest first), filterable by status."""
+    return await nurse_chart_service.list_escalations(
+        db, hospital_id=hospital_id, status=escalation_status
+    )
+
+
+@router.post(
+    "/admissions/{admission_id}/escalate",
+    response_model=EscalationOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def raise_escalation(
+    admission_id: UUID,
+    body: RaiseEscalationRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Raise an escalation to the attending (severity auto-grades from vitals)."""
+    try:
+        return await nurse_chart_service.raise_escalation(
+            db, admission_id, reason=body.reason, severity=body.severity,
+            raised_by=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post("/escalations/{escalation_id}/acknowledge", response_model=EscalationOut)
+async def acknowledge_escalation(
+    escalation_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Acknowledge an open escalation."""
+    try:
+        return await nurse_chart_service.acknowledge_escalation(
+            db, escalation_id, actor=user.user_id if user else None
         )
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc

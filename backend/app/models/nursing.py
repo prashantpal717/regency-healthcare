@@ -28,6 +28,7 @@ from sqlalchemy import (
     DateTime,
     Enum as SAEnum,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -81,6 +82,37 @@ class MARStatus(str, enum.Enum):
     given = "given"
     held = "held"
     missed = "missed"
+
+
+class CarePlanCategory(str, enum.Enum):
+    goal = "goal"
+    intervention = "intervention"
+    observation = "observation"
+    education = "education"
+
+
+class CarePlanStatus(str, enum.Enum):
+    open = "open"
+    met = "met"
+    cancelled = "cancelled"
+
+
+class IOKind(str, enum.Enum):
+    intake = "intake"
+    output = "output"
+
+
+class EscalationSeverity(str, enum.Enum):
+    low = "low"
+    medium = "medium"
+    high = "high"
+    critical = "critical"
+
+
+class EscalationStatus(str, enum.Enum):
+    open = "open"
+    acknowledged = "acknowledged"
+    resolved = "resolved"
 
 
 class NursingTask(Base, TimestampMixin):
@@ -245,4 +277,118 @@ class MedicationAdministration(Base, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint("medication_id", "scheduled_at", name="uq_mar_med_slot"),
+    )
+
+
+class CarePlanItem(Base, TimestampMixin):
+    """One line of a patient's nursing care plan (a goal / intervention checklist)."""
+
+    __tablename__ = "care_plan_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    admission_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"),
+        nullable=False, index=True,
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"),
+        nullable=False, index=True,
+    )
+    category: Mapped[CarePlanCategory] = mapped_column(
+        SAEnum(CarePlanCategory, name="careplancategory", native_enum=False),
+        default=CarePlanCategory.intervention,
+        nullable=False,
+    )
+    description: Mapped[str] = mapped_column(String(300), nullable=False)
+    status: Mapped[CarePlanStatus] = mapped_column(
+        SAEnum(CarePlanStatus, name="careplanstatus", native_enum=False),
+        default=CarePlanStatus.open,
+        nullable=False,
+        index=True,
+    )
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    met_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class IntakeOutputEvent(Base, TimestampMixin):
+    """A single fluid intake or output measurement (ml) for I/O charting."""
+
+    __tablename__ = "intake_output_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    admission_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"),
+        nullable=False, index=True,
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"),
+        nullable=False, index=True,
+    )
+    kind: Mapped[IOKind] = mapped_column(
+        SAEnum(IOKind, name="iokind", native_enum=False), nullable=False, index=True
+    )
+    # Free-form sub-type: oral / iv / urine / drain / emesis / ngt / other.
+    event_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    volume_ml: Mapped[int] = mapped_column(Integer, nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    recorded_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    notes: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+
+
+class ClinicalEscalation(Base, TimestampMixin):
+    """A nurse-raised escalation to the attending doctor (e.g. vitals breach).
+
+    Lifecycle::
+
+        open → acknowledged → resolved
+    """
+
+    __tablename__ = "clinical_escalations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    admission_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"),
+        nullable=False, index=True,
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"),
+        nullable=False, index=True,
+    )
+    attending_doctor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=True
+    )
+    severity: Mapped[EscalationSeverity] = mapped_column(
+        SAEnum(EscalationSeverity, name="escalationseverity", native_enum=False),
+        default=EscalationSeverity.medium,
+        nullable=False,
+    )
+    reason: Mapped[str] = mapped_column(String(300), nullable=False)
+    # Snapshot of the vitals that triggered the escalation (for the doctor).
+    vitals_summary: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    status: Mapped[EscalationStatus] = mapped_column(
+        SAEnum(EscalationStatus, name="escalationstatus", native_enum=False),
+        default=EscalationStatus.open,
+        nullable=False,
+        index=True,
+    )
+    raised_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    acknowledged_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )

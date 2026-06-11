@@ -3974,6 +3974,50 @@ export interface MARAdministration {
   notes: string | null;
 }
 
+export interface CarePlanItem {
+  id: string;
+  admission_id: string;
+  category: "goal" | "intervention" | "observation" | "education";
+  description: string;
+  status: "open" | "met" | "cancelled";
+  met_at: string | null;
+  created_at: string | null;
+}
+
+export interface IOEvent {
+  id: string;
+  admission_id: string;
+  kind: "intake" | "output";
+  event_type: string;
+  volume_ml: number;
+  recorded_at: string;
+  notes: string | null;
+}
+
+export interface IOSummary {
+  admission_id: string;
+  date: string;
+  intake_ml: number;
+  output_ml: number;
+  balance_ml: number;
+  events: IOEvent[];
+}
+
+export interface ClinicalEscalation {
+  id: string;
+  admission_id: string;
+  patient_id: string;
+  patient_name: string;
+  bed: string;
+  ward: string;
+  severity: "low" | "medium" | "high" | "critical";
+  reason: string;
+  vitals_summary: string | null;
+  status: "open" | "acknowledged" | "resolved";
+  acknowledged_at: string | null;
+  created_at: string | null;
+}
+
 export const nurseApi = {
   dashboard: () => get<NurseDashboardData>("/nurse/dashboard"),
   recordVitals: (admissionId: string, vitals: Record<string, unknown>) =>
@@ -3992,6 +4036,21 @@ export const nurseApi = {
   dueMeds: () => get<MARAdministration[]>("/nurse/mar"),
   recordAdministration: (id: string, body: Record<string, unknown>) =>
     post<MARAdministration>(`/nurse/mar/${id}`, body),
+  carePlan: (admissionId: string) =>
+    get<CarePlanItem[]>(`/nurse/admissions/${admissionId}/care-plan`),
+  addCarePlanItem: (admissionId: string, body: Record<string, unknown>) =>
+    post<CarePlanItem>(`/nurse/admissions/${admissionId}/care-plan`, body),
+  updateCarePlanItem: (itemId: string, status: string) =>
+    patch<CarePlanItem>(`/nurse/care-plan/${itemId}`, { status }),
+  io: (admissionId: string) => get<IOSummary>(`/nurse/admissions/${admissionId}/io`),
+  recordIO: (admissionId: string, body: Record<string, unknown>) =>
+    post<IOSummary>(`/nurse/admissions/${admissionId}/io`, body),
+  listEscalations: (status?: string) =>
+    get<ClinicalEscalation[]>(`/nurse/escalations${status ? `?status=${status}` : ""}`),
+  raiseEscalation: (admissionId: string, body: Record<string, unknown>) =>
+    post<ClinicalEscalation>(`/nurse/admissions/${admissionId}/escalate`, body),
+  acknowledgeEscalation: (id: string) =>
+    post<ClinicalEscalation>(`/nurse/escalations/${id}/acknowledge`, {}),
 };
 
 // ── Billing config (Tariff master / Rate plans / Payers) — Epic E2 ──────────
