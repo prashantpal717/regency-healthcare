@@ -1,0 +1,357 @@
+"""Blood Bank portal — staff operations endpoints (Phase 1).
+
+The donor → donation → separate → screen → release → inventory surface::
+
+    # Dashboard
+    GET   /api/blood-bank/metrics                          — KPI roll-up + stock grid
+
+    # Donors
+    POST  /api/blood-bank/donors                           — register a donor
+    GET   /api/blood-bank/donors                           — search the registry
+    GET   /api/blood-bank/donors/{donor_id}                — donor detail + eligibility
+    PATCH /api/blood-bank/donors/{donor_id}                — update profile
+    POST  /api/blood-bank/donors/{donor_id}/defer          — defer / reinstate
+
+    # Donations + components
+    POST  /api/blood-bank/donations                        — record a collection
+    GET   /api/blood-bank/donations                        — list donations
+    GET   /api/blood-bank/donations/{donation_id}          — donation detail
+    POST  /api/blood-bank/donations/{donation_id}/separate — split into units
+
+    # Screening (self-contained typing + TTI, HITL release gate)
+    POST  /api/blood-bank/donations/{donation_id}/screening        — enter results
+    POST  /api/blood-bank/donations/{donation_id}/screening/review — accept/reject
+
+    # Inventory
+    GET   /api/blood-bank/units                            — FEFO unit list
+    POST  /api/blood-bank/units/{unit_id}/discard          — wastage off-ramp
+
+Routers stay thin (routers/CLAUDE.md #1): validate input, delegate to
+``blood_donor_service`` / ``blood_inventory_service``, map domain errors to
+HTTP (``ValueError`` → 400, ``LookupError`` → 404). Auth uses
+``get_optional_user`` so audit rows carry a user_id when a staff token is
+present — matching the lab / pharmacy convention of pairing open backend
+endpoints with the frontend ``<AdminGuard>``. RBAC (technician vs officer) is
+enforced by the portal shell guard.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import CurrentUser, get_optional_user
+from app.schemas.blood_bank import (
+    BloodBankMetrics,
+    DonationCreate,
+    DonationDetail,
+    DonationListItem,
+    DonorCreate,
+    DonorDeferRequest,
+    DonorDetail,
+    DonorEligibility,
+    DonorListItem,
+    DonorUpdate,
+    ScreeningDetail,
+    ScreeningResultEntry,
+    ScreeningReviewRequest,
+    SeparateRequest,
+    UnitDiscardRequest,
+    UnitListItem,
+)
+from app.services import blood_donor_service, blood_inventory_service
+
+router = APIRouter(prefix="/api/blood-bank", tags=["blood-bank"])
+
+
+# ── Dashboard ─────────────────────────────────────────────────────────────────
+
+
+@router.get("/metrics", response_model=BloodBankMetrics)
+async def blood_bank_metrics(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> BloodBankMetrics:
+    """KPI roll-up + (component × group) stock grid for the dashboard header."""
+    payload = await blood_inventory_service.get_metrics(db, hospital_id=hospital_id)
+    return BloodBankMetrics(**payload)
+
+
+# ── Donors ────────────────────────────────────────────────────────────────────
+
+
+@router.post("/donors", response_model=DonorDetail, status_code=status.HTTP_201_CREATED)
+async def register_donor(
+    body: DonorCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> DonorDetail:
+    """Register a new blood donor (captures DPDP consent + policy version)."""
+    donor = await blood_donor_service.register_donor(
+        db, data=body.model_dump(), user_id=user.user_id if user else None
+    )
+    return _donor_detail(donor)
+
+
+@router.get("/donors", response_model=list[DonorListItem])
+async def list_donors(
+    q: str | None = Query(None),
+    blood_group: str | None = Query(None),
+    donor_status: str | None = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[DonorListItem]:
+    """Search the donor registry (newest first)."""
+    rows = await blood_donor_service.list_donors(
+        db, q=q, blood_group=blood_group, status=donor_status, page=page, size=size
+    )
+    return [DonorListItem.model_validate(r) for r in rows]
+
+
+@router.get("/donors/{donor_id}", response_model=DonorDetail)
+async def get_donor(
+    donor_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> DonorDetail:
+    """Donor profile with a computed eligibility verdict."""
+    try:
+        donor = await blood_donor_service.get_donor(db, donor_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return _donor_detail(donor)
+
+
+@router.patch("/donors/{donor_id}", response_model=DonorDetail)
+async def update_donor(
+    donor_id: UUID,
+    body: DonorUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> DonorDetail:
+    """Patch a donor profile (only provided fields are written)."""
+    try:
+        donor = await blood_donor_service.update_donor(
+            db, donor_id=donor_id, data=body.model_dump(exclude_unset=True),
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return _donor_detail(donor)
+
+
+@router.post("/donors/{donor_id}/defer", response_model=DonorDetail)
+async def defer_donor(
+    donor_id: UUID,
+    body: DonorDeferRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> DonorDetail:
+    """Defer or reinstate a donor (NABH donor-deferral register)."""
+    try:
+        donor = await blood_donor_service.set_deferral(
+            db,
+            donor_id=donor_id,
+            action=body.action,
+            deferral_type=body.deferral_type,
+            reason=body.reason,
+            deferred_until=body.deferred_until,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return _donor_detail(donor)
+
+
+# ── Donations + component separation ──────────────────────────────────────────
+
+
+@router.post("/donations", response_model=DonationDetail, status_code=status.HTTP_201_CREATED)
+async def record_donation(
+    body: DonationCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> DonationDetail:
+    """Record a whole-blood collection (re-checks donor eligibility)."""
+    try:
+        donation = await blood_inventory_service.record_donation(
+            db, data=body.model_dump(), user_id=user.user_id if user else None
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    payload = await blood_inventory_service.get_donation_detail(db, donation.id)
+    return DonationDetail(**payload)
+
+
+@router.get("/donations", response_model=list[DonationListItem])
+async def list_donations(
+    hospital_id: UUID | None = Query(None),
+    donation_status: str | None = Query(None, alias="status"),
+    screening_status: str | None = Query(None),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[DonationListItem]:
+    """List donations (newest first) with screening roll-up + unit counts."""
+    rows = await blood_inventory_service.list_donations(
+        db,
+        hospital_id=hospital_id,
+        status=donation_status,
+        screening_status=screening_status,
+        page=page,
+        size=size,
+    )
+    return [DonationListItem(**r) for r in rows]
+
+
+@router.get("/donations/{donation_id}", response_model=DonationDetail)
+async def get_donation(
+    donation_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> DonationDetail:
+    """Full donation view — donor info, screening, and component units."""
+    try:
+        payload = await blood_inventory_service.get_donation_detail(db, donation_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return DonationDetail(**payload)
+
+
+@router.post("/donations/{donation_id}/separate", response_model=DonationDetail)
+async def separate_donation(
+    donation_id: UUID,
+    body: SeparateRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> DonationDetail:
+    """Split a collected donation into 1..N quarantined component units."""
+    try:
+        await blood_inventory_service.separate_units(
+            db,
+            donation_id=donation_id,
+            components=[c.model_dump() for c in body.components],
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    payload = await blood_inventory_service.get_donation_detail(db, donation_id)
+    return DonationDetail(**payload)
+
+
+# ── Screening (HITL release gate) ─────────────────────────────────────────────
+
+
+@router.post("/donations/{donation_id}/screening", response_model=ScreeningDetail)
+async def enter_screening(
+    donation_id: UUID,
+    body: ScreeningResultEntry,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> ScreeningDetail:
+    """Enter confirmatory ABO + the five TTI markers (awaits officer review)."""
+    try:
+        screening = await blood_inventory_service.enter_screening(
+            db, donation_id=donation_id, data=body.model_dump(),
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return ScreeningDetail.model_validate(screening)
+
+
+@router.post(
+    "/donations/{donation_id}/screening/review", response_model=ScreeningDetail
+)
+async def review_screening(
+    donation_id: UUID,
+    body: ScreeningReviewRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> ScreeningDetail:
+    """HITL gate: accept (release units to stock) or reject (discard all).
+
+    A reactive TTI marker can never be accepted — units must be discarded. This
+    mirrors the lab's pathologist sign-out gate; no unit is auto-released.
+    """
+    try:
+        screening = await blood_inventory_service.review_screening(
+            db,
+            donation_id=donation_id,
+            action=body.action,
+            remarks=body.remarks,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return ScreeningDetail.model_validate(screening)
+
+
+# ── Inventory ─────────────────────────────────────────────────────────────────
+
+
+@router.get("/units", response_model=list[UnitListItem])
+async def list_units(
+    hospital_id: UUID | None = Query(None),
+    component_type: str | None = Query(None),
+    blood_group: str | None = Query(None),
+    unit_status: str | None = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> list[UnitListItem]:
+    """List blood units, FEFO-ordered (nearest expiry first)."""
+    rows = await blood_inventory_service.list_units(
+        db,
+        hospital_id=hospital_id,
+        component_type=component_type,
+        blood_group=blood_group,
+        status=unit_status,
+        page=page,
+        size=size,
+    )
+    return [UnitListItem(**r) for r in rows]
+
+
+@router.post("/units/{unit_id}/discard", response_model=UnitListItem)
+async def discard_unit(
+    unit_id: UUID,
+    body: UnitDiscardRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> UnitListItem:
+    """Discard a single unit (wastage / damage). Issued units can't be discarded."""
+    try:
+        payload = await blood_inventory_service.discard_unit(
+            db, unit_id=unit_id, reason=body.reason,
+            user_id=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return UnitListItem(**payload)
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+
+def _donor_detail(donor: object) -> DonorDetail:
+    """Build a DonorDetail response, attaching the computed eligibility verdict."""
+    detail = DonorDetail.model_validate(donor)
+    verdict = blood_donor_service.compute_eligibility(donor)  # type: ignore[arg-type]
+    detail.eligibility = DonorEligibility(**verdict)
+    return detail
