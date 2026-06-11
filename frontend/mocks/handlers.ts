@@ -888,6 +888,32 @@ export const handlers = [
       { status: 201 }
     );
   }),
+  http.get("/api/nurse/mar", () => {
+    const now = Date.now();
+    const mk = (
+      id: string, name: string, bed: string, drug: string, dose: string, mins: number
+    ) => ({
+      id, admission_id: `adm-${id}`, patient_id: `p-${id}`, patient_name: name,
+      bed, ward: "General Ward 2", drug_name: drug, dose, route: "oral",
+      scheduled_at: new Date(now + mins * 60000).toISOString(),
+      status: "due", overdue: mins < 0, administered_at: null, reason: null, notes: null,
+    });
+    return HttpResponse.json([
+      mk("m1", "Ramesh Kumar", "W2-B04", "Ceftriaxone 1g", "1 g", -20),
+      mk("m2", "Sunita Devi", "W2-B07", "Pantoprazole 40mg", "40 mg", 15),
+      mk("m3", "Vikram Tiwari", "ICU-B03", "Aspirin 75mg", "75 mg", 90),
+      mk("m4", "Ramesh Kumar", "W2-B04", "Paracetamol 650mg", "650 mg", 120),
+    ]);
+  }),
+  http.post("/api/nurse/mar/:id", async ({ params, request }) => {
+    const body = (await request.json()) as { action?: string; reason?: string };
+    return HttpResponse.json({
+      id: params.id as string,
+      status: body.action ?? "given",
+      administered_at: new Date().toISOString(),
+      reason: body.reason ?? null,
+    });
+  }),
 
   // ── Doctor's portal ───────────────────────────────────────────────────────
   ...doctorHandlers,

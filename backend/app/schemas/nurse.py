@@ -155,6 +155,47 @@ class HandoverDraftRequest(BaseModel):
     hospital_id: str | None = None
 
 
+class MARAdministration(BaseModel):
+    id: str
+    admission_id: str
+    patient_id: str
+    patient_name: str = ""
+    bed: str = ""
+    ward: str = ""
+    drug_name: str
+    dose: str
+    route: str | None = None
+    scheduled_at: str
+    status: str
+    overdue: bool = False
+    administered_at: str | None = None
+    reason: str | None = None
+    notes: str | None = None
+
+
+class AdmissionMAR(BaseModel):
+    admission_id: str
+    patient_name: str
+    bed: str
+    ward: str
+    date: str
+    administrations: list[MARAdministration] = []
+
+
+class RecordAdministrationRequest(BaseModel):
+    """Sign off a scheduled dose. ``action`` ∈ given|held|missed.
+
+    A ``reason`` is required for held/missed (enforced in the service layer).
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    action: str
+    route: str | None = None
+    reason: str | None = Field(default=None, max_length=300)
+    notes: str | None = Field(default=None, max_length=300)
+
+
 class RecordVitalsRequest(BaseModel):
     """Record a vitals reading from the bedside.
 
