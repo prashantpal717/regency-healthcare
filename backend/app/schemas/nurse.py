@@ -83,6 +83,78 @@ class NurseAdmissionDetail(NurseWardPatient):
     vitals_history: list[VitalReadingItem] = []
 
 
+class CreateTaskRequest(BaseModel):
+    """Create a nursing task against an admission."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    admission_id: str
+    description: str = Field(min_length=1, max_length=300)
+    task_type: str = "other"
+    priority: str = "medium"
+    due_at: str | None = None  # ISO timestamp
+    assigned_to: str | None = None  # user id
+
+
+class UpdateTaskRequest(BaseModel):
+    """Transition a nursing task. ``status`` ∈ pending|in_progress|completed|cancelled."""
+
+    status: str
+
+
+class TaskItem(BaseModel):
+    id: str
+    admission_id: str
+    patient_name: str
+    bed: str
+    ward: str
+    description: str
+    task_type: str
+    priority: str
+    status: str
+    due_at: str | None = None
+    completed_at: str | None = None
+
+
+class HandoverSBAR(BaseModel):
+    situation: str | None = None
+    background: str | None = None
+    assessment: str | None = None
+    recommendation: str | None = None
+
+
+class CreateHandoverRequest(HandoverSBAR):
+    """Create (draft) a shift handover note."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    shift: str
+    ward_id: str | None = None
+    hospital_id: str | None = None
+    to_nurse_id: str | None = None
+    submit: bool = False  # submit immediately instead of saving a draft
+    ai_assisted: bool = False
+
+
+class HandoverItem(HandoverSBAR):
+    id: str
+    shift: str
+    ward_id: str | None = None
+    status: str
+    ai_assisted: bool = False
+    submitted_at: str | None = None
+    acknowledged_at: str | None = None
+    created_at: str | None = None
+
+
+class HandoverDraftRequest(BaseModel):
+    """Ask the AI helper to draft an SBAR handover for a ward/shift."""
+
+    shift: str = "morning"
+    ward_id: str | None = None
+    hospital_id: str | None = None
+
+
 class RecordVitalsRequest(BaseModel):
     """Record a vitals reading from the bedside.
 
