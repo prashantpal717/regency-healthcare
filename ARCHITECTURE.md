@@ -30,7 +30,7 @@ multiple portals that will be deployed independently in production:
 | Billing & Finance | Tariff/payer config · billing desk · IPD running bills + packages · insurance/TPA cashless claims (E1–E6) | ✅ |
 | Lab / Pathology | Worklist · collection · accession · result entry · validation/sign-out · QC · reagents · home-collection · histopath · NABL print · public display (L1–L3) | ✅ |
 | Admin     | Operations dashboard, grievance queue, staff hub | ✅ |
-| Nursing   | Ward overview, tasks, vitals log | 🟡 UI only — backend pending |
+| Nursing   | IPD ward board, vitals, MAR (5-rights), tasks, SBAR handover, care-plan/I-O/escalation (P0–P4) | ✅ |
 | Employee / Inventory / Super-admin | Planned | ⬜ |
 
 Single source of truth for portal status + paths: [`docs/portals.md`](./docs/portals.md).

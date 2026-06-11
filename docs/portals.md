@@ -15,7 +15,7 @@ This inventory lists the status, folder structure, and release state of all plat
 | Operations dashboard          | ✅ Live | `frontend/app/(admin)/operations/` |
 | Pharmacy portal (MVP B1–B4)   | ✅ Live | `frontend/app/(admin)/pharmacy/` — main + `dispense/[id]` + `counter-display` (public) + `audit` |
 | Patient pharmacy tracking     | ✅ Live | `frontend/app/(portal)/portal/pharmacy-orders/[id]/` |
-| Nurse portal                  | 🟡 UI only (backend pending) | `frontend/app/(admin)/nurse/` |
+| Nurse portal (IPD, P0–P4)     | ✅ Live | `frontend/app/(admin)/nurse/` — ward board · vitals · meds (MAR) · tasks · SBAR handover · care-plan/I-O/escalation. Backend: `routers/ipd_admissions.py` (`/api/ipd/*`) + `routers/nurse_portal.py` (`/api/nurse/*`); services `ipd_service`, `nurse_service`, `nurse_task_service`, `nurse_mar_service`, `nurse_chart_service`; migrations `0033–0037` |
 | Front-desk portal             | ✅ Live | `frontend/app/(frontdesk)/frontdesk/` |
 | Billing & Finance portal      | ✅ Live (E1–E6) | `frontend/app/(admin)/billing/` (config `/billing`, desk `/billing/{dashboard,accounts,day-close}`) · `routers/billing*.py` |
 | Insurance / TPA portal        | ✅ Live (E6) | `frontend/app/(admin)/billing/claims/` · `routers/billing_claims.py` |

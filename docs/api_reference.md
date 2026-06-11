@@ -338,6 +338,29 @@ blocked). Billing endpoints also summarised in §2.8.
 | `POST` | `/api/front-desk/billing/collect` | Collect consult fee → invoice (idempotent), `201` |
 | `GET`  | `/api/front-desk/billing/invoice/{invoice_id}` | Invoice detail |
 
+### 2.18 Nurse portal + IPD (`routers/ipd_admissions.py`, `routers/nurse_portal.py`)
+
+Prefixes `/api/ipd` (P0) and `/api/nurse` (P1–P4). Open backend paired with the
+frontend `<AdminGuard allow={["nurse"]}>` (`get_optional_user` → audit user_id
+when a token is present). Mutations write `audit_logs`; the AI handover draft is
+HITL (never auto-persisted). Tables in [`database_schema.md`](./database_schema.md) §3.11.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`  | `/api/ipd/wards` · `/beds` · `/bed-board` | Wards + live bed counts; beds (filter ward/status); ward→beds board (P0) |
+| `GET`/`POST` | `/api/ipd/admissions` | List admissions / admit a patient (claims a bed) (P0) |
+| `GET`  | `/api/ipd/admissions/{id}` | Admission detail (P0) |
+| `POST` | `/api/ipd/admissions/{id}/transfer` · `/discharge` | Move bed / discharge + free bed (P0) |
+| `GET`  | `/api/nurse/dashboard` | Ward board + metrics (admitted patients, latest vitals, overdue) (P1) |
+| `GET`/`POST` | `/api/nurse/admissions/{id}` · `/{id}/vitals` | Patient + vitals history / record a reading (°F→C, `recorded_by=nurse`) (P1) |
+| `GET`/`POST`/`PATCH` | `/api/nurse/tasks` · `/tasks/{id}` | Nursing tasks: list/create / transition state machine (P2) |
+| `GET`/`POST` | `/api/nurse/handovers` · `/handovers/{id}/{submit\|acknowledge}` · `/handovers/ai-draft` | SBAR handover lifecycle + HITL AI draft (P2) |
+| `GET`  | `/api/nurse/mar` · `/admissions/{id}/mar` | Ward-wide "meds due" round / per-patient MAR grid (P3) |
+| `POST` | `/api/nurse/mar/{id}` | Sign off a dose: given/held/missed (held/missed need a reason) (P3) |
+| `GET`/`POST`/`PATCH` | `/api/nurse/admissions/{id}/care-plan` · `/care-plan/{id}` | Care-plan list/add / mark open\|met\|cancelled (P4) |
+| `GET`/`POST` | `/api/nurse/admissions/{id}/io` | Today's I/O + running balance / record an event (P4) |
+| `GET`/`POST` | `/api/nurse/escalations` · `/admissions/{id}/escalate` · `/escalations/{id}/acknowledge` | List / raise (severity auto-graded from vitals) / acknowledge (P4) |
+
 ### 2.16 Auto-attached request headers (frontend → backend)
 
 | Header | Source | Sent when |

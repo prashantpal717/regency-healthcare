@@ -98,7 +98,7 @@ for the full root-cause.
 
 ---
 
-## 4. Routers (24 total, mounted in `main.py`)
+## 4. Routers (26 total, mounted in `main.py`)
 
 | File | Prefix | Purpose |
 |---|---|---|
@@ -126,13 +126,15 @@ for the full root-cause.
 | `billing_portal.py`  | `/api/billing` | **Billing E3–E5** (role `cashier`/`billing_exec`/`finance`/`admin`) — billing desk: accounts, charges, counter collection + receipt, discounts/refunds, day-close, IPD running bills + advances + discharge settlement |
 | `billing_claims.py`  | `/api/billing/claims` | **Billing E6** — insurance/TPA cashless claims: eligibility → preauth → submitted → queried → approved → settled\|denied, with event history + co-pay (NHCX-shaped) |
 | `lab_portal.py`      | `/api/lab` | **Lab L1–L3** (role `admin`, `get_optional_user`) — worklist, collection, accession, result entry, validation/sign-out, QC (Levey-Jennings + Westgard), reagents, home-collections, histopath, AI interpretation, metrics, public `/display`, audit |
+| `ipd_admissions.py`  | `/api/ipd` | **Nurse/IPD P0** (`get_optional_user`) — wards, beds, bed-board, admissions (admit/transfer/discharge). The in-patient source of truth shared by nurse / doctor / billing |
+| `nurse_portal.py`    | `/api/nurse` | **Nurse P1–P4** (`get_optional_user`) — dashboard ward board + vitals (P1), tasks + SBAR handover + AI draft (P2), MAR `/mar` (P3), care-plan / intake-output / escalations (P4) |
 
 Full endpoint tables: [`docs/api_reference.md`](../docs/api_reference.md).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
 
 ---
 
-## 5. Services (43 total)
+## 5. Services (48 total)
 
 Counts below cover the flat `app/services/*.py` set plus the
 `app/services/billing/` package. Lab and billing clusters are summarised
@@ -182,6 +184,11 @@ at the end of the table rather than enumerated row-by-row.
 | `lab_qc_service.py` / `lab_westgard.py` / `lab_reference.py` | **Lab L3-A** — QC: Levey-Jennings plots, Westgard rule evaluation, reference ranges |
 | `lab_reagent_service.py`    | **Lab L3-B** — reagent lot traceability + alerts |
 | `lab_histopath_service.py`  | **Lab L3-E** — anatomic-pathology / cytology case workflow |
+| `ipd_service.py`            | **Nurse/IPD P0** — ward/bed/admission lifecycle (admit/transfer/discharge), bed-occupancy invariant, bed board. The shared in-patient source of truth |
+| `nurse_service.py`          | **Nurse P1** — ward-board dashboard aggregation, ward-type vitals cadence (overdue), `record_vitals` (BP parse, °F→C, `recorded_by=nurse`) |
+| `nurse_task_service.py`     | **Nurse P2** — nursing-task state machine; SBAR handover draft/submit/acknowledge; HITL `ai_draft_handover` grounded in the ward census |
+| `nurse_mar_service.py`      | **Nurse P3** — MAR: frequency parser → idempotent (tz-safe) dose schedule, ward-wide "meds due", `record_administration` (given/held/missed, reason-gated) |
+| `nurse_chart_service.py`    | **Nurse P4** — care-plan CRUD; intake/output running balance; escalation raise/ack with server-side NEWS2 severity auto-grading |
 
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
@@ -189,7 +196,7 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-40+ SQLAlchemy models in `app/models/`. Migration head: **0027**.
+50+ SQLAlchemy models in `app/models/`. Migration head: **0037**.
 
 Full field-by-field catalogue: [`docs/database_schema.md`](../docs/database_schema.md).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
@@ -211,6 +218,13 @@ Recent migrations:
 - **0025** `lab_reagent` — **Lab L3-B**: reagent lots + alerts.
 - **0026** `lab_outreach` — **Lab L3-C**: home-collection / send-out outreach.
 - **0027** `lab_histopath` — **Lab L3-E**: histopathology / cytology cases.
+- **0028–0032** Employee/HR ERP — `employee_master`, `attendance_leave`, `payroll`, `statutory`, `tax_regime` (see `docs/employee-hr-erp-portal-design.md`).
+- **0033** `ipd_wards_beds_admissions` — **Nurse/IPD P0**: `wards`, `beds`, `admissions` (the in-patient source of truth).
+- **0034** `vitals_temperature_notes` — **Nurse P1**: `vitals.temperature_c` + `notes` (additive, nullable).
+- **0035** `nursing_tasks_handovers` — **Nurse P2**: `nursing_tasks`, `shift_handovers`.
+- **0036** `medication_administrations` — **Nurse P3**: MAR doses (unique `(medication_id, scheduled_at)`).
+- **0037** `care_plans_io_escalations` — **Nurse P4**: `care_plan_items`, `intake_output_events`, `clinical_escalations`.
+- Nurse/IPD models live in `models/ipd.py` + `models/nursing.py`; routers `ipd_admissions` + `nurse_portal`; services `ipd_service` / `nurse_*`. See `docs/features_delivered.md §1.17`.
 - Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`. Lab portal: `lab_portal` router + `lab_*` services — see `docs/lab-pathology-portal-design.md`.
 
 ### Migration discipline

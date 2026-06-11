@@ -24,7 +24,6 @@
 
 | Area | Gap |
 |---|---|
-| Nurse portal | UI complete, backend router (`/api/nurse/*`) **not implemented** — MSW mocks only |
 | Patient `ai-summary` SSE endpoint | Legacy `GET /api/patients/{id}/ai-summary` still present; new code should use `POST /me/ai-insights/regenerate` |
 | Grievance audit | Mutations log to `structlog` but not to `audit_logs` (path is not under `/api/patients/*`) |
 | Aria `chat-stream` | Deprecated SSE endpoint still mounted for back-compat |
