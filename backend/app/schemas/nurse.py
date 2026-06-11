@@ -196,6 +196,77 @@ class RecordAdministrationRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=300)
 
 
+class CarePlanItemOut(BaseModel):
+    id: str
+    admission_id: str
+    category: str
+    description: str
+    status: str
+    met_at: str | None = None
+    created_at: str | None = None
+
+
+class AddCarePlanItemRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    description: str = Field(min_length=1, max_length=300)
+    category: str = "intervention"
+
+
+class UpdateCarePlanItemRequest(BaseModel):
+    status: str  # open | met | cancelled
+
+
+class IOEventOut(BaseModel):
+    id: str
+    admission_id: str
+    kind: str
+    event_type: str
+    volume_ml: int
+    recorded_at: str
+    notes: str | None = None
+
+
+class IOSummary(BaseModel):
+    admission_id: str
+    date: str
+    intake_ml: int
+    output_ml: int
+    balance_ml: int
+    events: list[IOEventOut] = []
+
+
+class RecordIORequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    kind: str  # intake | output
+    event_type: str = Field(default="other", max_length=40)
+    volume_ml: int = Field(gt=0, le=10000)
+    notes: str | None = Field(default=None, max_length=200)
+
+
+class EscalationOut(BaseModel):
+    id: str
+    admission_id: str
+    patient_id: str
+    patient_name: str = ""
+    bed: str = ""
+    ward: str = ""
+    severity: str
+    reason: str
+    vitals_summary: str | None = None
+    status: str
+    acknowledged_at: str | None = None
+    created_at: str | None = None
+
+
+class RaiseEscalationRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    reason: str = Field(min_length=1, max_length=300)
+    severity: str | None = None  # auto-graded from vitals when omitted
+
+
 class RecordVitalsRequest(BaseModel):
     """Record a vitals reading from the bedside.
 

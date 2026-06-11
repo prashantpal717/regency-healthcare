@@ -80,6 +80,9 @@ from app.models.encounter import Encounter, EncounterStatus, EncounterType, Cons
 from app.models.ipd import Ward, Bed, Admission, WardType, BedStatus, AdmissionStatus
 from app.models.nursing import (
     NursingTask, NursingTaskType, TaskPriority, NursingTaskStatus,
+    CarePlanItem, CarePlanCategory, CarePlanStatus,
+    IntakeOutputEvent, IOKind,
+    ClinicalEscalation, EscalationSeverity, EscalationStatus,
 )
 from app.models.lab_report import LabReport, LabReportStatus, LabResultItem, LabResultStatus, LabReportSummary
 from app.models.prescription import (
@@ -1896,7 +1899,7 @@ async def seed_ipd(
             ("Administer IV antibiotics", NursingTaskType.medication, TaskPriority.high, 1),
             ("4-hourly vitals monitoring", NursingTaskType.vitals, TaskPriority.medium, 3),
         ]
-        for ti, (desc, ttype, prio, due_h) in enumerate(task_specs):
+        for _ti, (desc, ttype, prio, due_h) in enumerate(task_specs):
             db.add(
                 NursingTask(
                     admission_id=admission.id,
@@ -1922,6 +1925,42 @@ async def seed_ipd(
                     temperature_c=Decimal(str(36.8 + idx * 0.3)),
                     blood_sugar=110 + idx * 5,
                     recorded_by=RecordedBy.nurse,
+                )
+            )
+
+        # Phase 4 demo — care plan, intake/output, and (for the sickest
+        # patient) an open escalation to the attending.
+        for cat, desc in [
+            (CarePlanCategory.goal, "Maintain SpO₂ above 94%"),
+            (CarePlanCategory.intervention, "2-hourly position change to prevent pressure sores"),
+        ]:
+            db.add(
+                CarePlanItem(
+                    admission_id=admission.id, patient_id=patient.id,
+                    category=cat, description=desc, status=CarePlanStatus.open,
+                )
+            )
+        for kind, etype, vol, h_ago in [
+            (IOKind.intake, "iv", 500, 5),
+            (IOKind.intake, "oral", 200, 2),
+            (IOKind.output, "urine", 350, 3),
+        ]:
+            db.add(
+                IntakeOutputEvent(
+                    admission_id=admission.id, patient_id=patient.id,
+                    kind=kind, event_type=etype, volume_ml=vol,
+                    recorded_at=datetime.now(timezone.utc) - timedelta(hours=h_ago),
+                )
+            )
+        if idx == 0:
+            db.add(
+                ClinicalEscalation(
+                    admission_id=admission.id, patient_id=patient.id,
+                    attending_doctor_id=doctor.id,
+                    severity=EscalationSeverity.high,
+                    reason="Rising heart rate and dropping SpO₂ — please review.",
+                    vitals_summary="BP 130/85, HR 110, SpO₂ 93% (NEWS2≈5)",
+                    status=EscalationStatus.open,
                 )
             )
     await db.flush()
