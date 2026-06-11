@@ -3956,6 +3956,24 @@ export interface HandoverDraft {
   recommendation: string | null;
 }
 
+export interface MARAdministration {
+  id: string;
+  admission_id: string;
+  patient_id: string;
+  patient_name: string;
+  bed: string;
+  ward: string;
+  drug_name: string;
+  dose: string;
+  route: string | null;
+  scheduled_at: string;
+  status: "due" | "given" | "held" | "missed";
+  overdue: boolean;
+  administered_at: string | null;
+  reason: string | null;
+  notes: string | null;
+}
+
 export const nurseApi = {
   dashboard: () => get<NurseDashboardData>("/nurse/dashboard"),
   recordVitals: (admissionId: string, vitals: Record<string, unknown>) =>
@@ -3971,6 +3989,9 @@ export const nurseApi = {
     post<HandoverDraft>("/nurse/handovers/ai-draft", body),
   handoverAction: (id: string, action: "submit" | "acknowledge") =>
     post<NurseHandover>(`/nurse/handovers/${id}/${action}`, {}),
+  dueMeds: () => get<MARAdministration[]>("/nurse/mar"),
+  recordAdministration: (id: string, body: Record<string, unknown>) =>
+    post<MARAdministration>(`/nurse/mar/${id}`, body),
 };
 
 // ── Billing config (Tariff master / Rate plans / Payers) — Epic E2 ──────────

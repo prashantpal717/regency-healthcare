@@ -62,11 +62,13 @@ from app.models.ipd import (
 from app.models.nursing import (
     NursingTask,
     ShiftHandover,
+    MedicationAdministration,
     NursingTaskType,
     TaskPriority,
     NursingTaskStatus,
     HandoverShift,
     HandoverStatus,
+    MARStatus,
 )
 from app.models.lab_report import (
     LabReport,
@@ -268,11 +270,13 @@ __all__ = [
     "AdmissionStatus",
     "NursingTask",
     "ShiftHandover",
+    "MedicationAdministration",
     "NursingTaskType",
     "TaskPriority",
     "NursingTaskStatus",
     "HandoverShift",
     "HandoverStatus",
+    "MARStatus",
     "LabReport",
     "LabReportStatus",
     "LabResultItem",

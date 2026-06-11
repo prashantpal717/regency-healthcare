@@ -30,6 +30,7 @@ from sqlalchemy import (
     ForeignKey,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -71,6 +72,15 @@ class HandoverStatus(str, enum.Enum):
     draft = "draft"
     submitted = "submitted"
     acknowledged = "acknowledged"
+
+
+class MARStatus(str, enum.Enum):
+    """Status of a single scheduled medication dose."""
+
+    due = "due"
+    given = "given"
+    held = "held"
+    missed = "missed"
 
 
 class NursingTask(Base, TimestampMixin):
@@ -173,4 +183,66 @@ class ShiftHandover(Base, TimestampMixin):
     )
     acknowledged_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+class MedicationAdministration(Base, TimestampMixin):
+    """One scheduled medication dose on a patient's MAR.
+
+    Generated from the patient's active :class:`~app.models.medication.Medication`
+    rows (the clinical source of truth) for a given day, then signed off by a
+    nurse — closing the dispensed → administered gap.
+
+    Lifecycle::
+
+        due → given
+        due → held    (requires a reason)
+        due → missed  (requires a reason)
+
+    Idempotency: a row is unique per ``(medication_id, scheduled_at)`` so
+    re-generating a day's schedule never duplicates doses.
+    """
+
+    __tablename__ = "medication_administrations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    admission_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"),
+        nullable=False, index=True,
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"),
+        nullable=False, index=True,
+    )
+    medication_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("medications.id"),
+        nullable=False, index=True,
+    )
+    # Denormalised so the MAR renders without re-joining (and survives a med edit).
+    drug_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    dose: Mapped[str] = mapped_column(String(80), nullable=False)
+    route: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    scheduled_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    status: Mapped[MARStatus] = mapped_column(
+        SAEnum(MARStatus, name="marstatus", native_enum=False),
+        default=MARStatus.due,
+        nullable=False,
+        index=True,
+    )
+    administered_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    given_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    # Required when status is held/missed (enforced in the service layer).
+    reason: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("medication_id", "scheduled_at", name="uq_mar_med_slot"),
     )

@@ -26,19 +26,32 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import CurrentUser, get_optional_user
 from app.schemas.nurse import (
+    AdmissionMAR,
     CreateHandoverRequest,
     CreateTaskRequest,
     HandoverDraftRequest,
     HandoverItem,
     HandoverSBAR,
+    MARAdministration,
     NurseAdmissionDetail,
     NurseDashboard,
+    RecordAdministrationRequest,
     RecordVitalsRequest,
     TaskItem,
     UpdateTaskRequest,
     VitalReadingItem,
 )
-from app.services import nurse_service, nurse_task_service
+from app.services import nurse_mar_service, nurse_service, nurse_task_service
+
+
+def _parse_day(value: str | None):
+    """Parse an ISO date (YYYY-MM-DD); raise ValueError (→400) on bad input."""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value).date()
+    except ValueError as exc:
+        raise ValueError(f"Invalid date: {value}") from exc
 
 router = APIRouter(prefix="/api/nurse", tags=["nurse"])
 
@@ -236,6 +249,65 @@ async def transition_handover(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown action")
     try:
         return await nurse_task_service.transition_handover(db, handover_id, action)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ── Medication Administration Record (Phase 3) ───────────────────────────────
+
+
+@router.get("/mar", response_model=list[MARAdministration])
+async def list_due_meds(
+    hospital_id: UUID | None = Query(default=None),
+    date: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> list[dict]:
+    """Ward-wide 'meds due' list — the med-round view (generates the schedule)."""
+    try:
+        return await nurse_mar_service.list_due(
+            db, hospital_id=hospital_id, on_day=_parse_day(date)
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.get("/admissions/{admission_id}/mar", response_model=AdmissionMAR)
+async def get_admission_mar(
+    admission_id: UUID,
+    date: str | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Full MAR (drug × time) for one admitted patient on a day."""
+    try:
+        return await nurse_mar_service.get_admission_mar(db, admission_id, on_day=_parse_day(date))
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post("/mar/{administration_id}", response_model=MARAdministration)
+async def record_administration(
+    administration_id: UUID,
+    body: RecordAdministrationRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Sign off a scheduled dose (given | held | missed). Held/missed need a reason."""
+    try:
+        return await nurse_mar_service.record_administration(
+            db,
+            administration_id,
+            action=body.action,
+            route=body.route,
+            reason=body.reason,
+            notes=body.notes,
+            actor=user.user_id if user else None,
+        )
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except ValueError as exc:

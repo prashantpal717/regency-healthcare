@@ -1872,6 +1872,25 @@ async def seed_ipd(
         db.add(admission)
         await db.flush()  # populate admission.id before tasks FK into it
 
+        # An active inpatient medication so the MAR (Phase 3) has doses to give.
+        med_specs = [
+            ("Ceftriaxone 1g", "1 g", "Twice daily"),
+            ("Paracetamol 650mg", "650 mg", "Three times daily"),
+        ]
+        med_name, med_dose, med_freq = med_specs[idx % len(med_specs)]
+        db.add(
+            Medication(
+                patient_id=patient.id,
+                prescribed_by=doctor.id,
+                name=med_name,
+                dose=med_dose,
+                frequency=med_freq,
+                with_food=False,
+                status=MedicationStatus.active,
+                prescribed_at=d(-idx - 1),
+            )
+        )
+
         # A couple of nursing tasks per admitted patient (Phase 2 demo).
         task_specs = [
             ("Administer IV antibiotics", NursingTaskType.medication, TaskPriority.high, 1),

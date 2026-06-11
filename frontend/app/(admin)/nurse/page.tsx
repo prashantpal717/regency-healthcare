@@ -6,6 +6,7 @@ import {
   HeartPulse, Users, AlertTriangle, CheckCircle, Clock,
   Loader2, Activity, Thermometer, ClipboardCheck, ArrowUpDown,
   BedDouble, Plus, Stethoscope, Droplet, Play, Sparkles, ClipboardList, Send,
+  Pill, ShieldCheck, PauseCircle, XCircle,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -14,6 +15,7 @@ import {
   type NurseWardPatient,
   type NurseTask,
   type NurseHandover,
+  type MARAdministration,
 } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -64,7 +66,7 @@ const RISK_STYLES: Record<RiskLevel, { ring: string; dot: string; text: string }
 
 const REFETCH_MS = 30_000;
 
-type Tab = "ward" | "tasks" | "vitals" | "handover";
+type Tab = "ward" | "tasks" | "vitals" | "meds" | "handover";
 
 const TASK_TYPES = [
   "medication", "vitals", "hygiene", "mobility",
@@ -780,6 +782,187 @@ function HandoverPanel() {
   );
 }
 
+function clockTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Medication round — ward-wide due doses with a 5-rights administer gate. */
+function MedsPanel() {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const m = t.nurse.meds;
+  const [confirmGive, setConfirmGive] = useState<MARAdministration | null>(null);
+  const [reasonFor, setReasonFor] = useState<{ dose: MARAdministration; action: "held" | "missed" } | null>(null);
+  const [reason, setReason] = useState("");
+
+  const { data: due, isLoading } = useQuery({
+    queryKey: ["nurse", "meds"],
+    queryFn: () => nurseApi.dueMeds(),
+    refetchInterval: REFETCH_MS,
+  });
+
+  const record = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
+      nurseApi.recordAdministration(id, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["nurse", "meds"] });
+      qc.invalidateQueries({ queryKey: ["nurse", "dashboard"] });
+      toast({ title: m.recorded });
+      setConfirmGive(null);
+      setReasonFor(null);
+      setReason("");
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="space-y-2">
+        {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-lg" />)}
+      </div>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Pill className="h-4 w-4 text-primary" aria-hidden />
+          {m.title}
+          {due && due.length > 0 && (
+            <Badge variant="secondary" className="text-[10px]">{due.length} {m.due}</Badge>
+          )}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {!due || due.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-8 text-center">{m.noDue}</p>
+        ) : (
+          <div className="space-y-2">
+            {due.map((d) => (
+              <div
+                key={d.id}
+                className={cn(
+                  "flex flex-wrap items-center gap-3 p-3 rounded-lg border",
+                  d.overdue && "border-amber-300 bg-amber-50/40"
+                )}
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold">{d.drug_name}</span>
+                    <span className="text-xs text-muted-foreground">{d.dose}</span>
+                    {d.route && <span className="text-[10px] text-muted-foreground uppercase">· {d.route}</span>}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {d.patient_name} · {d.bed}
+                  </p>
+                </div>
+                <span className={cn(
+                  "text-[11px] tabular-nums inline-flex items-center gap-1 shrink-0",
+                  d.overdue ? "text-amber-700 font-medium" : "text-muted-foreground"
+                )}>
+                  <Clock className="h-3 w-3" aria-hidden />
+                  {d.overdue && "⚠ "}{clockTime(d.scheduled_at)}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button size="sm" className="h-8 px-2.5 text-xs" onClick={() => setConfirmGive(d)}>
+                    <ShieldCheck className="h-3.5 w-3.5 mr-1" aria-hidden />
+                    {m.administer}
+                  </Button>
+                  <Button
+                    size="sm" variant="ghost" className="h-8 px-2 text-[11px]"
+                    onClick={() => { setReason(""); setReasonFor({ dose: d, action: "held" }); }}
+                  >
+                    <PauseCircle className="h-3.5 w-3.5 mr-1" aria-hidden />{m.hold}
+                  </Button>
+                  <Button
+                    size="sm" variant="ghost"
+                    className="h-8 px-2 text-[11px] text-rose-600 hover:text-rose-700"
+                    onClick={() => { setReason(""); setReasonFor({ dose: d, action: "missed" }); }}
+                  >
+                    <XCircle className="h-3.5 w-3.5 mr-1" aria-hidden />{m.miss}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+
+      {/* 5-rights confirmation before administering */}
+      <Dialog open={confirmGive !== null} onOpenChange={(o) => !o && setConfirmGive(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-600" aria-hidden />
+              {m.fiveRights}
+            </DialogTitle>
+          </DialogHeader>
+          {confirmGive && (
+            <ul className="space-y-1.5 text-sm">
+              <li className="flex justify-between gap-3"><span className="text-muted-foreground">{m.rightPatient}</span><span className="font-medium">{confirmGive.patient_name} · {confirmGive.bed}</span></li>
+              <li className="flex justify-between gap-3"><span className="text-muted-foreground">{m.rightDrug}</span><span className="font-medium">{confirmGive.drug_name}</span></li>
+              <li className="flex justify-between gap-3"><span className="text-muted-foreground">{m.rightDose}</span><span className="font-medium">{confirmGive.dose}</span></li>
+              <li className="flex justify-between gap-3"><span className="text-muted-foreground">{m.rightRoute}</span><span className="font-medium">{confirmGive.route ?? "—"}</span></li>
+              <li className="flex justify-between gap-3"><span className="text-muted-foreground">{m.rightTime}</span><span className="font-medium tabular-nums">{clockTime(confirmGive.scheduled_at)}</span></li>
+            </ul>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmGive(null)} disabled={record.isPending}>
+              {t.nurse.vitalsForm.cancel}
+            </Button>
+            <Button
+              onClick={() => confirmGive && record.mutate({ id: confirmGive.id, body: { action: "given", route: confirmGive.route ?? "oral" } })}
+              disabled={record.isPending}
+            >
+              {record.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />
+              ) : (
+                <ShieldCheck className="h-3.5 w-3.5 mr-1.5" aria-hidden />
+              )}
+              {m.confirmGive}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reason required for hold / miss */}
+      <Dialog open={reasonFor !== null} onOpenChange={(o) => !o && setReasonFor(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {reasonFor?.action === "held" ? m.hold : m.miss}
+              {reasonFor && <span className="text-muted-foreground font-normal"> · {reasonFor.dose.drug_name}</span>}
+            </DialogTitle>
+          </DialogHeader>
+          <div>
+            <label className="text-[11px] font-medium text-muted-foreground">{m.reason}</label>
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={m.reasonPlaceholder}
+              className="mt-1 min-h-[70px]"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReasonFor(null)} disabled={record.isPending}>
+              {t.nurse.vitalsForm.cancel}
+            </Button>
+            <Button
+              disabled={reason.trim() === "" || record.isPending}
+              onClick={() => reasonFor && record.mutate({ id: reasonFor.dose.id, body: { action: reasonFor.action, reason: reason.trim() } })}
+            >
+              {record.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />
+              ) : null}
+              {reasonFor?.action === "held" ? m.hold : m.miss}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
+
 function NursePortalInner() {
   const { t, isHindi } = useI18n();
   const [tab, setTab] = useState<Tab>("ward");
@@ -796,6 +979,7 @@ function NursePortalInner() {
     { key: "ward",     label: t.nurse.tabs.ward,     icon: BedDouble },
     { key: "tasks",    label: t.nurse.tabs.tasks,    icon: ClipboardCheck },
     { key: "vitals",   label: t.nurse.tabs.vitals,   icon: Activity },
+    { key: "meds",     label: t.nurse.tabs.meds,     icon: Pill },
     { key: "handover", label: t.nurse.tabs.handover, icon: ClipboardList },
   ];
 
@@ -885,6 +1069,8 @@ function NursePortalInner() {
               </CardContent>
             </Card>
           )}
+
+          {tab === "meds" && <MedsPanel />}
 
           {tab === "handover" && <HandoverPanel />}
 
