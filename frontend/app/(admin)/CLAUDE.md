@@ -11,7 +11,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/pharmacy/dispense/[id]`    | `pharmacy/dispense/[id]/page.tsx`    | `pharmacist, admin`  | `routers/pharmacy.py`   | ✅ Live |
 | `/pharmacy/counter-display`  | `pharmacy/counter-display/page.tsx`  | **none (public)**    | `routers/pharmacy.py`   | ✅ Live |
 | `/pharmacy/audit`            | `pharmacy/audit/page.tsx`            | `admin, pharmacist`  | `routers/pharmacy.py`   | ✅ Live |
-| `/nurse`                     | `nurse/page.tsx`                     | `nurse`              | **MSW only**            | 🟡 Backend pending |
+| `/nurse`                     | `nurse/page.tsx`                     | `nurse`              | `routers/nurse_portal.py` + `routers/ipd_admissions.py` | ✅ Live (IPD P0–P4: ward board · vitals · meds/MAR · tasks · SBAR handover · care-plan/I-O/escalation) |
 | `/admin/grievances`          | `admin/grievances/page.tsx`          | `admin`              | `routers/grievance.py`  | ✅ Live |
 | `/billing`                   | `billing/page.tsx`                   | `admin, finance`     | `routers/billing_config.py` | ✅ Live (E2) |
 | `/billing/dashboard`         | `billing/dashboard/page.tsx`         | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |

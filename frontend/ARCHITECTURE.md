@@ -120,7 +120,9 @@ Single file, ~2,000 lines, single source of truth for:
   `patientPrescriptionsApi`, `billingApi`, `labReportsApi`,
   `notificationsApi`, `availabilityApi`, `sessionsApi`. Newer surfaces:
   `billingConfigApi` / `billingPortalApi` / `billingClaimsApi` (Billing
-  E2–E6), `labApi` (Lab portal), `frontDeskApi` (Reception). Per-domain
+  E2–E6), `labApi` (Lab portal), `frontDeskApi` (Reception), `nurseApi`
+  (Nurse/IPD P0–P4 → `/api/nurse/*` + `/api/ipd/*`: dashboard, vitals, tasks,
+  handovers, MAR, care-plan, I/O, escalations). Per-domain
   ownership: [`../docs/domains/`](../docs/domains/).
 - M19.9-P2B OPD booking: `sessionsApi.forDoctor` (OPD sessions +
   Teleconsult days) + `appointmentsApi.bookOpdToken` (token issuance,
@@ -232,7 +234,8 @@ Toggled via `NEXT_PUBLIC_USE_MSW=true` — `dev:mock` script.
 Use for:
 - Demoing the doctor portal AI canvas without a running backend
 - Frontend unit/manual tests against deterministic fixtures
-- Iterating on UI before the backend endpoint exists (e.g. nurse portal today)
+- Iterating on UI before the backend endpoint exists (and `dev:mock` demos of
+  live portals — e.g. the nurse portal MSW handlers mirror `/api/nurse/*`)
 
 ---
 
@@ -307,7 +310,7 @@ available on every public page.
 | `/pharmacy/counter-display`| **No guard** — public TV display, 3-s polling, flash-on-change | ✅ Live |
 | `/pharmacy/audit`          | `<AdminGuard allow={["admin","pharmacist"]}>` — filter bar + paginated audit log | ✅ Live |
 | `/portal/pharmacy-orders/[id]` | Patient JWT — 5-step tracking, token, invoice | ✅ Live |
-| `/nurse`                   | `<AdminGuard allow={["nurse"]}>` | 🟡 UI only — backend pending |
+| `/nurse`                   | `<AdminGuard allow={["nurse"]}>` — 5 tabs: Ward Board (NEWS2 bed cards + escalations strip) / Tasks / Vitals Log / Meds (MAR, 5-rights) / Handover (SBAR + AI draft); per-patient Vitals · Chart (care-plan + I/O) · Escalate modals. `nurseApi` → `/api/nurse/*` + `/api/ipd/*` | ✅ Live (IPD P0–P4) |
 | `/admin/grievances`        | `<AdminGuard allow={["admin"]}>` | ✅ Live |
 | `/staff-portal`            | (any staff role) | ✅ Live — card grid linking to each portal |
 | `/staff/profile`           | (any staff role) | ✅ Live — read-only identity + change-password form. Linked from the `StaffUserMenu` dropdown in `PortalLogoBar`. |
