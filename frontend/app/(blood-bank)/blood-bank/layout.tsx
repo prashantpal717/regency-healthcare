@@ -16,7 +16,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Droplet, LayoutDashboard, Users, HeartPulse, ShieldCheck, Boxes, ChevronRight } from "lucide-react";
+import { Droplet, LayoutDashboard, Users, HeartPulse, ShieldCheck, Boxes, ClipboardList, ChevronRight } from "lucide-react";
 
 import { AdminGuard } from "@/components/layout/AdminGuard";
 import { LanguageToggle } from "@/components/layout/LanguageToggle";
@@ -31,6 +31,7 @@ const NAV = [
   { href: "/blood-bank/donors", icon: Users, key: "donors" as const },
   { href: "/blood-bank/donations", icon: HeartPulse, key: "donations" as const },
   { href: "/blood-bank/screening", icon: ShieldCheck, key: "screening" as const },
+  { href: "/blood-bank/requests", icon: ClipboardList, key: "requests" as const },
   { href: "/blood-bank/inventory", icon: Boxes, key: "inventory" as const },
 ];
 

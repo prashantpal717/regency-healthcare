@@ -81,3 +81,86 @@ export function markerVariant(result: string): BloodBankBadgeVariant {
 export function groupVariant(): BloodBankBadgeVariant {
   return "destructive";
 }
+
+// ── Phase 2 — clinical transfusion loop ──────────────────────────────────────
+
+/** Clinical request urgency. */
+export function priorityVariant(priority: string): BloodBankBadgeVariant {
+  switch (priority) {
+    case "emergency":
+      return "destructive";
+    case "urgent":
+      return "warning";
+    default:
+      return "secondary"; // routine
+  }
+}
+
+/** Blood-request header status. */
+export function requestStatusVariant(status: string): BloodBankBadgeVariant {
+  switch (status) {
+    case "fulfilled":
+      return "success";
+    case "issued":
+    case "crossmatched":
+      return "warning";
+    case "reserved":
+      return "secondary";
+    case "cancelled":
+      return "destructive";
+    default:
+      return "outline"; // pending
+  }
+}
+
+/** Crossmatch HITL status. */
+export function crossmatchStatusVariant(status: string): BloodBankBadgeVariant {
+  switch (status) {
+    case "reviewed":
+      return "success";
+    case "rejected":
+      return "destructive";
+    default:
+      return "secondary"; // pending
+  }
+}
+
+/** Crossmatch / compatibility result. */
+export function crossmatchResultVariant(result: string): BloodBankBadgeVariant {
+  switch (result) {
+    case "compatible":
+      return "success";
+    case "incompatible":
+      return "destructive";
+    default:
+      return "secondary"; // pending
+  }
+}
+
+/** Bedside transfusion status. */
+export function transfusionStatusVariant(status: string): BloodBankBadgeVariant {
+  switch (status) {
+    case "completed":
+      return "success";
+    case "started":
+      return "warning";
+    case "stopped":
+      return "destructive";
+    default:
+      return "secondary"; // issued
+  }
+}
+
+/** Adverse-reaction severity. */
+export function reactionSeverityVariant(severity: string): BloodBankBadgeVariant {
+  switch (severity) {
+    case "mild":
+      return "warning";
+    case "moderate":
+    case "severe":
+    case "life_threatening":
+      return "destructive";
+    default:
+      return "secondary";
+  }
+}

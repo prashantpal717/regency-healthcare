@@ -4700,6 +4700,137 @@ export const bloodBankApi = {
   },
   discardUnit: (unitId: string, reason: string) =>
     post<BloodUnitItem>(`/blood-bank/units/${unitId}/discard`, { reason }),
+
+  // ── Phase 2 — clinical transfusion loop ──────────────────────────────────
+  listRequests: (params?: { status?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.size) qs.set("size", String(params.size));
+    const s = qs.toString();
+    return get<BloodRequestListItem[]>(`/blood-bank/requests${s ? `?${s}` : ""}`);
+  },
+  getRequest: (requestId: string) => get<BloodRequestDetail>(`/blood-bank/requests/${requestId}`),
+  createRequest: (body: {
+    patient_id: string;
+    component_type: ComponentTypeValue;
+    blood_group: BloodGroup;
+    units_required: number;
+    priority?: RequestPriorityValue;
+    indication?: string;
+    hospital_id?: string;
+    account_id?: string;
+  }) => post<BloodRequestDetail>(`/blood-bank/requests`, body),
+  reserveUnits: (requestId: string) =>
+    post<{ reserved: number }>(`/blood-bank/requests/${requestId}/reserve`, {}),
+  enterCrossmatch: (
+    crossmatchId: string,
+    body: { method?: CrossmatchMethodValue; result: CrossmatchResultValue; remarks?: string },
+  ) => post<BloodRequestDetail>(`/blood-bank/crossmatch/${crossmatchId}/enter`, body),
+  reviewCrossmatch: (crossmatchId: string, body: { action: "accept" | "reject"; remarks?: string }) =>
+    post<BloodRequestDetail>(`/blood-bank/crossmatch/${crossmatchId}/review`, body),
+  issueUnit: (crossmatchId: string) =>
+    post<BloodRequestDetail>(`/blood-bank/crossmatch/${crossmatchId}/issue`, {}),
+  transfusionAction: (transfusionId: string, action: "start" | "complete" | "stop") =>
+    post<BloodRequestDetail>(`/blood-bank/transfusions/${transfusionId}/action`, { action }),
+  reportReaction: (
+    transfusionId: string,
+    body: { reaction_type: ReactionTypeValue; severity: ReactionSeverityValue; symptoms?: string; action_taken?: string },
+  ) => post<BloodRequestDetail>(`/blood-bank/transfusions/${transfusionId}/reaction`, body),
 };
+
+export type RequestPriorityValue = "routine" | "urgent" | "emergency";
+export type BloodRequestStatusValue =
+  | "pending"
+  | "reserved"
+  | "crossmatched"
+  | "issued"
+  | "fulfilled"
+  | "cancelled";
+export type CrossmatchMethodValue = "immediate_spin" | "coombs" | "gel";
+export type CrossmatchResultValue = "pending" | "compatible" | "incompatible";
+export type CrossmatchStatusValue = "pending" | "reviewed" | "rejected";
+export type TransfusionStatusValue = "issued" | "started" | "completed" | "stopped";
+export type ReactionTypeValue =
+  | "febrile"
+  | "allergic"
+  | "hemolytic"
+  | "anaphylactic"
+  | "taco"
+  | "trali"
+  | "other";
+export type ReactionSeverityValue = "mild" | "moderate" | "severe" | "life_threatening";
+
+export interface BloodRequestListItem {
+  id: string;
+  request_code: string;
+  patient_id: string;
+  patient_name: string | null;
+  component_type: ComponentTypeValue;
+  blood_group: BloodGroup;
+  units_required: number;
+  priority: RequestPriorityValue;
+  status: BloodRequestStatusValue;
+  indication: string | null;
+  required_by: string | null;
+  created_at: string | null;
+}
+
+export interface BloodCrossmatchItem {
+  id: string;
+  unit_id: string;
+  unit_number: string;
+  unit_group: BloodGroup;
+  unit_status: BloodUnitStatusValue;
+  component_type: ComponentTypeValue;
+  method: CrossmatchMethodValue;
+  result: CrossmatchResultValue;
+  status: CrossmatchStatusValue;
+  remarks: string | null;
+}
+
+export interface TransfusionReactionItem {
+  id: string;
+  reaction_type: ReactionTypeValue;
+  severity: ReactionSeverityValue;
+  symptoms: string | null;
+  action_taken: string | null;
+  onset_at: string | null;
+}
+
+export interface BloodTransfusionItem {
+  id: string;
+  transfusion_code: string;
+  unit_id: string;
+  unit_number: string;
+  status: TransfusionStatusValue;
+  issued_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  charge_paise: number | null;
+  reactions: TransfusionReactionItem[];
+}
+
+export interface BloodRequestDetail {
+  id: string;
+  request_code: string;
+  patient_id: string;
+  patient_name: string | null;
+  patient_group: string | null;
+  ordered_by: string | null;
+  hospital_id: string | null;
+  component_type: ComponentTypeValue;
+  blood_group: BloodGroup;
+  units_required: number;
+  priority: RequestPriorityValue;
+  status: BloodRequestStatusValue;
+  indication: string | null;
+  required_by: string | null;
+  account_id: string | null;
+  notes: string | null;
+  created_at: string | null;
+  crossmatches: BloodCrossmatchItem[];
+  transfusions: BloodTransfusionItem[];
+}
 
 export { ApiError };
