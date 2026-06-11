@@ -3,6 +3,33 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Nurse Portal + IPD — Phases 0–4 (Jun 11 2026)
+
+The in-patient bedside-execution layer on a real IPD source of truth. Backend
+under `routers/{ipd_admissions,nurse_portal}.py` + services `ipd_service` /
+`nurse_service` / `nurse_task_service` / `nurse_mar_service` /
+`nurse_chart_service`; frontend `(admin)/nurse/page.tsx` + `nurseApi`
+(en/hi parity under `t.nurse.*`). All mutations audited; the AI handover draft
+is HITL-gated. Feature detail in `docs/features_delivered.md §1.17`; tables in
+`docs/database_schema.md`.
+
+- **P0 — IPD foundation** (migration `0033`). `wards` / `beds` / `admissions`
+  + bed-occupancy lifecycle (admit → transfer → discharge) in `ipd_service`;
+  doctor portal `/api/doctor/ipd` migrated to read these tables (in-memory
+  seed kept only as a fresh-DB fallback).
+- **P1 — Ward board & vitals** (migration `0034`). NEWS2-cued ward board +
+  bedside vitals (`recorded_by=nurse`, °F→C); `vitals.temperature_c` + `notes`
+  added; readings surface live in the doctor IPD canvas.
+- **P2 — Tasks & SBAR handover** (migration `0035`). `nursing_tasks` state
+  machine + `shift_handovers` (draft → submitted → acknowledged) with a HITL
+  AI draft grounded in the ward census (`NURSE_HANDOVER_DRAFT_SYSTEM`).
+- **P3 — Medication Administration Record** (migration `0036`).
+  `medication_administrations`; frequency parser → idempotent dose schedule;
+  ward-wide "meds due" round signed off behind a **5-rights** check.
+- **P4 — Care plans / I-O / escalation** (migration `0037`). `care_plan_items`,
+  `intake_output_events` (running balance), `clinical_escalations` (severity
+  auto-graded server-side from the latest vitals).
+
 ### Billing & Payments programme — E1–E6 (Jun 03 2026)
 
 The financial backbone of the platform, delivered as six stacked epics on

@@ -188,3 +188,26 @@ existing appointment / slot / billing services — see
 
 ---
 
+### 3.11 Nurse portal + IPD (migrations 0033–0037)
+
+Models in `app/models/ipd.py` (P0) + `app/models/nursing.py` (P1–P4). The
+patient-facing `vitals` table (§3.3) is **shared** — P1 extends it rather than
+duplicating. All enums are VARCHAR (`native_enum=False`).
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `wards` / `beds` | ward: `hospital_id FK`, `code`, `name_en/hi`, `ward_type` (WardType), `floor`, `is_active`, unique `(hospital_id, code)`; bed: `ward_id FK`, `bed_number`, `status` (BedStatus: vacant/occupied/cleaning/blocked), unique `(ward_id, bed_number)` | Bed-management units (P0). |
+| `admissions` | `patient_id FK`, `hospital_id?`, `bed_id?`, `attending_doctor_id?`, `encounter_id?`, `billing_account_id?`, `status` (AdmissionStatus: admitted/discharged/cancelled), `admission_diagnosis`, `admitted_at`/`discharged_at`, `created_by?` | One in-patient episode — the shared IPD source of truth (P0). |
+| `vitals` (extended) | + `temperature_c` (Numeric, Celsius), `notes` | P1 — nurse-captured °F converted to canonical Celsius; surfaces in the doctor IPD canvas. |
+| `nursing_tasks` | `admission_id FK`, `patient_id FK`, `description`, `task_type` (NursingTaskType), `priority` (TaskPriority), `status` (NursingTaskStatus: pending/in_progress/completed/cancelled), `due_at?`, `assigned_to?`/`created_by?`, `started_at`/`completed_at`/`completed_by?` | Bedside task state machine (P2). |
+| `shift_handovers` | `ward_id?`/`hospital_id?`, `shift` (HandoverShift), `from_nurse_id?`/`to_nurse_id?`, SBAR `situation`/`background`/`assessment`/`recommendation`, `status` (HandoverStatus: draft/submitted/acknowledged), `ai_assisted`, `submitted_at`/`acknowledged_at` | SBAR shift handover; `ai_assisted` flags a HITL AI draft (P2). |
+| `medication_administrations` | `admission_id FK`, `patient_id FK`, `medication_id FK`, `drug_name`, `dose`, `route?`, `scheduled_at`, `status` (MARStatus: due/given/held/missed), `administered_at?`, `given_by?`, `reason?`/`notes?`, unique `(medication_id, scheduled_at)` | MAR — one scheduled dose; idempotent generation (P3). |
+| `care_plan_items` | `admission_id FK`, `patient_id FK`, `category` (CarePlanCategory), `description`, `status` (CarePlanStatus: open/met/cancelled), `created_by?`, `met_at?` | Goal/intervention checklist (P4). |
+| `intake_output_events` | `admission_id FK`, `patient_id FK`, `kind` (IOKind: intake/output), `event_type`, `volume_ml`, `recorded_at`, `recorded_by?`, `notes?` | Fluid I/O for running-balance charting (P4). |
+| `clinical_escalations` | `admission_id FK`, `patient_id FK`, `attending_doctor_id?`, `severity` (EscalationSeverity), `reason`, `vitals_summary?`, `status` (EscalationStatus: open/acknowledged/resolved), `raised_by?`/`acknowledged_by?`/`acknowledged_at?` | Nurse→attending escalation; severity auto-graded server-side from latest vitals (P4). |
+
+Endpoints in [`api_reference.md`](./api_reference.md) §2.18; feature detail in
+[`features_delivered.md`](./features_delivered.md) §1.17.
+
+---
+
