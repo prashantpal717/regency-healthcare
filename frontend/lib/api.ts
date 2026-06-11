@@ -4443,4 +4443,263 @@ export const billingClaimsApi = {
     post<InsuranceClaim>(`/billing/claims/${id}/transition`, body),
 };
 
+// ── Blood Bank portal (Phase 1) ─────────────────────────────────────────────
+//
+// Donor registry, donations, component separation, self-contained TTI/typing
+// screening (with the officer HITL release gate), and unit inventory. Query
+// keys follow ["blood-bank", entity, optionalId]. Backend: routers/blood_bank.py.
+
+export type BloodGroup = "A+" | "A-" | "B+" | "B-" | "AB+" | "AB-" | "O+" | "O-";
+export type DonorStatusValue = "active" | "deferred" | "blacklisted";
+export type ScreeningMarker = "pending" | "non_reactive" | "reactive";
+export type ScreeningStatusValue = "pending" | "entered" | "passed" | "failed";
+export type BloodUnitStatusValue =
+  | "quarantine"
+  | "available"
+  | "reserved"
+  | "crossmatched"
+  | "issued"
+  | "transfused"
+  | "discarded"
+  | "expired";
+export type ComponentTypeValue =
+  | "whole_blood"
+  | "prbc"
+  | "ffp"
+  | "platelet"
+  | "cryoprecipitate"
+  | "prp";
+
+export interface DonorEligibility {
+  eligible: boolean;
+  reasons: string[];
+  next_eligible_date: string | null;
+}
+
+export interface BloodDonorListItem {
+  id: string;
+  donor_code: string;
+  full_name: string;
+  blood_group: BloodGroup | null;
+  gender: string | null;
+  mobile: string | null;
+  status: DonorStatusValue;
+  total_donations: number;
+  last_donation_date: string | null;
+}
+
+export interface BloodDonorDetail extends BloodDonorListItem {
+  patient_id: string | null;
+  date_of_birth: string | null;
+  email: string | null;
+  address_line1: string | null;
+  city: string | null;
+  district: string | null;
+  state: string | null;
+  pincode: string | null;
+  occupation: string | null;
+  weight_kg: number | null;
+  deferral_type: "none" | "temporary" | "permanent";
+  deferral_reason: string | null;
+  deferred_until: string | null;
+  registered_hospital_id: string | null;
+  consent_data_processing: boolean;
+  consent_policy_version: string | null;
+  created_at: string | null;
+  eligibility: DonorEligibility | null;
+}
+
+export interface BloodDonorCreateInput {
+  full_name: string;
+  blood_group?: BloodGroup;
+  date_of_birth?: string;
+  gender?: string;
+  mobile?: string;
+  email?: string;
+  city?: string;
+  occupation?: string;
+  weight_kg?: number;
+  last_donation_date?: string;
+  registered_hospital_id?: string;
+  consent_data_processing: boolean;
+}
+
+export interface BloodScreeningDetail {
+  id: string;
+  donation_id: string;
+  abo_group: BloodGroup | null;
+  hiv: ScreeningMarker;
+  hbsag: ScreeningMarker;
+  hcv: ScreeningMarker;
+  syphilis: ScreeningMarker;
+  malaria: ScreeningMarker;
+  status: ScreeningStatusValue;
+  tested_at: string | null;
+  reviewed_at: string | null;
+  remarks: string | null;
+}
+
+export interface BloodUnitItem {
+  id: string;
+  unit_number: string;
+  donation_id: string;
+  component_type: ComponentTypeValue;
+  blood_group: BloodGroup;
+  volume_ml: number | null;
+  collected_at: string;
+  expiry_date: string;
+  status: BloodUnitStatusValue;
+  storage_location: string | null;
+  days_to_expiry: number | null;
+  is_expiring_soon: boolean;
+}
+
+export interface BloodDonationListItem {
+  id: string;
+  donation_code: string;
+  donor_id: string;
+  donor_name: string | null;
+  blood_group: BloodGroup | null;
+  donation_type: string;
+  donation_date: string;
+  status: string;
+  screening_status: ScreeningStatusValue | null;
+  unit_count: number;
+}
+
+export interface BloodDonationDetail {
+  id: string;
+  donation_code: string;
+  donor_id: string;
+  donor_name: string | null;
+  donor_code: string | null;
+  hospital_id: string | null;
+  donation_type: string;
+  donation_date: string;
+  bag_number: string | null;
+  blood_group: BloodGroup | null;
+  volume_ml: number | null;
+  hemoglobin: number | null;
+  bp_systolic: number | null;
+  bp_diastolic: number | null;
+  pulse: number | null;
+  weight_kg: number | null;
+  temperature_c: number | null;
+  status: string;
+  camp_name: string | null;
+  notes: string | null;
+  created_at: string | null;
+  screening: BloodScreeningDetail | null;
+  units: BloodUnitItem[];
+}
+
+export interface BloodStockCell {
+  component_type: ComponentTypeValue;
+  blood_group: BloodGroup;
+  available: number;
+}
+
+export interface BloodBankMetricsData {
+  total_donors: number;
+  active_donors: number;
+  available_units: number;
+  quarantine_units: number;
+  reserved_units: number;
+  expiring_soon: number;
+  expired_units: number;
+  pending_screening: number;
+  donations_today: number;
+  by_group: Record<string, number>;
+  stock_grid: BloodStockCell[];
+}
+
+export const bloodBankApi = {
+  metrics: (hospitalId?: string) =>
+    get<BloodBankMetricsData>(`/blood-bank/metrics${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+
+  // Donors
+  listDonors: (params?: { q?: string; blood_group?: string; status?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set("q", params.q);
+    if (params?.blood_group) qs.set("blood_group", params.blood_group);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.size) qs.set("size", String(params.size));
+    const s = qs.toString();
+    return get<BloodDonorListItem[]>(`/blood-bank/donors${s ? `?${s}` : ""}`);
+  },
+  getDonor: (donorId: string) => get<BloodDonorDetail>(`/blood-bank/donors/${donorId}`),
+  registerDonor: (body: BloodDonorCreateInput) =>
+    post<BloodDonorDetail>(`/blood-bank/donors`, body),
+  updateDonor: (donorId: string, body: Partial<BloodDonorCreateInput>) =>
+    patch<BloodDonorDetail>(`/blood-bank/donors/${donorId}`, body),
+  deferDonor: (
+    donorId: string,
+    body: { action: "defer" | "reinstate"; deferral_type?: string; reason?: string; deferred_until?: string },
+  ) => post<BloodDonorDetail>(`/blood-bank/donors/${donorId}/defer`, body),
+
+  // Donations + components
+  listDonations: (params?: { status?: string; screening_status?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.screening_status) qs.set("screening_status", params.screening_status);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.size) qs.set("size", String(params.size));
+    const s = qs.toString();
+    return get<BloodDonationListItem[]>(`/blood-bank/donations${s ? `?${s}` : ""}`);
+  },
+  getDonation: (donationId: string) =>
+    get<BloodDonationDetail>(`/blood-bank/donations/${donationId}`),
+  recordDonation: (body: {
+    donor_id: string;
+    hospital_id?: string;
+    hemoglobin?: number;
+    bp_systolic?: number;
+    bp_diastolic?: number;
+    pulse?: number;
+    weight_kg?: number;
+    bag_number?: string;
+    volume_ml?: number;
+    notes?: string;
+  }) => post<BloodDonationDetail>(`/blood-bank/donations`, body),
+  separate: (donationId: string, components: { component_type: ComponentTypeValue }[]) =>
+    post<BloodDonationDetail>(`/blood-bank/donations/${donationId}/separate`, { components }),
+
+  // Screening (HITL gate)
+  enterScreening: (
+    donationId: string,
+    body: {
+      abo_group?: BloodGroup;
+      hiv: ScreeningMarker;
+      hbsag: ScreeningMarker;
+      hcv: ScreeningMarker;
+      syphilis: ScreeningMarker;
+      malaria: ScreeningMarker;
+      remarks?: string;
+    },
+  ) => post<BloodScreeningDetail>(`/blood-bank/donations/${donationId}/screening`, body),
+  reviewScreening: (donationId: string, body: { action: "accept" | "reject"; remarks?: string }) =>
+    post<BloodScreeningDetail>(`/blood-bank/donations/${donationId}/screening/review`, body),
+
+  // Inventory
+  listUnits: (params?: {
+    component_type?: string;
+    blood_group?: string;
+    status?: string;
+    page?: number;
+    size?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.component_type) qs.set("component_type", params.component_type);
+    if (params?.blood_group) qs.set("blood_group", params.blood_group);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.size) qs.set("size", String(params.size));
+    const s = qs.toString();
+    return get<BloodUnitItem[]>(`/blood-bank/units${s ? `?${s}` : ""}`);
+  },
+  discardUnit: (unitId: string, reason: string) =>
+    post<BloodUnitItem>(`/blood-bank/units/${unitId}/discard`, { reason }),
+};
+
 export { ApiError };
