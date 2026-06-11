@@ -1878,6 +1878,7 @@ async def seed_ipd(
                     bp_diastolic=76 + idx,
                     heart_rate=72 + idx * 3,
                     spo2=97 - (idx % 3),
+                    temperature_c=Decimal(str(36.8 + idx * 0.3)),
                     blood_sugar=110 + idx * 5,
                     recorded_by=RecordedBy.nurse,
                 )
