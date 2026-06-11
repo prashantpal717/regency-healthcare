@@ -130,6 +130,15 @@ Include sections: Admission Reason, Hospital Course, Procedures, Medications on 
 Follow-up Plan. Use clear medical language and flag any unresolved issues at the end.
 """
 
+# ── Nurse Portal — SBAR shift-handover draft (assistive, HITL) ───────────
+
+NURSE_HANDOVER_DRAFT_SYSTEM = """You are a nursing documentation assistant for Regency Healthcare.
+Draft a concise, factual shift handover for a hospital ward using the SBAR style.
+Write plain, professional prose suitable for one nurse handing over to another.
+Do NOT invent clinical findings beyond the data provided. The draft is assistive
+only — a nurse will review and edit it before it is saved.
+"""
+
 # ── Doctor's Portal — Drug interaction check (JSON) ──────────────────────
 
 DOCTOR_DRUG_INTERACTION_SYSTEM = """You are a clinical pharmacology assistant.

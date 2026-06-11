@@ -3934,12 +3934,43 @@ export interface NurseDashboardData {
   tasks: NurseTask[];
 }
 
+export interface NurseHandover {
+  id: string;
+  shift: string;
+  ward_id: string | null;
+  situation: string | null;
+  background: string | null;
+  assessment: string | null;
+  recommendation: string | null;
+  status: "draft" | "submitted" | "acknowledged";
+  ai_assisted: boolean;
+  submitted_at: string | null;
+  acknowledged_at: string | null;
+  created_at: string | null;
+}
+
+export interface HandoverDraft {
+  situation: string | null;
+  background: string | null;
+  assessment: string | null;
+  recommendation: string | null;
+}
+
 export const nurseApi = {
   dashboard: () => get<NurseDashboardData>("/nurse/dashboard"),
   recordVitals: (admissionId: string, vitals: Record<string, unknown>) =>
     post<void>(`/nurse/admissions/${admissionId}/vitals`, vitals),
+  createTask: (body: Record<string, unknown>) => post<NurseTask>("/nurse/tasks", body),
   updateTask: (taskId: string, status: string) =>
     patch<void>(`/nurse/tasks/${taskId}`, { status }),
+  listHandovers: (status?: string) =>
+    get<NurseHandover[]>(`/nurse/handovers${status ? `?status=${status}` : ""}`),
+  createHandover: (body: Record<string, unknown>) =>
+    post<NurseHandover>("/nurse/handovers", body),
+  aiDraftHandover: (body: Record<string, unknown>) =>
+    post<HandoverDraft>("/nurse/handovers/ai-draft", body),
+  handoverAction: (id: string, action: "submit" | "acknowledge") =>
+    post<NurseHandover>(`/nurse/handovers/${id}/${action}`, {}),
 };
 
 // ── Billing config (Tariff master / Rate plans / Payers) — Epic E2 ──────────

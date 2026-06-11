@@ -5,11 +5,16 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   HeartPulse, Users, AlertTriangle, CheckCircle, Clock,
   Loader2, Activity, Thermometer, ClipboardCheck, ArrowUpDown,
-  BedDouble, Plus, Stethoscope, Droplet,
+  BedDouble, Plus, Stethoscope, Droplet, Play, Sparkles, ClipboardList, Send,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
-import { nurseApi, type NurseWardPatient, type NurseTask } from "@/lib/api";
+import {
+  nurseApi,
+  type NurseWardPatient,
+  type NurseTask,
+  type NurseHandover,
+} from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +64,13 @@ const RISK_STYLES: Record<RiskLevel, { ring: string; dot: string; text: string }
 
 const REFETCH_MS = 30_000;
 
-type Tab = "ward" | "tasks" | "vitals";
+type Tab = "ward" | "tasks" | "vitals" | "handover";
+
+const TASK_TYPES = [
+  "medication", "vitals", "hygiene", "mobility",
+  "wound_care", "observation", "sample_collection", "other",
+] as const;
+const SHIFTS = ["morning", "evening", "night"] as const;
 
 function relativeTime(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
@@ -351,8 +362,9 @@ function TaskList({ tasks }: { tasks: NurseTask[] }) {
   const { t } = useI18n();
   const qc = useQueryClient();
 
-  const completeTask = useMutation({
-    mutationFn: (id: string) => nurseApi.updateTask(id, "completed"),
+  const move = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      nurseApi.updateTask(id, status),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["nurse", "dashboard"] }),
   });
 
@@ -362,6 +374,9 @@ function TaskList({ tasks }: { tasks: NurseTask[] }) {
   if (tasks.length === 0) {
     return <p className="text-sm text-muted-foreground py-8 text-center">{t.nurse.noTasks}</p>;
   }
+
+  const pendingFor = (id: string, status: string) =>
+    move.isPending && move.variables?.id === id && move.variables?.status === status;
 
   return (
     <div className="space-y-2">
@@ -386,22 +401,38 @@ function TaskList({ tasks }: { tasks: NurseTask[] }) {
               {tk.patient_name} · {tk.bed}
             </p>
           </div>
-          {tk.status !== "completed" && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {tk.status === "pending" && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-xs h-8 px-2"
+                disabled={pendingFor(tk.id, "in_progress")}
+                onClick={() => move.mutate({ id: tk.id, status: "in_progress" })}
+              >
+                {pendingFor(tk.id, "in_progress") ? (
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                ) : (
+                  <Play className="h-3 w-3 mr-1" aria-hidden />
+                )}
+                {t.nurse.taskForm.start}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
-              className="shrink-0 text-xs"
-              disabled={completeTask.isPending}
-              onClick={() => completeTask.mutate(tk.id)}
+              className="text-xs"
+              disabled={pendingFor(tk.id, "completed")}
+              onClick={() => move.mutate({ id: tk.id, status: "completed" })}
             >
-              {completeTask.isPending && completeTask.variables === tk.id ? (
+              {pendingFor(tk.id, "completed") ? (
                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
               ) : (
                 <CheckCircle className="h-3 w-3 mr-1" aria-hidden />
               )}
-              Done
+              {t.nurse.taskStatus.completed}
             </Button>
-          )}
+          </div>
         </div>
       ))}
       {doneTasks.length > 0 && (
@@ -422,9 +453,337 @@ function TaskList({ tasks }: { tasks: NurseTask[] }) {
   );
 }
 
+/** Create-task modal — picks an admitted patient and a task spec. */
+function TaskModal({
+  open,
+  wardPatients,
+  onClose,
+}: {
+  open: boolean;
+  wardPatients: NurseWardPatient[];
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const tf = t.nurse.taskForm;
+  const [form, setForm] = useState({
+    admission_id: "",
+    description: "",
+    task_type: "medication",
+    priority: "medium",
+    dueIn: "2",
+  });
+
+  const create = useMutation({
+    mutationFn: () => {
+      const hours = Number(form.dueIn) || 0;
+      return nurseApi.createTask({
+        admission_id: form.admission_id,
+        description: form.description.trim(),
+        task_type: form.task_type,
+        priority: form.priority,
+        due_at: new Date(Date.now() + hours * 3600000).toISOString(),
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["nurse", "dashboard"] });
+      toast({ title: tf.created });
+      onClose();
+    },
+  });
+
+  const valid = form.admission_id !== "" && form.description.trim() !== "";
+  const selectCls =
+    "mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ClipboardList className="h-4 w-4 text-primary" aria-hidden />
+            {tf.title}
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <div>
+            <label className="text-[11px] font-medium text-muted-foreground">{tf.patient}</label>
+            <select
+              className={selectCls}
+              value={form.admission_id}
+              onChange={(e) => setForm((f) => ({ ...f, admission_id: e.target.value }))}
+            >
+              <option value="">{tf.selectPatient}</option>
+              {wardPatients.map((p) => (
+                <option key={p.id} value={p.id}>{p.bed} · {p.patient_name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-[11px] font-medium text-muted-foreground">{tf.description}</label>
+            <Input
+              value={form.description}
+              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+              placeholder={tf.descriptionPlaceholder}
+              className="mt-1 h-9"
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-[11px] font-medium text-muted-foreground">{tf.type}</label>
+              <select
+                className={selectCls}
+                value={form.task_type}
+                onChange={(e) => setForm((f) => ({ ...f, task_type: e.target.value }))}
+              >
+                {TASK_TYPES.map((ty) => (
+                  <option key={ty} value={ty}>{t.nurse.taskType[ty]}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-medium text-muted-foreground">{tf.priority}</label>
+              <select
+                className={selectCls}
+                value={form.priority}
+                onChange={(e) => setForm((f) => ({ ...f, priority: e.target.value }))}
+              >
+                <option value="high">{t.nurse.taskPriority.high}</option>
+                <option value="medium">{t.nurse.taskPriority.medium}</option>
+                <option value="low">{t.nurse.taskPriority.low}</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-medium text-muted-foreground">{tf.dueIn}</label>
+              <Input
+                type="number"
+                min={0}
+                value={form.dueIn}
+                onChange={(e) => setForm((f) => ({ ...f, dueIn: e.target.value }))}
+                className="mt-1 h-9"
+              />
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={create.isPending}>
+            {t.nurse.vitalsForm.cancel}
+          </Button>
+          <Button onClick={() => create.mutate()} disabled={!valid || create.isPending}>
+            {create.isPending ? (
+              <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />{tf.creating}</>
+            ) : (
+              <><Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden />{tf.create}</>
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const HANDOVER_STATUS_STYLE: Record<string, string> = {
+  draft: "bg-slate-100 text-slate-700",
+  submitted: "bg-blue-100 text-blue-800",
+  acknowledged: "bg-green-100 text-green-800",
+};
+
+/** Shift handover — SBAR form with an AI draft helper + recent-handover list. */
+function HandoverPanel() {
+  const { t, isHindi } = useI18n();
+  const qc = useQueryClient();
+  const h = t.nurse.handover;
+  const [sbar, setSbar] = useState({
+    shift: "morning",
+    situation: "",
+    background: "",
+    assessment: "",
+    recommendation: "",
+  });
+  const [aiAssisted, setAiAssisted] = useState(false);
+
+  const { data: handovers } = useQuery({
+    queryKey: ["nurse", "handovers"],
+    queryFn: () => nurseApi.listHandovers(),
+    refetchInterval: REFETCH_MS,
+  });
+
+  const draft = useMutation({
+    mutationFn: () => nurseApi.aiDraftHandover({ shift: sbar.shift }),
+    onSuccess: (d) => {
+      setSbar((s) => ({
+        ...s,
+        situation: d.situation ?? "",
+        background: d.background ?? "",
+        assessment: d.assessment ?? "",
+        recommendation: d.recommendation ?? "",
+      }));
+      setAiAssisted(true);
+    },
+  });
+
+  const submit = useMutation({
+    mutationFn: () =>
+      nurseApi.createHandover({
+        shift: sbar.shift,
+        situation: sbar.situation.trim() || null,
+        background: sbar.background.trim() || null,
+        assessment: sbar.assessment.trim() || null,
+        recommendation: sbar.recommendation.trim() || null,
+        submit: true,
+        ai_assisted: aiAssisted,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["nurse", "handovers"] });
+      toast({ title: h.submitted });
+      setSbar({ shift: sbar.shift, situation: "", background: "", assessment: "", recommendation: "" });
+      setAiAssisted(false);
+    },
+  });
+
+  const ack = useMutation({
+    mutationFn: (id: string) => nurseApi.handoverAction(id, "acknowledge"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["nurse", "handovers"] }),
+  });
+
+  const hasContent = [sbar.situation, sbar.background, sbar.assessment, sbar.recommendation].some(
+    (v) => v.trim() !== ""
+  );
+  const field = (key: "situation" | "background" | "assessment" | "recommendation", label: string) => (
+    <div>
+      <label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</label>
+      <Textarea
+        value={sbar[key]}
+        onChange={(e) => setSbar((s) => ({ ...s, [key]: e.target.value }))}
+        className="mt-1 min-h-[56px]"
+      />
+    </div>
+  );
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-3">
+      <Card className="lg:col-span-2">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <ClipboardList className="h-4 w-4 text-primary" aria-hidden />
+              {h.title}
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              <select
+                className="h-8 rounded-md border bg-background px-2 text-xs"
+                value={sbar.shift}
+                onChange={(e) => setSbar((s) => ({ ...s, shift: e.target.value }))}
+                aria-label={h.shift}
+              >
+                {SHIFTS.map((sh) => (
+                  <option key={sh} value={sh}>{t.nurse.shifts[sh]}</option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-xs"
+                disabled={draft.isPending}
+                onClick={() => draft.mutate()}
+              >
+                {draft.isPending ? (
+                  <Loader2 className="h-3 w-3 mr-1 animate-spin" aria-hidden />
+                ) : (
+                  <Sparkles className="h-3 w-3 mr-1" aria-hidden />
+                )}
+                {draft.isPending ? h.drafting : h.draftWithAI}
+              </Button>
+            </div>
+          </div>
+          <p className={cn("text-xs text-muted-foreground mt-1", isHindi && "font-hindi")}>{h.subtitle}</p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {aiAssisted && (
+            <div className="flex items-center gap-2 rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-700">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {h.aiHint}
+            </div>
+          )}
+          {field("situation", h.situation)}
+          {field("background", h.background)}
+          {field("assessment", h.assessment)}
+          {field("recommendation", h.recommendation)}
+          <div className="flex justify-end">
+            <Button
+              disabled={!hasContent || submit.isPending}
+              onClick={() => submit.mutate()}
+            >
+              {submit.isPending ? (
+                <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />{h.submitting}</>
+              ) : (
+                <><Send className="h-3.5 w-3.5 mr-1.5" aria-hidden />{h.submit}</>
+              )}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">{h.recent}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!handovers || handovers.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-6 text-center">{h.noHandovers}</p>
+          ) : (
+            <div className="space-y-2">
+              {handovers.map((ho: NurseHandover) => (
+                <div key={ho.id} className="rounded-lg border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold capitalize">
+                      {t.nurse.shifts[ho.shift as keyof typeof t.nurse.shifts] ?? ho.shift}
+                    </span>
+                    <span className={cn(
+                      "text-[10px] font-medium px-2 py-0.5 rounded-full",
+                      HANDOVER_STATUS_STYLE[ho.status] ?? "bg-muted"
+                    )}>
+                      {h.status[ho.status as keyof typeof h.status] ?? ho.status}
+                    </span>
+                  </div>
+                  {ho.situation && (
+                    <p className="text-[11px] text-muted-foreground mt-1.5 line-clamp-3">{ho.situation}</p>
+                  )}
+                  <div className="flex items-center justify-between mt-2">
+                    {ho.ai_assisted && (
+                      <span className="inline-flex items-center gap-1 text-[10px] text-violet-600">
+                        <Sparkles className="h-3 w-3" aria-hidden /> AI
+                      </span>
+                    )}
+                    {ho.status === "submitted" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px] ml-auto"
+                        disabled={ack.isPending}
+                        onClick={() => ack.mutate(ho.id)}
+                      >
+                        <CheckCircle className="h-3 w-3 mr-1" aria-hidden />
+                        {h.acknowledge}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 function NursePortalInner() {
   const { t, isHindi } = useI18n();
   const [tab, setTab] = useState<Tab>("ward");
+  const [showTaskModal, setShowTaskModal] = useState(false);
   const [recordFor, setRecordFor] = useState<NurseWardPatient | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -434,9 +793,10 @@ function NursePortalInner() {
   });
 
   const tabs: { key: Tab; label: string; icon: typeof Users }[] = [
-    { key: "ward",   label: t.nurse.tabs.ward,   icon: BedDouble },
-    { key: "tasks",  label: t.nurse.tabs.tasks,  icon: ClipboardCheck },
-    { key: "vitals", label: t.nurse.tabs.vitals, icon: Activity },
+    { key: "ward",     label: t.nurse.tabs.ward,     icon: BedDouble },
+    { key: "tasks",    label: t.nurse.tabs.tasks,    icon: ClipboardCheck },
+    { key: "vitals",   label: t.nurse.tabs.vitals,   icon: Activity },
+    { key: "handover", label: t.nurse.tabs.handover, icon: ClipboardList },
   ];
 
   return (
@@ -504,16 +864,29 @@ function NursePortalInner() {
           {tab === "tasks" && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <ClipboardCheck className="h-4 w-4 text-primary" aria-hidden />
-                  {t.nurse.tasks}
-                </CardTitle>
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <ClipboardCheck className="h-4 w-4 text-primary" aria-hidden />
+                    {t.nurse.tasks}
+                  </CardTitle>
+                  <Button
+                    size="sm"
+                    className="text-xs"
+                    disabled={data.ward_patients.length === 0}
+                    onClick={() => setShowTaskModal(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5 mr-1" aria-hidden />
+                    {t.nurse.taskForm.newTask}
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent>
                 <TaskList tasks={data.tasks} />
               </CardContent>
             </Card>
           )}
+
+          {tab === "handover" && <HandoverPanel />}
 
           {tab === "vitals" && (
             <Card>
@@ -566,6 +939,11 @@ function NursePortalInner() {
       ) : null}
 
       <VitalsModal patient={recordFor} onClose={() => setRecordFor(null)} />
+      <TaskModal
+        open={showTaskModal}
+        wardPatients={data?.ward_patients ?? []}
+        onClose={() => setShowTaskModal(false)}
+      />
     </div>
   );
 }

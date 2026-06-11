@@ -825,9 +825,69 @@ export const handlers = [
   http.post("/api/nurse/admissions/:id/vitals", () =>
     HttpResponse.json({ message: "Vitals recorded" })
   ),
-  http.patch("/api/nurse/tasks/:id", ({ params }) =>
-    HttpResponse.json({ id: params.id as string, status: "completed" })
+  http.post("/api/nurse/tasks", async ({ request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json(
+      {
+        id: `nt-${Date.now()}`,
+        admission_id: (body.admission_id as string) ?? "adm1",
+        patient_name: "Ward Patient",
+        bed: "W2-B04",
+        ward: "General Ward 2",
+        description: (body.description as string) ?? "",
+        task_type: (body.task_type as string) ?? "other",
+        priority: (body.priority as string) ?? "medium",
+        status: "pending",
+        due_at: (body.due_at as string) ?? new Date(Date.now() + 3600000).toISOString(),
+        completed_at: null,
+      },
+      { status: 201 }
+    );
+  }),
+  http.patch("/api/nurse/tasks/:id", async ({ params, request }) => {
+    const body = (await request.json()) as { status?: string };
+    return HttpResponse.json({ id: params.id as string, status: body.status ?? "completed" });
+  }),
+  http.get("/api/nurse/handovers", () => HttpResponse.json([])),
+  http.post("/api/nurse/handovers/ai-draft", async ({ request }) => {
+    const body = (await request.json()) as { shift?: string };
+    const shift = body.shift ?? "morning";
+    return HttpResponse.json({
+      situation: `${shift[0].toUpperCase()}${shift.slice(1)} shift handover — 8 patients on the ward, 2 awaiting vitals, 5 open nursing tasks (2 high-priority).`,
+      background:
+        "• W2-B04 — Ramesh Kumar: Pneumonia\n• ICU-B03 — Vikram Tiwari: Acute MI — post-stent\n• W1-B02 — Arjun Singh: Dengue fever",
+      assessment:
+        "Most patients stable; 2 awaiting a fresh set of vitals. Post-stent patient in ICU needs continued cardiac monitoring.",
+      recommendation:
+        "Clear high-priority medication rounds first, complete due vitals for the two overdue patients, and escalate any deterioration to the attending doctor.",
+    });
+  }),
+  http.post("/api/nurse/handovers/:id/:action", ({ params }) =>
+    HttpResponse.json({
+      id: params.id as string,
+      status: params.action === "submit" ? "submitted" : "acknowledged",
+    })
   ),
+  http.post("/api/nurse/handovers", async ({ request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json(
+      {
+        id: `ho-${Date.now()}`,
+        shift: (body.shift as string) ?? "morning",
+        ward_id: (body.ward_id as string) ?? null,
+        situation: (body.situation as string) ?? null,
+        background: (body.background as string) ?? null,
+        assessment: (body.assessment as string) ?? null,
+        recommendation: (body.recommendation as string) ?? null,
+        status: body.submit ? "submitted" : "draft",
+        ai_assisted: Boolean(body.ai_assisted),
+        submitted_at: body.submit ? new Date().toISOString() : null,
+        acknowledged_at: null,
+        created_at: new Date().toISOString(),
+      },
+      { status: 201 }
+    );
+  }),
 
   // ── Doctor's portal ───────────────────────────────────────────────────────
   ...doctorHandlers,

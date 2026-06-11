@@ -165,13 +165,18 @@ async def get_dashboard(db: AsyncSession, *, hospital_id: UUID | None = None) ->
         if overdue:
             overdue_count += 1
 
+    # Phase 2 — real nursing tasks now feed the dashboard.
+    from app.services import nurse_task_service
+
+    tasks, tasks_pending = await nurse_task_service.dashboard_tasks(db, hospital_id=hospital_id)
+
     return {
         "patients_assigned": len(admissions),
         "vitals_overdue": overdue_count,
-        "tasks_pending": 0,
+        "tasks_pending": tasks_pending,
         "discharges_ready": 0,
         "ward_patients": ward_patients,
-        "tasks": [],
+        "tasks": tasks,
     }
 
 

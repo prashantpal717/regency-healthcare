@@ -78,6 +78,9 @@ DEFAULT_PATIENT_PASSWORD = "1234"
 _DEFAULT_PASSWORD_HASH = hash_password(DEFAULT_PATIENT_PASSWORD)
 from app.models.encounter import Encounter, EncounterStatus, EncounterType, ConsultationNote, Diagnosis
 from app.models.ipd import Ward, Bed, Admission, WardType, BedStatus, AdmissionStatus
+from app.models.nursing import (
+    NursingTask, NursingTaskType, TaskPriority, NursingTaskStatus,
+)
 from app.models.lab_report import LabReport, LabReportStatus, LabResultItem, LabResultStatus, LabReportSummary
 from app.models.prescription import (
     Prescription, PrescriptionStatus, PrescriptionItem,
@@ -1867,6 +1870,25 @@ async def seed_ipd(
             admitted_at=dt(2 + idx),
         )
         db.add(admission)
+        await db.flush()  # populate admission.id before tasks FK into it
+
+        # A couple of nursing tasks per admitted patient (Phase 2 demo).
+        task_specs = [
+            ("Administer IV antibiotics", NursingTaskType.medication, TaskPriority.high, 1),
+            ("4-hourly vitals monitoring", NursingTaskType.vitals, TaskPriority.medium, 3),
+        ]
+        for ti, (desc, ttype, prio, due_h) in enumerate(task_specs):
+            db.add(
+                NursingTask(
+                    admission_id=admission.id,
+                    patient_id=patient.id,
+                    description=desc,
+                    task_type=ttype,
+                    priority=prio,
+                    status=NursingTaskStatus.pending,
+                    due_at=datetime.now(timezone.utc) + timedelta(hours=due_h),
+                )
+            )
 
         # Two nurse-recorded vitals per admitted patient (most recent last).
         for h_ago in (6, 2):

@@ -58,6 +58,16 @@ from app.models.ipd import (
     BedStatus,
     AdmissionStatus,
 )
+# Nursing workflow (nurse-portal Phase 2): tasks + SBAR shift handover.
+from app.models.nursing import (
+    NursingTask,
+    ShiftHandover,
+    NursingTaskType,
+    TaskPriority,
+    NursingTaskStatus,
+    HandoverShift,
+    HandoverStatus,
+)
 from app.models.lab_report import (
     LabReport,
     LabReportStatus,
@@ -256,6 +266,13 @@ __all__ = [
     "WardType",
     "BedStatus",
     "AdmissionStatus",
+    "NursingTask",
+    "ShiftHandover",
+    "NursingTaskType",
+    "TaskPriority",
+    "NursingTaskStatus",
+    "HandoverShift",
+    "HandoverStatus",
     "LabReport",
     "LabReportStatus",
     "LabResultItem",

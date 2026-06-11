@@ -17,6 +17,7 @@ data and is captured by ``AuditMiddleware`` automatically.
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -25,14 +26,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import CurrentUser, get_optional_user
 from app.schemas.nurse import (
+    CreateHandoverRequest,
+    CreateTaskRequest,
+    HandoverDraftRequest,
+    HandoverItem,
+    HandoverSBAR,
     NurseAdmissionDetail,
     NurseDashboard,
     RecordVitalsRequest,
+    TaskItem,
+    UpdateTaskRequest,
     VitalReadingItem,
 )
-from app.services import nurse_service
+from app.services import nurse_service, nurse_task_service
 
 router = APIRouter(prefix="/api/nurse", tags=["nurse"])
+
+
+def _parse_dt(value: str | None) -> datetime | None:
+    """Parse an ISO-8601 timestamp; raise ValueError (→400) on bad input."""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"Invalid datetime: {value}") from exc
 
 
 @router.get("/dashboard", response_model=NurseDashboard)
@@ -82,6 +100,142 @@ async def record_vitals(
             weight=body.weight,
             notes=body.notes,
         )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ── Nursing tasks (Phase 2) ──────────────────────────────────────────────────
+
+
+@router.get("/tasks", response_model=list[TaskItem])
+async def list_tasks(
+    admission_id: UUID | None = Query(default=None),
+    task_status: str | None = Query(default=None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> list[dict]:
+    """List nursing tasks, filterable by admission and status."""
+    return await nurse_task_service.list_tasks(db, admission_id=admission_id, status=task_status)
+
+
+@router.post("/tasks", response_model=TaskItem, status_code=status.HTTP_201_CREATED)
+async def create_task(
+    body: CreateTaskRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Create a nursing task against an admitted patient."""
+    try:
+        return await nurse_task_service.create_task(
+            db,
+            admission_id=UUID(body.admission_id),
+            description=body.description,
+            task_type=body.task_type,
+            priority=body.priority,
+            due_at=_parse_dt(body.due_at),
+            assigned_to=UUID(body.assigned_to) if body.assigned_to else None,
+            created_by=user.user_id if user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.patch("/tasks/{task_id}", response_model=TaskItem)
+async def update_task(
+    task_id: UUID,
+    body: UpdateTaskRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Transition a task (pending → in_progress → completed | cancelled)."""
+    try:
+        return await nurse_task_service.update_task_status(
+            db, task_id, body.status, actor=user.user_id if user else None
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ── Shift handover (Phase 2) ─────────────────────────────────────────────────
+
+
+@router.get("/handovers", response_model=list[HandoverItem])
+async def list_handovers(
+    ward_id: UUID | None = Query(default=None),
+    hospital_id: UUID | None = Query(default=None),
+    handover_status: str | None = Query(default=None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> list[dict]:
+    """List shift handovers, newest first."""
+    return await nurse_task_service.list_handovers(
+        db, ward_id=ward_id, hospital_id=hospital_id, status=handover_status
+    )
+
+
+@router.post("/handovers", response_model=HandoverItem, status_code=status.HTTP_201_CREATED)
+async def create_handover(
+    body: CreateHandoverRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Create a shift handover (draft, or submit immediately)."""
+    try:
+        return await nurse_task_service.create_handover(
+            db,
+            shift=body.shift,
+            situation=body.situation,
+            background=body.background,
+            assessment=body.assessment,
+            recommendation=body.recommendation,
+            ward_id=UUID(body.ward_id) if body.ward_id else None,
+            hospital_id=UUID(body.hospital_id) if body.hospital_id else None,
+            to_nurse_id=UUID(body.to_nurse_id) if body.to_nurse_id else None,
+            from_nurse_id=user.user_id if user else None,
+            submit=body.submit,
+            ai_assisted=body.ai_assisted,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post("/handovers/ai-draft", response_model=HandoverSBAR)
+async def ai_draft_handover(
+    body: HandoverDraftRequest,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Suggest an SBAR handover draft from the live ward census (HITL — assistive
+    only; the nurse reviews and edits before saving; nothing is persisted here)."""
+    try:
+        return await nurse_task_service.ai_draft_handover(
+            db,
+            shift=body.shift,
+            ward_id=UUID(body.ward_id) if body.ward_id else None,
+            hospital_id=UUID(body.hospital_id) if body.hospital_id else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post("/handovers/{handover_id}/{action}", response_model=HandoverItem)
+async def transition_handover(
+    handover_id: UUID,
+    action: str,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser | None = Depends(get_optional_user),
+) -> dict:
+    """Submit a draft (``submit``) or acknowledge a submitted handover (``acknowledge``)."""
+    if action not in ("submit", "acknowledge"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown action")
+    try:
+        return await nurse_task_service.transition_handover(db, handover_id, action)
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except ValueError as exc:
