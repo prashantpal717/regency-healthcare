@@ -11,7 +11,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Droplet, Users, HeartPulse, ShieldCheck, ArrowRight, AlertTriangle } from "lucide-react";
+import { Droplet, Users, HeartPulse, ShieldCheck, ClipboardList, ArrowRight, AlertTriangle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -52,9 +52,9 @@ export default function BloodBankDashboardPage() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {([
             ["availableUnits", data.available_units, "text-red-600"],
-            ["quarantine", data.quarantine_units, "text-foreground"],
             ["expiringSoon", data.expiring_soon, data.expiring_soon > 0 ? "text-amber-600" : "text-foreground"],
             ["pendingScreening", data.pending_screening, data.pending_screening > 0 ? "text-amber-600" : "text-foreground"],
+            ["openRequests", data.open_requests, data.open_requests > 0 ? "text-amber-600" : "text-foreground"],
             ["activeDonors", data.active_donors, "text-foreground"],
             ["donationsToday", data.donations_today, "text-foreground"],
           ] as const).map(([key, value, color]) => (
@@ -71,7 +71,7 @@ export default function BloodBankDashboardPage() {
       )}
 
       {/* Quick links */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <QuickLink href="/blood-bank/donors" icon={Users} label={t.bloodBank.nav.donors} sub={m.registerDonor} />
         <QuickLink href="/blood-bank/donations" icon={HeartPulse} label={t.bloodBank.nav.donations} sub={m.recordDonation} />
         <QuickLink
@@ -79,6 +79,12 @@ export default function BloodBankDashboardPage() {
           icon={ShieldCheck}
           label={m.reviewQueue}
           badge={data?.pending_screening}
+        />
+        <QuickLink
+          href="/blood-bank/requests"
+          icon={ClipboardList}
+          label={m.requestQueue}
+          badge={data?.open_requests}
         />
       </div>
 

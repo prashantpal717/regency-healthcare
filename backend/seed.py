@@ -346,6 +346,10 @@ async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> N
     # tables (0011) added at the top — they FK into drug_master / hospitals
     # / prescription_fulfillments / users so they wipe first.
     tables = [
+        # Blood Bank Phase 2 (0039) — reactions ref transfusions; transfusions +
+        # crossmatches ref requests/units; requests ref patients/billing_accounts.
+        # Wipe these before the Phase 1 blood tables + patients/billing below.
+        "transfusion_reactions", "blood_transfusions", "blood_crossmatches", "blood_requests",
         # Blood Bank (0038) — units ref donations; screenings ref donations;
         # donations ref donors/hospitals/users; donors ref patients/hospitals/
         # users. Wipe children → parents first, ahead of patients/hospitals/users.
