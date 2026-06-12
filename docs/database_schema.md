@@ -211,3 +211,27 @@ Endpoints in [`api_reference.md`](./api_reference.md) §2.18; feature detail in
 
 ---
 
+### 3.12 Blood Bank portal (migrations 0038–0040)
+
+Models in `app/models/blood_bank.py`. All enums are VARCHAR
+(`native_enum=False`); blood groups stored as the display code (`A+`…`O-`).
+Donors are a **separate entity** with an optional `patient_id` link.
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `blood_donors` | `donor_code` (unique), `patient_id?`, `full_name`, `blood_group?`, `gender?`, `mobile?`, address, `weight_kg?`, `last_donation_date?`, `total_donations`, `status` (DonorStatus: active/deferred/blacklisted), `deferral_type`/`deferral_reason?`/`deferred_until?`, DPDP `consent_data_processing`+`_at`+`consent_policy_version`, `registered_hospital_id?` | Donor registry + deferral register (P0–1). |
+| `blood_donations` | `donation_code` (unique), `donor_id FK`, `hospital_id?`, `donation_type`, `donation_date`, `bag_number?`, `blood_group?`, `volume_ml?`, pre-donation vitals (`hemoglobin`/`bp_*`/`pulse`/`weight_kg`/`temperature_c`), `status` (DonationStatus: collected/separated/completed/discarded), `camp_name?`, `camp_id?` (0040 FK), `collected_by?` | One whole-blood collection event (P0–1). |
+| `blood_donation_screenings` | `donation_id FK` (unique), `abo_group?`, `hiv`/`hbsag`/`hcv`/`syphilis`/`malaria` (ScreeningResult: pending/non_reactive/reactive), `status` (ScreeningStatus: pending/entered/passed/failed), `tested_by?`/`tested_at?`, `reviewed_by?`/`reviewed_at?` | Confirmatory ABO + 5 mandatory TTI markers; `status` is the **officer HITL** release gate (P1). |
+| `blood_units` | `unit_number` (unique), `donation_id FK`, `hospital_id?`, `component_type` (ComponentType), `blood_group`, `volume_ml?`, `collected_at`, `expiry_date` (component-specific), `status` (BloodUnitStatus: quarantine→available→reserved→crossmatched→issued→transfused / discarded / expired), `storage_location?`, `discard_reason?` | Issuable component unit — the inventory line item (P1). |
+| `blood_requests` | `request_code` (unique), `patient_id FK`, `ordered_by?` (doctor), `hospital_id?`, `component_type`, `blood_group`, `units_required`, `priority` (RequestPriority), `indication?`, `status` (BloodRequestStatus), `required_by?`, `account_id?` (billing) | Clinical request for a recipient (P2). |
+| `blood_crossmatches` | `request_id FK`, `unit_id FK`, `patient_id FK`, `method` (CrossmatchMethod), `result` (CrossmatchResult), `status` (CrossmatchStatus: pending/reviewed/rejected), `crossmatched_by?`/`_at?`, `reviewed_by?`/`_at?` | Unit-vs-recipient compatibility; `status` is the **officer HITL** issue gate (P2). |
+| `blood_transfusions` | `transfusion_code` (unique), `request_id FK`, `unit_id FK`, `patient_id FK`, `status` (TransfusionStatus: issued/started/completed/stopped), `issued_by?`/`issued_at?`, `started_at?`/`completed_at?`, `administered_by?`, `charge_paise?` | Issued unit + bedside administration record (P2). |
+| `transfusion_reactions` | `transfusion_id FK`, `patient_id FK`, `reaction_type` (ReactionType), `severity` (ReactionSeverity), `onset_at?`, `symptoms?`, `action_taken?`, `reported_by?`/`reported_at?` | Adverse-reaction / haemovigilance record (P2). |
+| `blood_camps` | `camp_code` (unique), `name`, `hospital_id?`, `location?`, `organizer?`, `scheduled_date`, `target_units?`, `status` (CampStatus: planned/active/completed/cancelled) | Donation camp / drive; stats aggregate from `camp_id`-linked donations (P3b). |
+
+Endpoints in [`api_reference.md`](./api_reference.md) §2.19; feature detail in
+[`features_delivered.md`](./features_delivered.md) §1.23; design in
+[`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §13.
+
+---
+

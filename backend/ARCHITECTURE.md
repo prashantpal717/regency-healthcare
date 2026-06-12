@@ -98,7 +98,7 @@ for the full root-cause.
 
 ---
 
-## 4. Routers (26 total, mounted in `main.py`)
+## 4. Routers (27 total, mounted in `main.py`)
 
 | File | Prefix | Purpose |
 |---|---|---|
@@ -128,13 +128,14 @@ for the full root-cause.
 | `lab_portal.py`      | `/api/lab` | **Lab L1–L3** (role `admin`, `get_optional_user`) — worklist, collection, accession, result entry, validation/sign-out, QC (Levey-Jennings + Westgard), reagents, home-collections, histopath, AI interpretation, metrics, public `/display`, audit |
 | `ipd_admissions.py`  | `/api/ipd` | **Nurse/IPD P0** (`get_optional_user`) — wards, beds, bed-board, admissions (admit/transfer/discharge). The in-patient source of truth shared by nurse / doctor / billing |
 | `nurse_portal.py`    | `/api/nurse` | **Nurse P1–P4** (`get_optional_user`) — dashboard ward board + vitals (P1), tasks + SBAR handover + AI draft (P2), MAR `/mar` (P3), care-plan / intake-output / escalations (P4) |
+| `blood_bank.py`      | `/api/blood-bank` | **Blood Bank Phases 0–3b** (role `blood_bank_technician`/`blood_bank_officer`/`admin` via shell guard; `get_optional_user`) — donors (register/search/defer), donations + component separation, self-contained ABO+TTI screening with officer HITL release, FEFO inventory + discard, clinical loop (requests → reserve compatible → crossmatch HITL → issue + billing charge → transfusion → haemovigilance), analytics + alerts + CSV exports, donation camps. Public `GET /public/availability` (no PII) + caregiver-aware patient `GET /me/{card,requests}`. See §13 below. |
 
 Full endpoint tables: [`docs/api_reference.md`](../docs/api_reference.md).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
 
 ---
 
-## 5. Services (48 total)
+## 5. Services (53 total)
 
 Counts below cover the flat `app/services/*.py` set plus the
 `app/services/billing/` package. Lab and billing clusters are summarised
@@ -189,6 +190,11 @@ at the end of the table rather than enumerated row-by-row.
 | `nurse_task_service.py`     | **Nurse P2** — nursing-task state machine; SBAR handover draft/submit/acknowledge; HITL `ai_draft_handover` grounded in the ward census |
 | `nurse_mar_service.py`      | **Nurse P3** — MAR: frequency parser → idempotent (tz-safe) dose schedule, ward-wide "meds due", `record_administration` (given/held/missed, reason-gated) |
 | `nurse_chart_service.py`    | **Nurse P4** — care-plan CRUD; intake/output running balance; escalation raise/ack with server-side NEWS2 severity auto-grading |
+| `blood_donor_service.py`    | **Blood Bank** — donor registry CRUD, deferral register, donation-eligibility verdict (age / weight / 90d-male·120d-female interval), patient donor card |
+| `blood_inventory_service.py`| **Blood Bank** — donations + pre-donation vitals, component separation (component-specific shelf life → expiry), self-contained ABO+TTI screening with officer HITL release (reactive can never release), FEFO unit list + lazy expiry sweep + discard, dashboard metrics |
+| `blood_request_service.py`  | **Blood Bank** — clinical transfusion loop: ABO/Rh compatibility matrix (red-cell vs plasma vs platelet), reserve, crossmatch entry + officer HITL review, issue (+ `ChargeSource.blood_bank` charge in paise), bedside transfusion state machine, adverse-reaction (haemovigilance) |
+| `blood_analytics_service.py`| **Blood Bank** — read-only analytics (collection-vs-demand, wastage, vein-to-issue TAT, retention, distributions, daily trend), operational alerts (low stock / expiring / recall), public availability, eRaktKosh/NABH CSV exports |
+| `blood_camp_service.py`     | **Blood Bank** — donation-camp CRUD + aggregated stats (donations / distinct donors / units-collected vs target) from `camp_id`-linked donations |
 
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
@@ -196,7 +202,7 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-50+ SQLAlchemy models in `app/models/`. Migration head: **0037**.
+50+ SQLAlchemy models in `app/models/`. Migration head: **0040**.
 
 Full field-by-field catalogue: [`docs/database_schema.md`](../docs/database_schema.md).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
@@ -224,6 +230,10 @@ Recent migrations:
 - **0035** `nursing_tasks_handovers` — **Nurse P2**: `nursing_tasks`, `shift_handovers`.
 - **0036** `medication_administrations` — **Nurse P3**: MAR doses (unique `(medication_id, scheduled_at)`).
 - **0037** `care_plans_io_escalations` — **Nurse P4**: `care_plan_items`, `intake_output_events`, `clinical_escalations`.
+- **0038** `blood_bank` — **Blood Bank P0–1**: `blood_donors`, `blood_donations`, `blood_donation_screenings`, `blood_units`. New `UserRole` members `blood_bank_technician`/`blood_bank_officer` (VARCHAR, no schema change).
+- **0039** `blood_bank_transfusion` — **Blood Bank P2**: `blood_requests`, `blood_crossmatches`, `blood_transfusions`, `transfusion_reactions`. New `ChargeSource.blood_bank` (VARCHAR, no schema change).
+- **0040** `blood_camps` — **Blood Bank P3b**: `blood_camps` + nullable `blood_donations.camp_id`.
+- Blood Bank models live in `models/blood_bank.py`; router `blood_bank`; services `blood_donor_service` / `blood_inventory_service` / `blood_request_service` / `blood_analytics_service` / `blood_camp_service`. See §13 + `docs/features_delivered.md`.
 - Nurse/IPD models live in `models/ipd.py` + `models/nursing.py`; routers `ipd_admissions` + `nurse_portal`; services `ipd_service` / `nurse_*`. See `docs/features_delivered.md §1.17`.
 - Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`. Lab portal: `lab_portal` router + `lab_*` services — see `docs/lab-pathology-portal-design.md`.
 
@@ -520,3 +530,62 @@ counter-display all rely on this.
 
 No WebSocket. Polling is sufficient at MVP scale and avoids the
 multi-process sticky-session pain Redis pub/sub would introduce.
+
+---
+
+## 13. Blood Bank (Phases 0–3b)
+
+Greenfield, self-contained subsystem mirroring the Lab domain's conventions
+(router→service→model, `get_optional_user` + frontend `<AdminGuard>`, HITL
+gates, portable types, paise/audit/consent). Donors are a **separate entity**
+with an optional `patient_id` link; typing + TTI screening and crossmatch run
+**inside** the blood bank (not via Lab). Design: this section is the source of
+record (no separate design doc yet).
+
+### 13.1 Module map
+
+| Layer | Files |
+|---|---|
+| Models    | `models/blood_bank.py` — `BloodDonor`, `BloodDonation`, `DonationScreening`, `BloodUnit`, `BloodRequest`, `BloodCrossmatch`, `BloodTransfusion`, `TransfusionReaction`, `BloodCamp` + enums |
+| Migrations| `0038_blood_bank`, `0039_blood_bank_transfusion`, `0040_blood_camps` |
+| Services  | `blood_donor_service` · `blood_inventory_service` · `blood_request_service` · `blood_analytics_service` · `blood_camp_service` |
+| Router    | `blood_bank.py` (`/api/blood-bank/*`) |
+| Roles     | `blood_bank_technician` (enters results/crossmatches) · `blood_bank_officer` (releases/discards/issues) |
+
+### 13.2 Two HITL release gates (no auto-release)
+
+1. **Screening** (P1): a donation's quarantined components are released to
+   `available` only when an officer accepts the screening; **any reactive TTI
+   marker disables Accept** (HIV / HBsAg / HCV / syphilis / malaria).
+2. **Crossmatch** (P2): a reserved unit is issuable only after an officer
+   accepts a **compatible** crossmatch; an incompatible crossmatch can never be
+   accepted. Compatibility is enforced first at reservation
+   (`is_compatible` — red-cell vs plasma vs platelet ABO/Rh matrix) and again at
+   the human gate.
+
+### 13.3 Unit state machine
+
+`quarantine → available → reserved → crossmatched → issued → transfused`, with
+`discarded` / `expired` terminal off-ramps. Expiry is component-specific
+(`COMPONENT_SHELF_LIFE_DAYS`) and swept lazily on inventory reads (no job).
+
+### 13.4 Billing + money
+
+On issue, a per-component processing fee (`PROCESSING_FEE_PAISE`) is posted as a
+`Charge` (`source = blood_bank`, `category = procedure`) to the request's
+billing account when present — **integer paise** (E1 invariant).
+
+### 13.5 Analytics, alerts, exports (P3)
+
+Read-only roll-ups over existing tables: collection-vs-demand, wastage rate,
+vein-to-issue TAT, donor retention, distributions, daily trend. Alerts (low
+stock / expiring / recall) are the in-app notification surface — DLT-registered
+SMS dispatch is a deliberate later integration (see `docs/compliance.md`).
+CSV exports (`donors` / `stock` / `issues`) are eRaktKosh/NABH-aligned.
+
+### 13.6 Camps + public + patient surfaces (P3b)
+
+Donations attribute to a `BloodCamp` via `camp_id`; camp stats aggregate from
+the linked rows. `GET /public/availability` is unauthenticated and PII-free.
+Patient reads (`GET /me/card`, `GET /me/requests`) are caregiver-aware via
+`get_active_patient_id` (`X-Acting-For`).

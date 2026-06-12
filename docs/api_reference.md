@@ -406,3 +406,32 @@ Response (`201 Created`):
 
 ---
 
+### 2.19 Blood Bank portal (`routers/blood_bank.py`, prefix `/api/blood-bank`)
+
+Staff endpoints use `get_optional_user` (RBAC via the frontend shell guard).
+`me/*` are patient-JWT + caregiver-aware (`X-Acting-For`); `public/*` is
+unauthenticated and PII-free.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET   | `/metrics` | Dashboard KPIs + (component × group) stock grid + open requests |
+| POST  | `/donors` · GET `/donors` · GET `/donors/{id}` · PATCH `/donors/{id}` | Register / search / detail (+ eligibility) / update |
+| POST  | `/donors/{id}/defer` | Defer / reinstate (NABH deferral register) |
+| POST  | `/donations` · GET `/donations` · GET `/donations/{id}` | Record collection / list / detail |
+| POST  | `/donations/{id}/separate` | Split into component units (quarantine) |
+| POST  | `/donations/{id}/screening` · `…/screening/review` | Enter ABO+TTI / **officer HITL** accept-reject |
+| GET   | `/units` · POST `/units/{id}/discard` | FEFO inventory / wastage |
+| POST  | `/requests` · GET `/requests` · GET `/requests/{id}` | Raise / list / detail (crossmatches + transfusions) |
+| POST  | `/requests/{id}/reserve` | Auto-reserve ABO/Rh-compatible FEFO units |
+| POST  | `/crossmatch/{id}/enter` · `…/review` · `…/issue` | Technician result / **officer HITL** / issue (+ charge) |
+| POST  | `/transfusions/{id}/action` · `…/reaction` | start/complete/stop · adverse-reaction (haemovigilance) |
+| GET   | `/analytics` · `/alerts` · `/export/{donors,stock,issues}` | Analytics / alerts / eRaktKosh-NABH CSV |
+| POST/GET | `/camps` · GET `/camps/{id}` · PATCH `/camps/{id}/status` | Donation-camp CRUD + stats |
+| GET   | `/public/availability` | **Public** group-wise stock + status (no PII) |
+| GET   | `/me/card` · `/me/requests` | **Patient** donor card + request tracking (caregiver-aware) |
+
+Error mapping is the standard `ValueError → 400`, `LookupError → 404`. Full
+behaviour: `backend/ARCHITECTURE.md §13`.
+
+---
+

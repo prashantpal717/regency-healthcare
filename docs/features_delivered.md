@@ -178,3 +178,25 @@ the full design, and `docs/api_reference.md §2.8` + `docs/database_schema.md §
 
 ---
 
+### 1.23 Blood Bank portal (Phases 0–3b)
+Greenfield, self-contained blood-bank subsystem. Donors are a **separate
+entity** with an optional patient link; typing + TTI screening and crossmatch
+run **inside** the blood bank. Two human-in-the-loop release gates — neither
+units nor transfusions are ever auto-released. Backend `routers/blood_bank.py`;
+frontend route group `(blood-bank)` (rose accent). Deep design:
+`backend/ARCHITECTURE.md §13`; tables in `docs/database_schema.md §3.12`;
+endpoints in `docs/api_reference.md §2.19`.
+
+| Phase | What shipped | Key files |
+|---|---|---|
+| **P0–1** | Donor registry + deferral register + eligibility; donation + pre-donation vitals; component separation (component-specific expiry); self-contained ABO + 5 mandatory TTI markers with **officer HITL release** (reactive can never release); FEFO inventory + discard; dashboard. New roles `blood_bank_technician` / `blood_bank_officer`. | migration `0038`, `models/blood_bank.py`, `services/blood_donor_service.py` + `blood_inventory_service.py`, `(blood-bank)/blood-bank/{page,donors,donations,screening,inventory}` |
+| **P2** | Clinical transfusion loop: request → reserve ABO/Rh-compatible stock → **crossmatch HITL** → issue (billing charge in paise) → bedside start/complete → adverse-reaction (haemovigilance). | migration `0039`, `services/blood_request_service.py`, `(blood-bank)/blood-bank/requests/*` |
+| **P3** | Analytics (collection vs demand, wastage, vein-to-issue TAT, retention, distributions, daily trend), operational alerts (low stock / expiring / recall), eRaktKosh/NABH CSV exports. | `services/blood_analytics_service.py`, `(blood-bank)/blood-bank/analytics` |
+| **P3b** | Donation camps (drives + collection-vs-target); public PII-free availability widget; caregiver-aware patient donor card + request tracking. | migration `0040`, `services/blood_camp_service.py`, `(blood-bank)/blood-bank/camps`, `(public)/blood-availability`, `(portal)/portal/blood` |
+
+- **Compliance** — DPDP donor consent (policy version + timestamp); every mutation writes `audit_logs`; patient reads caregiver-aware via `get_active_patient_id`. Mandatory TTI panel + component shelf life align with the Drugs & Cosmetics Act / NABH; CSV registers align with eRaktKosh.
+- **Tests** — `backend/tests/test_blood_bank{,_transfusion,_analytics,_camps,_patient_public}.py` (21 e2e).
+- **Status** — Phases 0–3b complete. Deferred: DLT-registered **SMS dispatch** of alerts (the in-app alerts surface covers the operational need).
+
+---
+

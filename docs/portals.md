@@ -25,7 +25,7 @@ This inventory lists the status, folder structure, and release state of all plat
 | Inventory portal              | ⬜ Planned | — |
 | Super-admin portal            | ⬜ Planned | — |
 | Vendor / Supplier portal      | ⬜ Planned | — |
-| Blood Bank portal             | ⬜ Planned | — |
+| Blood Bank portal             | ✅ Live (Phases 0–3b) | `frontend/app/(blood-bank)/blood-bank/` — dashboard · donors `+[donorId]` · donations `+[donationId]` · screening · requests `+[requestId]` · camps · inventory · analytics. Public widget `(public)/blood-availability`; patient card `(portal)/portal/blood`. Backend: `routers/blood_bank.py` (`/api/blood-bank/*`); services `blood_donor_service` · `blood_inventory_service` · `blood_request_service` · `blood_analytics_service` · `blood_camp_service`; migrations `0038–0040` |
 | Analytics / BI Dashboard      | ⬜ Planned | — |
 | CSSD portal                   | ⬜ Planned | — |
 | Referral Management           | ⬜ Planned | — |
