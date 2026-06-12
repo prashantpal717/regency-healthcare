@@ -49,6 +49,9 @@ from app.schemas.blood_bank import (
     AlertsResponse,
     AnalyticsResponse,
     BloodBankMetrics,
+    CampCreate,
+    CampItem,
+    CampStatusUpdate,
     DonationCreate,
     DonationDetail,
     DonationListItem,
@@ -75,6 +78,7 @@ from app.schemas.blood_bank import (
 )
 from app.services import (
     blood_analytics_service,
+    blood_camp_service,
     blood_donor_service,
     blood_inventory_service,
     blood_request_service,
@@ -571,6 +575,67 @@ async def export_register(report: str, db: AsyncSession = Depends(get_db)) -> Re
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="blood_bank_{report}.csv"'},
     )
+
+
+# ── Donation camps (Phase 3b) ─────────────────────────────────────────────────
+
+
+@router.post("/camps", response_model=CampItem, status_code=status.HTTP_201_CREATED)
+async def create_camp(
+    body: CampCreate,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> CampItem:
+    """Schedule a new blood-donation camp."""
+    camp = await blood_camp_service.create_camp(
+        db, data=body.model_dump(), user_id=user.user_id if user else None
+    )
+    payload = await blood_camp_service.get_camp(db, camp.id)
+    return CampItem(**payload)
+
+
+@router.get("/camps", response_model=list[CampItem])
+async def list_camps(
+    hospital_id: UUID | None = Query(None),
+    camp_status: str | None = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    size: int = Query(50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> list[CampItem]:
+    """List camps (soonest first) with aggregated donation/unit stats."""
+    rows = await blood_camp_service.list_camps(
+        db, hospital_id=hospital_id, status=camp_status, page=page, size=size
+    )
+    return [CampItem(**r) for r in rows]
+
+
+@router.get("/camps/{camp_id}", response_model=CampItem)
+async def get_camp(camp_id: UUID, db: AsyncSession = Depends(get_db)) -> CampItem:
+    """Camp detail with aggregated stats."""
+    try:
+        payload = await blood_camp_service.get_camp(db, camp_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return CampItem(**payload)
+
+
+@router.patch("/camps/{camp_id}/status", response_model=CampItem)
+async def update_camp_status(
+    camp_id: UUID,
+    body: CampStatusUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> CampItem:
+    """Transition a camp's status (planned → active → completed / cancelled)."""
+    try:
+        payload = await blood_camp_service.update_camp_status(
+            db, camp_id=camp_id, status=body.status, user_id=user.user_id if user else None
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return CampItem(**payload)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

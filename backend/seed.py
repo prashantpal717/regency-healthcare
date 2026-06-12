@@ -354,6 +354,8 @@ async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> N
         # donations ref donors/hospitals/users; donors ref patients/hospitals/
         # users. Wipe children → parents first, ahead of patients/hospitals/users.
         "blood_units", "blood_donation_screenings", "blood_donations", "blood_donors",
+        # Camps (0040) — donations FK into camps, so camps wipe after donations.
+        "blood_camps",
         # IPD bed-management (0033) — admissions ref patients/doctors/beds/
         # encounters/billing_accounts; beds ref wards. Wipe admissions → beds →
         # wards first so the downstream patient/hospital wipes don't FK-fail.
