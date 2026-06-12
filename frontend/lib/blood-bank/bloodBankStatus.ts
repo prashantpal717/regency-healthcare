@@ -151,6 +151,20 @@ export function transfusionStatusVariant(status: string): BloodBankBadgeVariant 
   }
 }
 
+/** Donation camp status. */
+export function campStatusVariant(status: string): BloodBankBadgeVariant {
+  switch (status) {
+    case "active":
+      return "success";
+    case "completed":
+      return "secondary";
+    case "cancelled":
+      return "destructive";
+    default:
+      return "warning"; // planned
+  }
+}
+
 /** Adverse-reaction severity. */
 export function reactionSeverityVariant(severity: string): BloodBankBadgeVariant {
   switch (severity) {
