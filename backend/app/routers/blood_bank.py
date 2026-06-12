@@ -40,12 +40,14 @@ from __future__ import annotations
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import CurrentUser, get_optional_user
 from app.schemas.blood_bank import (
+    AlertsResponse,
+    AnalyticsResponse,
     BloodBankMetrics,
     DonationCreate,
     DonationDetail,
@@ -71,7 +73,12 @@ from app.schemas.blood_bank import (
     UnitDiscardRequest,
     UnitListItem,
 )
-from app.services import blood_donor_service, blood_inventory_service, blood_request_service
+from app.services import (
+    blood_analytics_service,
+    blood_donor_service,
+    blood_inventory_service,
+    blood_request_service,
+)
 
 router = APIRouter(prefix="/api/blood-bank", tags=["blood-bank"])
 
@@ -526,6 +533,44 @@ async def report_reaction(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     payload = await blood_request_service.get_request_detail(db, request_id)
     return RequestDetail(**payload)
+
+
+# ── Analytics, alerts & compliance exports (Phase 3) ──────────────────────────
+
+
+@router.get("/analytics", response_model=AnalyticsResponse)
+async def analytics(
+    hospital_id: UUID | None = Query(None),
+    days: int = Query(30, ge=1, le=365),
+    db: AsyncSession = Depends(get_db),
+) -> AnalyticsResponse:
+    """Collection-vs-demand, wastage, TAT, retention, and distribution roll-up."""
+    payload = await blood_analytics_service.get_analytics(db, hospital_id=hospital_id, days=days)
+    return AnalyticsResponse(**payload)
+
+
+@router.get("/alerts", response_model=AlertsResponse)
+async def alerts(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> AlertsResponse:
+    """Operational alerts: low stock by group, expiring units, recall donors."""
+    payload = await blood_analytics_service.get_alerts(db, hospital_id=hospital_id)
+    return AlertsResponse(**payload)
+
+
+@router.get("/export/{report}")
+async def export_register(report: str, db: AsyncSession = Depends(get_db)) -> Response:
+    """eRaktKosh/NABH-aligned CSV register: ``donors`` | ``stock`` | ``issues``."""
+    fn = blood_analytics_service.EXPORTS.get(report)
+    if fn is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown report")
+    csv_text = await fn(db)
+    return Response(
+        content=csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="blood_bank_{report}.csv"'},
+    )
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

@@ -456,4 +456,66 @@ class ReserveResponse(BaseModel):
     reserved: int
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# Phase 3 — analytics + operational alerts
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class DailyPoint(BaseModel):
+    date: str
+    count: int
+
+
+class AnalyticsResponse(BaseModel):
+    """Read-only analytics roll-up for the blood-bank analytics dashboard."""
+
+    window_days: int
+    donations_in_window: int
+    requests_in_window: int
+    units_requested: int
+    units_issued: int
+    wastage_rate: float
+    wasted_units: int
+    total_units: int
+    avg_tat_hours: float
+    retention_rate: float
+    repeat_donors: int
+    total_donors: int
+    component_distribution: dict[str, int] = {}
+    group_distribution: dict[str, int] = {}
+    daily_collections: list[DailyPoint] = []
+    requests_by_status: dict[str, int] = {}
+    requests_by_priority: dict[str, int] = {}
+
+
+class LowStockCell(BaseModel):
+    blood_group: str
+    available: int
+
+
+class ExpiringUnit(BaseModel):
+    unit_number: str
+    component_type: str
+    blood_group: str
+    expiry_date: str
+    days_to_expiry: int
+
+
+class RecallDonor(BaseModel):
+    donor_code: str
+    full_name: str
+    blood_group: Optional[str] = None
+    last_donation_date: Optional[str] = None
+
+
+class AlertsResponse(BaseModel):
+    """Operational alert surface (low stock, expiring units, recall candidates)."""
+
+    low_stock: list[LowStockCell] = []
+    expiring: list[ExpiringUnit] = []
+    expiring_count: int = 0
+    recall_donors: list[RecallDonor] = []
+    recall_count: int = 0
+
+
 DonationDetail.model_rebuild()
