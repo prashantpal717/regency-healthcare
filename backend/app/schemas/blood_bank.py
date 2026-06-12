@@ -543,6 +543,40 @@ class CampStatusUpdate(BaseModel):
     status: str = Field(..., pattern="^(planned|active|completed|cancelled)$")
 
 
+class PublicAvailabilityCell(BaseModel):
+    """One blood group's public-facing availability (no PII)."""
+
+    blood_group: str
+    available: int
+    status: str  # out | low | available
+
+
+class PatientDonorCard(BaseModel):
+    """Patient-portal donor card for a linked patient."""
+
+    is_donor: bool
+    donor_code: Optional[str] = None
+    blood_group: Optional[str] = None
+    total_donations: Optional[int] = None
+    last_donation_date: Optional[date] = None
+    status: Optional[str] = None
+    eligible: Optional[bool] = None
+    next_eligible_date: Optional[date] = None
+
+
+class PatientBloodRequest(BaseModel):
+    """Patient-facing view of a blood request raised for them."""
+
+    request_code: str
+    component_type: ComponentType
+    blood_group: BloodGroup
+    units_required: int
+    units_issued: int
+    priority: RequestPriority
+    status: BloodRequestStatus
+    created_at: Optional[datetime] = None
+
+
 class CampItem(BaseModel):
     """Camp row/detail with aggregated stats."""
 

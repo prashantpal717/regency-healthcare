@@ -184,6 +184,32 @@ async def register_donor(
     return donor
 
 
+async def get_patient_donor_card(
+    db: AsyncSession, patient_id: UUID
+) -> dict[str, Any]:
+    """Patient-facing donor card for a linked patient (caregiver-aware caller).
+
+    Returns ``{"is_donor": False}`` when the patient has no linked donor row.
+    No PII beyond the patient's own donor record.
+    """
+    donor = (
+        await db.execute(select(BloodDonor).where(BloodDonor.patient_id == patient_id))
+    ).scalar_one_or_none()
+    if donor is None:
+        return {"is_donor": False}
+    verdict = compute_eligibility(donor)
+    return {
+        "is_donor": True,
+        "donor_code": donor.donor_code,
+        "blood_group": donor.blood_group.value if donor.blood_group else None,
+        "total_donations": donor.total_donations,
+        "last_donation_date": donor.last_donation_date,
+        "status": donor.status.value,
+        "eligible": verdict["eligible"],
+        "next_eligible_date": verdict["next_eligible_date"],
+    }
+
+
 async def get_donor(db: AsyncSession, donor_id: UUID) -> BloodDonor:
     donor = (
         await db.execute(select(BloodDonor).where(BloodDonor.id == donor_id))

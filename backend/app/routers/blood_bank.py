@@ -44,7 +44,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import CurrentUser, get_optional_user
+from app.dependencies import CurrentUser, get_active_patient_id, get_optional_user
 from app.schemas.blood_bank import (
     AlertsResponse,
     AnalyticsResponse,
@@ -62,6 +62,9 @@ from app.schemas.blood_bank import (
     DonorListItem,
     DonorUpdate,
     EnterCrossmatchRequest,
+    PatientBloodRequest,
+    PatientDonorCard,
+    PublicAvailabilityCell,
     ReactionReportRequest,
     RequestCreate,
     RequestDetail,
@@ -575,6 +578,42 @@ async def export_register(report: str, db: AsyncSession = Depends(get_db)) -> Re
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="blood_bank_{report}.csv"'},
     )
+
+
+# ── Public surface (Phase 3b — unauthenticated, no PII) ───────────────────────
+
+
+@router.get("/public/availability", response_model=list[PublicAvailabilityCell])
+async def public_availability(
+    hospital_id: UUID | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> list[PublicAvailabilityCell]:
+    """Public blood-availability widget — group-wise counts + status, no PII."""
+    rows = await blood_analytics_service.get_public_availability(db, hospital_id=hospital_id)
+    return [PublicAvailabilityCell(**r) for r in rows]
+
+
+# ── Patient-facing reads (Phase 3b — caregiver-aware) ─────────────────────────
+
+
+@router.get("/me/card", response_model=PatientDonorCard)
+async def my_donor_card(
+    patient_id: UUID = Depends(get_active_patient_id),
+    db: AsyncSession = Depends(get_db),
+) -> PatientDonorCard:
+    """The signed-in patient's donor card (caregiver context via X-Acting-For)."""
+    payload = await blood_donor_service.get_patient_donor_card(db, patient_id)
+    return PatientDonorCard(**payload)
+
+
+@router.get("/me/requests", response_model=list[PatientBloodRequest])
+async def my_blood_requests(
+    patient_id: UUID = Depends(get_active_patient_id),
+    db: AsyncSession = Depends(get_db),
+) -> list[PatientBloodRequest]:
+    """Blood requests raised for the signed-in patient, with issue progress."""
+    rows = await blood_request_service.list_patient_requests(db, patient_id)
+    return [PatientBloodRequest(**r) for r in rows]
 
 
 # ── Donation camps (Phase 3b) ─────────────────────────────────────────────────
