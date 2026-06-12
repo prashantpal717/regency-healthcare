@@ -250,6 +250,9 @@ from app.models.blood_bank import (
     TransfusionStatus,
     ReactionType,
     ReactionSeverity,
+    # Phase 3b — donation camps
+    BloodCamp,
+    CampStatus,
 )
 
 _DUAL_MODE_SCHEDULING = [
@@ -461,5 +464,8 @@ __all__ = [
     "TransfusionStatus",
     "ReactionType",
     "ReactionSeverity",
+    # Blood Bank Phase 3b — donation camps
+    "BloodCamp",
+    "CampStatus",
     *_DUAL_MODE_SCHEDULING,
 ]

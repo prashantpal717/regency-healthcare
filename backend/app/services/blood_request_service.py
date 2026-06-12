@@ -556,6 +556,43 @@ async def list_requests(
     return out
 
 
+async def list_patient_requests(
+    db: AsyncSession, patient_id: UUID
+) -> list[dict[str, Any]]:
+    """Patient-facing list of the recipient's blood requests + issue progress."""
+    reqs = list(
+        (
+            await db.execute(
+                select(BloodRequest)
+                .where(BloodRequest.patient_id == patient_id)
+                .order_by(BloodRequest.created_at.desc())
+            )
+        ).scalars().all()
+    )
+    out: list[dict[str, Any]] = []
+    for req in reqs:
+        units_issued = (
+            await db.execute(
+                select(func.count(BloodTransfusion.id)).where(
+                    BloodTransfusion.request_id == req.id
+                )
+            )
+        ).scalar_one()
+        out.append(
+            {
+                "request_code": req.request_code,
+                "component_type": req.component_type,
+                "blood_group": req.blood_group,
+                "units_required": req.units_required,
+                "units_issued": units_issued,
+                "priority": req.priority,
+                "status": req.status,
+                "created_at": req.created_at,
+            }
+        )
+    return out
+
+
 async def get_request_detail(db: AsyncSession, request_id: UUID) -> dict[str, Any]:
     """Full request view — recipient, reserved units + crossmatches, transfusions."""
     request = await _get_request(db, request_id)

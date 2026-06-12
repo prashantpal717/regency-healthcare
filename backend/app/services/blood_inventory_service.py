@@ -173,6 +173,7 @@ async def record_donation(
         temperature_c=data.get("temperature_c"),
         status=DonationStatus.collected,
         camp_name=data.get("camp_name"),
+        camp_id=data.get("camp_id"),
         collected_by=user_id,
         notes=data.get("notes"),
     )

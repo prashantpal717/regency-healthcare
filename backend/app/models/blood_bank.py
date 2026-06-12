@@ -304,6 +304,14 @@ class BloodDonation(Base, TimestampMixin):
     )
     # Free-text camp / blood-drive label (a structured camp entity is Phase 3).
     camp_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Structured link to a blood-donation camp (Phase 3b). Null = walk-in /
+    # in-house donation. FK by string so BloodCamp can be defined later in file.
+    camp_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("blood_camps.id"),
+        nullable=True,
+        index=True,
+    )
     collected_by: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
     )
@@ -755,4 +763,54 @@ class TransfusionReaction(Base, TimestampMixin):
     )
     reported_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Phase 3b — donation camps (blood drives)
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class CampStatus(str, enum.Enum):
+    """Lifecycle of a blood-donation camp."""
+
+    planned = "planned"      # scheduled, not yet open
+    active = "active"        # collection in progress
+    completed = "completed"  # camp finished
+    cancelled = "cancelled"
+
+
+class BloodCamp(Base, TimestampMixin):
+    """A blood-donation camp / drive — donations attribute to it via ``camp_id``.
+
+    Camp stats (donations, units collected) are aggregated in the service from
+    the linked :class:`BloodDonation` rows; nothing is denormalised here.
+    """
+
+    __tablename__ = "blood_camps"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    camp_code: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    hospital_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("hospitals.id"),
+        nullable=True,
+        index=True,
+    )
+    location: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    organizer: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    scheduled_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    target_units: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    status: Mapped[CampStatus] = mapped_column(
+        SAEnum(CampStatus, name="campstatus", native_enum=False),
+        nullable=False,
+        default=CampStatus.planned,
+        index=True,
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
     )

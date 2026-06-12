@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.blood_bank import (
+    BloodCamp,
     BloodCrossmatch,
     BloodDonation,
     BloodDonor,
@@ -30,6 +31,7 @@ from app.models.blood_bank import (
     BloodRequestStatus,
     BloodUnit,
     BloodUnitStatus,
+    CampStatus,
     ComponentType,
     CrossmatchMethod,
     CrossmatchResult,
@@ -272,6 +274,36 @@ async def seed_blood_bank(db: AsyncSession, hospitals: dict[str, Hospital]) -> N
         )
 
     await db.flush()
+
+    # ── Phase 3b — donation camps (attribute a few donations) ─────────────
+    camp1 = BloodCamp(
+        camp_code="CAMP-000001",
+        name="Regency Voluntary Blood Drive",
+        hospital_id=primary.id,
+        location=f"{primary.city} City Hall",
+        organizer="Rotary Club",
+        scheduled_date=date.today() - timedelta(days=9),
+        target_units=50,
+        status=CampStatus.completed,
+    )
+    camp2 = BloodCamp(
+        camp_code="CAMP-000002",
+        name="Campus Donation Camp",
+        hospital_id=primary.id,
+        location="Engineering College",
+        organizer="NSS Unit",
+        scheduled_date=date.today() + timedelta(days=14),
+        target_units=40,
+        status=CampStatus.planned,
+    )
+    db.add_all([camp1, camp2])
+    await db.flush()
+    # Attribute the earliest completed donations to the finished camp.
+    camp_donations = list(
+        (await db.execute(select(BloodDonation).limit(3))).scalars().all()
+    )
+    for d in camp_donations:
+        d.camp_id = camp1.id
 
     # ── Phase 2 — clinical requests (worklist + crossmatch queue demo) ────
     patients = list((await db.execute(select(Patient).limit(3))).scalars().all())

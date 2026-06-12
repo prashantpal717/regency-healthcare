@@ -4660,6 +4660,7 @@ export const bloodBankApi = {
     weight_kg?: number;
     bag_number?: string;
     volume_ml?: number;
+    camp_id?: string;
     notes?: string;
   }) => post<BloodDonationDetail>(`/blood-bank/donations`, body),
   separate: (donationId: string, components: { component_type: ComponentTypeValue }[]) =>
@@ -4742,7 +4743,81 @@ export const bloodBankApi = {
   analytics: (days = 30) => get<BloodBankAnalytics>(`/blood-bank/analytics?days=${days}`),
   alerts: () => get<BloodBankAlerts>(`/blood-bank/alerts`),
   exportCsv: (report: "donors" | "stock" | "issues") => getText(`/blood-bank/export/${report}`),
+
+  // ── Phase 3b — donation camps ────────────────────────────────────────────
+  listCamps: (params?: { status?: string; page?: number; size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.size) qs.set("size", String(params.size));
+    const s = qs.toString();
+    return get<BloodCampItem[]>(`/blood-bank/camps${s ? `?${s}` : ""}`);
+  },
+  getCamp: (campId: string) => get<BloodCampItem>(`/blood-bank/camps/${campId}`),
+  createCamp: (body: {
+    name: string;
+    scheduled_date: string;
+    hospital_id?: string;
+    location?: string;
+    organizer?: string;
+    target_units?: number;
+    notes?: string;
+  }) => post<BloodCampItem>(`/blood-bank/camps`, body),
+  updateCampStatus: (campId: string, status: CampStatusValue) =>
+    patch<BloodCampItem>(`/blood-bank/camps/${campId}/status`, { status }),
+
+  // Public widget (unauthenticated) + patient-facing reads.
+  publicAvailability: () => get<PublicAvailabilityCell[]>(`/blood-bank/public/availability`),
+  myDonorCard: () => get<PatientDonorCard>(`/blood-bank/me/card`),
+  myBloodRequests: () => get<PatientBloodRequestItem[]>(`/blood-bank/me/requests`),
 };
+
+export interface PublicAvailabilityCell {
+  blood_group: string;
+  available: number;
+  status: "out" | "low" | "available";
+}
+
+export interface PatientDonorCard {
+  is_donor: boolean;
+  donor_code: string | null;
+  blood_group: string | null;
+  total_donations: number | null;
+  last_donation_date: string | null;
+  status: string | null;
+  eligible: boolean | null;
+  next_eligible_date: string | null;
+}
+
+export interface PatientBloodRequestItem {
+  request_code: string;
+  component_type: ComponentTypeValue;
+  blood_group: BloodGroup;
+  units_required: number;
+  units_issued: number;
+  priority: RequestPriorityValue;
+  status: BloodRequestStatusValue;
+  created_at: string | null;
+}
+
+export type CampStatusValue = "planned" | "active" | "completed" | "cancelled";
+
+export interface BloodCampItem {
+  id: string;
+  camp_code: string;
+  name: string;
+  hospital_id: string | null;
+  location: string | null;
+  organizer: string | null;
+  scheduled_date: string;
+  target_units: number | null;
+  status: CampStatusValue;
+  notes: string | null;
+  created_at: string | null;
+  donations: number;
+  donors: number;
+  units_collected: number;
+}
 
 export interface BloodBankAnalytics {
   window_days: number;

@@ -228,6 +228,41 @@ async def get_analytics(
     }
 
 
+async def get_public_availability(
+    db: AsyncSession, *, hospital_id: Optional[UUID] = None
+) -> list[dict[str, Any]]:
+    """Group-wise available-unit counts for the PUBLIC widget — no PII.
+
+    Returns all eight ABO/Rh groups (zero-filled) with a coarse status flag
+    (``out`` / ``low`` / ``available``) so the public page can colour them.
+    """
+    rows = (
+        await db.execute(
+            _scope(
+                select(BloodUnit.blood_group, func.count(BloodUnit.id)).where(
+                    BloodUnit.status == BloodUnitStatus.available
+                ),
+                BloodUnit, hospital_id,
+            ).group_by(BloodUnit.blood_group)
+        )
+    ).all()
+    counts = dict.fromkeys(_ALL_GROUPS, 0)
+    for g, n in rows:
+        counts[g.value if hasattr(g, "value") else str(g)] = n
+
+    def _status(n: int) -> str:
+        if n == 0:
+            return "out"
+        if n < LOW_STOCK_THRESHOLD:
+            return "low"
+        return "available"
+
+    return [
+        {"blood_group": g, "available": counts[g], "status": _status(counts[g])}
+        for g in _ALL_GROUPS
+    ]
+
+
 async def get_alerts(
     db: AsyncSession, *, hospital_id: Optional[UUID] = None
 ) -> dict[str, Any]:

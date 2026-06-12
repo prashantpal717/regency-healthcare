@@ -22,6 +22,7 @@ from app.models.blood_bank import (
     BloodGroup,
     BloodRequestStatus,
     BloodUnitStatus,
+    CampStatus,
     ComponentType,
     CrossmatchMethod,
     CrossmatchResult,
@@ -165,6 +166,7 @@ class DonationCreate(BaseModel):
     weight_kg: Optional[Decimal] = None
     temperature_c: Optional[Decimal] = None
     camp_name: Optional[str] = Field(None, max_length=120)
+    camp_id: Optional[UUID] = None
     notes: Optional[str] = None
 
 
@@ -516,6 +518,84 @@ class AlertsResponse(BaseModel):
     expiring_count: int = 0
     recall_donors: list[RecallDonor] = []
     recall_count: int = 0
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Phase 3b — donation camps
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+class CampCreate(BaseModel):
+    """Request body for ``POST /api/blood-bank/camps``."""
+
+    name: str = Field(..., min_length=2, max_length=160)
+    scheduled_date: date
+    hospital_id: Optional[UUID] = None
+    location: Optional[str] = Field(None, max_length=255)
+    organizer: Optional[str] = Field(None, max_length=160)
+    target_units: Optional[int] = Field(None, ge=0, le=10000)
+    notes: Optional[str] = None
+
+
+class CampStatusUpdate(BaseModel):
+    """Transition a camp's status."""
+
+    status: str = Field(..., pattern="^(planned|active|completed|cancelled)$")
+
+
+class PublicAvailabilityCell(BaseModel):
+    """One blood group's public-facing availability (no PII)."""
+
+    blood_group: str
+    available: int
+    status: str  # out | low | available
+
+
+class PatientDonorCard(BaseModel):
+    """Patient-portal donor card for a linked patient."""
+
+    is_donor: bool
+    donor_code: Optional[str] = None
+    blood_group: Optional[str] = None
+    total_donations: Optional[int] = None
+    last_donation_date: Optional[date] = None
+    status: Optional[str] = None
+    eligible: Optional[bool] = None
+    next_eligible_date: Optional[date] = None
+
+
+class PatientBloodRequest(BaseModel):
+    """Patient-facing view of a blood request raised for them."""
+
+    request_code: str
+    component_type: ComponentType
+    blood_group: BloodGroup
+    units_required: int
+    units_issued: int
+    priority: RequestPriority
+    status: BloodRequestStatus
+    created_at: Optional[datetime] = None
+
+
+class CampItem(BaseModel):
+    """Camp row/detail with aggregated stats."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    camp_code: str
+    name: str
+    hospital_id: Optional[UUID] = None
+    location: Optional[str] = None
+    organizer: Optional[str] = None
+    scheduled_date: date
+    target_units: Optional[int] = None
+    status: CampStatus
+    notes: Optional[str] = None
+    created_at: Optional[datetime] = None
+    donations: int = 0
+    donors: int = 0
+    units_collected: int = 0
 
 
 DonationDetail.model_rebuild()
