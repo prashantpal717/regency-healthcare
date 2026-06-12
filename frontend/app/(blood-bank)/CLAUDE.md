@@ -17,6 +17,7 @@ donor registry + inventory). Backend: `routers/blood_bank.py` (services
 | `/blood-bank/requests`                 | `blood-bank/requests/page.tsx`                 | ″ | `/api/blood-bank/requests` | ✅ Live (P2: worklist + raise request) |
 | `/blood-bank/requests/[requestId]`     | `blood-bank/requests/[requestId]/page.tsx`     | ″ | `/api/blood-bank/requests/{id}` | ✅ Live (P2: reserve → crossmatch → issue → transfusion) |
 | `/blood-bank/inventory`                | `blood-bank/inventory/page.tsx`                | ″ | `/api/blood-bank/units` | ✅ Live (FEFO list + discard) |
+| `/blood-bank/analytics`                | `blood-bank/analytics/page.tsx`                | ″ | `/api/blood-bank/{analytics,alerts,export}` | ✅ Live (P3: analytics, alerts, CSV exports) |
 
 ## Local Invariants
 

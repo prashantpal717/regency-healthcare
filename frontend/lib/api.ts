@@ -4737,7 +4737,40 @@ export const bloodBankApi = {
     transfusionId: string,
     body: { reaction_type: ReactionTypeValue; severity: ReactionSeverityValue; symptoms?: string; action_taken?: string },
   ) => post<BloodRequestDetail>(`/blood-bank/transfusions/${transfusionId}/reaction`, body),
+
+  // ── Phase 3 — analytics, alerts & compliance exports ─────────────────────
+  analytics: (days = 30) => get<BloodBankAnalytics>(`/blood-bank/analytics?days=${days}`),
+  alerts: () => get<BloodBankAlerts>(`/blood-bank/alerts`),
+  exportCsv: (report: "donors" | "stock" | "issues") => getText(`/blood-bank/export/${report}`),
 };
+
+export interface BloodBankAnalytics {
+  window_days: number;
+  donations_in_window: number;
+  requests_in_window: number;
+  units_requested: number;
+  units_issued: number;
+  wastage_rate: number;
+  wasted_units: number;
+  total_units: number;
+  avg_tat_hours: number;
+  retention_rate: number;
+  repeat_donors: number;
+  total_donors: number;
+  component_distribution: Record<string, number>;
+  group_distribution: Record<string, number>;
+  daily_collections: { date: string; count: number }[];
+  requests_by_status: Record<string, number>;
+  requests_by_priority: Record<string, number>;
+}
+
+export interface BloodBankAlerts {
+  low_stock: { blood_group: string; available: number }[];
+  expiring: { unit_number: string; component_type: string; blood_group: string; expiry_date: string; days_to_expiry: number }[];
+  expiring_count: number;
+  recall_donors: { donor_code: string; full_name: string; blood_group: string | null; last_donation_date: string | null }[];
+  recall_count: number;
+}
 
 export type RequestPriorityValue = "routine" | "urgent" | "emergency";
 export type BloodRequestStatusValue =
