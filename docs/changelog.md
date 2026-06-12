@@ -3,6 +3,36 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Blood Bank Portal — Phases 0–3b (Jun 12 2026)
+
+Greenfield, self-contained blood-bank subsystem mirroring the Lab domain
+(router→service→model, `get_optional_user` + frontend `<AdminGuard>`, two HITL
+release gates, portable types, paise/audit/consent). Backend `routers/blood_bank.py`
++ services `blood_donor_service` / `blood_inventory_service` /
+`blood_request_service` / `blood_analytics_service` / `blood_camp_service`;
+frontend route group `(blood-bank)` + `bloodBankApi` (en/hi parity under
+`t.bloodBank.*`). Detail in `backend/ARCHITECTURE.md §13` +
+`docs/features_delivered.md`; tables in `docs/database_schema.md`.
+
+- **P0–1 — registry, screening, inventory** (migration `0038`). `blood_donors` /
+  `blood_donations` / `blood_donation_screenings` / `blood_units`; donors are a
+  separate entity (optional `patient_id`); donation eligibility (age / weight /
+  90d-male·120d-female interval); component separation with component-specific
+  expiry; self-contained ABO + 5 mandatory TTI markers with **officer HITL
+  release** (reactive can never release); FEFO inventory + discard. New roles
+  `blood_bank_technician` / `blood_bank_officer`.
+- **P2 — clinical transfusion loop** (migration `0039`). `blood_requests` /
+  `blood_crossmatches` / `blood_transfusions` / `transfusion_reactions`. Reserve
+  ABO/Rh-compatible stock (red-cell vs plasma vs platelet matrix) → crossmatch →
+  **officer HITL** accept/reject → issue (`ChargeSource.blood_bank` charge in
+  paise) → bedside start/complete → adverse-reaction (haemovigilance).
+- **P3 — analytics, alerts & compliance**. Read-only analytics (collection vs
+  demand, wastage, vein-to-issue TAT, retention, distributions, daily trend),
+  operational alerts (low stock / expiring / recall), eRaktKosh/NABH CSV exports.
+- **P3b — camps + public & patient surfaces** (migration `0040`). `blood_camps`
+  + `blood_donations.camp_id`; public PII-free `/blood-availability` widget;
+  caregiver-aware patient `/portal/blood` donor card + request tracking.
+
 ### Nurse Portal + IPD — Phases 0–4 (Jun 11 2026)
 
 The in-patient bedside-execution layer on a real IPD source of truth. Backend
