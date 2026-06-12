@@ -4765,7 +4765,40 @@ export const bloodBankApi = {
   }) => post<BloodCampItem>(`/blood-bank/camps`, body),
   updateCampStatus: (campId: string, status: CampStatusValue) =>
     patch<BloodCampItem>(`/blood-bank/camps/${campId}/status`, { status }),
+
+  // Public widget (unauthenticated) + patient-facing reads.
+  publicAvailability: () => get<PublicAvailabilityCell[]>(`/blood-bank/public/availability`),
+  myDonorCard: () => get<PatientDonorCard>(`/blood-bank/me/card`),
+  myBloodRequests: () => get<PatientBloodRequestItem[]>(`/blood-bank/me/requests`),
 };
+
+export interface PublicAvailabilityCell {
+  blood_group: string;
+  available: number;
+  status: "out" | "low" | "available";
+}
+
+export interface PatientDonorCard {
+  is_donor: boolean;
+  donor_code: string | null;
+  blood_group: string | null;
+  total_donations: number | null;
+  last_donation_date: string | null;
+  status: string | null;
+  eligible: boolean | null;
+  next_eligible_date: string | null;
+}
+
+export interface PatientBloodRequestItem {
+  request_code: string;
+  component_type: ComponentTypeValue;
+  blood_group: BloodGroup;
+  units_required: number;
+  units_issued: number;
+  priority: RequestPriorityValue;
+  status: BloodRequestStatusValue;
+  created_at: string | null;
+}
 
 export type CampStatusValue = "planned" | "active" | "completed" | "cancelled";
 

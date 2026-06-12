@@ -16,6 +16,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/appointments`| `appointments/page.tsx` (guest booking wizard) | ✅ |
 | `/staff-login` | `staff-login/page.tsx` | ✅ |
 | `/grievance`   | `grievance/page.tsx` | ✅ |
+| `/blood-availability` | `blood-availability/page.tsx` — public blood-stock widget + donor CTA (`bloodBankApi.publicAvailability`) | ✅ |
 
 ## Local Invariants
 
