@@ -77,6 +77,7 @@ from app.models.credentialing import (
     PrivilegeCategory,
     PrivilegeGrant,
 )
+from app.models.rostering import StaffingRequirement
 from app.services import payroll_service
 from app.schemas.payroll import PayrollRunRequest
 
@@ -946,6 +947,37 @@ async def seed_hr(
             ))
     await db.flush()
     print(f"✓ Seeded credentialing: {len(privileges)} privileges + dossiers/grants for clinicians")
+
+    # ── P3.S2: Clinical rostering & skill-mix safety ──
+    # One ICU ward with two staffing rules and a roster that demonstrates both
+    # a SAFE night shift (privilege covered + head-count met) and an UNSAFE
+    # evening shift (required surgical privilege not held by anyone on duty) —
+    # the moat: the roster is checked against P3.S1 credentialing data.
+    icu = icu_dept_by_hosp.get(primary.id)
+    if icu and len(shifts) >= 3 and len(clinical) >= 4 and len(privileges) >= 2:
+        today = date.today()
+        evening, night = shifts[1], shifts[2]
+        # Rules: Night needs ≥2 staff incl. a doctor holding ADM-ICU; Evening
+        # needs someone holding SURG-APPEND.
+        db.add(StaffingRequirement(
+            department_id=icu.id, shift_id=night.id, min_total=2, min_doctors=1,
+            required_privilege_id=privileges[0].id, notes="24×7 ICU cover",
+        ))
+        db.add(StaffingRequirement(
+            department_id=icu.id, shift_id=evening.id, min_total=1,
+            required_privilege_id=privileges[1].id, notes="On-call surgical cover",
+        ))
+        # Safe night: clinical[0] holds ADM-ICU (privileges[0]) + clinical[1].
+        for emp in (clinical[0], clinical[1]):
+            db.add(ShiftAssignment(
+                employee_id=emp.id, shift_id=night.id, department_id=icu.id, date=today,
+            ))
+        # Unsafe evening: clinical[3] holds privileges[3], NOT SURG-APPEND.
+        db.add(ShiftAssignment(
+            employee_id=clinical[3].id, shift_id=evening.id, department_id=icu.id, date=today,
+        ))
+        await db.flush()
+        print("✓ Seeded rostering: 2 staffing rules + ICU roster (1 safe, 1 unsafe shift)")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:

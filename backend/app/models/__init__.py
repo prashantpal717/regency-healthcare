@@ -201,6 +201,8 @@ from app.models.credentialing import (
     CredentialingStatus,
     GrantStatus,
 )
+# HR programme P3.S2 — Clinical rostering & skill-mix safety
+from app.models.rostering import StaffingRequirement
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -368,5 +370,7 @@ __all__ = [
     "PrivilegeCategory",
     "CredentialingStatus",
     "GrantStatus",
+    # HR programme P3.S2 — Clinical rostering & skill-mix safety
+    "StaffingRequirement",
     *_DUAL_MODE_SCHEDULING,
 ]

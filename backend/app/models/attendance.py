@@ -88,6 +88,11 @@ class ShiftAssignment(Base, TimestampMixin):
     shift_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("shifts.id"), nullable=False
     )
+    # Which ward/department this duty is for (P3.S2 clinical rostering). Null =
+    # a general/non-clinical assignment (the S2 behaviour, preserved).
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("departments.id"), nullable=True, index=True
+    )
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     notes: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
