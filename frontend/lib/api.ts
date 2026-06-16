@@ -520,6 +520,9 @@ export const employeeApi = {
   // ── S3: payslips ──
   payslips: () => get<PayslipSummary[]>("/employee/me/payslips"),
   payslip: (id: string) => get<PayslipDetail>(`/employee/me/payslips/${id}`),
+  // ── P3.S1: credentialing & privileges (read-only ESS) ──
+  myCredentialing: () => get<CredentialingInfo | null>("/employee/me/credentialing"),
+  myPrivileges: () => get<PrivilegeGrantInfo[]>("/employee/me/privileges"),
 };
 
 // ── Payroll (payroll_admin / finance / admin) — HR programme S3 ────────────────
@@ -749,6 +752,106 @@ export const hrApi = {
     get<LeaveRequestInfo[]>(`/hr/leave/requests?status=${encodeURIComponent(status)}`),
   decideLeave: (id: string, action: "approve" | "reject", note?: string) =>
     post<LeaveRequestInfo>(`/hr/leave/requests/${id}/decision`, { action, note }),
+};
+
+// ── Credentialing & Privileging (hr_manager / admin) — HR programme P3.S1 ──────
+export interface PrivilegeSummary {
+  id: string;
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  category: string;
+  description: string | null;
+  department_id: string | null;
+  specialty_id: string | null;
+  is_active: boolean;
+}
+
+export interface CredentialingInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  employee_code: string | null;
+  status: string;
+  verified_qualifications: string[];
+  primary_source_verified: boolean;
+  notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  valid_until: string | null;
+  days_to_expiry: number | null;
+}
+
+export interface PrivilegeGrantInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  privilege_id: string;
+  privilege_code: string | null;
+  privilege_name_en: string | null;
+  category: string | null;
+  status: string;
+  scope: Record<string, unknown> | null;
+  requested_by: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  granted_on: string | null;
+  expires_on: string | null;
+  notes: string | null;
+  days_to_expiry: number | null;
+}
+
+export const credentialingApi = {
+  listPrivileges: (params: { category?: string; department_id?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.category) qs.set("category", params.category);
+    if (params.department_id) qs.set("department_id", params.department_id);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<PrivilegeSummary[]>(`/hr/credentialing/privileges${s}`);
+  },
+  createPrivilege: (body: {
+    code: string;
+    name_en: string;
+    name_hi?: string | null;
+    category: string;
+    description?: string | null;
+    department_id?: string | null;
+  }) => post<PrivilegeSummary>("/hr/credentialing/privileges", body),
+  // ── Credentialing dossiers ──
+  listRecords: (params: { employee_id?: string; status?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.employee_id) qs.set("employee_id", params.employee_id);
+    if (params.status) qs.set("status", params.status);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<CredentialingInfo[]>(`/hr/credentialing/records${s}`);
+  },
+  openRecord: (body: {
+    employee_id: string;
+    verified_qualifications?: string[];
+    notes?: string | null;
+  }) => post<CredentialingInfo>("/hr/credentialing/records", body),
+  decideRecord: (
+    id: string,
+    body: { action: "verify" | "reject"; primary_source_verified?: boolean; valid_for_months?: number; notes?: string },
+  ) => post<CredentialingInfo>(`/hr/credentialing/records/${id}/decision`, body),
+  // ── Privilege grants (HITL) ──
+  listGrants: (params: { employee_id?: string; status?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.employee_id) qs.set("employee_id", params.employee_id);
+    if (params.status) qs.set("status", params.status);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<PrivilegeGrantInfo[]>(`/hr/credentialing/grants${s}`);
+  },
+  requestGrant: (body: {
+    employee_id: string;
+    privilege_id: string;
+    scope?: Record<string, unknown> | null;
+    notes?: string | null;
+  }) => post<PrivilegeGrantInfo>("/hr/credentialing/grants", body),
+  decideGrant: (
+    id: string,
+    body: { action: "grant" | "deny" | "revoke"; valid_for_months?: number; notes?: string },
+  ) => post<PrivilegeGrantInfo>(`/hr/credentialing/grants/${id}/decision`, body),
 };
 
 // ── Hospitals ─────────────────────────────────────────────────────────────────

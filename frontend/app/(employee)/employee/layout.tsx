@@ -22,7 +22,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, UserCircle, CalendarClock, CalendarDays, Receipt,
-  BadgeCheck, CalendarRange, ChevronRight, Users, Lock,
+  BadgeCheck, CalendarRange, ShieldCheck, ChevronRight, Users, Lock,
 } from "lucide-react";
 
 import { EmployeeGuard } from "@/components/layout/EmployeeGuard";
@@ -32,16 +32,17 @@ import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { cn } from "@/lib/utils";
 
-type NavKey = "dashboard" | "profile" | "attendance" | "leave" | "payslips" | "licenses" | "roster";
+type NavKey = "dashboard" | "profile" | "attendance" | "leave" | "payslips" | "licenses" | "roster" | "credentials";
 
 const NAV: { href: string; icon: typeof LayoutDashboard; key: NavKey; exact?: boolean; ready: boolean }[] = [
-  { href: "/employee",            icon: LayoutDashboard, key: "dashboard",  exact: true, ready: true },
-  { href: "/employee/profile",    icon: UserCircle,      key: "profile",    ready: true },
-  { href: "/employee/attendance", icon: CalendarClock,   key: "attendance", ready: true },
-  { href: "/employee/leave",      icon: CalendarDays,    key: "leave",      ready: true },
-  { href: "/employee/payslips",   icon: Receipt,         key: "payslips",   ready: true },
-  { href: "/employee/licenses",   icon: BadgeCheck,      key: "licenses",   ready: false },
-  { href: "/employee/roster",     icon: CalendarRange,   key: "roster",     ready: false },
+  { href: "/employee",            icon: LayoutDashboard, key: "dashboard",   exact: true, ready: true },
+  { href: "/employee/profile",    icon: UserCircle,      key: "profile",     ready: true },
+  { href: "/employee/attendance", icon: CalendarClock,   key: "attendance",  ready: true },
+  { href: "/employee/leave",      icon: CalendarDays,    key: "leave",       ready: true },
+  { href: "/employee/payslips",   icon: Receipt,         key: "payslips",    ready: true },
+  { href: "/employee/credentials", icon: ShieldCheck,    key: "credentials", ready: true },
+  { href: "/employee/licenses",   icon: BadgeCheck,      key: "licenses",    ready: false },
+  { href: "/employee/roster",     icon: CalendarRange,   key: "roster",      ready: false },
 ];
 
 function isActivePath(pathname: string, href: string, exact?: boolean): boolean {

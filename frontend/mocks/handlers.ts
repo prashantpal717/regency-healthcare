@@ -343,6 +343,21 @@ const PAYROLL_RUNS: Record<string, unknown>[] = [
   },
 ];
 
+// ── Credentialing & Privileging fixtures (P3.S1) ──
+const CRED_PRIVILEGES: Record<string, unknown>[] = [
+  { id: "priv1", code: "ADM-ICU", name_en: "Admit & manage ICU patients", name_hi: "आईसीयू रोगियों को भर्ती करें", category: "admission", description: null, department_id: null, specialty_id: null, is_active: true },
+  { id: "priv2", code: "SURG-APPEND", name_en: "Perform appendectomy", name_hi: "अपेंडेक्टॉमी करें", category: "surgical", description: null, department_id: null, specialty_id: null, is_active: true },
+  { id: "priv3", code: "PROC-CVLINE", name_en: "Central line insertion", name_hi: "सेंट्रल लाइन डालना", category: "procedural", description: null, department_id: null, specialty_id: null, is_active: true },
+];
+const CRED_RECORDS: Record<string, unknown>[] = [
+  { id: "cr1", employee_id: "emp2", employee_name: "Anita Verma", employee_code: "REG-0013", status: "verified", verified_qualifications: ["B.Sc Nursing"], primary_source_verified: true, notes: null, reviewed_by: "u-hr", reviewed_at: "2026-01-10T00:00:00Z", valid_until: "2028-01-10", days_to_expiry: 574 },
+  { id: "cr2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", employee_code: "REG-0001", status: "under_review", verified_qualifications: ["MBBS", "MS"], primary_source_verified: false, notes: "Pending registration confirmation", reviewed_by: null, reviewed_at: null, valid_until: null, days_to_expiry: null },
+];
+const CRED_GRANTS: Record<string, unknown>[] = [
+  { id: "g1", employee_id: "emp2", employee_name: "Anita Verma", privilege_id: "priv1", privilege_code: "ADM-ICU", privilege_name_en: "Admit & manage ICU patients", category: "admission", status: "granted", scope: null, requested_by: "u-hr", decided_by: "u-hr", decided_at: "2026-02-01T00:00:00Z", granted_on: "2026-02-01", expires_on: "2028-02-01", notes: null, days_to_expiry: 596 },
+  { id: "g2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", privilege_id: "priv2", privilege_code: "SURG-APPEND", privilege_name_en: "Perform appendectomy", category: "surgical", status: "requested", scope: null, requested_by: "u-hr", decided_by: null, decided_at: null, granted_on: null, expires_on: null, notes: null, days_to_expiry: null },
+];
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -576,6 +591,44 @@ const HR_HANDLERS = [
   ),
   http.get("/api/employee/me/form16/partb", () =>
     HttpResponse.text("FORM 16 — PART B (computation summary)  [VERIFY / not a TRACES Part-A certificate]\nEmployee : Anita Verma\n")
+  ),
+
+  // ── Credentialing & Privileging (P3.S1) ──
+  http.get("/api/hr/credentialing/privileges", () => HttpResponse.json(CRED_PRIVILEGES)),
+  http.post("/api/hr/credentialing/privileges", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, string>;
+    const p = {
+      id: `priv${CRED_PRIVILEGES.length + 1}`, code: (b.code ?? "NEW").toUpperCase(),
+      name_en: b.name_en ?? "New privilege", name_hi: b.name_hi ?? null,
+      category: b.category ?? "other", description: b.description ?? null,
+      department_id: null, specialty_id: null, is_active: true,
+    };
+    CRED_PRIVILEGES.unshift(p);
+    return HttpResponse.json(p, { status: 201 });
+  }),
+  http.get("/api/hr/credentialing/records", () => HttpResponse.json(CRED_RECORDS)),
+  http.post("/api/hr/credentialing/records/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const r = CRED_RECORDS.find((x) => x.id === params.id);
+    if (r) {
+      r.status = b.action === "verify" ? "verified" : "rejected";
+      if (b.action === "verify") { r.valid_until = "2028-06-16"; r.days_to_expiry = 730; }
+    }
+    return HttpResponse.json(r ?? {});
+  }),
+  http.get("/api/hr/credentialing/grants", () => HttpResponse.json(CRED_GRANTS)),
+  http.post("/api/hr/credentialing/grants/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const g = CRED_GRANTS.find((x) => x.id === params.id);
+    if (g) {
+      g.status = b.action === "grant" ? "granted" : b.action === "deny" ? "denied" : "revoked";
+      if (b.action === "grant") { g.granted_on = "2026-06-16"; g.expires_on = "2028-06-16"; }
+    }
+    return HttpResponse.json(g ?? {});
+  }),
+  http.get("/api/employee/me/credentialing", () => HttpResponse.json(CRED_RECORDS[0] ?? null)),
+  http.get("/api/employee/me/privileges", () =>
+    HttpResponse.json(CRED_GRANTS.filter((g) => g.employee_id === "emp2"))
   ),
 ];
 
