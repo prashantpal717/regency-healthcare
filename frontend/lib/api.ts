@@ -523,6 +523,15 @@ export const employeeApi = {
   // ── P3.S1: credentialing & privileges (read-only ESS) ──
   myCredentialing: () => get<CredentialingInfo | null>("/employee/me/credentialing"),
   myPrivileges: () => get<PrivilegeGrantInfo[]>("/employee/me/privileges"),
+  // ── P3.S3: on-call & CME (read-only ESS) ──
+  myOnCall: (params: { from?: string; to?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<OnCallInfo[]>(`/employee/me/oncall${s}`);
+  },
+  myCme: () => get<CmeSummary>("/employee/me/cme"),
 };
 
 // ── Payroll (payroll_admin / finance / admin) — HR programme S3 ────────────────
@@ -928,6 +937,76 @@ export const rosteringApi = {
   }) => post<ShiftAssignmentInfo>("/hr/rostering/assign", body),
   safety: (departmentId: string, date: string) =>
     get<WardSafetyReport>(`/hr/rostering/safety?department_id=${departmentId}&date=${date}`),
+};
+
+// ── On-call duty & CME/CPD (hr_manager / admin) — HR programme P3.S3 ───────────
+export interface OnCallInfo {
+  id: string;
+  department_id: string;
+  department_name_en: string | null;
+  employee_id: string;
+  employee_name: string | null;
+  date: string;
+  role: string;
+  contact_phone: string | null;
+  notes: string | null;
+}
+
+export interface CmeInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  title: string;
+  provider: string | null;
+  category: string;
+  credits: number;
+  activity_date: string;
+  license_type: string | null;
+  certificate_url: string | null;
+  is_verified: boolean;
+}
+
+export interface CmeSummary {
+  employee_id: string;
+  employee_name: string | null;
+  window_from: string;
+  window_to: string;
+  total_credits: number;
+  required_credits: number;
+  eligible: boolean;
+  shortfall: number;
+  records: CmeInfo[];
+}
+
+export const dutyApi = {
+  // ── On-call rota ──
+  listOnCall: (params: { department_id?: string; date?: string; from?: string; to?: string } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, v); });
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<OnCallInfo[]>(`/hr/oncall${s}`);
+  },
+  assignOnCall: (body: {
+    department_id: string;
+    employee_id: string;
+    date: string;
+    role?: string;
+    contact_phone?: string | null;
+    notes?: string | null;
+  }) => post<OnCallInfo>("/hr/oncall", body),
+  // ── CME / CPD ──
+  listCme: (employeeId?: string) =>
+    get<CmeInfo[]>(`/hr/cme${employeeId ? `?employee_id=${employeeId}` : ""}`),
+  logCme: (body: {
+    employee_id: string;
+    title: string;
+    provider?: string | null;
+    category?: string;
+    credits?: number;
+    activity_date: string;
+    license_type?: string | null;
+  }) => post<CmeInfo>("/hr/cme", body),
+  cmeSummary: (employeeId: string) => get<CmeSummary>(`/hr/cme/summary/${employeeId}`),
 };
 
 // ── Hospitals ─────────────────────────────────────────────────────────────────

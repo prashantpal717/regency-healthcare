@@ -9,7 +9,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { ShieldCheck, BadgeCheck } from "lucide-react";
+import { ShieldCheck, BadgeCheck, GraduationCap, CheckCircle2, AlertTriangle } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { employeeApi } from "@/lib/api";
@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 export default function MyCredentialsPage() {
   const { t, isHindi } = useI18n();
   const c = t.credentialing;
+  const d = t.duty;
 
   const cred = useQuery({
     queryKey: ["employee", "credentialing"],
@@ -29,6 +30,10 @@ export default function MyCredentialsPage() {
   const privs = useQuery({
     queryKey: ["employee", "privileges"],
     queryFn: () => employeeApi.myPrivileges(),
+  });
+  const cme = useQuery({
+    queryKey: ["employee", "cme"],
+    queryFn: () => employeeApi.myCme(),
   });
 
   const statusLabel: Record<string, string> = {
@@ -70,6 +75,35 @@ export default function MyCredentialsPage() {
                   {c.validUntil}: {cred.data.valid_until}
                 </span>
               )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* CME / CPD credit summary */}
+      <Card className="mb-5">
+        <CardContent className="p-4">
+          <div className="flex items-center gap-2 mb-3">
+            <GraduationCap className="h-4 w-4 text-primary" aria-hidden />
+            <h2 className="font-semibold text-sm">{d.myCme}</h2>
+          </div>
+          {cme.isLoading ? (
+            <Skeleton className="h-10 w-full rounded-md" />
+          ) : !cme.data ? (
+            <p className="text-sm text-muted-foreground">{d.noCme}</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span>{d.credits}: <b>{cme.data.total_credits}</b> / {cme.data.required_credits}</span>
+              {cme.data.eligible ? (
+                <Badge variant="default" className="gap-1">
+                  <CheckCircle2 className="h-3 w-3" aria-hidden />{d.eligible}
+                </Badge>
+              ) : (
+                <Badge variant="destructive" className="gap-1">
+                  <AlertTriangle className="h-3 w-3" aria-hidden />{d.shortfall}: {cme.data.shortfall}
+                </Badge>
+              )}
+              <span className="text-xs text-muted-foreground">{d.window}</span>
             </div>
           )}
         </CardContent>

@@ -368,6 +368,21 @@ const ROSTER_SAFETY: Record<string, unknown>[] = [
   { shift_id: "sh-n", shift_name_en: "Night", start_time: "00:00:00", end_time: "08:00:00", assigned_total: 2, assigned_nurses: 0, assigned_doctors: 2, min_total: 2, min_nurses: 0, min_doctors: 1, required_privilege_id: "priv1", required_privilege_name_en: "Admit & manage ICU patients", required_privilege_covered: true, status: "safe", issues: [], entries: [{ assignment_id: "a2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", is_nurse: false, is_doctor: true }, { assignment_id: "a3", employee_id: "emp3", employee_name: "Dr. Meera Nair", is_nurse: false, is_doctor: true }] },
 ];
 
+// ── On-call & CME fixtures (P3.S3) ──
+const ONCALL_ROTA: Record<string, unknown>[] = [
+  { id: "oc1", department_id: "dept-icu", department_name_en: "ICU", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", date: "2026-06-16", role: "primary", contact_phone: "9000000001", notes: null },
+  { id: "oc2", department_id: "dept-icu", department_name_en: "ICU", employee_id: "emp3", employee_name: "Dr. Meera Nair", date: "2026-06-16", role: "backup", contact_phone: "9000000002", notes: null },
+];
+const CME_SUMMARY = {
+  employee_id: "emp1", employee_name: "Dr. Rajesh Sharma",
+  window_from: "2025-06-16", window_to: "2026-06-16",
+  total_credits: 33, required_credits: 30, eligible: true, shortfall: 0,
+  records: [
+    { id: "cme1", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", title: "Critical Care Update 2026", provider: "Indian Society of CCM", category: "conference", credits: 18, activity_date: "2026-05-07", license_type: "nmc", certificate_url: null, is_verified: true },
+    { id: "cme2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", title: "Ventilator Management Workshop", provider: "Regency Academy", category: "workshop", credits: 15, activity_date: "2026-02-16", license_type: "nmc", certificate_url: null, is_verified: true },
+  ],
+};
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -668,6 +683,21 @@ const HR_HANDLERS = [
       safe: false, shifts: ROSTER_SAFETY,
     });
   }),
+
+  // ── On-call duty & CME/CPD (P3.S3) ──
+  http.get("/api/hr/oncall", () => HttpResponse.json(ONCALL_ROTA)),
+  http.post("/api/hr/oncall", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, string>;
+    return HttpResponse.json({
+      id: `oc${Date.now()}`, department_id: b.department_id ?? "dept-icu", department_name_en: "ICU",
+      employee_id: b.employee_id, employee_name: "Dr. Rajesh Sharma", date: b.date,
+      role: b.role ?? "primary", contact_phone: b.contact_phone ?? null, notes: b.notes ?? null,
+    }, { status: 201 });
+  }),
+  http.get("/api/hr/cme", () => HttpResponse.json(CME_SUMMARY.records)),
+  http.get("/api/hr/cme/summary/:id", () => HttpResponse.json(CME_SUMMARY)),
+  http.get("/api/employee/me/oncall", () => HttpResponse.json(ONCALL_ROTA)),
+  http.get("/api/employee/me/cme", () => HttpResponse.json(CME_SUMMARY)),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
