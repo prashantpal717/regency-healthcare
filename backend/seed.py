@@ -79,6 +79,7 @@ from app.models.credentialing import (
 )
 from app.models.rostering import StaffingRequirement
 from app.models.duty import CmeCategory, CmeRecord, OnCallAssignment, OnCallRole
+from app.models.locum import LocumEngagement, LocumSession, LocumStatus, RateBasis
 from app.services import payroll_service
 from app.schemas.payroll import PayrollRunRequest
 
@@ -1007,6 +1008,53 @@ async def seed_hr(
             ))
         await db.flush()
         print("✓ Seeded duty: on-call rota (primary+backup) + CME records (1 eligible, 1 shortfall)")
+
+        # ── P3.S4: Locum / contract clinician management ──
+        # One credentialed locum on an ACTIVE per-shift engagement with two
+        # worked sessions (so the payable roll-up has real numbers), plus a
+        # second locum on a PROPOSED engagement still awaiting credentialing —
+        # the activation queue item that demonstrates the credential gate.
+        locum_a = Employee(
+            employee_code="LOC-0001", full_name="Dr. Sameer Khan (Locum)",
+            hospital_id=primary.id, department_id=icu.id,
+            employment_type=EmploymentType.locum, status=EmployeeStatus.active,
+            qualifications=["MBBS", "MD (Anaesthesia)"],
+        )
+        locum_b = Employee(
+            employee_code="LOC-0002", full_name="Dr. Priya Das (Locum)",
+            hospital_id=primary.id, employment_type=EmploymentType.locum,
+            status=EmployeeStatus.active, qualifications=["MBBS"],
+        )
+        db.add_all([locum_a, locum_b])
+        await db.flush()
+        # Credential locum A (verified) so the engagement can be active.
+        db.add(CredentialingRecord(
+            employee_id=locum_a.id, status=CredentialingStatus.verified,
+            verified_qualifications=list(locum_a.qualifications), primary_source_verified=True,
+            reviewed_by=reviewer_id, reviewed_at=now,
+            valid_until=date.today() + timedelta(days=400),
+        ))
+        eng_a = LocumEngagement(
+            employee_id=locum_a.id, department_id=icu.id, agency="MedStaff Locums",
+            start_date=today - timedelta(days=7), rate_basis=RateBasis.per_shift,
+            rate_paise=to_paise(8000), status=LocumStatus.active, activated_at=now,
+            created_by=reviewer_id,
+        )
+        db.add(eng_a)
+        await db.flush()
+        for d in (1, 4):
+            db.add(LocumSession(
+                engagement_id=eng_a.id, date=today - timedelta(days=d),
+                units=1.0, amount_paise=to_paise(8000),
+            ))
+        # Locum B: proposed engagement, not yet credentialed → activation blocked.
+        db.add(LocumEngagement(
+            employee_id=locum_b.id, agency="Apollo Bridge Staffing",
+            start_date=today + timedelta(days=3), rate_basis=RateBasis.per_day,
+            rate_paise=to_paise(12000), status=LocumStatus.proposed, created_by=reviewer_id,
+        ))
+        await db.flush()
+        print("✓ Seeded locum: 2 engagements (1 active+credentialed w/ sessions, 1 proposed)")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:

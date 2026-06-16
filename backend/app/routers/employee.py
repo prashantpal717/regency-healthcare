@@ -18,6 +18,7 @@ Endpoint catalogue
 - ``GET  /api/employee/me/privileges``    — my clinical privilege grants (P3.S1)
 - ``GET  /api/employee/me/oncall``        — my on-call rota (P3.S3)
 - ``GET  /api/employee/me/cme``           — my CME credit summary (P3.S3)
+- ``GET  /api/employee/me/locum``         — my locum engagements (P3.S4)
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from app.schemas.credentialing import CredentialingInfo, GrantInfo
 from app.schemas.duty import CmeSummary, OnCallInfo
 from app.schemas.employee import EmployeeDashboard, MyProfile
 from app.schemas.leave import LeaveApply, LeaveBalanceInfo, LeaveRequestInfo
+from app.schemas.locum import EngagementInfo
 from app.schemas.payroll import Form16Info, PayslipDetail, PayslipSummary
 from app.services import (
     attendance_service,
@@ -42,6 +44,7 @@ from app.services import (
     credentialing_service,
     employee_service,
     leave_service,
+    locum_service,
     oncall_service,
     payroll_service,
     statutory_export_service,
@@ -258,6 +261,19 @@ async def my_cme(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return CmeSummary.model_validate(data)
+
+
+@router.get("/me/locum", response_model=list[EngagementInfo])
+async def my_locum(
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> list[EngagementInfo]:
+    """The signed-in clinician's locum engagements (if any)."""
+    try:
+        data = await locum_service.get_my_engagements(db, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return [EngagementInfo.model_validate(e) for e in data]
 
 
 @router.get("/me/form16/partb", response_class=PlainTextResponse)

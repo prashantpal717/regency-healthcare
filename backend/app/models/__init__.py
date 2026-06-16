@@ -210,6 +210,13 @@ from app.models.duty import (
     OnCallRole,
     CmeCategory,
 )
+# HR programme P3.S4 — Locum / contract clinician management
+from app.models.locum import (
+    LocumEngagement,
+    LocumSession,
+    LocumStatus,
+    RateBasis,
+)
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -384,5 +391,10 @@ __all__ = [
     "CmeRecord",
     "OnCallRole",
     "CmeCategory",
+    # HR programme P3.S4 — Locum / contract clinician management
+    "LocumEngagement",
+    "LocumSession",
+    "LocumStatus",
+    "RateBasis",
     *_DUAL_MODE_SCHEDULING,
 ]
