@@ -86,6 +86,36 @@ is HITL-gated. Feature detail in `docs/features_delivered.md §1.17`; tables in
   `intake_output_events` (running balance), `clinical_escalations` (severity
   auto-graded server-side from the latest vitals).
 
+### Employee/HR ERP — MVP (S0–S4.2) (Jun 06–08 2026)
+
+The statutory-payroll MVP for the workforce that runs the hospitals. New roles
+`employee`/`hr_manager`/`payroll_admin`; ESS portal `(employee)` (blue accent) +
+HR admin under `(admin)/hr/*`. Reuses the existing audit/consent/JWT/i18n/job
+plumbing. Money in integer paise; statutory PII minimised (Aadhaar/bank last-4,
+PAN masked). Deep design `docs/employee-hr-erp-portal-design.md`;
+`docs/features_delivered.md §1.24`.
+
+- **S0 foundations** — roles + ESS scaffold + `get_current_{employee,hr,payroll}`
+  guards + seeded staff accounts.
+- **S1 Employee master** (migration `0028`). `departments`, `designations`,
+  `employees` (NABH personal file), `employee_documents`, `employee_licenses`;
+  clinicians link to existing `Doctor` rows. HR directory/onboard/detail + ESS
+  profile.
+- **S2 Attendance & Leave** (migration `0029`). `shifts`, `shift_assignments`,
+  `attendance_records`, `leave_types`, `leave_balances`, `leave_requests`;
+  apply→approve (deduct balance) + `leave_accrual` job.
+- **S3 Payroll engine** (migration `0030`). `salary_structures`,
+  `salary_components`, `payroll_runs`, `payslips`; run consumes attendance for
+  LOP proration, freezes payslips, finalise gates ESS visibility.
+- **S4 / S4.1 / S4.2 Statutory** (migrations `0031–0032`). Effective-dated
+  table-driven `statutory_configs` (PF/ESIC/PT/LWF/TDS); regime-aware TDS +
+  Form 16 + 24Q; file exports (EPFO ECR `#~#~`, ESIC CSV, 24Q Annexure-II,
+  Form 16 Part-B). Rates are illustrative defaults — verify vs primary portals.
+- Three healthcare-moat *teasers* shipped here (licence-expiry tracker, staff
+  health, read-only roster); the full moat is **Phase 3** (above).
+- PRs #22–#31. Note: the harness fix (#32) made these suites runnable —
+  `test_{hr,attendance_leave,payroll,statutory,tds,statutory_export}.py`.
+
 ### Billing & Payments programme — E1–E6 (Jun 03 2026)
 
 The financial backbone of the platform, delivered as six stacked epics on
