@@ -14,6 +14,8 @@ Endpoint catalogue
 - ``GET  /api/employee/me/leave/requests``  — my leave requests
 - ``POST /api/employee/me/leave/requests``  — apply for leave
 - ``POST /api/employee/me/leave/requests/{id}/cancel`` — cancel my pending request
+- ``GET  /api/employee/me/credentialing`` — my credentialing status (P3.S1)
+- ``GET  /api/employee/me/privileges``    — my clinical privilege grants (P3.S1)
 """
 
 from __future__ import annotations
@@ -27,11 +29,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_employee
 from app.schemas.attendance import AttendanceSummary, ShiftAssignmentInfo
+from app.schemas.credentialing import CredentialingInfo, GrantInfo
 from app.schemas.employee import EmployeeDashboard, MyProfile
 from app.schemas.leave import LeaveApply, LeaveBalanceInfo, LeaveRequestInfo
 from app.schemas.payroll import Form16Info, PayslipDetail, PayslipSummary
 from app.services import (
     attendance_service,
+    credentialing_service,
     employee_service,
     leave_service,
     payroll_service,
@@ -193,6 +197,33 @@ async def my_form16(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return Form16Info.model_validate(data)
+
+
+# ── Credentialing & privileges (P3.S1) ────────────────────────────────
+@router.get("/me/credentialing", response_model=CredentialingInfo | None)
+async def my_credentialing(
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> CredentialingInfo | None:
+    """The signed-in clinician's latest credentialing record (``null`` if none)."""
+    try:
+        data = await credentialing_service.get_my_credentialing(db, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return CredentialingInfo.model_validate(data) if data else None
+
+
+@router.get("/me/privileges", response_model=list[GrantInfo])
+async def my_privileges(
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> list[GrantInfo]:
+    """The signed-in clinician's clinical privilege grants (all statuses)."""
+    try:
+        data = await credentialing_service.get_my_privileges(db, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return [GrantInfo.model_validate(g) for g in data]
 
 
 @router.get("/me/form16/partb", response_class=PlainTextResponse)

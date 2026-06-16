@@ -69,6 +69,14 @@ from app.models.payroll import (
     SalaryStructure,
 )
 from app.models.statutory import Statute, StatutoryConfig
+from app.models.credentialing import (
+    ClinicalPrivilege,
+    CredentialingRecord,
+    CredentialingStatus,
+    GrantStatus,
+    PrivilegeCategory,
+    PrivilegeGrant,
+)
 from app.services import payroll_service
 from app.schemas.payroll import PayrollRunRequest
 
@@ -870,6 +878,74 @@ async def seed_hr(
         f"✓ Seeded payroll: {1 + len(clinical)} salary structures + finalised run "
         f"for {last.month:02d}/{last.year} ({run['employee_count']} payslips)"
     )
+
+    # ── P3.S1: Credentialing & Privileging (healthcare moat) ──
+    # A small privilege catalogue, then a realistic review board: most
+    # clinicians fully credentialed + privileged, one dossier still under
+    # review, and one privilege awaiting grant — so the demo queue has live
+    # items. Verification is signed off by the seeded `hr@` user (HITL).
+    hr_user = (
+        await db.execute(select(User).where(User.email == "hr@regencyhealth.co.in"))
+    ).scalar_one_or_none()
+    reviewer_id = hr_user.id if hr_user else None
+
+    icu_dept_by_hosp = {
+        h.id: next((d for d in departments if d.hospital_id == h.id and d.name_en == "ICU"), None)
+        for h in hosp_list
+    }
+    priv_specs = [
+        ("ADM-ICU", "Admit & manage ICU patients", "आईसीयू रोगियों को भर्ती करें", PrivilegeCategory.admission),
+        ("SURG-APPEND", "Perform appendectomy", "अपेंडेक्टॉमी करें", PrivilegeCategory.surgical),
+        ("PROC-CVLINE", "Central line insertion", "सेंट्रल लाइन डालना", PrivilegeCategory.procedural),
+        ("ANES-GA", "Administer general anaesthesia", "जनरल एनेस्थीसिया देना", PrivilegeCategory.anaesthesia),
+        ("RX-HIGHRISK", "Prescribe high-risk medication", "उच्च जोखिम दवा लिखना", PrivilegeCategory.prescribing),
+    ]
+    privileges: list[ClinicalPrivilege] = []
+    for code, en, hi, cat in priv_specs:
+        p = ClinicalPrivilege(
+            code=code, name_en=en, name_hi=hi, category=cat,
+            department_id=(icu_dept_by_hosp.get(primary.id).id
+                           if code == "ADM-ICU" and icu_dept_by_hosp.get(primary.id) else None),
+        )
+        db.add(p)
+        privileges.append(p)
+    await db.flush()
+
+    now = datetime.now(timezone.utc)
+    for idx, emp in enumerate(clinical):
+        if idx >= 8:  # leave a couple of clinicians un-credentialed (realism)
+            break
+        # Most are verified; the 8th is still under review (queue item).
+        under_review = idx == 7
+        rec = CredentialingRecord(
+            employee_id=emp.id,
+            status=CredentialingStatus.under_review if under_review else CredentialingStatus.verified,
+            verified_qualifications=list(emp.qualifications or []) or ["MBBS"],
+            primary_source_verified=not under_review,
+            reviewed_by=None if under_review else reviewer_id,
+            reviewed_at=None if under_review else now,
+            valid_until=None if under_review else date.today() + timedelta(days=365 + idx * 20),
+            notes="Pending registration confirmation from council" if under_review else None,
+        )
+        db.add(rec)
+        if under_review:
+            continue
+        # Verified clinicians get 1–2 granted privileges + one pending request.
+        granted = privileges[idx % len(privileges)]
+        db.add(PrivilegeGrant(
+            employee_id=emp.id, privilege_id=granted.id, status=GrantStatus.granted,
+            requested_by=reviewer_id, decided_by=reviewer_id, decided_at=now,
+            granted_on=date.today() - timedelta(days=30),
+            expires_on=date.today() + timedelta(days=365 + idx * 15),
+        ))
+        if idx % 3 == 0:  # a request awaiting the medical director's decision
+            pending = privileges[(idx + 1) % len(privileges)]
+            db.add(PrivilegeGrant(
+                employee_id=emp.id, privilege_id=pending.id, status=GrantStatus.requested,
+                requested_by=reviewer_id,
+            ))
+    await db.flush()
+    print(f"✓ Seeded credentialing: {len(privileges)} privileges + dossiers/grants for clinicians")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:

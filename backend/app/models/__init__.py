@@ -192,6 +192,15 @@ from app.models.payroll import (
 )
 # HR programme S4 — Statutory compliance
 from app.models.statutory import StatutoryConfig, Statute
+# HR programme P3.S1 — Credentialing & Privileging (healthcare moat)
+from app.models.credentialing import (
+    ClinicalPrivilege,
+    CredentialingRecord,
+    PrivilegeGrant,
+    PrivilegeCategory,
+    CredentialingStatus,
+    GrantStatus,
+)
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -352,5 +361,12 @@ __all__ = [
     # HR programme S4 — Statutory
     "StatutoryConfig",
     "Statute",
+    # HR programme P3.S1 — Credentialing & Privileging
+    "ClinicalPrivilege",
+    "CredentialingRecord",
+    "PrivilegeGrant",
+    "PrivilegeCategory",
+    "CredentialingStatus",
+    "GrantStatus",
     *_DUAL_MODE_SCHEDULING,
 ]
