@@ -383,6 +383,16 @@ const CME_SUMMARY = {
   ],
 };
 
+// ── Locum fixtures (P3.S4) ──
+const LOCUM_ENGAGEMENTS: Record<string, unknown>[] = [
+  { id: "le1", employee_id: "locA", employee_name: "Dr. Sameer Khan (Locum)", department_id: "dept-icu", department_name_en: "ICU", agency: "MedStaff Locums", start_date: "2026-06-09", end_date: null, rate_basis: "per_shift", rate_paise: 800000, status: "active", notes: null, activated_at: "2026-06-09T00:00:00Z", credentialed: true, sessions_count: 2, total_payable_paise: 1600000, unpaid_paise: 1600000 },
+  { id: "le2", employee_id: "locB", employee_name: "Dr. Priya Das (Locum)", department_id: null, department_name_en: null, agency: "Apollo Bridge Staffing", start_date: "2026-06-19", end_date: null, rate_basis: "per_day", rate_paise: 1200000, status: "proposed", notes: null, activated_at: null, credentialed: false, sessions_count: 0, total_payable_paise: 0, unpaid_paise: 0 },
+];
+const LOCUM_SESSIONS: Record<string, unknown>[] = [
+  { id: "ls1", engagement_id: "le1", date: "2026-06-15", units: 1, amount_paise: 800000, notes: null, is_paid: false },
+  { id: "ls2", engagement_id: "le1", date: "2026-06-12", units: 1, amount_paise: 800000, notes: null, is_paid: false },
+];
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -698,6 +708,41 @@ const HR_HANDLERS = [
   http.get("/api/hr/cme/summary/:id", () => HttpResponse.json(CME_SUMMARY)),
   http.get("/api/employee/me/oncall", () => HttpResponse.json(ONCALL_ROTA)),
   http.get("/api/employee/me/cme", () => HttpResponse.json(CME_SUMMARY)),
+
+  // ── Locum / contract (P3.S4) ──
+  http.get("/api/hr/locum/engagements", () => HttpResponse.json(LOCUM_ENGAGEMENTS)),
+  http.get("/api/hr/locum/engagements/:id", ({ params }) => {
+    const e = LOCUM_ENGAGEMENTS.find((x) => x.id === params.id) ?? LOCUM_ENGAGEMENTS[0];
+    return HttpResponse.json({ ...e, sessions: LOCUM_SESSIONS.filter((s) => s.engagement_id === params.id) });
+  }),
+  http.post("/api/hr/locum/engagements/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const e = LOCUM_ENGAGEMENTS.find((x) => x.id === params.id);
+    if (e) {
+      // Mirror the credential gate: cannot activate an un-credentialed locum.
+      if (b.action === "activate" && !e.credentialed) {
+        return HttpResponse.json({ detail: "Locum has no current verified credentialing record" }, { status: 400 });
+      }
+      e.status = b.action === "activate" ? "active" : b.action === "complete" ? "completed" : "cancelled";
+    }
+    return HttpResponse.json(e ?? {});
+  }),
+  http.post("/api/hr/locum/engagements/:id/sessions", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { date?: string; units?: number };
+    const s = {
+      id: `ls${LOCUM_SESSIONS.length + 1}`, engagement_id: params.id as string,
+      date: b.date ?? "2026-06-16", units: b.units ?? 1, amount_paise: Math.round((b.units ?? 1) * 800000),
+      notes: null, is_paid: false,
+    };
+    LOCUM_SESSIONS.push(s);
+    return HttpResponse.json(s, { status: 201 });
+  }),
+  http.post("/api/hr/locum/sessions/:id/pay", ({ params }) => {
+    const s = LOCUM_SESSIONS.find((x) => x.id === params.id);
+    if (s) s.is_paid = true;
+    return HttpResponse.json(s ?? {});
+  }),
+  http.get("/api/employee/me/locum", () => HttpResponse.json(LOCUM_ENGAGEMENTS.slice(0, 1))),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────

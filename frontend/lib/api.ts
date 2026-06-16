@@ -1009,6 +1009,66 @@ export const dutyApi = {
   cmeSummary: (employeeId: string) => get<CmeSummary>(`/hr/cme/summary/${employeeId}`),
 };
 
+// ── Locum / contract clinician management (hr_manager / admin) — P3.S4 ─────────
+export interface LocumSessionInfo {
+  id: string;
+  engagement_id: string;
+  date: string;
+  units: number;
+  amount_paise: number;
+  notes: string | null;
+  is_paid: boolean;
+}
+
+export interface LocumEngagementInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  department_id: string | null;
+  department_name_en: string | null;
+  agency: string | null;
+  start_date: string;
+  end_date: string | null;
+  rate_basis: string;
+  rate_paise: number;
+  status: string;
+  notes: string | null;
+  activated_at: string | null;
+  credentialed: boolean;
+  sessions_count: number;
+  total_payable_paise: number;
+  unpaid_paise: number;
+}
+
+export interface LocumEngagementDetail extends LocumEngagementInfo {
+  sessions: LocumSessionInfo[];
+}
+
+export const locumApi = {
+  listEngagements: (params: { status?: string; department_id?: string; employee_id?: string } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, v); });
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<LocumEngagementInfo[]>(`/hr/locum/engagements${s}`);
+  },
+  createEngagement: (body: {
+    employee_id: string;
+    department_id?: string | null;
+    agency?: string | null;
+    start_date: string;
+    end_date?: string | null;
+    rate_basis?: string;
+    rate_paise?: number;
+    notes?: string | null;
+  }) => post<LocumEngagementInfo>("/hr/locum/engagements", body),
+  getEngagement: (id: string) => get<LocumEngagementDetail>(`/hr/locum/engagements/${id}`),
+  decide: (id: string, action: "activate" | "complete" | "cancel", notes?: string) =>
+    post<LocumEngagementInfo>(`/hr/locum/engagements/${id}/decision`, { action, notes }),
+  logSession: (id: string, body: { date: string; units: number; notes?: string | null }) =>
+    post<LocumSessionInfo>(`/hr/locum/engagements/${id}/sessions`, body),
+  paySession: (sessionId: string) => post<LocumSessionInfo>(`/hr/locum/sessions/${sessionId}/pay`),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises
