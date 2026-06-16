@@ -924,6 +924,7 @@ export const en = {
     demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
     demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
     demoEmployee: "employee@regencyhealth.co.in / Employee@4321  ·  hr@regencyhealth.co.in / HrManager@4321",
+    demoBloodBank: "bloodbank@regencyhealth.co.in / BloodBank@4321  ·  bloodbank.tech@regencyhealth.co.in / BloodTech@4321",
     backToHome: "← Back to home",
     backToHub: "Staff Portal",
     sessionExpired: "Session expired — please sign in again.",
@@ -940,6 +941,7 @@ export const en = {
       frontdesk: "Front Desk / Admin role required",
       billing: "Finance / Billing / Cashier / Admin role required",
       lab: "Lab Technician / Pathologist / Admin role required",
+      "blood-bank": "Blood Bank Technician / Officer / Admin role required",
       employee: "Employee / HR / Payroll / Admin role required",
     },
     portalTitles: {
@@ -952,6 +954,7 @@ export const en = {
       frontdesk: "Sign in to Front Desk",
       billing: "Sign in to Billing & Payments",
       lab: "Sign in to Lab & Pathology",
+      "blood-bank": "Sign in to Blood Bank",
       employee: "Sign in to Employee Portal",
     },
     portalSubtitles: {
@@ -964,6 +967,7 @@ export const en = {
       frontdesk: "Register patients, book appointments, check-in, and collect fees.",
       billing: "Tariffs, billing desk, IPD bills, and insurance claims.",
       lab: "Accessioning, sample validation, histopathology, and reagents.",
+      "blood-bank": "Donors, screening, inventory, crossmatch, and transfusions.",
       employee: "Your profile, attendance, leave, payslips, and licences.",
     },
     wrongRole:
@@ -1278,6 +1282,10 @@ export const en = {
       lab: {
         title: "Lab & Pathology",
         description: "Accessioning, sample validation, histopathology, and reagents.",
+      },
+      bloodBank: {
+        title: "Blood Bank",
+        description: "Donors, screening, inventory, crossmatch, transfusions, and camps.",
       },
       employee: {
         title: "Employee Portal",

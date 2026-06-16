@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, BarChart3, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse, MonitorCheck, IndianRupee, Microscope, Users, Briefcase } from "lucide-react";
+import { ArrowRight, BarChart3, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse, MonitorCheck, IndianRupee, Microscope, Users, Briefcase, Droplet } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 interface PortalCardConfig {
   href: string;
-  key: "doctor" | "operations" | "pharmacy" | "grievance" | "nurse" | "frontdesk" | "billing" | "lab" | "employee" | "hr";
+  key: "doctor" | "operations" | "pharmacy" | "grievance" | "nurse" | "frontdesk" | "billing" | "lab" | "bloodBank" | "employee" | "hr";
   icon: typeof BarChart3;
   allow: StaffRole[];
   accent: string;
@@ -76,6 +76,13 @@ const PORTALS: PortalCardConfig[] = [
     icon: Microscope,
     allow: ["admin", "lab_technician", "pathologist"],
     accent: "from-cyan-500/15 to-cyan-500/5 ring-cyan-500/20",
+  },
+  {
+    href: "/blood-bank",
+    key: "bloodBank",
+    icon: Droplet,
+    allow: ["admin", "blood_bank_technician", "blood_bank_officer"],
+    accent: "from-red-500/15 to-rose-500/5 ring-red-500/20",
   },
   {
     href: "/employee",
