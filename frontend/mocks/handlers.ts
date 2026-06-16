@@ -343,6 +343,56 @@ const PAYROLL_RUNS: Record<string, unknown>[] = [
   },
 ];
 
+// ── Credentialing & Privileging fixtures (P3.S1) ──
+const CRED_PRIVILEGES: Record<string, unknown>[] = [
+  { id: "priv1", code: "ADM-ICU", name_en: "Admit & manage ICU patients", name_hi: "आईसीयू रोगियों को भर्ती करें", category: "admission", description: null, department_id: null, specialty_id: null, is_active: true },
+  { id: "priv2", code: "SURG-APPEND", name_en: "Perform appendectomy", name_hi: "अपेंडेक्टॉमी करें", category: "surgical", description: null, department_id: null, specialty_id: null, is_active: true },
+  { id: "priv3", code: "PROC-CVLINE", name_en: "Central line insertion", name_hi: "सेंट्रल लाइन डालना", category: "procedural", description: null, department_id: null, specialty_id: null, is_active: true },
+];
+const CRED_RECORDS: Record<string, unknown>[] = [
+  { id: "cr1", employee_id: "emp2", employee_name: "Anita Verma", employee_code: "REG-0013", status: "verified", verified_qualifications: ["B.Sc Nursing"], primary_source_verified: true, notes: null, reviewed_by: "u-hr", reviewed_at: "2026-01-10T00:00:00Z", valid_until: "2028-01-10", days_to_expiry: 574 },
+  { id: "cr2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", employee_code: "REG-0001", status: "under_review", verified_qualifications: ["MBBS", "MS"], primary_source_verified: false, notes: "Pending registration confirmation", reviewed_by: null, reviewed_at: null, valid_until: null, days_to_expiry: null },
+];
+const CRED_GRANTS: Record<string, unknown>[] = [
+  { id: "g1", employee_id: "emp2", employee_name: "Anita Verma", privilege_id: "priv1", privilege_code: "ADM-ICU", privilege_name_en: "Admit & manage ICU patients", category: "admission", status: "granted", scope: null, requested_by: "u-hr", decided_by: "u-hr", decided_at: "2026-02-01T00:00:00Z", granted_on: "2026-02-01", expires_on: "2028-02-01", notes: null, days_to_expiry: 596 },
+  { id: "g2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", privilege_id: "priv2", privilege_code: "SURG-APPEND", privilege_name_en: "Perform appendectomy", category: "surgical", status: "requested", scope: null, requested_by: "u-hr", decided_by: null, decided_at: null, granted_on: null, expires_on: null, notes: null, days_to_expiry: null },
+];
+
+// ── Clinical rostering fixtures (P3.S2) ──
+const ROSTER_REQUIREMENTS: Record<string, unknown>[] = [
+  { id: "req1", department_id: "dept-icu", department_name_en: "ICU", shift_id: "sh-n", shift_name_en: "Night", min_total: 2, min_nurses: 0, min_doctors: 1, required_privilege_id: "priv1", required_privilege_name_en: "Admit & manage ICU patients", notes: "24×7 ICU cover", is_active: true },
+  { id: "req2", department_id: "dept-icu", department_name_en: "ICU", shift_id: "sh-e", shift_name_en: "Evening", min_total: 1, min_nurses: 0, min_doctors: 0, required_privilege_id: "priv2", required_privilege_name_en: "Perform appendectomy", notes: "On-call surgical cover", is_active: true },
+];
+const ROSTER_SAFETY: Record<string, unknown>[] = [
+  { shift_id: "sh-e", shift_name_en: "Evening", start_time: "16:00:00", end_time: "00:00:00", assigned_total: 1, assigned_nurses: 0, assigned_doctors: 1, min_total: 1, min_nurses: 0, min_doctors: 0, required_privilege_id: "priv2", required_privilege_name_en: "Perform appendectomy", required_privilege_covered: false, status: "unsafe", issues: ["No clinician on duty holds 'Perform appendectomy'"], entries: [{ assignment_id: "a1", employee_id: "emp1", employee_name: "Dr. Anil Tiwari", is_nurse: false, is_doctor: true }] },
+  { shift_id: "sh-n", shift_name_en: "Night", start_time: "00:00:00", end_time: "08:00:00", assigned_total: 2, assigned_nurses: 0, assigned_doctors: 2, min_total: 2, min_nurses: 0, min_doctors: 1, required_privilege_id: "priv1", required_privilege_name_en: "Admit & manage ICU patients", required_privilege_covered: true, status: "safe", issues: [], entries: [{ assignment_id: "a2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", is_nurse: false, is_doctor: true }, { assignment_id: "a3", employee_id: "emp3", employee_name: "Dr. Meera Nair", is_nurse: false, is_doctor: true }] },
+];
+
+// ── On-call & CME fixtures (P3.S3) ──
+const ONCALL_ROTA: Record<string, unknown>[] = [
+  { id: "oc1", department_id: "dept-icu", department_name_en: "ICU", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", date: "2026-06-16", role: "primary", contact_phone: "9000000001", notes: null },
+  { id: "oc2", department_id: "dept-icu", department_name_en: "ICU", employee_id: "emp3", employee_name: "Dr. Meera Nair", date: "2026-06-16", role: "backup", contact_phone: "9000000002", notes: null },
+];
+const CME_SUMMARY = {
+  employee_id: "emp1", employee_name: "Dr. Rajesh Sharma",
+  window_from: "2025-06-16", window_to: "2026-06-16",
+  total_credits: 33, required_credits: 30, eligible: true, shortfall: 0,
+  records: [
+    { id: "cme1", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", title: "Critical Care Update 2026", provider: "Indian Society of CCM", category: "conference", credits: 18, activity_date: "2026-05-07", license_type: "nmc", certificate_url: null, is_verified: true },
+    { id: "cme2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", title: "Ventilator Management Workshop", provider: "Regency Academy", category: "workshop", credits: 15, activity_date: "2026-02-16", license_type: "nmc", certificate_url: null, is_verified: true },
+  ],
+};
+
+// ── Locum fixtures (P3.S4) ──
+const LOCUM_ENGAGEMENTS: Record<string, unknown>[] = [
+  { id: "le1", employee_id: "locA", employee_name: "Dr. Sameer Khan (Locum)", department_id: "dept-icu", department_name_en: "ICU", agency: "MedStaff Locums", start_date: "2026-06-09", end_date: null, rate_basis: "per_shift", rate_paise: 800000, status: "active", notes: null, activated_at: "2026-06-09T00:00:00Z", credentialed: true, sessions_count: 2, total_payable_paise: 1600000, unpaid_paise: 1600000 },
+  { id: "le2", employee_id: "locB", employee_name: "Dr. Priya Das (Locum)", department_id: null, department_name_en: null, agency: "Apollo Bridge Staffing", start_date: "2026-06-19", end_date: null, rate_basis: "per_day", rate_paise: 1200000, status: "proposed", notes: null, activated_at: null, credentialed: false, sessions_count: 0, total_payable_paise: 0, unpaid_paise: 0 },
+];
+const LOCUM_SESSIONS: Record<string, unknown>[] = [
+  { id: "ls1", engagement_id: "le1", date: "2026-06-15", units: 1, amount_paise: 800000, notes: null, is_paid: false },
+  { id: "ls2", engagement_id: "le1", date: "2026-06-12", units: 1, amount_paise: 800000, notes: null, is_paid: false },
+];
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -577,6 +627,122 @@ const HR_HANDLERS = [
   http.get("/api/employee/me/form16/partb", () =>
     HttpResponse.text("FORM 16 — PART B (computation summary)  [VERIFY / not a TRACES Part-A certificate]\nEmployee : Anita Verma\n")
   ),
+
+  // ── Credentialing & Privileging (P3.S1) ──
+  http.get("/api/hr/credentialing/privileges", () => HttpResponse.json(CRED_PRIVILEGES)),
+  http.post("/api/hr/credentialing/privileges", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, string>;
+    const p = {
+      id: `priv${CRED_PRIVILEGES.length + 1}`, code: (b.code ?? "NEW").toUpperCase(),
+      name_en: b.name_en ?? "New privilege", name_hi: b.name_hi ?? null,
+      category: b.category ?? "other", description: b.description ?? null,
+      department_id: null, specialty_id: null, is_active: true,
+    };
+    CRED_PRIVILEGES.unshift(p);
+    return HttpResponse.json(p, { status: 201 });
+  }),
+  http.get("/api/hr/credentialing/records", () => HttpResponse.json(CRED_RECORDS)),
+  http.post("/api/hr/credentialing/records/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const r = CRED_RECORDS.find((x) => x.id === params.id);
+    if (r) {
+      r.status = b.action === "verify" ? "verified" : "rejected";
+      if (b.action === "verify") { r.valid_until = "2028-06-16"; r.days_to_expiry = 730; }
+    }
+    return HttpResponse.json(r ?? {});
+  }),
+  http.get("/api/hr/credentialing/grants", () => HttpResponse.json(CRED_GRANTS)),
+  http.post("/api/hr/credentialing/grants/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const g = CRED_GRANTS.find((x) => x.id === params.id);
+    if (g) {
+      g.status = b.action === "grant" ? "granted" : b.action === "deny" ? "denied" : "revoked";
+      if (b.action === "grant") { g.granted_on = "2026-06-16"; g.expires_on = "2028-06-16"; }
+    }
+    return HttpResponse.json(g ?? {});
+  }),
+  http.get("/api/employee/me/credentialing", () => HttpResponse.json(CRED_RECORDS[0] ?? null)),
+  http.get("/api/employee/me/privileges", () =>
+    HttpResponse.json(CRED_GRANTS.filter((g) => g.employee_id === "emp2"))
+  ),
+
+  // ── Clinical rostering & skill-mix safety (P3.S2) ──
+  http.get("/api/hr/rostering/requirements", () => HttpResponse.json(ROSTER_REQUIREMENTS)),
+  http.post("/api/hr/rostering/requirements", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    return HttpResponse.json({
+      id: `req${ROSTER_REQUIREMENTS.length + 1}`, department_id: b.department_id ?? "dept-icu",
+      department_name_en: "ICU", shift_id: b.shift_id ?? "sh-n", shift_name_en: "Night",
+      min_total: b.min_total ?? 1, min_nurses: b.min_nurses ?? 0, min_doctors: b.min_doctors ?? 0,
+      required_privilege_id: b.required_privilege_id ?? null, required_privilege_name_en: null,
+      notes: b.notes ?? null, is_active: true,
+    }, { status: 201 });
+  }),
+  http.post("/api/hr/rostering/assign", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, string>;
+    return HttpResponse.json({
+      id: `sa${Date.now()}`, date: b.date, shift_id: b.shift_id, shift_name_en: "Night",
+      start_time: "00:00:00", end_time: "08:00:00", employee_id: b.employee_id,
+    }, { status: 201 });
+  }),
+  http.get("/api/hr/rostering/safety", ({ request }) => {
+    const url = new URL(request.url);
+    return HttpResponse.json({
+      department_id: url.searchParams.get("department_id") ?? "dept-icu",
+      department_name_en: "ICU", date: url.searchParams.get("date") ?? "2026-06-16",
+      safe: false, shifts: ROSTER_SAFETY,
+    });
+  }),
+
+  // ── On-call duty & CME/CPD (P3.S3) ──
+  http.get("/api/hr/oncall", () => HttpResponse.json(ONCALL_ROTA)),
+  http.post("/api/hr/oncall", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, string>;
+    return HttpResponse.json({
+      id: `oc${Date.now()}`, department_id: b.department_id ?? "dept-icu", department_name_en: "ICU",
+      employee_id: b.employee_id, employee_name: "Dr. Rajesh Sharma", date: b.date,
+      role: b.role ?? "primary", contact_phone: b.contact_phone ?? null, notes: b.notes ?? null,
+    }, { status: 201 });
+  }),
+  http.get("/api/hr/cme", () => HttpResponse.json(CME_SUMMARY.records)),
+  http.get("/api/hr/cme/summary/:id", () => HttpResponse.json(CME_SUMMARY)),
+  http.get("/api/employee/me/oncall", () => HttpResponse.json(ONCALL_ROTA)),
+  http.get("/api/employee/me/cme", () => HttpResponse.json(CME_SUMMARY)),
+
+  // ── Locum / contract (P3.S4) ──
+  http.get("/api/hr/locum/engagements", () => HttpResponse.json(LOCUM_ENGAGEMENTS)),
+  http.get("/api/hr/locum/engagements/:id", ({ params }) => {
+    const e = LOCUM_ENGAGEMENTS.find((x) => x.id === params.id) ?? LOCUM_ENGAGEMENTS[0];
+    return HttpResponse.json({ ...e, sessions: LOCUM_SESSIONS.filter((s) => s.engagement_id === params.id) });
+  }),
+  http.post("/api/hr/locum/engagements/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const e = LOCUM_ENGAGEMENTS.find((x) => x.id === params.id);
+    if (e) {
+      // Mirror the credential gate: cannot activate an un-credentialed locum.
+      if (b.action === "activate" && !e.credentialed) {
+        return HttpResponse.json({ detail: "Locum has no current verified credentialing record" }, { status: 400 });
+      }
+      e.status = b.action === "activate" ? "active" : b.action === "complete" ? "completed" : "cancelled";
+    }
+    return HttpResponse.json(e ?? {});
+  }),
+  http.post("/api/hr/locum/engagements/:id/sessions", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { date?: string; units?: number };
+    const s = {
+      id: `ls${LOCUM_SESSIONS.length + 1}`, engagement_id: params.id as string,
+      date: b.date ?? "2026-06-16", units: b.units ?? 1, amount_paise: Math.round((b.units ?? 1) * 800000),
+      notes: null, is_paid: false,
+    };
+    LOCUM_SESSIONS.push(s);
+    return HttpResponse.json(s, { status: 201 });
+  }),
+  http.post("/api/hr/locum/sessions/:id/pay", ({ params }) => {
+    const s = LOCUM_SESSIONS.find((x) => x.id === params.id);
+    if (s) s.is_paid = true;
+    return HttpResponse.json(s ?? {});
+  }),
+  http.get("/api/employee/me/locum", () => HttpResponse.json(LOCUM_ENGAGEMENTS.slice(0, 1))),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────

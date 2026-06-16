@@ -253,6 +253,10 @@ def _mount_routers(app: FastAPI) -> None:
         hr,
         employee,
         payroll,
+        credentialing,
+        rostering,
+        duty,
+        locum,
         blood_bank,
     )
 
@@ -285,6 +289,11 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(hr.router)  # HR programme S1 — HR admin (Employee Master)
     app.include_router(employee.router)  # HR programme S1 — Employee Self-Service
     app.include_router(payroll.router)  # HR programme S3 — Payroll engine
+    app.include_router(credentialing.router)  # HR programme P3.S1 — Credentialing & Privileging
+    app.include_router(rostering.router)  # HR programme P3.S2 — Clinical rostering & skill-mix safety
+    app.include_router(duty.oncall_router)  # HR programme P3.S3 — On-call duty rota
+    app.include_router(duty.cme_router)  # HR programme P3.S3 — CME/CPD tracking
+    app.include_router(locum.router)  # HR programme P3.S4 — Locum / contract management
     app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
 
 

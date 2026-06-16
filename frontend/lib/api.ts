@@ -520,6 +520,18 @@ export const employeeApi = {
   // ── S3: payslips ──
   payslips: () => get<PayslipSummary[]>("/employee/me/payslips"),
   payslip: (id: string) => get<PayslipDetail>(`/employee/me/payslips/${id}`),
+  // ── P3.S1: credentialing & privileges (read-only ESS) ──
+  myCredentialing: () => get<CredentialingInfo | null>("/employee/me/credentialing"),
+  myPrivileges: () => get<PrivilegeGrantInfo[]>("/employee/me/privileges"),
+  // ── P3.S3: on-call & CME (read-only ESS) ──
+  myOnCall: (params: { from?: string; to?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.from) qs.set("from", params.from);
+    if (params.to) qs.set("to", params.to);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<OnCallInfo[]>(`/employee/me/oncall${s}`);
+  },
+  myCme: () => get<CmeSummary>("/employee/me/cme"),
 };
 
 // ── Payroll (payroll_admin / finance / admin) — HR programme S3 ────────────────
@@ -749,6 +761,312 @@ export const hrApi = {
     get<LeaveRequestInfo[]>(`/hr/leave/requests?status=${encodeURIComponent(status)}`),
   decideLeave: (id: string, action: "approve" | "reject", note?: string) =>
     post<LeaveRequestInfo>(`/hr/leave/requests/${id}/decision`, { action, note }),
+};
+
+// ── Credentialing & Privileging (hr_manager / admin) — HR programme P3.S1 ──────
+export interface PrivilegeSummary {
+  id: string;
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  category: string;
+  description: string | null;
+  department_id: string | null;
+  specialty_id: string | null;
+  is_active: boolean;
+}
+
+export interface CredentialingInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  employee_code: string | null;
+  status: string;
+  verified_qualifications: string[];
+  primary_source_verified: boolean;
+  notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  valid_until: string | null;
+  days_to_expiry: number | null;
+}
+
+export interface PrivilegeGrantInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  privilege_id: string;
+  privilege_code: string | null;
+  privilege_name_en: string | null;
+  category: string | null;
+  status: string;
+  scope: Record<string, unknown> | null;
+  requested_by: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  granted_on: string | null;
+  expires_on: string | null;
+  notes: string | null;
+  days_to_expiry: number | null;
+}
+
+export const credentialingApi = {
+  listPrivileges: (params: { category?: string; department_id?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.category) qs.set("category", params.category);
+    if (params.department_id) qs.set("department_id", params.department_id);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<PrivilegeSummary[]>(`/hr/credentialing/privileges${s}`);
+  },
+  createPrivilege: (body: {
+    code: string;
+    name_en: string;
+    name_hi?: string | null;
+    category: string;
+    description?: string | null;
+    department_id?: string | null;
+  }) => post<PrivilegeSummary>("/hr/credentialing/privileges", body),
+  // ── Credentialing dossiers ──
+  listRecords: (params: { employee_id?: string; status?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.employee_id) qs.set("employee_id", params.employee_id);
+    if (params.status) qs.set("status", params.status);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<CredentialingInfo[]>(`/hr/credentialing/records${s}`);
+  },
+  openRecord: (body: {
+    employee_id: string;
+    verified_qualifications?: string[];
+    notes?: string | null;
+  }) => post<CredentialingInfo>("/hr/credentialing/records", body),
+  decideRecord: (
+    id: string,
+    body: { action: "verify" | "reject"; primary_source_verified?: boolean; valid_for_months?: number; notes?: string },
+  ) => post<CredentialingInfo>(`/hr/credentialing/records/${id}/decision`, body),
+  // ── Privilege grants (HITL) ──
+  listGrants: (params: { employee_id?: string; status?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.employee_id) qs.set("employee_id", params.employee_id);
+    if (params.status) qs.set("status", params.status);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<PrivilegeGrantInfo[]>(`/hr/credentialing/grants${s}`);
+  },
+  requestGrant: (body: {
+    employee_id: string;
+    privilege_id: string;
+    scope?: Record<string, unknown> | null;
+    notes?: string | null;
+  }) => post<PrivilegeGrantInfo>("/hr/credentialing/grants", body),
+  decideGrant: (
+    id: string,
+    body: { action: "grant" | "deny" | "revoke"; valid_for_months?: number; notes?: string },
+  ) => post<PrivilegeGrantInfo>(`/hr/credentialing/grants/${id}/decision`, body),
+};
+
+// ── Clinical rostering & skill-mix safety (hr_manager / admin) — P3.S2 ─────────
+export interface StaffingRequirementInfo {
+  id: string;
+  department_id: string;
+  department_name_en: string | null;
+  shift_id: string;
+  shift_name_en: string | null;
+  min_total: number;
+  min_nurses: number;
+  min_doctors: number;
+  required_privilege_id: string | null;
+  required_privilege_name_en: string | null;
+  notes: string | null;
+  is_active: boolean;
+}
+
+export interface RosterEntry {
+  assignment_id: string;
+  employee_id: string;
+  employee_name: string;
+  is_nurse: boolean;
+  is_doctor: boolean;
+}
+
+export interface ShiftSafety {
+  shift_id: string;
+  shift_name_en: string;
+  start_time: string | null;
+  end_time: string | null;
+  assigned_total: number;
+  assigned_nurses: number;
+  assigned_doctors: number;
+  min_total: number;
+  min_nurses: number;
+  min_doctors: number;
+  required_privilege_id: string | null;
+  required_privilege_name_en: string | null;
+  required_privilege_covered: boolean | null;
+  status: "safe" | "understaffed" | "unsafe" | "unconfigured";
+  issues: string[];
+  entries: RosterEntry[];
+}
+
+export interface WardSafetyReport {
+  department_id: string;
+  department_name_en: string | null;
+  date: string;
+  safe: boolean;
+  shifts: ShiftSafety[];
+}
+
+export const rosteringApi = {
+  listRequirements: (departmentId?: string) =>
+    get<StaffingRequirementInfo[]>(
+      `/hr/rostering/requirements${departmentId ? `?department_id=${departmentId}` : ""}`,
+    ),
+  upsertRequirement: (body: {
+    department_id: string;
+    shift_id: string;
+    min_total?: number;
+    min_nurses?: number;
+    min_doctors?: number;
+    required_privilege_id?: string | null;
+    notes?: string | null;
+  }) => post<StaffingRequirementInfo>("/hr/rostering/requirements", body),
+  assign: (body: {
+    employee_id: string;
+    shift_id: string;
+    department_id: string;
+    date: string;
+    notes?: string | null;
+  }) => post<ShiftAssignmentInfo>("/hr/rostering/assign", body),
+  safety: (departmentId: string, date: string) =>
+    get<WardSafetyReport>(`/hr/rostering/safety?department_id=${departmentId}&date=${date}`),
+};
+
+// ── On-call duty & CME/CPD (hr_manager / admin) — HR programme P3.S3 ───────────
+export interface OnCallInfo {
+  id: string;
+  department_id: string;
+  department_name_en: string | null;
+  employee_id: string;
+  employee_name: string | null;
+  date: string;
+  role: string;
+  contact_phone: string | null;
+  notes: string | null;
+}
+
+export interface CmeInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  title: string;
+  provider: string | null;
+  category: string;
+  credits: number;
+  activity_date: string;
+  license_type: string | null;
+  certificate_url: string | null;
+  is_verified: boolean;
+}
+
+export interface CmeSummary {
+  employee_id: string;
+  employee_name: string | null;
+  window_from: string;
+  window_to: string;
+  total_credits: number;
+  required_credits: number;
+  eligible: boolean;
+  shortfall: number;
+  records: CmeInfo[];
+}
+
+export const dutyApi = {
+  // ── On-call rota ──
+  listOnCall: (params: { department_id?: string; date?: string; from?: string; to?: string } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, v); });
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<OnCallInfo[]>(`/hr/oncall${s}`);
+  },
+  assignOnCall: (body: {
+    department_id: string;
+    employee_id: string;
+    date: string;
+    role?: string;
+    contact_phone?: string | null;
+    notes?: string | null;
+  }) => post<OnCallInfo>("/hr/oncall", body),
+  // ── CME / CPD ──
+  listCme: (employeeId?: string) =>
+    get<CmeInfo[]>(`/hr/cme${employeeId ? `?employee_id=${employeeId}` : ""}`),
+  logCme: (body: {
+    employee_id: string;
+    title: string;
+    provider?: string | null;
+    category?: string;
+    credits?: number;
+    activity_date: string;
+    license_type?: string | null;
+  }) => post<CmeInfo>("/hr/cme", body),
+  cmeSummary: (employeeId: string) => get<CmeSummary>(`/hr/cme/summary/${employeeId}`),
+};
+
+// ── Locum / contract clinician management (hr_manager / admin) — P3.S4 ─────────
+export interface LocumSessionInfo {
+  id: string;
+  engagement_id: string;
+  date: string;
+  units: number;
+  amount_paise: number;
+  notes: string | null;
+  is_paid: boolean;
+}
+
+export interface LocumEngagementInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string | null;
+  department_id: string | null;
+  department_name_en: string | null;
+  agency: string | null;
+  start_date: string;
+  end_date: string | null;
+  rate_basis: string;
+  rate_paise: number;
+  status: string;
+  notes: string | null;
+  activated_at: string | null;
+  credentialed: boolean;
+  sessions_count: number;
+  total_payable_paise: number;
+  unpaid_paise: number;
+}
+
+export interface LocumEngagementDetail extends LocumEngagementInfo {
+  sessions: LocumSessionInfo[];
+}
+
+export const locumApi = {
+  listEngagements: (params: { status?: string; department_id?: string; employee_id?: string } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, v); });
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<LocumEngagementInfo[]>(`/hr/locum/engagements${s}`);
+  },
+  createEngagement: (body: {
+    employee_id: string;
+    department_id?: string | null;
+    agency?: string | null;
+    start_date: string;
+    end_date?: string | null;
+    rate_basis?: string;
+    rate_paise?: number;
+    notes?: string | null;
+  }) => post<LocumEngagementInfo>("/hr/locum/engagements", body),
+  getEngagement: (id: string) => get<LocumEngagementDetail>(`/hr/locum/engagements/${id}`),
+  decide: (id: string, action: "activate" | "complete" | "cancel", notes?: string) =>
+    post<LocumEngagementInfo>(`/hr/locum/engagements/${id}/decision`, { action, notes }),
+  logSession: (id: string, body: { date: string; units: number; notes?: string | null }) =>
+    post<LocumSessionInfo>(`/hr/locum/engagements/${id}/sessions`, body),
+  paySession: (sessionId: string) => post<LocumSessionInfo>(`/hr/locum/sessions/${sessionId}/pay`),
 };
 
 // ── Hospitals ─────────────────────────────────────────────────────────────────

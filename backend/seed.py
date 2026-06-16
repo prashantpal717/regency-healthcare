@@ -69,6 +69,17 @@ from app.models.payroll import (
     SalaryStructure,
 )
 from app.models.statutory import Statute, StatutoryConfig
+from app.models.credentialing import (
+    ClinicalPrivilege,
+    CredentialingRecord,
+    CredentialingStatus,
+    GrantStatus,
+    PrivilegeCategory,
+    PrivilegeGrant,
+)
+from app.models.rostering import StaffingRequirement
+from app.models.duty import CmeCategory, CmeRecord, OnCallAssignment, OnCallRole
+from app.models.locum import LocumEngagement, LocumSession, LocumStatus, RateBasis
 from app.services import payroll_service
 from app.schemas.payroll import PayrollRunRequest
 
@@ -894,6 +905,180 @@ async def seed_hr(
         f"✓ Seeded payroll: {1 + len(clinical)} salary structures + finalised run "
         f"for {last.month:02d}/{last.year} ({run['employee_count']} payslips)"
     )
+
+    # ── P3.S1: Credentialing & Privileging (healthcare moat) ──
+    # A small privilege catalogue, then a realistic review board: most
+    # clinicians fully credentialed + privileged, one dossier still under
+    # review, and one privilege awaiting grant — so the demo queue has live
+    # items. Verification is signed off by the seeded `hr@` user (HITL).
+    hr_user = (
+        await db.execute(select(User).where(User.email == "hr@regencyhealth.co.in"))
+    ).scalar_one_or_none()
+    reviewer_id = hr_user.id if hr_user else None
+
+    icu_dept_by_hosp = {
+        h.id: next((d for d in departments if d.hospital_id == h.id and d.name_en == "ICU"), None)
+        for h in hosp_list
+    }
+    priv_specs = [
+        ("ADM-ICU", "Admit & manage ICU patients", "आईसीयू रोगियों को भर्ती करें", PrivilegeCategory.admission),
+        ("SURG-APPEND", "Perform appendectomy", "अपेंडेक्टॉमी करें", PrivilegeCategory.surgical),
+        ("PROC-CVLINE", "Central line insertion", "सेंट्रल लाइन डालना", PrivilegeCategory.procedural),
+        ("ANES-GA", "Administer general anaesthesia", "जनरल एनेस्थीसिया देना", PrivilegeCategory.anaesthesia),
+        ("RX-HIGHRISK", "Prescribe high-risk medication", "उच्च जोखिम दवा लिखना", PrivilegeCategory.prescribing),
+    ]
+    privileges: list[ClinicalPrivilege] = []
+    for code, en, hi, cat in priv_specs:
+        p = ClinicalPrivilege(
+            code=code, name_en=en, name_hi=hi, category=cat,
+            department_id=(icu_dept_by_hosp.get(primary.id).id
+                           if code == "ADM-ICU" and icu_dept_by_hosp.get(primary.id) else None),
+        )
+        db.add(p)
+        privileges.append(p)
+    await db.flush()
+
+    now = datetime.now(timezone.utc)
+    for idx, emp in enumerate(clinical):
+        if idx >= 8:  # leave a couple of clinicians un-credentialed (realism)
+            break
+        # Most are verified; the 8th is still under review (queue item).
+        under_review = idx == 7
+        rec = CredentialingRecord(
+            employee_id=emp.id,
+            status=CredentialingStatus.under_review if under_review else CredentialingStatus.verified,
+            verified_qualifications=list(emp.qualifications or []) or ["MBBS"],
+            primary_source_verified=not under_review,
+            reviewed_by=None if under_review else reviewer_id,
+            reviewed_at=None if under_review else now,
+            valid_until=None if under_review else date.today() + timedelta(days=365 + idx * 20),
+            notes="Pending registration confirmation from council" if under_review else None,
+        )
+        db.add(rec)
+        if under_review:
+            continue
+        # Verified clinicians get 1–2 granted privileges + one pending request.
+        granted = privileges[idx % len(privileges)]
+        db.add(PrivilegeGrant(
+            employee_id=emp.id, privilege_id=granted.id, status=GrantStatus.granted,
+            requested_by=reviewer_id, decided_by=reviewer_id, decided_at=now,
+            granted_on=date.today() - timedelta(days=30),
+            expires_on=date.today() + timedelta(days=365 + idx * 15),
+        ))
+        if idx % 3 == 0:  # a request awaiting the medical director's decision
+            pending = privileges[(idx + 1) % len(privileges)]
+            db.add(PrivilegeGrant(
+                employee_id=emp.id, privilege_id=pending.id, status=GrantStatus.requested,
+                requested_by=reviewer_id,
+            ))
+    await db.flush()
+    print(f"✓ Seeded credentialing: {len(privileges)} privileges + dossiers/grants for clinicians")
+
+    # ── P3.S2: Clinical rostering & skill-mix safety ──
+    # One ICU ward with two staffing rules and a roster that demonstrates both
+    # a SAFE night shift (privilege covered + head-count met) and an UNSAFE
+    # evening shift (required surgical privilege not held by anyone on duty) —
+    # the moat: the roster is checked against P3.S1 credentialing data.
+    icu = icu_dept_by_hosp.get(primary.id)
+    if icu and len(shifts) >= 3 and len(clinical) >= 4 and len(privileges) >= 2:
+        today = date.today()
+        evening, night = shifts[1], shifts[2]
+        # Rules: Night needs ≥2 staff incl. a doctor holding ADM-ICU; Evening
+        # needs someone holding SURG-APPEND.
+        db.add(StaffingRequirement(
+            department_id=icu.id, shift_id=night.id, min_total=2, min_doctors=1,
+            required_privilege_id=privileges[0].id, notes="24×7 ICU cover",
+        ))
+        db.add(StaffingRequirement(
+            department_id=icu.id, shift_id=evening.id, min_total=1,
+            required_privilege_id=privileges[1].id, notes="On-call surgical cover",
+        ))
+        # Safe night: clinical[0] holds ADM-ICU (privileges[0]) + clinical[1].
+        for emp in (clinical[0], clinical[1]):
+            db.add(ShiftAssignment(
+                employee_id=emp.id, shift_id=night.id, department_id=icu.id, date=today,
+            ))
+        # Unsafe evening: clinical[3] holds privileges[3], NOT SURG-APPEND.
+        db.add(ShiftAssignment(
+            employee_id=clinical[3].id, shift_id=evening.id, department_id=icu.id, date=today,
+        ))
+        await db.flush()
+        print("✓ Seeded rostering: 2 staffing rules + ICU roster (1 safe, 1 unsafe shift)")
+
+        # ── P3.S3: On-call rota + CME/CPD tracking ──
+        # On-call cover for the ICU today (primary + backup), and CME credit
+        # logs — one clinician already over the renewal target, one short of
+        # it — so the CME dashboard shows both an eligible and a shortfall case.
+        db.add(OnCallAssignment(
+            department_id=icu.id, employee_id=clinical[0].id, date=today,
+            role=OnCallRole.primary, contact_phone="9000000001",
+        ))
+        db.add(OnCallAssignment(
+            department_id=icu.id, employee_id=clinical[1].id, date=today,
+            role=OnCallRole.backup, contact_phone="9000000002",
+        ))
+        # clinical[0]: 33 credits in the last year → eligible for renewal.
+        cme_specs = [
+            (clinical[0], "Critical Care Update 2026", "Indian Society of CCM", CmeCategory.conference, 18.0, 40),
+            (clinical[0], "Ventilator Management Workshop", "Regency Academy", CmeCategory.workshop, 15.0, 120),
+            # clinical[2]: only 8 credits → short of the 30-credit target.
+            (clinical[2], "Antimicrobial Stewardship", "NABH", CmeCategory.online, 8.0, 90),
+        ]
+        for emp, title, provider, cat, credits, days_ago in cme_specs:
+            db.add(CmeRecord(
+                employee_id=emp.id, title=title, provider=provider, category=cat,
+                credits=credits, activity_date=today - timedelta(days=days_ago),
+                license_type=LicenseType.nmc, is_verified=True,
+            ))
+        await db.flush()
+        print("✓ Seeded duty: on-call rota (primary+backup) + CME records (1 eligible, 1 shortfall)")
+
+        # ── P3.S4: Locum / contract clinician management ──
+        # One credentialed locum on an ACTIVE per-shift engagement with two
+        # worked sessions (so the payable roll-up has real numbers), plus a
+        # second locum on a PROPOSED engagement still awaiting credentialing —
+        # the activation queue item that demonstrates the credential gate.
+        locum_a = Employee(
+            employee_code="LOC-0001", full_name="Dr. Sameer Khan (Locum)",
+            hospital_id=primary.id, department_id=icu.id,
+            employment_type=EmploymentType.locum, status=EmployeeStatus.active,
+            qualifications=["MBBS", "MD (Anaesthesia)"],
+        )
+        locum_b = Employee(
+            employee_code="LOC-0002", full_name="Dr. Priya Das (Locum)",
+            hospital_id=primary.id, employment_type=EmploymentType.locum,
+            status=EmployeeStatus.active, qualifications=["MBBS"],
+        )
+        db.add_all([locum_a, locum_b])
+        await db.flush()
+        # Credential locum A (verified) so the engagement can be active.
+        db.add(CredentialingRecord(
+            employee_id=locum_a.id, status=CredentialingStatus.verified,
+            verified_qualifications=list(locum_a.qualifications), primary_source_verified=True,
+            reviewed_by=reviewer_id, reviewed_at=now,
+            valid_until=date.today() + timedelta(days=400),
+        ))
+        eng_a = LocumEngagement(
+            employee_id=locum_a.id, department_id=icu.id, agency="MedStaff Locums",
+            start_date=today - timedelta(days=7), rate_basis=RateBasis.per_shift,
+            rate_paise=to_paise(8000), status=LocumStatus.active, activated_at=now,
+            created_by=reviewer_id,
+        )
+        db.add(eng_a)
+        await db.flush()
+        for d in (1, 4):
+            db.add(LocumSession(
+                engagement_id=eng_a.id, date=today - timedelta(days=d),
+                units=1.0, amount_paise=to_paise(8000),
+            ))
+        # Locum B: proposed engagement, not yet credentialed → activation blocked.
+        db.add(LocumEngagement(
+            employee_id=locum_b.id, agency="Apollo Bridge Staffing",
+            start_date=today + timedelta(days=3), rate_basis=RateBasis.per_day,
+            rate_paise=to_paise(12000), status=LocumStatus.proposed, created_by=reviewer_id,
+        ))
+        await db.flush()
+        print("✓ Seeded locum: 2 engagements (1 active+credentialed w/ sessions, 1 proposed)")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:

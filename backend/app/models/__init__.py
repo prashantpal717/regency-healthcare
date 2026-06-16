@@ -222,6 +222,31 @@ from app.models.payroll import (
 )
 # HR programme S4 — Statutory compliance
 from app.models.statutory import StatutoryConfig, Statute
+# HR programme P3.S1 — Credentialing & Privileging (healthcare moat)
+from app.models.credentialing import (
+    ClinicalPrivilege,
+    CredentialingRecord,
+    PrivilegeGrant,
+    PrivilegeCategory,
+    CredentialingStatus,
+    GrantStatus,
+)
+# HR programme P3.S2 — Clinical rostering & skill-mix safety
+from app.models.rostering import StaffingRequirement
+# HR programme P3.S3 — On-call duty & CME/CPD tracking
+from app.models.duty import (
+    OnCallAssignment,
+    CmeRecord,
+    OnCallRole,
+    CmeCategory,
+)
+# HR programme P3.S4 — Locum / contract clinician management
+from app.models.locum import (
+    LocumEngagement,
+    LocumSession,
+    LocumStatus,
+    RateBasis,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -437,6 +462,25 @@ __all__ = [
     # HR programme S4 — Statutory
     "StatutoryConfig",
     "Statute",
+    # HR programme P3.S1 — Credentialing & Privileging
+    "ClinicalPrivilege",
+    "CredentialingRecord",
+    "PrivilegeGrant",
+    "PrivilegeCategory",
+    "CredentialingStatus",
+    "GrantStatus",
+    # HR programme P3.S2 — Clinical rostering & skill-mix safety
+    "StaffingRequirement",
+    # HR programme P3.S3 — On-call duty & CME/CPD tracking
+    "OnCallAssignment",
+    "CmeRecord",
+    "OnCallRole",
+    "CmeCategory",
+    # HR programme P3.S4 — Locum / contract clinician management
+    "LocumEngagement",
+    "LocumSession",
+    "LocumStatus",
+    "RateBasis",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",
