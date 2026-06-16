@@ -657,8 +657,9 @@ async def seed_hr(
         db.add(emp)
         await db.flush()
         # Stagger expiries: first few expire within 30 days → demo hook.
+        # Seed as ``active`` (the raw entered state) and let the P3.S5 alert
+        # scanner classify expiring_soon/expired + emit notifications at startup.
         days = 18 + idx * 60
-        status = LicenseStatus.expiring_soon if days <= 30 else LicenseStatus.active
         licence_rows.append(
             EmployeeLicense(
                 employee_id=emp.id,
@@ -667,7 +668,7 @@ async def seed_hr(
                 issuing_authority="National Medical Commission",
                 issued_on=date.today() - timedelta(days=365 * 5),
                 expires_on=date.today() + timedelta(days=days),
-                status=status,
+                status=LicenseStatus.active,
             )
         )
         seq += 1
@@ -704,7 +705,7 @@ async def seed_hr(
             issuing_authority="UP Nurses & Midwives Council",
             issued_on=date.today() - timedelta(days=365 * 3),
             expires_on=date.today() + timedelta(days=25),
-            status=LicenseStatus.expiring_soon,
+            status=LicenseStatus.active,  # scanner classifies → expiring_soon + alert
         )
     )
     seq += 1

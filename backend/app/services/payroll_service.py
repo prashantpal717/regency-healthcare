@@ -396,6 +396,27 @@ async def finalise_run(
     run.status = PayrollRunStatus.finalised
     await db.flush()
     _audit(db, user_id=actor_id, action="payroll.finalise", resource_id=run.id)
+
+    # Notify each employee their payslip is ready (P3.S5) — same transaction.
+    from app.models.employee import Employee
+    from app.services.notification_service import enqueue_notification
+
+    payslips = (
+        await db.execute(select(Payslip).where(Payslip.payroll_run_id == run.id))
+    ).scalars().all()
+    period = f"{run.period_month:02d}/{run.period_year}"
+    for ps in payslips:
+        emp = await db.get(Employee, ps.employee_id)
+        if emp and emp.user_id:
+            enqueue_notification(
+                db, user_id=emp.user_id, event_type="payslip_ready",
+                title_en="Payslip ready", title_hi="वेतन पर्ची तैयार",
+                message_en=f"Your payslip for {period} is now available.",
+                message_hi=f"{period} के लिए आपकी वेतन पर्ची अब उपलब्ध है।",
+                action_url=f"/employee/payslips/{ps.id}",
+                metadata={"payslip_id": str(ps.id), "period": period},
+            )
+
     await db.commit()
     return _run_info(run)
 

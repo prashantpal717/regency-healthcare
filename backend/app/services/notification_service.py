@@ -121,17 +121,24 @@ async def get_unread_count(user_id: UUID, db: AsyncSession) -> int:
     ).scalar() or 0
 
 
-async def create_notification(
+def enqueue_notification(
+    db: AsyncSession,
+    *,
     user_id: UUID,
     event_type: str,
     title_en: str,
     message_en: str,
-    db: AsyncSession,
     title_hi: str | None = None,
     message_hi: str | None = None,
     action_url: str | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> Notification:
+    """Add an in-app notification to the caller's session **without committing**.
+
+    Lets HR mutations (leave decision, payroll finalise) emit a notification
+    atomically inside their own transaction, and lets the alert-scanner job
+    batch many notifications into a single commit. Caller owns the commit.
+    """
     notif = Notification(
         user_id=user_id,
         event_type=NotificationEventType(event_type),
@@ -146,6 +153,31 @@ async def create_notification(
         extra_data=metadata,
     )
     db.add(notif)
+    return notif
+
+
+async def create_notification(
+    user_id: UUID,
+    event_type: str,
+    title_en: str,
+    message_en: str,
+    db: AsyncSession,
+    title_hi: str | None = None,
+    message_hi: str | None = None,
+    action_url: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> Notification:
+    notif = enqueue_notification(
+        db,
+        user_id=user_id,
+        event_type=event_type,
+        title_en=title_en,
+        message_en=message_en,
+        title_hi=title_hi,
+        message_hi=message_hi,
+        action_url=action_url,
+        metadata=metadata,
+    )
     await db.commit()
     await db.refresh(notif)
     log.info("notification_created", user_id=str(user_id), event_type=event_type)
