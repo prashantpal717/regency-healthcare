@@ -3,6 +3,32 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Employee/HR ERP — Phase 3 (healthcare moat) (Jun 16 2026)
+
+The differentiation layer atop the statutory-payroll MVP (S0–S4.2). Four
+slices chained into one HITL-gated, audited flow no Indian HRMS bundles —
+**credential → privilege → skill-mix-safe roster → on-call → CME-to-renewal →
+credential-gated locum**. Deep design `backend/ARCHITECTURE.md §14`;
+`docs/features_delivered.md §1.24`; blueprint `docs/employee-hr-erp-portal-design.md §9`.
+
+- **P3.S1 Credentialing & Privileging** (migration `0041`). `clinical_privileges`,
+  `credentialing_records`, `privilege_grants`; `credentialing_service`; router
+  `credentialing` + ESS `(employee)/employee/credentials`. A privilege is
+  granted only to a clinician holding a current verified record (HITL).
+- **P3.S2 Clinical rostering + skill-mix safety** (migration `0042`).
+  `staffing_requirements` + `shift_assignments.department_id`;
+  `rostering_service.evaluate_safety` (safe/understaffed/**unsafe**); router
+  `rostering` + `(admin)/hr/rostering`.
+- **P3.S3 On-call duty + CME/CPD** (migration `0043`). `on_call_assignments`,
+  `cme_records`; `oncall_service` / `cme_service`; router `duty` (oncall + cme)
+  + `(admin)/hr/duty`. Renewal credit target is illustrative (verify vs council).
+- **P3.S4 Locum / contract** (migration `0044`). `locum_engagements`,
+  `locum_sessions` (paise); `locum_service` (activation reuses the S1 credential
+  gate; per-session pay); router `locum` + `(admin)/hr/locum`.
+- 19 e2e tests (`test_{credentialing,rostering,duty,locum}.py`); i18n parity
+  `t.{credentialing,duty,locum,rostering}.*`. Migrations renumbered `0041–0044`
+  to stack on the blood-bank head `0040` (merge linearisation).
+
 ### Blood Bank Portal — Phases 0–3b (Jun 12 2026)
 
 Greenfield, self-contained blood-bank subsystem mirroring the Lab domain
@@ -59,6 +85,36 @@ is HITL-gated. Feature detail in `docs/features_delivered.md §1.17`; tables in
 - **P4 — Care plans / I-O / escalation** (migration `0037`). `care_plan_items`,
   `intake_output_events` (running balance), `clinical_escalations` (severity
   auto-graded server-side from the latest vitals).
+
+### Employee/HR ERP — MVP (S0–S4.2) (Jun 06–08 2026)
+
+The statutory-payroll MVP for the workforce that runs the hospitals. New roles
+`employee`/`hr_manager`/`payroll_admin`; ESS portal `(employee)` (blue accent) +
+HR admin under `(admin)/hr/*`. Reuses the existing audit/consent/JWT/i18n/job
+plumbing. Money in integer paise; statutory PII minimised (Aadhaar/bank last-4,
+PAN masked). Deep design `docs/employee-hr-erp-portal-design.md`;
+`docs/features_delivered.md §1.24`.
+
+- **S0 foundations** — roles + ESS scaffold + `get_current_{employee,hr,payroll}`
+  guards + seeded staff accounts.
+- **S1 Employee master** (migration `0028`). `departments`, `designations`,
+  `employees` (NABH personal file), `employee_documents`, `employee_licenses`;
+  clinicians link to existing `Doctor` rows. HR directory/onboard/detail + ESS
+  profile.
+- **S2 Attendance & Leave** (migration `0029`). `shifts`, `shift_assignments`,
+  `attendance_records`, `leave_types`, `leave_balances`, `leave_requests`;
+  apply→approve (deduct balance) + `leave_accrual` job.
+- **S3 Payroll engine** (migration `0030`). `salary_structures`,
+  `salary_components`, `payroll_runs`, `payslips`; run consumes attendance for
+  LOP proration, freezes payslips, finalise gates ESS visibility.
+- **S4 / S4.1 / S4.2 Statutory** (migrations `0031–0032`). Effective-dated
+  table-driven `statutory_configs` (PF/ESIC/PT/LWF/TDS); regime-aware TDS +
+  Form 16 + 24Q; file exports (EPFO ECR `#~#~`, ESIC CSV, 24Q Annexure-II,
+  Form 16 Part-B). Rates are illustrative defaults — verify vs primary portals.
+- Three healthcare-moat *teasers* shipped here (licence-expiry tracker, staff
+  health, read-only roster); the full moat is **Phase 3** (above).
+- PRs #22–#31. Note: the harness fix (#32) made these suites runnable —
+  `test_{hr,attendance_leave,payroll,statutory,tds,statutory_export}.py`.
 
 ### Billing & Payments programme — E1–E6 (Jun 03 2026)
 

@@ -200,3 +200,42 @@ endpoints in `docs/api_reference.md §2.19`.
 
 ---
 
+### 1.24 Employee/HR & Workforce ERP
+Native HR platform for the people who run the hospitals — staff existed only as
+`User` rows before. Reuses the existing audit/consent/JWT/i18n/job plumbing.
+New roles `employee` / `hr_manager` / `payroll_admin`; ESS portal `(employee)`
+(blue accent) + HR admin under `(admin)/hr/*`. Blueprint:
+`docs/employee-hr-erp-portal-design.md`.
+
+**MVP core (S0–S4.2)** — employee master / NABH personal file (PII minimised:
+Aadhaar/bank last-4, PAN masked), attendance + leave, **full Indian statutory
+payroll** (PF/ESIC/PT/LWF/TDS, effective-dated table-driven config, Form 16 +
+24Q + ECR/ESIC/Form 16-B exports, money in paise), ESS (profile/attendance/
+leave/payslips), plus the three moat *teasers* (licence-expiry tracker, staff
+health, read-only roster). Migrations `0028–0032`.
+
+**Phase 3 — the healthcare moat** (the differentiation no Indian HRMS bundles).
+Four slices chained into one HITL-gated, audited flow. Deep design:
+`backend/ARCHITECTURE.md §14`; blueprint §9.
+
+| Slice | What shipped | Key files |
+|---|---|---|
+| **S1 Credentialing & Privileging** | Privilege catalogue; credentialing dossiers (verify/reject HITL, periodic `valid_until` re-verify); privilege grants (request → grant/deny/revoke). **A privilege is granted only to a clinician with a current *verified* credentialing record** — never auto-granted. | migration `0041`, `models/credentialing.py`, `services/credentialing_service.py`, `(admin)/hr/credentialing`, ESS `(employee)/employee/credentials` |
+| **S2 Clinical rostering + skill-mix safety** | Per ward × shift `StaffingRequirement` (head-count floors + a required privilege); `evaluate_safety` flags each shift `safe`/`understaffed`/**`unsafe`** (unsafe = required privilege not held by anyone on duty) — wiring the roster to the S1 data. | migration `0042`, `models/rostering.py`, `services/rostering_service.py`, `(admin)/hr/rostering` |
+| **S3 On-call duty + CME/CPD** | On-call rota (primary/backup/specialist); CME credit log tagged to a licence type, rolled up per clinician vs an **illustrative** renewal target → eligible / shortfall. | migration `0043`, `models/duty.py`, `services/{oncall,cme}_service.py`, `(admin)/hr/duty` |
+| **S4 Locum / contract clinician** | Engagement lifecycle (`proposed → credentialing → active → completed/cancelled`); **activation reuses the S1 credential gate**; per-session pay (rate × units, flat for `fixed`; paise) + payable roll-up. | migration `0044`, `models/locum.py`, `services/locum_service.py`, `(admin)/hr/locum` |
+
+- **Compliance** — every HR mutation → `audit_logs`; role-gated via
+  `get_current_hr` / `get_current_employee`; PII minimised; HITL on every gated
+  write (root rule #2). i18n parity (`t.{credentialing,duty,locum,rostering}.*`
+  en + hi). Money in integer paise.
+- **Tests** — `backend/tests/test_{credentialing,rostering,duty,locum}.py`
+  (19 e2e), incl. the moat cases (grant blocked without credentialing; roster
+  `unsafe → safe` once credentialed; locum activation gated). 48 HR-programme
+  tests green.
+- **Status** — MVP S0–S4.2 + Phase 3 S1–S4 complete. Deferred: NABH HRM full
+  evidence pack, HR copilot; wiring the expiry/eligibility checks to background
+  jobs (credentialing re-verify, CME shortfall, licence expiry).
+
+---
+

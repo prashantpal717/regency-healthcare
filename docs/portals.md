@@ -20,7 +20,8 @@ This inventory lists the status, folder structure, and release state of all plat
 | Billing & Finance portal      | ✅ Live (E1–E6) | `frontend/app/(admin)/billing/` (config `/billing`, desk `/billing/{dashboard,accounts,day-close}`) · `routers/billing*.py` |
 | Insurance / TPA portal        | ✅ Live (E6) | `frontend/app/(admin)/billing/claims/` · `routers/billing_claims.py` |
 | Admin / grievance / staff hub | ✅ Live | `frontend/app/(admin)/admin/`, `staff-portal/` |
-| Employee portal               | ⬜ Planned | — |
+| Employee portal (ESS)         | ✅ Live | `frontend/app/(employee)/employee/` — dashboard · profile · attendance · leave · payslips · `credentials` (ESS credentialing/privileges + CME). Backend `routers/employee.py` (`/api/employee/me/*`) |
+| HR & Workforce ERP (admin)    | ✅ Live (MVP S0–S4.2 + Phase 3 moat) | `frontend/app/(admin)/hr/` — directory · `onboard` · `employees/[id]` · `leave` · `payroll` · `credentialing` · `rostering` · `duty` · `locum`. Backend: `routers/{hr,employee,payroll,credentialing,rostering,duty,locum}.py`; services `hr_service` · `employee_service` · `attendance_service` · `leave_service` · `payroll_service` · `statutory_service` · `statutory_export_service` · `credentialing_service` · `rostering_service` · `oncall_service` · `cme_service` · `locum_service`; migrations `0028–0032` (MVP) + `0041–0044` (Phase 3). Design: `docs/employee-hr-erp-portal-design.md` |
 | Lab & Pathology portal (L1–L3) | ✅ Live | `frontend/app/(lab)/lab/` — worklist + `collection/[orderId]` + `accession` + `result-entry/[itemId]` + `validate/[reportId]` + `validations` + `qc` + `reagents` + `home-collections` + `histopath` + `report/[reportId]` + `audit`; public `(lab)/lab-display`; patient tracker `components/patient/LabTracker.tsx`. Backend: `routers/lab_portal.py` + `routers/lab_reports.py` · migrations `0021–0027` |
 | Inventory portal              | ⬜ Planned | — |
 | Super-admin portal            | ⬜ Planned | — |

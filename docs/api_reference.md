@@ -435,3 +435,41 @@ behaviour: `backend/ARCHITECTURE.md §13`.
 
 ---
 
+### 2.20 Employee/HR & Workforce ERP (`routers/{hr,employee,payroll,credentialing,rostering,duty,locum}.py`)
+
+HR admin under `/api/hr/*` (role `hr_manager`/`admin`); payroll under
+`/api/hr/payroll/*` (role `payroll_admin`/`finance`/`admin`); ESS under
+`/api/employee/me/*` (any internal staff identity). Design:
+`docs/employee-hr-erp-portal-design.md`.
+
+**MVP core (S0–S4.2)**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET/POST | `/hr/employees` · GET/PATCH `/hr/employees/{id}` | Directory (filter/paginate) · onboard · personal file (masked PII) · update |
+| GET/POST | `/hr/departments` · `/hr/designations` | Org structure |
+| POST/GET | `/hr/attendance` · `/hr/shifts` · `/hr/shift-assignments` | Record attendance · shifts · roster |
+| GET/POST | `/hr/leave-types` · GET `/hr/leave/requests` · POST `/hr/leave/requests/{id}/decision` | Leave policy + approval queue (approve deducts balance) |
+| GET/POST | `/hr/payroll/runs` · POST `/hr/payroll/runs/{id}/finalise` · GET `…/payslips` | Run/finalise payroll · payslips |
+| GET | `/hr/payroll/runs/{id}/statutory` · `/hr/payroll/statutory-config` | Statutory summary (PF/ESIC/PT/LWF) + config |
+| GET | `/hr/payroll/form16/{id}` · `/hr/payroll/24q` | TDS — Form 16 + 24Q |
+| GET | `/hr/payroll/runs/{id}/ecr` · `…/esic` · `/hr/payroll/24q/export` · `…/form16/{id}/partb` | Statutory file exports (ECR/ESIC/24Q CSV/Form 16-B) |
+| GET | `/employee/me/{dashboard,profile,attendance,roster}` · `/me/leave/{balances,requests}` · POST `/me/leave/requests`(+`/{id}/cancel`) · GET `/me/payslips`(+`/{id}`) · `/me/form16`(+`/partb`) | **ESS** — read profile/attendance/roster, apply leave, payslips, Form 16 |
+
+**Phase 3 — healthcare moat (S1–S4)**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET/POST | `/hr/credentialing/privileges` | Privilege catalogue (S1) |
+| GET/POST | `/hr/credentialing/records` · POST `…/{id}/decision` | Credentialing dossiers · verify/reject (HITL) |
+| GET/POST | `/hr/credentialing/grants` · POST `…/{id}/decision` | Privilege grants · grant/deny/revoke (**grant gated on verified record**) |
+| GET/POST | `/hr/rostering/requirements` · POST `/hr/rostering/assign` · GET `/hr/rostering/safety` | Skill-mix policy · ward assign · per-shift safety (safe/understaffed/**unsafe**) (S2) |
+| GET/POST | `/hr/oncall` · GET/POST `/hr/cme` · GET `/hr/cme/summary/{id}` | On-call rota · CME log · renewal-eligibility summary (S3) |
+| GET/POST | `/hr/locum/engagements` · GET `…/{id}` · POST `…/{id}/decision` · POST `…/{id}/sessions` · POST `/hr/locum/sessions/{id}/pay` | Locum engagements (**activate gated on verified credentialing**) · sessions · pay (S4) |
+| GET | `/employee/me/{credentialing,privileges,oncall,cme,locum}` | **ESS** — my credentialing/privileges (S1), on-call/CME (S3), locum (S4) |
+
+Error mapping is the standard `ValueError → 400`, `PermissionError → 403`,
+`LookupError → 404`. Full behaviour: `backend/ARCHITECTURE.md §14`.
+
+---
+
