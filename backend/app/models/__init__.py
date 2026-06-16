@@ -203,6 +203,13 @@ from app.models.credentialing import (
 )
 # HR programme P3.S2 — Clinical rostering & skill-mix safety
 from app.models.rostering import StaffingRequirement
+# HR programme P3.S3 — On-call duty & CME/CPD tracking
+from app.models.duty import (
+    OnCallAssignment,
+    CmeRecord,
+    OnCallRole,
+    CmeCategory,
+)
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -372,5 +379,10 @@ __all__ = [
     "GrantStatus",
     # HR programme P3.S2 — Clinical rostering & skill-mix safety
     "StaffingRequirement",
+    # HR programme P3.S3 — On-call duty & CME/CPD tracking
+    "OnCallAssignment",
+    "CmeRecord",
+    "OnCallRole",
+    "CmeCategory",
     *_DUAL_MODE_SCHEDULING,
 ]

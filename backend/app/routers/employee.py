@@ -16,6 +16,8 @@ Endpoint catalogue
 - ``POST /api/employee/me/leave/requests/{id}/cancel`` — cancel my pending request
 - ``GET  /api/employee/me/credentialing`` — my credentialing status (P3.S1)
 - ``GET  /api/employee/me/privileges``    — my clinical privilege grants (P3.S1)
+- ``GET  /api/employee/me/oncall``        — my on-call rota (P3.S3)
+- ``GET  /api/employee/me/cme``           — my CME credit summary (P3.S3)
 """
 
 from __future__ import annotations
@@ -30,14 +32,17 @@ from app.database import get_db
 from app.dependencies import CurrentUser, get_current_employee
 from app.schemas.attendance import AttendanceSummary, ShiftAssignmentInfo
 from app.schemas.credentialing import CredentialingInfo, GrantInfo
+from app.schemas.duty import CmeSummary, OnCallInfo
 from app.schemas.employee import EmployeeDashboard, MyProfile
 from app.schemas.leave import LeaveApply, LeaveBalanceInfo, LeaveRequestInfo
 from app.schemas.payroll import Form16Info, PayslipDetail, PayslipSummary
 from app.services import (
     attendance_service,
+    cme_service,
     credentialing_service,
     employee_service,
     leave_service,
+    oncall_service,
     payroll_service,
     statutory_export_service,
 )
@@ -224,6 +229,35 @@ async def my_privileges(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return [GrantInfo.model_validate(g) for g in data]
+
+
+# ── On-call & CME (P3.S3) ─────────────────────────────────────────────
+@router.get("/me/oncall", response_model=list[OnCallInfo])
+async def my_oncall(
+    date_from: date | None = Query(None, alias="from"),
+    date_to: date | None = Query(None, alias="to"),
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> list[OnCallInfo]:
+    """The signed-in clinician's upcoming on-call slots."""
+    try:
+        data = await oncall_service.get_my_oncall(db, user.user_id, date_from, date_to)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return [OnCallInfo.model_validate(o) for o in data]
+
+
+@router.get("/me/cme", response_model=CmeSummary)
+async def my_cme(
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> CmeSummary:
+    """The signed-in clinician's CME credit summary vs the renewal target."""
+    try:
+        data = await cme_service.get_my_summary(db, user.user_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return CmeSummary.model_validate(data)
 
 
 @router.get("/me/form16/partb", response_class=PlainTextResponse)

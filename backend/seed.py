@@ -78,6 +78,7 @@ from app.models.credentialing import (
     PrivilegeGrant,
 )
 from app.models.rostering import StaffingRequirement
+from app.models.duty import CmeCategory, CmeRecord, OnCallAssignment, OnCallRole
 from app.services import payroll_service
 from app.schemas.payroll import PayrollRunRequest
 
@@ -978,6 +979,34 @@ async def seed_hr(
         ))
         await db.flush()
         print("✓ Seeded rostering: 2 staffing rules + ICU roster (1 safe, 1 unsafe shift)")
+
+        # ── P3.S3: On-call rota + CME/CPD tracking ──
+        # On-call cover for the ICU today (primary + backup), and CME credit
+        # logs — one clinician already over the renewal target, one short of
+        # it — so the CME dashboard shows both an eligible and a shortfall case.
+        db.add(OnCallAssignment(
+            department_id=icu.id, employee_id=clinical[0].id, date=today,
+            role=OnCallRole.primary, contact_phone="9000000001",
+        ))
+        db.add(OnCallAssignment(
+            department_id=icu.id, employee_id=clinical[1].id, date=today,
+            role=OnCallRole.backup, contact_phone="9000000002",
+        ))
+        # clinical[0]: 33 credits in the last year → eligible for renewal.
+        cme_specs = [
+            (clinical[0], "Critical Care Update 2026", "Indian Society of CCM", CmeCategory.conference, 18.0, 40),
+            (clinical[0], "Ventilator Management Workshop", "Regency Academy", CmeCategory.workshop, 15.0, 120),
+            # clinical[2]: only 8 credits → short of the 30-credit target.
+            (clinical[2], "Antimicrobial Stewardship", "NABH", CmeCategory.online, 8.0, 90),
+        ]
+        for emp, title, provider, cat, credits, days_ago in cme_specs:
+            db.add(CmeRecord(
+                employee_id=emp.id, title=title, provider=provider, category=cat,
+                credits=credits, activity_date=today - timedelta(days=days_ago),
+                license_type=LicenseType.nmc, is_verified=True,
+            ))
+        await db.flush()
+        print("✓ Seeded duty: on-call rota (primary+backup) + CME records (1 eligible, 1 shortfall)")
 
 
 async def seed_billing_catalog(db: AsyncSession) -> None:
