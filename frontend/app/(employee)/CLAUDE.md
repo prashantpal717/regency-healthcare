@@ -11,11 +11,14 @@ and MSW standards.
 
 | Path | File | Guard | Backend | Status |
 |---|---|---|---|---|
-| `/employee` | `employee/page.tsx` | `EmployeeGuard` (employee, hr_manager, payroll_admin, admin) | MSW stub (`employeeApi.dashboard`) | 🟡 S0 foundation (placeholder) |
+| `/employee` | `employee/page.tsx` | `EmployeeGuard` (employee, hr_manager, payroll_admin, admin) | `employeeApi.dashboard` | ✅ Live (dashboard) |
+| `/employee/credentials` | `employee/credentials/page.tsx` | `EmployeeGuard` | `employeeApi.my{Credentialing,Privileges,Cme}` | ✅ Live (HR P3 — ESS credentialing status + privileges + CME card) |
 
-Planned (S1+): `/employee/profile`, `/attendance`, `/leave`, `/payslips`,
-`/licenses`, `/roster`. They appear as **disabled** nav items in the shell
-until each page lands — flip `ready: true` in `employee/layout.tsx`.
+Live ESS pages: `/employee/{profile,attendance,leave,payslips,credentials}`.
+Still **disabled** in the shell (`ready: false`): `/licenses`, `/roster` —
+flip `ready: true` in `employee/layout.tsx` when they land. ESS reads for
+on-call / locum exist on `employeeApi` (`myOnCall` / `myLocum`) but have no
+dedicated page yet.
 
 ## Local Invariants
 

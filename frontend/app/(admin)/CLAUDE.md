@@ -20,6 +20,10 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/billing/day-close`         | `billing/day-close/page.tsx`         | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
 | `/billing/claims`            | `billing/claims/page.tsx`            | `admin, finance, billing_exec, cashier` | `routers/billing_claims.py` | ✅ Live (E6) |
 | `/billing/claims/[id]`       | `billing/claims/[id]/page.tsx`       | `admin, finance, billing_exec, cashier` | `routers/billing_claims.py` | ✅ Live (E6) |
+| `/hr/credentialing`          | `hr/credentialing/page.tsx`          | `hr_manager, admin`  | `routers/credentialing.py` | ✅ Live (HR P3.S1 moat — credentialing/privileging HITL) |
+| `/hr/rostering`              | `hr/rostering/page.tsx`              | `hr_manager, admin`  | `routers/rostering.py`  | ✅ Live (HR P3.S2 — skill-mix safety board) |
+| `/hr/duty`                   | `hr/duty/page.tsx`                   | `hr_manager, admin`  | `routers/duty.py`       | ✅ Live (HR P3.S3 — on-call rota + CME tracker) |
+| `/hr/locum`                  | `hr/locum/page.tsx`                  | `hr_manager, admin`  | `routers/locum.py`      | ✅ Live (HR P3.S4 — locum engagements + per-session pay) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

@@ -129,6 +129,10 @@ for the full root-cause.
 | `ipd_admissions.py`  | `/api/ipd` | **Nurse/IPD P0** (`get_optional_user`) — wards, beds, bed-board, admissions (admit/transfer/discharge). The in-patient source of truth shared by nurse / doctor / billing |
 | `nurse_portal.py`    | `/api/nurse` | **Nurse P1–P4** (`get_optional_user`) — dashboard ward board + vitals (P1), tasks + SBAR handover + AI draft (P2), MAR `/mar` (P3), care-plan / intake-output / escalations (P4) |
 | `blood_bank.py`      | `/api/blood-bank` | **Blood Bank Phases 0–3b** (role `blood_bank_technician`/`blood_bank_officer`/`admin` via shell guard; `get_optional_user`) — donors (register/search/defer), donations + component separation, self-contained ABO+TTI screening with officer HITL release, FEFO inventory + discard, clinical loop (requests → reserve compatible → crossmatch HITL → issue + billing charge → transfusion → haemovigilance), analytics + alerts + CSV exports, donation camps. Public `GET /public/availability` (no PII) + caregiver-aware patient `GET /me/{card,requests}`. See §13 below. |
+| `credentialing.py`   | `/api/hr/credentialing` | **HR P3.S1 (moat)** (role `hr_manager`/`admin`) — privilege catalogue, credentialing dossiers (verify/reject HITL), privilege grants (grant/deny/revoke; grant gated on a current verified record). ESS reads on `employee.py`. See §14 |
+| `rostering.py`       | `/api/hr/rostering` | **HR P3.S2** (role `hr_manager`/`admin`) — staffing requirements + ward assignment + per-shift skill-mix safety report (`safe`/`understaffed`/`unsafe`, unsafe = required privilege not on duty) |
+| `duty.py`            | `/api/hr/oncall` + `/api/hr/cme` | **HR P3.S3** (role `hr_manager`/`admin`) — on-call rota (primary/backup/specialist) + CME/CPD credit log + renewal-eligibility summary (two routers in one module) |
+| `locum.py`           | `/api/hr/locum` | **HR P3.S4** (role `hr_manager`/`admin`) — locum engagement lifecycle (activate gated on verified credentialing) + per-session pay (paise) + payable roll-up |
 
 Full endpoint tables: [`docs/api_reference.md`](../docs/api_reference.md).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
@@ -202,7 +206,7 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-50+ SQLAlchemy models in `app/models/`. Migration head: **0040**.
+50+ SQLAlchemy models in `app/models/`. Migration head: **0044**.
 
 Full field-by-field catalogue: [`docs/database_schema.md`](../docs/database_schema.md).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
@@ -233,7 +237,12 @@ Recent migrations:
 - **0038** `blood_bank` — **Blood Bank P0–1**: `blood_donors`, `blood_donations`, `blood_donation_screenings`, `blood_units`. New `UserRole` members `blood_bank_technician`/`blood_bank_officer` (VARCHAR, no schema change).
 - **0039** `blood_bank_transfusion` — **Blood Bank P2**: `blood_requests`, `blood_crossmatches`, `blood_transfusions`, `transfusion_reactions`. New `ChargeSource.blood_bank` (VARCHAR, no schema change).
 - **0040** `blood_camps` — **Blood Bank P3b**: `blood_camps` + nullable `blood_donations.camp_id`.
+- **0041** `credentialing` — **HR P3.S1 (moat)**: `clinical_privileges`, `credentialing_records`, `privilege_grants`.
+- **0042** `clinical_rostering` — **HR P3.S2**: `staffing_requirements` + nullable `shift_assignments.department_id`.
+- **0043** `oncall_cme` — **HR P3.S3**: `on_call_assignments`, `cme_records`.
+- **0044** `locum` — **HR P3.S4**: `locum_engagements`, `locum_sessions` (money in paise).
 - Blood Bank models live in `models/blood_bank.py`; router `blood_bank`; services `blood_donor_service` / `blood_inventory_service` / `blood_request_service` / `blood_analytics_service` / `blood_camp_service`. See §13 + `docs/features_delivered.md`.
+- HR Phase-3 (moat) models live in `models/{credentialing,rostering,duty,locum}.py`; routers `credentialing` / `rostering` / `duty` (`oncall_router` + `cme_router`) / `locum`; services `credentialing_service` / `rostering_service` / `oncall_service` / `cme_service` / `locum_service`. See §14 + `docs/employee-hr-erp-portal-design.md` §9.
 - Nurse/IPD models live in `models/ipd.py` + `models/nursing.py`; routers `ipd_admissions` + `nurse_portal`; services `ipd_service` / `nurse_*`. See `docs/features_delivered.md §1.17`.
 - Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`. Lab portal: `lab_portal` router + `lab_*` services — see `docs/lab-pathology-portal-design.md`.
 
@@ -589,3 +598,56 @@ Donations attribute to a `BloodCamp` via `camp_id`; camp stats aggregate from
 the linked rows. `GET /public/availability` is unauthenticated and PII-free.
 Patient reads (`GET /me/card`, `GET /me/requests`) are caregiver-aware via
 `get_active_patient_id` (`X-Acting-For`).
+
+---
+
+## 14. Employee/HR ERP — Phase 3 (healthcare moat)
+
+The differentiation layer of the Employee/HR ERP programme (MVP core S0–S4.2
+is the statutory-payroll + ESS base). Phase 3 chains four slices into one
+integrated, HITL-gated, audited flow — **credential → privilege →
+skill-mix-safe roster → on-call → CME-to-renewal → credential-gated locum** —
+that no generic Indian HRMS bundles. Blueprint:
+[`docs/employee-hr-erp-portal-design.md`](../docs/employee-hr-erp-portal-design.md) §9.
+
+### 14.1 Module map
+
+| Slice | Models (`app/models/`) | Service | Router | Migration |
+|---|---|---|---|---|
+| **S1 Credentialing & Privileging** | `credentialing.py` — `ClinicalPrivilege`, `CredentialingRecord`, `PrivilegeGrant` | `credentialing_service` | `credentialing` | `0041` |
+| **S2 Clinical rostering** | `rostering.py` — `StaffingRequirement` (+ `ShiftAssignment.department_id`) | `rostering_service` | `rostering` | `0042` |
+| **S3 On-call + CME** | `duty.py` — `OnCallAssignment`, `CmeRecord` | `oncall_service` / `cme_service` | `duty` (`oncall_router` + `cme_router`) | `0043` |
+| **S4 Locum / contract** | `locum.py` — `LocumEngagement`, `LocumSession` | `locum_service` | `locum` | `0044` |
+
+ESS reads live on `routers/employee.py`: `/me/{credentialing,privileges}` (S1),
+`/me/{oncall,cme}` (S3), `/me/locum` (S4).
+
+### 14.2 The credential gate (one rule, reused twice)
+
+`credentialing_service.current_verified_record(employee_id)` returns the
+employee's active, in-date `verified` credentialing record (or `None`). It is
+the single safety predicate the moat is built on, enforced at two write points
+(both raise `ValueError` → 400, never auto-proceed — root rule #2 HITL):
+
+- **Privilege grant** (`decide_grant` action `grant`) — refuses unless a current
+  verified record exists.
+- **Locum activation** (`decide_engagement` action `activate`) — same gate, so
+  temporary clinicians are credential-checked exactly like permanent staff.
+
+### 14.3 Skill-mix safety (S2)
+
+`rostering_service.evaluate_safety(department_id, date)` scores each ward-shift
+against its `StaffingRequirement`: head-count floors (`min_total`/`min_nurses`/
+`min_doctors`) **and** a required `ClinicalPrivilege`. Status precedence:
+`unsafe` (required privilege held by nobody on duty) > `understaffed` (a floor
+missed) > `safe`; shifts with no requirement are `unconfigured`. Nurse/doctor
+classification is a documented heuristic (doctor = linked `doctor_id`; nurse =
+designation name contains "nurse"). Privilege coverage checks granted, in-date
+`PrivilegeGrant`s — wiring S2 to the S1 data.
+
+### 14.4 Money + scope flags
+
+Locum pay is **integer paise** (`LocumSession.amount_paise = rate × units`, flat
+for a `fixed` engagement). The CME renewal credit target is an **illustrative**
+default (`cme_service.DEFAULT_REQUIRED_CREDITS`) flagged for verification against
+the council's CME policy — same posture as the statutory rates.
