@@ -854,6 +854,82 @@ export const credentialingApi = {
   ) => post<PrivilegeGrantInfo>(`/hr/credentialing/grants/${id}/decision`, body),
 };
 
+// ── Clinical rostering & skill-mix safety (hr_manager / admin) — P3.S2 ─────────
+export interface StaffingRequirementInfo {
+  id: string;
+  department_id: string;
+  department_name_en: string | null;
+  shift_id: string;
+  shift_name_en: string | null;
+  min_total: number;
+  min_nurses: number;
+  min_doctors: number;
+  required_privilege_id: string | null;
+  required_privilege_name_en: string | null;
+  notes: string | null;
+  is_active: boolean;
+}
+
+export interface RosterEntry {
+  assignment_id: string;
+  employee_id: string;
+  employee_name: string;
+  is_nurse: boolean;
+  is_doctor: boolean;
+}
+
+export interface ShiftSafety {
+  shift_id: string;
+  shift_name_en: string;
+  start_time: string | null;
+  end_time: string | null;
+  assigned_total: number;
+  assigned_nurses: number;
+  assigned_doctors: number;
+  min_total: number;
+  min_nurses: number;
+  min_doctors: number;
+  required_privilege_id: string | null;
+  required_privilege_name_en: string | null;
+  required_privilege_covered: boolean | null;
+  status: "safe" | "understaffed" | "unsafe" | "unconfigured";
+  issues: string[];
+  entries: RosterEntry[];
+}
+
+export interface WardSafetyReport {
+  department_id: string;
+  department_name_en: string | null;
+  date: string;
+  safe: boolean;
+  shifts: ShiftSafety[];
+}
+
+export const rosteringApi = {
+  listRequirements: (departmentId?: string) =>
+    get<StaffingRequirementInfo[]>(
+      `/hr/rostering/requirements${departmentId ? `?department_id=${departmentId}` : ""}`,
+    ),
+  upsertRequirement: (body: {
+    department_id: string;
+    shift_id: string;
+    min_total?: number;
+    min_nurses?: number;
+    min_doctors?: number;
+    required_privilege_id?: string | null;
+    notes?: string | null;
+  }) => post<StaffingRequirementInfo>("/hr/rostering/requirements", body),
+  assign: (body: {
+    employee_id: string;
+    shift_id: string;
+    department_id: string;
+    date: string;
+    notes?: string | null;
+  }) => post<ShiftAssignmentInfo>("/hr/rostering/assign", body),
+  safety: (departmentId: string, date: string) =>
+    get<WardSafetyReport>(`/hr/rostering/safety?department_id=${departmentId}&date=${date}`),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

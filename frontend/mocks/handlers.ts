@@ -358,6 +358,16 @@ const CRED_GRANTS: Record<string, unknown>[] = [
   { id: "g2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", privilege_id: "priv2", privilege_code: "SURG-APPEND", privilege_name_en: "Perform appendectomy", category: "surgical", status: "requested", scope: null, requested_by: "u-hr", decided_by: null, decided_at: null, granted_on: null, expires_on: null, notes: null, days_to_expiry: null },
 ];
 
+// ── Clinical rostering fixtures (P3.S2) ──
+const ROSTER_REQUIREMENTS: Record<string, unknown>[] = [
+  { id: "req1", department_id: "dept-icu", department_name_en: "ICU", shift_id: "sh-n", shift_name_en: "Night", min_total: 2, min_nurses: 0, min_doctors: 1, required_privilege_id: "priv1", required_privilege_name_en: "Admit & manage ICU patients", notes: "24×7 ICU cover", is_active: true },
+  { id: "req2", department_id: "dept-icu", department_name_en: "ICU", shift_id: "sh-e", shift_name_en: "Evening", min_total: 1, min_nurses: 0, min_doctors: 0, required_privilege_id: "priv2", required_privilege_name_en: "Perform appendectomy", notes: "On-call surgical cover", is_active: true },
+];
+const ROSTER_SAFETY: Record<string, unknown>[] = [
+  { shift_id: "sh-e", shift_name_en: "Evening", start_time: "16:00:00", end_time: "00:00:00", assigned_total: 1, assigned_nurses: 0, assigned_doctors: 1, min_total: 1, min_nurses: 0, min_doctors: 0, required_privilege_id: "priv2", required_privilege_name_en: "Perform appendectomy", required_privilege_covered: false, status: "unsafe", issues: ["No clinician on duty holds 'Perform appendectomy'"], entries: [{ assignment_id: "a1", employee_id: "emp1", employee_name: "Dr. Anil Tiwari", is_nurse: false, is_doctor: true }] },
+  { shift_id: "sh-n", shift_name_en: "Night", start_time: "00:00:00", end_time: "08:00:00", assigned_total: 2, assigned_nurses: 0, assigned_doctors: 2, min_total: 2, min_nurses: 0, min_doctors: 1, required_privilege_id: "priv1", required_privilege_name_en: "Admit & manage ICU patients", required_privilege_covered: true, status: "safe", issues: [], entries: [{ assignment_id: "a2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", is_nurse: false, is_doctor: true }, { assignment_id: "a3", employee_id: "emp3", employee_name: "Dr. Meera Nair", is_nurse: false, is_doctor: true }] },
+];
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -630,6 +640,34 @@ const HR_HANDLERS = [
   http.get("/api/employee/me/privileges", () =>
     HttpResponse.json(CRED_GRANTS.filter((g) => g.employee_id === "emp2"))
   ),
+
+  // ── Clinical rostering & skill-mix safety (P3.S2) ──
+  http.get("/api/hr/rostering/requirements", () => HttpResponse.json(ROSTER_REQUIREMENTS)),
+  http.post("/api/hr/rostering/requirements", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    return HttpResponse.json({
+      id: `req${ROSTER_REQUIREMENTS.length + 1}`, department_id: b.department_id ?? "dept-icu",
+      department_name_en: "ICU", shift_id: b.shift_id ?? "sh-n", shift_name_en: "Night",
+      min_total: b.min_total ?? 1, min_nurses: b.min_nurses ?? 0, min_doctors: b.min_doctors ?? 0,
+      required_privilege_id: b.required_privilege_id ?? null, required_privilege_name_en: null,
+      notes: b.notes ?? null, is_active: true,
+    }, { status: 201 });
+  }),
+  http.post("/api/hr/rostering/assign", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, string>;
+    return HttpResponse.json({
+      id: `sa${Date.now()}`, date: b.date, shift_id: b.shift_id, shift_name_en: "Night",
+      start_time: "00:00:00", end_time: "08:00:00", employee_id: b.employee_id,
+    }, { status: 201 });
+  }),
+  http.get("/api/hr/rostering/safety", ({ request }) => {
+    const url = new URL(request.url);
+    return HttpResponse.json({
+      department_id: url.searchParams.get("department_id") ?? "dept-icu",
+      department_name_en: "ICU", date: url.searchParams.get("date") ?? "2026-06-16",
+      safe: false, shifts: ROSTER_SAFETY,
+    });
+  }),
 ];
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
