@@ -150,6 +150,12 @@ Single file, ~2,000 lines, single source of truth for:
   rejections surface as friendly 409 messages.
 - Transformer functions that map backend canonical shapes
   (`name_en` / `name_hi`) to UI-friendly shapes (`name`).
+- HR Phase-3 (moat) clients: `credentialingApi` (catalogue / dossiers /
+  grants), `rosteringApi` (requirements / assign / safety), `dutyApi`
+  (on-call + CME), `locumApi` (engagements / sessions / decisions) — all
+  `/api/hr/*`; ESS reads added to `employeeApi`
+  (`my{Credentialing,Privileges,OnCall,Cme,Locum}`). Money fields are paise →
+  `formatINR` at the edge.
 
 ### `request<T>()` + `requestWithMeta<T>()`
 
@@ -316,6 +322,10 @@ available on every public page.
 | `/portal/pharmacy-orders/[id]` | Patient JWT — 5-step tracking, token, invoice | ✅ Live |
 | `/nurse`                   | `<AdminGuard allow={["nurse"]}>` — 5 tabs: Ward Board (NEWS2 bed cards + escalations strip) / Tasks / Vitals Log / Meds (MAR, 5-rights) / Handover (SBAR + AI draft); per-patient Vitals · Chart (care-plan + I/O) · Escalate modals. `nurseApi` → `/api/nurse/*` + `/api/ipd/*` | ✅ Live (IPD P0–P4) |
 | `/admin/grievances`        | `<AdminGuard allow={["admin"]}>` | ✅ Live |
+| `/hr/credentialing`        | `<AdminGuard allow={["hr_manager","admin"]}>` — 3 tabs: dossiers (verify/reject) / privilege requests (grant/deny/revoke) / catalogue. `credentialingApi` | ✅ Live (HR P3.S1) |
+| `/hr/rostering`            | `<AdminGuard allow={["hr_manager","admin"]}>` — ward × date skill-mix safety board (safe/understaffed/unsafe). `rosteringApi` | ✅ Live (HR P3.S2) |
+| `/hr/duty`                 | `<AdminGuard allow={["hr_manager","admin"]}>` — 2 tabs: on-call rota / CME credit tracker (eligible · shortfall). `dutyApi` | ✅ Live (HR P3.S3) |
+| `/hr/locum`                | `<AdminGuard allow={["hr_manager","admin"]}>` — locum engagements (activate/complete/cancel) + expandable sessions panel (log + pay). `locumApi` | ✅ Live (HR P3.S4) |
 | `/staff-portal`            | (any staff role) | ✅ Live — card grid linking to each portal |
 | `/staff/profile`           | (any staff role) | ✅ Live — read-only identity + change-password form. Linked from the `StaffUserMenu` dropdown in `PortalLogoBar`. |
 
