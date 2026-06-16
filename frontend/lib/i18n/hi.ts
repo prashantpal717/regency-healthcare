@@ -895,6 +895,7 @@ export const hi: Translations = {
     demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
     demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
     demoEmployee: "employee@regencyhealth.co.in / Employee@4321  ·  hr@regencyhealth.co.in / HrManager@4321",
+    demoBloodBank: "bloodbank@regencyhealth.co.in / BloodBank@4321  ·  bloodbank.tech@regencyhealth.co.in / BloodTech@4321",
     backToHome: "← होम पर वापस जाएँ",
     backToHub: "स्टाफ पोर्टल",
     sessionExpired: "सत्र समाप्त — कृपया फिर से साइन इन करें।",
@@ -911,6 +912,7 @@ export const hi: Translations = {
       frontdesk: "फ्रंट डेस्क / एडमिन भूमिका आवश्यक",
       billing: "फाइनेंस / बिलिंग / कैशियर / एडमिन भूमिका आवश्यक",
       lab: "लैब टेक्निशियन / पैथोलॉजिस्ट / एडमिन भूमिका आवश्यक",
+      "blood-bank": "ब्लड बैंक टेक्निशियन / अधिकारी / एडमिन भूमिका आवश्यक",
       employee: "कर्मचारी / एचआर / पेरोल / एडमिन भूमिका आवश्यक",
     },
     portalTitles: {
@@ -923,6 +925,7 @@ export const hi: Translations = {
       frontdesk: "फ्रंट डेस्क में साइन इन करें",
       billing: "बिलिंग और भुगतान में साइन इन करें",
       lab: "लैब और पैथोलॉजी में साइन इन करें",
+      "blood-bank": "ब्लड बैंक में साइन इन करें",
       employee: "कर्मचारी पोर्टल में साइन इन करें",
     },
     portalSubtitles: {
@@ -935,6 +938,7 @@ export const hi: Translations = {
       frontdesk: "रोगी पंजीकरण, अपॉइंटमेंट, चेक-इन और शुल्क संग्रह।",
       billing: "टैरिफ़, बिलिंग डेस्क, आईपीडी बिल और बीमा क्लेम।",
       lab: "एक्सेशनिंग, सैंपल सत्यापन, हिस्टोपैथोलॉजी और रीएजेंट।",
+      "blood-bank": "दाता, स्क्रीनिंग, इन्वेंटरी, क्रॉसमैच और रक्ताधान।",
       employee: "आपकी प्रोफ़ाइल, उपस्थिति, अवकाश, वेतन पर्ची और लाइसेंस।",
     },
     wrongRole:
@@ -1418,6 +1422,10 @@ export const hi: Translations = {
       lab: {
         title: "लैब और पैथोलॉजी",
         description: "एक्सेशनिंग, सैंपल सत्यापन, हिस्टोपैथोलॉजी और रीएजेंट।",
+      },
+      bloodBank: {
+        title: "ब्लड बैंक",
+        description: "दाता, स्क्रीनिंग, इन्वेंटरी, क्रॉसमैच, रक्ताधान और शिविर।",
       },
       employee: {
         title: "कर्मचारी पोर्टल",

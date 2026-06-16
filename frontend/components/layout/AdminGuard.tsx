@@ -15,6 +15,9 @@ const STAFF_ROLES: StaffRole[] = [
   // Employee / HR & Workforce ERP roles (HR programme S0) — so they reach
   // the staff-portal hub and see the Employee Portal card.
   "employee", "hr_manager", "payroll_admin",
+  // Blood Bank roles — so they reach the staff-portal hub and see the
+  // Blood Bank card.
+  "blood_bank_technician", "blood_bank_officer",
 ];
 
 interface AdminGuardProps {
