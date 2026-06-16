@@ -14,6 +14,7 @@ linked Layer-3 docs.
 | Billing | [`billing.md`](./billing.md) | Paise ledger, tariffs, IPD, TPA claims |
 | Pharmacy | [`pharmacy.md`](./pharmacy.md) | 3-lane queue, FEFO, dispensing, inventory |
 | Pathology | [`pathology.md`](./pathology.md) | Lab orders, QC, NABL, histopath |
+| Blood Bank | [`blood_bank.md`](./blood_bank.md) | Donors, screening HITL, inventory, transfusion loop, camps |
 | EMR | [`emr.md`](./emr.md) | Encounters, SOAP notes, records, reports |
 | AI | [`ai.md`](./ai.md) | Aria, clinical AI, health insights, lab interpretation |
 | Auth | [`auth.md`](./auth.md) | JWT, OTP, roles, consent/audit middleware |

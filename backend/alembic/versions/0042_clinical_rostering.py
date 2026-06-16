@@ -1,7 +1,7 @@
 """HR programme P3.S2 — Clinical rostering & skill-mix safety.
 
-Revision ID: 0034_clinical_rostering
-Revises: 0033_credentialing
+Revision ID: 0042_clinical_rostering
+Revises: 0041_credentialing
 Create Date: 2026-06-16 07:00:00.000000
 
 Adds a ``department_id`` to ``shift_assignments`` (which ward a duty is for)
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0034_clinical_rostering"
-down_revision: str | None = "0033_credentialing"
+revision: str = "0042_clinical_rostering"
+down_revision: str | None = "0041_credentialing"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

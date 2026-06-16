@@ -23,6 +23,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/portal/caregiver/dependents`| `portal/caregiver/dependents/page.tsx`| `caregiverApi.listDependents` | ✅ |
 | `/portal/caregiver/dependents/add` | `.../add/page.tsx`              | 4-step wizard | ✅ |
 | `/portal/caregiver/dependents/[id]`| `.../[id]/page.tsx`             | `caregiverApi.getDependent` | ✅ |
+| `/portal/blood`               | `portal/blood/page.tsx`               | `bloodBankApi.myDonorCard` + `myBloodRequests` | ✅ (donor card + request tracking) |
 
 ## Local Invariants
 

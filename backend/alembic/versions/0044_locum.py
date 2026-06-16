@@ -1,7 +1,7 @@
 """HR programme P3.S4 — Locum / contract clinician management.
 
-Revision ID: 0036_locum
-Revises: 0035_oncall_cme
+Revision ID: 0044_locum
+Revises: 0043_oncall_cme
 Create Date: 2026-06-16 11:20:00.000000
 
 Adds the locum engagement lifecycle (``locum_engagements``) and the worked
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0036_locum"
-down_revision: str | None = "0035_oncall_cme"
+revision: str = "0044_locum"
+down_revision: str | None = "0043_oncall_cme"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

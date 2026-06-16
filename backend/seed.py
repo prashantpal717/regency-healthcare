@@ -33,7 +33,7 @@ from app.models.doctor import Doctor
 from app.models.hospital import Hospital
 from app.models.medication import Medication, MedicationStatus
 from app.models.operations_metric import AIAlert, AlertLevel, DepartmentLoad, OperationsMetric, TrendDirection
-from app.models.patient import Gender, Patient, Vital
+from app.models.patient import Gender, Patient, RecordedBy, Vital
 from app.models.record import HealthRecord, RecordType
 from app.models.report import Report, ReportStatus
 from app.models.slot import Slot
@@ -88,6 +88,13 @@ from app.schemas.payroll import PayrollRunRequest
 DEFAULT_PATIENT_PASSWORD = "1234"
 _DEFAULT_PASSWORD_HASH = hash_password(DEFAULT_PATIENT_PASSWORD)
 from app.models.encounter import Encounter, EncounterStatus, EncounterType, ConsultationNote, Diagnosis
+from app.models.ipd import Ward, Bed, Admission, WardType, BedStatus, AdmissionStatus
+from app.models.nursing import (
+    NursingTask, NursingTaskType, TaskPriority, NursingTaskStatus,
+    CarePlanItem, CarePlanCategory, CarePlanStatus,
+    IntakeOutputEvent, IOKind,
+    ClinicalEscalation, EscalationSeverity, EscalationStatus,
+)
 from app.models.lab_report import LabReport, LabReportStatus, LabResultItem, LabResultStatus, LabReportSummary
 from app.models.prescription import (
     Prescription, PrescriptionStatus, PrescriptionItem,
@@ -350,6 +357,20 @@ async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> N
     # tables (0011) added at the top — they FK into drug_master / hospitals
     # / prescription_fulfillments / users so they wipe first.
     tables = [
+        # Blood Bank Phase 2 (0039) — reactions ref transfusions; transfusions +
+        # crossmatches ref requests/units; requests ref patients/billing_accounts.
+        # Wipe these before the Phase 1 blood tables + patients/billing below.
+        "transfusion_reactions", "blood_transfusions", "blood_crossmatches", "blood_requests",
+        # Blood Bank (0038) — units ref donations; screenings ref donations;
+        # donations ref donors/hospitals/users; donors ref patients/hospitals/
+        # users. Wipe children → parents first, ahead of patients/hospitals/users.
+        "blood_units", "blood_donation_screenings", "blood_donations", "blood_donors",
+        # Camps (0040) — donations FK into camps, so camps wipe after donations.
+        "blood_camps",
+        # IPD bed-management (0033) — admissions ref patients/doctors/beds/
+        # encounters/billing_accounts; beds ref wards. Wipe admissions → beds →
+        # wards first so the downstream patient/hospital wipes don't FK-fail.
+        "admissions", "beds", "wards",
         # Lab portal (0021-0024) — leaves first. lab_reports.lab_order_id refs
         # lab_orders so the lab_report* rows wipe before lab_orders; test_catalog
         # refs tariffs and lab_orders refs billing_accounts, so the whole block
@@ -549,6 +570,9 @@ STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
     (UserRole.employee,          "employee@regencyhealth.co.in",          "Employee@4321"),
     (UserRole.hr_manager,        "hr@regencyhealth.co.in",                "HrManager@4321"),
     (UserRole.payroll_admin,     "payroll@regencyhealth.co.in",           "Payroll@4321"),
+    # Blood Bank portal (Phase 1). Technician enters results; officer releases.
+    (UserRole.blood_bank_technician, "bloodbank.tech@regencyhealth.co.in", "BloodTech@4321"),
+    (UserRole.blood_bank_officer,    "bloodbank@regencyhealth.co.in",      "BloodBank@4321"),
 ]
 
 
@@ -1939,6 +1963,9 @@ async def seed_support_data_preserving_doctors() -> None:
         print("\nSeeding patient lifecycle data...")
         await seed_patient_lifecycle(db, patients, doctors, hospitals)
 
+        print("\nSeeding IPD wards, beds, and admissions...")
+        await seed_ipd(db, patients, doctors, hospitals)
+
         print("\nSeeding operations data...")
         await seed_operations(db, hospitals)
 
@@ -1973,6 +2000,168 @@ async def seed_support_data_preserving_doctors() -> None:
     print("\n  Doctor logins are unchanged (real CSV roster — email pattern")
     print("  firstname.lastname@regencyhealth.co.in / Firstname@4321).")
     print("=" * 60 + "\n")
+
+
+async def seed_ipd(
+    db: AsyncSession,
+    patients: list[Patient],
+    doctors: list[Doctor],
+    hospitals: dict[str, Hospital],
+) -> None:
+    """Seed IPD wards, beds, and live admissions (nurse-portal Phase 0).
+
+    Creates a realistic ward layout for the primary hospital and admits the
+    first few seeded patients into beds — giving the nurse, doctor, billing,
+    and front-desk portals a shared, DB-backed in-patient census to render.
+    A couple of nurse-recorded vitals are added per admitted patient so the
+    doctor-portal IPD detail (and the future nurse vitals log) is populated.
+    """
+    hosp = list(hospitals.values())[0]
+
+    # ── Ward layout: ICU (4 beds), General Ward 2 (6), Private (4) ──────────
+    ward_specs = [
+        ("ICU", "Intensive Care Unit", "गहन चिकित्सा इकाई", WardType.icu, "2", 4),
+        ("GW2", "General Ward 2", "जनरल वार्ड 2", WardType.general, "1", 6),
+        ("PVT", "Private Rooms", "निजी कमरे", WardType.private, "3", 4),
+    ]
+    beds_by_ward: dict[str, list[Bed]] = {}
+    for code, name_en, name_hi, wtype, floor, n_beds in ward_specs:
+        ward = Ward(
+            hospital_id=hosp.id, code=code, name_en=name_en, name_hi=name_hi,
+            ward_type=wtype, floor=floor, is_active=True,
+        )
+        db.add(ward)
+        await db.flush()
+        beds: list[Bed] = []
+        for i in range(1, n_beds + 1):
+            bed = Bed(
+                ward_id=ward.id,
+                bed_number=f"{code}-{i:02d}",
+                status=BedStatus.vacant,
+            )
+            db.add(bed)
+            beds.append(bed)
+        await db.flush()
+        beds_by_ward[code] = beds
+
+    # Mark one bed out of service so the bed board shows every status.
+    beds_by_ward["PVT"][-1].status = BedStatus.blocked
+
+    # ── Admit the first patients into beds ──────────────────────────────────
+    admit_plan = [
+        ("ICU", 0, "Acute coronary syndrome — NSTEMI"),
+        ("GW2", 0, "Community-acquired pneumonia"),
+        ("GW2", 1, "Acute gastroenteritis with dehydration"),
+        ("PVT", 0, "Post-operative recovery — cholecystectomy"),
+    ]
+    for idx, (ward_code, bed_idx, diagnosis) in enumerate(admit_plan):
+        if idx >= len(patients):
+            break
+        patient = patients[idx]
+        doctor = doctors[idx % len(doctors)]
+        bed = beds_by_ward[ward_code][bed_idx]
+        bed.status = BedStatus.occupied
+        admission = Admission(
+            patient_id=patient.id,
+            hospital_id=hosp.id,
+            bed_id=bed.id,
+            attending_doctor_id=doctor.id,
+            status=AdmissionStatus.admitted,
+            admission_diagnosis=diagnosis,
+            admitted_at=dt(2 + idx),
+        )
+        db.add(admission)
+        await db.flush()  # populate admission.id before tasks FK into it
+
+        # An active inpatient medication so the MAR (Phase 3) has doses to give.
+        med_specs = [
+            ("Ceftriaxone 1g", "1 g", "Twice daily"),
+            ("Paracetamol 650mg", "650 mg", "Three times daily"),
+        ]
+        med_name, med_dose, med_freq = med_specs[idx % len(med_specs)]
+        db.add(
+            Medication(
+                patient_id=patient.id,
+                prescribed_by=doctor.id,
+                name=med_name,
+                dose=med_dose,
+                frequency=med_freq,
+                with_food=False,
+                status=MedicationStatus.active,
+                prescribed_at=d(-idx - 1),
+            )
+        )
+
+        # A couple of nursing tasks per admitted patient (Phase 2 demo).
+        task_specs = [
+            ("Administer IV antibiotics", NursingTaskType.medication, TaskPriority.high, 1),
+            ("4-hourly vitals monitoring", NursingTaskType.vitals, TaskPriority.medium, 3),
+        ]
+        for _ti, (desc, ttype, prio, due_h) in enumerate(task_specs):
+            db.add(
+                NursingTask(
+                    admission_id=admission.id,
+                    patient_id=patient.id,
+                    description=desc,
+                    task_type=ttype,
+                    priority=prio,
+                    status=NursingTaskStatus.pending,
+                    due_at=datetime.now(timezone.utc) + timedelta(hours=due_h),
+                )
+            )
+
+        # Two nurse-recorded vitals per admitted patient (most recent last).
+        for h_ago in (6, 2):
+            db.add(
+                Vital(
+                    patient_id=patient.id,
+                    recorded_at=datetime.now(timezone.utc) - timedelta(hours=h_ago),
+                    bp_systolic=118 + idx * 4,
+                    bp_diastolic=76 + idx,
+                    heart_rate=72 + idx * 3,
+                    spo2=97 - (idx % 3),
+                    temperature_c=Decimal(str(36.8 + idx * 0.3)),
+                    blood_sugar=110 + idx * 5,
+                    recorded_by=RecordedBy.nurse,
+                )
+            )
+
+        # Phase 4 demo — care plan, intake/output, and (for the sickest
+        # patient) an open escalation to the attending.
+        for cat, desc in [
+            (CarePlanCategory.goal, "Maintain SpO₂ above 94%"),
+            (CarePlanCategory.intervention, "2-hourly position change to prevent pressure sores"),
+        ]:
+            db.add(
+                CarePlanItem(
+                    admission_id=admission.id, patient_id=patient.id,
+                    category=cat, description=desc, status=CarePlanStatus.open,
+                )
+            )
+        for kind, etype, vol, h_ago in [
+            (IOKind.intake, "iv", 500, 5),
+            (IOKind.intake, "oral", 200, 2),
+            (IOKind.output, "urine", 350, 3),
+        ]:
+            db.add(
+                IntakeOutputEvent(
+                    admission_id=admission.id, patient_id=patient.id,
+                    kind=kind, event_type=etype, volume_ml=vol,
+                    recorded_at=datetime.now(timezone.utc) - timedelta(hours=h_ago),
+                )
+            )
+        if idx == 0:
+            db.add(
+                ClinicalEscalation(
+                    admission_id=admission.id, patient_id=patient.id,
+                    attending_doctor_id=doctor.id,
+                    severity=EscalationSeverity.high,
+                    reason="Rising heart rate and dropping SpO₂ — please review.",
+                    vitals_summary="BP 130/85, HR 110, SpO₂ 93% (NEWS2≈5)",
+                    status=EscalationStatus.open,
+                )
+            )
+    await db.flush()
 
 
 async def main() -> None:
@@ -2050,6 +2239,9 @@ async def main() -> None:
         print("\nSeeding patient lifecycle data...")
         await seed_patient_lifecycle(db, patients, doctors, hospitals)
 
+        print("\nSeeding IPD wards, beds, and admissions...")
+        await seed_ipd(db, patients, doctors, hospitals)
+
         print("\nSeeding operations data...")
         await seed_operations(db, hospitals)
 
@@ -2060,6 +2252,10 @@ async def main() -> None:
         print("\nSeeding lab catalogue (tests, panels, worklists)...")
         from seed_lab import seed_lab_catalog
         await seed_lab_catalog(db, hospitals)
+
+        print("\nSeeding blood bank (donors, donations, screening, units)...")
+        from seed_blood_bank import seed_blood_bank
+        await seed_blood_bank(db, hospitals)
 
         await db.commit()
         print("\n✓ All data committed to database")

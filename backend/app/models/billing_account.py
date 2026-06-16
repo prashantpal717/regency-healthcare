@@ -66,6 +66,9 @@ class ChargeSource(str, enum.Enum):
     opd = "opd"
     lab = "lab"
     ipd = "ipd"
+    # Blood Bank (Phase 2) — issue/processing charge for a transfused unit.
+    # VARCHAR (native_enum=False) → adding this needs no migration.
+    blood_bank = "blood_bank"
     manual = "manual"
 
 

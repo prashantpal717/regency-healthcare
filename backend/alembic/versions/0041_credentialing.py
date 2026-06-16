@@ -1,7 +1,7 @@
 """HR programme P3.S1 — Credentialing & Privileging (healthcare moat).
 
-Revision ID: 0033_credentialing
-Revises: 0032_tax_regime
+Revision ID: 0041_credentialing
+Revises: 0040_blood_camps
 Create Date: 2026-06-16 06:40:00.000000
 
 Adds the NABH credentialing/privileging tables: clinical_privileges (the
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0033_credentialing"
-down_revision: str | None = "0032_tax_regime"
+revision: str = "0041_credentialing"
+down_revision: str | None = "0040_blood_camps"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

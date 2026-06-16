@@ -188,3 +188,50 @@ existing appointment / slot / billing services — see
 
 ---
 
+### 3.11 Nurse portal + IPD (migrations 0033–0037)
+
+Models in `app/models/ipd.py` (P0) + `app/models/nursing.py` (P1–P4). The
+patient-facing `vitals` table (§3.3) is **shared** — P1 extends it rather than
+duplicating. All enums are VARCHAR (`native_enum=False`).
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `wards` / `beds` | ward: `hospital_id FK`, `code`, `name_en/hi`, `ward_type` (WardType), `floor`, `is_active`, unique `(hospital_id, code)`; bed: `ward_id FK`, `bed_number`, `status` (BedStatus: vacant/occupied/cleaning/blocked), unique `(ward_id, bed_number)` | Bed-management units (P0). |
+| `admissions` | `patient_id FK`, `hospital_id?`, `bed_id?`, `attending_doctor_id?`, `encounter_id?`, `billing_account_id?`, `status` (AdmissionStatus: admitted/discharged/cancelled), `admission_diagnosis`, `admitted_at`/`discharged_at`, `created_by?` | One in-patient episode — the shared IPD source of truth (P0). |
+| `vitals` (extended) | + `temperature_c` (Numeric, Celsius), `notes` | P1 — nurse-captured °F converted to canonical Celsius; surfaces in the doctor IPD canvas. |
+| `nursing_tasks` | `admission_id FK`, `patient_id FK`, `description`, `task_type` (NursingTaskType), `priority` (TaskPriority), `status` (NursingTaskStatus: pending/in_progress/completed/cancelled), `due_at?`, `assigned_to?`/`created_by?`, `started_at`/`completed_at`/`completed_by?` | Bedside task state machine (P2). |
+| `shift_handovers` | `ward_id?`/`hospital_id?`, `shift` (HandoverShift), `from_nurse_id?`/`to_nurse_id?`, SBAR `situation`/`background`/`assessment`/`recommendation`, `status` (HandoverStatus: draft/submitted/acknowledged), `ai_assisted`, `submitted_at`/`acknowledged_at` | SBAR shift handover; `ai_assisted` flags a HITL AI draft (P2). |
+| `medication_administrations` | `admission_id FK`, `patient_id FK`, `medication_id FK`, `drug_name`, `dose`, `route?`, `scheduled_at`, `status` (MARStatus: due/given/held/missed), `administered_at?`, `given_by?`, `reason?`/`notes?`, unique `(medication_id, scheduled_at)` | MAR — one scheduled dose; idempotent generation (P3). |
+| `care_plan_items` | `admission_id FK`, `patient_id FK`, `category` (CarePlanCategory), `description`, `status` (CarePlanStatus: open/met/cancelled), `created_by?`, `met_at?` | Goal/intervention checklist (P4). |
+| `intake_output_events` | `admission_id FK`, `patient_id FK`, `kind` (IOKind: intake/output), `event_type`, `volume_ml`, `recorded_at`, `recorded_by?`, `notes?` | Fluid I/O for running-balance charting (P4). |
+| `clinical_escalations` | `admission_id FK`, `patient_id FK`, `attending_doctor_id?`, `severity` (EscalationSeverity), `reason`, `vitals_summary?`, `status` (EscalationStatus: open/acknowledged/resolved), `raised_by?`/`acknowledged_by?`/`acknowledged_at?` | Nurse→attending escalation; severity auto-graded server-side from latest vitals (P4). |
+
+Endpoints in [`api_reference.md`](./api_reference.md) §2.18; feature detail in
+[`features_delivered.md`](./features_delivered.md) §1.17.
+
+---
+
+### 3.12 Blood Bank portal (migrations 0038–0040)
+
+Models in `app/models/blood_bank.py`. All enums are VARCHAR
+(`native_enum=False`); blood groups stored as the display code (`A+`…`O-`).
+Donors are a **separate entity** with an optional `patient_id` link.
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `blood_donors` | `donor_code` (unique), `patient_id?`, `full_name`, `blood_group?`, `gender?`, `mobile?`, address, `weight_kg?`, `last_donation_date?`, `total_donations`, `status` (DonorStatus: active/deferred/blacklisted), `deferral_type`/`deferral_reason?`/`deferred_until?`, DPDP `consent_data_processing`+`_at`+`consent_policy_version`, `registered_hospital_id?` | Donor registry + deferral register (P0–1). |
+| `blood_donations` | `donation_code` (unique), `donor_id FK`, `hospital_id?`, `donation_type`, `donation_date`, `bag_number?`, `blood_group?`, `volume_ml?`, pre-donation vitals (`hemoglobin`/`bp_*`/`pulse`/`weight_kg`/`temperature_c`), `status` (DonationStatus: collected/separated/completed/discarded), `camp_name?`, `camp_id?` (0040 FK), `collected_by?` | One whole-blood collection event (P0–1). |
+| `blood_donation_screenings` | `donation_id FK` (unique), `abo_group?`, `hiv`/`hbsag`/`hcv`/`syphilis`/`malaria` (ScreeningResult: pending/non_reactive/reactive), `status` (ScreeningStatus: pending/entered/passed/failed), `tested_by?`/`tested_at?`, `reviewed_by?`/`reviewed_at?` | Confirmatory ABO + 5 mandatory TTI markers; `status` is the **officer HITL** release gate (P1). |
+| `blood_units` | `unit_number` (unique), `donation_id FK`, `hospital_id?`, `component_type` (ComponentType), `blood_group`, `volume_ml?`, `collected_at`, `expiry_date` (component-specific), `status` (BloodUnitStatus: quarantine→available→reserved→crossmatched→issued→transfused / discarded / expired), `storage_location?`, `discard_reason?` | Issuable component unit — the inventory line item (P1). |
+| `blood_requests` | `request_code` (unique), `patient_id FK`, `ordered_by?` (doctor), `hospital_id?`, `component_type`, `blood_group`, `units_required`, `priority` (RequestPriority), `indication?`, `status` (BloodRequestStatus), `required_by?`, `account_id?` (billing) | Clinical request for a recipient (P2). |
+| `blood_crossmatches` | `request_id FK`, `unit_id FK`, `patient_id FK`, `method` (CrossmatchMethod), `result` (CrossmatchResult), `status` (CrossmatchStatus: pending/reviewed/rejected), `crossmatched_by?`/`_at?`, `reviewed_by?`/`_at?` | Unit-vs-recipient compatibility; `status` is the **officer HITL** issue gate (P2). |
+| `blood_transfusions` | `transfusion_code` (unique), `request_id FK`, `unit_id FK`, `patient_id FK`, `status` (TransfusionStatus: issued/started/completed/stopped), `issued_by?`/`issued_at?`, `started_at?`/`completed_at?`, `administered_by?`, `charge_paise?` | Issued unit + bedside administration record (P2). |
+| `transfusion_reactions` | `transfusion_id FK`, `patient_id FK`, `reaction_type` (ReactionType), `severity` (ReactionSeverity), `onset_at?`, `symptoms?`, `action_taken?`, `reported_by?`/`reported_at?` | Adverse-reaction / haemovigilance record (P2). |
+| `blood_camps` | `camp_code` (unique), `name`, `hospital_id?`, `location?`, `organizer?`, `scheduled_date`, `target_units?`, `status` (CampStatus: planned/active/completed/cancelled) | Donation camp / drive; stats aggregate from `camp_id`-linked donations (P3b). |
+
+Endpoints in [`api_reference.md`](./api_reference.md) §2.19; feature detail in
+[`features_delivered.md`](./features_delivered.md) §1.23; design in
+[`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §13.
+
+---
+

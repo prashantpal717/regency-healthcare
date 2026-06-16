@@ -20,6 +20,7 @@ nothing to the URL — to get `/doctor/dashboard` you place files at
 | `(admin)`  | `/operations`, `/pharmacy`, `/nurse`, `/admin/grievances`, `/billing/*`, `/staff-portal`, `/staff/profile` | Navbar; each page wraps `<AdminGuard>` | Staff role-specific | [`app/(admin)/CLAUDE.md`](./app/(admin)/CLAUDE.md) |
 | `(frontdesk)` | `/frontdesk/*` | `FrontDeskShell` (from `(frontdesk)/frontdesk/layout.tsx`) + `FrontDeskHospitalProvider` | `FrontDeskGuard` (`front_desk` / `admin`) | [`app/(frontdesk)/CLAUDE.md`](./app/(frontdesk)/CLAUDE.md) |
 | `(lab)` | `/lab/*` + public `/lab-display` | Lab shell (`lab/layout.tsx`) wraps `<AdminGuard allow={["admin"]} portal="lab">` | Staff (`admin`; dedicated lab roles are a later slice) | [`app/(lab)/CLAUDE.md`](./app/(lab)/CLAUDE.md) |
+| `(blood-bank)` | `/blood-bank/*` | Blood-bank shell (`blood-bank/layout.tsx`, rose accent) wraps `<AdminGuard allow={["admin","blood_bank_technician","blood_bank_officer"]} portal="blood-bank">` | Staff (admin + blood-bank roles) | [`app/(blood-bank)/CLAUDE.md`](./app/(blood-bank)/CLAUDE.md) |
 
 When adding a new portal (`employee`, `inventory`, `super-admin`) run
 `/new-portal <name>` — it creates the route group + chrome + scoped
@@ -120,7 +121,12 @@ Single file, ~2,000 lines, single source of truth for:
   `patientPrescriptionsApi`, `billingApi`, `labReportsApi`,
   `notificationsApi`, `availabilityApi`, `sessionsApi`. Newer surfaces:
   `billingConfigApi` / `billingPortalApi` / `billingClaimsApi` (Billing
-  E2–E6), `labApi` (Lab portal), `frontDeskApi` (Reception). Per-domain
+  E2–E6), `labApi` (Lab portal), `frontDeskApi` (Reception), `nurseApi`
+  (Nurse/IPD P0–P4 → `/api/nurse/*` + `/api/ipd/*`: dashboard, vitals, tasks,
+  handovers, MAR, care-plan, I/O, escalations), `bloodBankApi` (Blood Bank
+  Phases 0–3b → `/api/blood-bank/*`: donors, donations, screening, requests,
+  crossmatch, transfusions, units, metrics, analytics, alerts, CSV exports,
+  camps, public availability, patient `me/{card,requests}`). Per-domain
   ownership: [`../docs/domains/`](../docs/domains/).
 - M19.9-P2B OPD booking: `sessionsApi.forDoctor` (OPD sessions +
   Teleconsult days) + `appointmentsApi.bookOpdToken` (token issuance,
@@ -232,7 +238,8 @@ Toggled via `NEXT_PUBLIC_USE_MSW=true` — `dev:mock` script.
 Use for:
 - Demoing the doctor portal AI canvas without a running backend
 - Frontend unit/manual tests against deterministic fixtures
-- Iterating on UI before the backend endpoint exists (e.g. nurse portal today)
+- Iterating on UI before the backend endpoint exists (and `dev:mock` demos of
+  live portals — e.g. the nurse portal MSW handlers mirror `/api/nurse/*`)
 
 ---
 
@@ -307,7 +314,7 @@ available on every public page.
 | `/pharmacy/counter-display`| **No guard** — public TV display, 3-s polling, flash-on-change | ✅ Live |
 | `/pharmacy/audit`          | `<AdminGuard allow={["admin","pharmacist"]}>` — filter bar + paginated audit log | ✅ Live |
 | `/portal/pharmacy-orders/[id]` | Patient JWT — 5-step tracking, token, invoice | ✅ Live |
-| `/nurse`                   | `<AdminGuard allow={["nurse"]}>` | 🟡 UI only — backend pending |
+| `/nurse`                   | `<AdminGuard allow={["nurse"]}>` — 5 tabs: Ward Board (NEWS2 bed cards + escalations strip) / Tasks / Vitals Log / Meds (MAR, 5-rights) / Handover (SBAR + AI draft); per-patient Vitals · Chart (care-plan + I/O) · Escalate modals. `nurseApi` → `/api/nurse/*` + `/api/ipd/*` | ✅ Live (IPD P0–P4) |
 | `/admin/grievances`        | `<AdminGuard allow={["admin"]}>` | ✅ Live |
 | `/staff-portal`            | (any staff role) | ✅ Live — card grid linking to each portal |
 | `/staff/profile`           | (any staff role) | ✅ Live — read-only identity + change-password form. Linked from the `StaffUserMenu` dropdown in `PortalLogoBar`. |
@@ -368,6 +375,36 @@ Patient-facing tracker: `components/patient/LabTracker.tsx` (mounted on
 `/portal/reports`). HITL gate: results never auto-release — only via the
 validation canvas. Worklist + sign-out queue poll at 5 s. i18n under
 `t.lab.*`. Page-specific rules: `app/(lab)/CLAUDE.md`.
+
+---
+
+## 11.7 Blood Bank portal — page map (Phases 0–3b)
+
+Route group `(blood-bank)` (rose accent). Shell wraps every page in
+`<AdminGuard allow={["admin","blood_bank_technician","blood_bank_officer"]}
+portal="blood-bank">`. All calls go through `bloodBankApi`; badge variants via
+`lib/blood-bank/bloodBankStatus.ts`. i18n under `t.bloodBank.*`.
+
+| Page | Path | Phase |
+|---|---|---|
+| Dashboard (KPIs + stock grid)        | `/blood-bank`                          | P1 |
+| Donor registry + register            | `/blood-bank/donors`                   | P1 |
+| Donor detail (eligibility / defer)   | `/blood-bank/donors/[donorId]`         | P1 |
+| Donations worklist + record          | `/blood-bank/donations`                | P1 |
+| Donation detail (separate + screen)  | `/blood-bank/donations/[donationId]`   | P1 |
+| Screening review (officer HITL)      | `/blood-bank/screening`                | P1 |
+| Requests worklist + raise            | `/blood-bank/requests`                 | P2 |
+| Request workspace (reserve→crossmatch→issue→transfuse) | `/blood-bank/requests/[requestId]` | P2 |
+| Camps (drives + collection vs target)| `/blood-bank/camps`                    | P3b |
+| Inventory (FEFO + discard)           | `/blood-bank/inventory`                | P1 |
+| Analytics + alerts + CSV exports     | `/blood-bank/analytics`                | P3 |
+| Public availability widget           | `(public)/blood-availability`          | P3b (no guard) |
+| Patient donor card + request tracking| `(portal)/portal/blood`                | P3b (patient JWT, caregiver-aware) |
+
+HITL gates: units never auto-release — screening release + crossmatch sign-off
+are officer-only; a reactive marker / incompatible crossmatch disables Accept.
+Worklists + screening + request workspace poll at 5 s; inventory 15 s. The
+record-donation form picks the recipient via `frontDeskApi.searchPatients`.
 
 ---
 

@@ -991,8 +991,170 @@ export const handlers = [
   http.post("/api/nurse/admissions/:id/vitals", () =>
     HttpResponse.json({ message: "Vitals recorded" })
   ),
-  http.patch("/api/nurse/tasks/:id", ({ params }) =>
-    HttpResponse.json({ id: params.id as string, status: "completed" })
+  http.post("/api/nurse/tasks", async ({ request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json(
+      {
+        id: `nt-${Date.now()}`,
+        admission_id: (body.admission_id as string) ?? "adm1",
+        patient_name: "Ward Patient",
+        bed: "W2-B04",
+        ward: "General Ward 2",
+        description: (body.description as string) ?? "",
+        task_type: (body.task_type as string) ?? "other",
+        priority: (body.priority as string) ?? "medium",
+        status: "pending",
+        due_at: (body.due_at as string) ?? new Date(Date.now() + 3600000).toISOString(),
+        completed_at: null,
+      },
+      { status: 201 }
+    );
+  }),
+  http.patch("/api/nurse/tasks/:id", async ({ params, request }) => {
+    const body = (await request.json()) as { status?: string };
+    return HttpResponse.json({ id: params.id as string, status: body.status ?? "completed" });
+  }),
+  http.get("/api/nurse/handovers", () => HttpResponse.json([])),
+  http.post("/api/nurse/handovers/ai-draft", async ({ request }) => {
+    const body = (await request.json()) as { shift?: string };
+    const shift = body.shift ?? "morning";
+    return HttpResponse.json({
+      situation: `${shift[0].toUpperCase()}${shift.slice(1)} shift handover — 8 patients on the ward, 2 awaiting vitals, 5 open nursing tasks (2 high-priority).`,
+      background:
+        "• W2-B04 — Ramesh Kumar: Pneumonia\n• ICU-B03 — Vikram Tiwari: Acute MI — post-stent\n• W1-B02 — Arjun Singh: Dengue fever",
+      assessment:
+        "Most patients stable; 2 awaiting a fresh set of vitals. Post-stent patient in ICU needs continued cardiac monitoring.",
+      recommendation:
+        "Clear high-priority medication rounds first, complete due vitals for the two overdue patients, and escalate any deterioration to the attending doctor.",
+    });
+  }),
+  http.post("/api/nurse/handovers/:id/:action", ({ params }) =>
+    HttpResponse.json({
+      id: params.id as string,
+      status: params.action === "submit" ? "submitted" : "acknowledged",
+    })
+  ),
+  http.post("/api/nurse/handovers", async ({ request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json(
+      {
+        id: `ho-${Date.now()}`,
+        shift: (body.shift as string) ?? "morning",
+        ward_id: (body.ward_id as string) ?? null,
+        situation: (body.situation as string) ?? null,
+        background: (body.background as string) ?? null,
+        assessment: (body.assessment as string) ?? null,
+        recommendation: (body.recommendation as string) ?? null,
+        status: body.submit ? "submitted" : "draft",
+        ai_assisted: Boolean(body.ai_assisted),
+        submitted_at: body.submit ? new Date().toISOString() : null,
+        acknowledged_at: null,
+        created_at: new Date().toISOString(),
+      },
+      { status: 201 }
+    );
+  }),
+  http.get("/api/nurse/mar", () => {
+    const now = Date.now();
+    const mk = (
+      id: string, name: string, bed: string, drug: string, dose: string, mins: number
+    ) => ({
+      id, admission_id: `adm-${id}`, patient_id: `p-${id}`, patient_name: name,
+      bed, ward: "General Ward 2", drug_name: drug, dose, route: "oral",
+      scheduled_at: new Date(now + mins * 60000).toISOString(),
+      status: "due", overdue: mins < 0, administered_at: null, reason: null, notes: null,
+    });
+    return HttpResponse.json([
+      mk("m1", "Ramesh Kumar", "W2-B04", "Ceftriaxone 1g", "1 g", -20),
+      mk("m2", "Sunita Devi", "W2-B07", "Pantoprazole 40mg", "40 mg", 15),
+      mk("m3", "Vikram Tiwari", "ICU-B03", "Aspirin 75mg", "75 mg", 90),
+      mk("m4", "Ramesh Kumar", "W2-B04", "Paracetamol 650mg", "650 mg", 120),
+    ]);
+  }),
+  http.post("/api/nurse/mar/:id", async ({ params, request }) => {
+    const body = (await request.json()) as { action?: string; reason?: string };
+    return HttpResponse.json({
+      id: params.id as string,
+      status: body.action ?? "given",
+      administered_at: new Date().toISOString(),
+      reason: body.reason ?? null,
+    });
+  }),
+  http.get("/api/nurse/admissions/:id/care-plan", ({ params }) => {
+    const aid = params.id as string;
+    return HttpResponse.json([
+      { id: "cp1", admission_id: aid, category: "goal", description: "Maintain SpO₂ above 94%", status: "open", met_at: null, created_at: new Date().toISOString() },
+      { id: "cp2", admission_id: aid, category: "intervention", description: "2-hourly position change", status: "met", met_at: new Date().toISOString(), created_at: new Date().toISOString() },
+    ]);
+  }),
+  http.post("/api/nurse/admissions/:id/care-plan", async ({ params, request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json(
+      {
+        id: `cp-${Date.now()}`, admission_id: params.id as string,
+        category: (body.category as string) ?? "intervention",
+        description: (body.description as string) ?? "", status: "open",
+        met_at: null, created_at: new Date().toISOString(),
+      },
+      { status: 201 }
+    );
+  }),
+  http.patch("/api/nurse/care-plan/:id", async ({ params, request }) => {
+    const body = (await request.json()) as { status?: string };
+    return HttpResponse.json({
+      id: params.id as string, admission_id: "adm1", category: "intervention",
+      description: "", status: body.status ?? "met",
+      met_at: body.status === "met" ? new Date().toISOString() : null,
+      created_at: new Date().toISOString(),
+    });
+  }),
+  http.get("/api/nurse/admissions/:id/io", ({ params }) =>
+    HttpResponse.json({
+      admission_id: params.id as string, date: new Date().toISOString().slice(0, 10),
+      intake_ml: 700, output_ml: 350, balance_ml: 350,
+      events: [
+        { id: "io1", admission_id: params.id as string, kind: "intake", event_type: "iv", volume_ml: 500, recorded_at: new Date(Date.now() - 5 * 3600000).toISOString(), notes: null },
+        { id: "io2", admission_id: params.id as string, kind: "intake", event_type: "oral", volume_ml: 200, recorded_at: new Date(Date.now() - 2 * 3600000).toISOString(), notes: null },
+        { id: "io3", admission_id: params.id as string, kind: "output", event_type: "urine", volume_ml: 350, recorded_at: new Date(Date.now() - 3 * 3600000).toISOString(), notes: null },
+      ],
+    })
+  ),
+  http.post("/api/nurse/admissions/:id/io", async ({ params, request }) => {
+    const body = (await request.json()) as { kind?: string; volume_ml?: number };
+    const v = body.volume_ml ?? 0;
+    const intake = 700 + (body.kind === "intake" ? v : 0);
+    const output = 350 + (body.kind === "output" ? v : 0);
+    return HttpResponse.json(
+      { admission_id: params.id as string, date: new Date().toISOString().slice(0, 10), intake_ml: intake, output_ml: output, balance_ml: intake - output, events: [] },
+      { status: 201 }
+    );
+  }),
+  http.get("/api/nurse/escalations", () => {
+    const now = Date.now();
+    return HttpResponse.json([
+      { id: "esc1", admission_id: "adm5", patient_id: "p14", patient_name: "Vikram Tiwari", bed: "ICU-B03", ward: "ICU", severity: "high", reason: "Rising heart rate and dropping SpO₂ — please review.", vitals_summary: "BP 142/92, HR 110, SpO₂ 93% (NEWS2≈5)", status: "open", acknowledged_at: null, created_at: new Date(now - 1800000).toISOString() },
+    ]);
+  }),
+  http.post("/api/nurse/admissions/:id/escalate", async ({ params, request }) => {
+    const body = (await request.json()) as { reason?: string; severity?: string };
+    return HttpResponse.json(
+      {
+        id: `esc-${Date.now()}`, admission_id: params.id as string, patient_id: "p1",
+        patient_name: "Ward Patient", bed: "W2-B04", ward: "General Ward 2",
+        severity: body.severity ?? "high", reason: body.reason ?? "",
+        vitals_summary: "BP 130/85, HR 110, SpO₂ 93% (NEWS2≈5)", status: "open",
+        acknowledged_at: null, created_at: new Date().toISOString(),
+      },
+      { status: 201 }
+    );
+  }),
+  http.post("/api/nurse/escalations/:id/acknowledge", ({ params }) =>
+    HttpResponse.json({
+      id: params.id as string, admission_id: "adm5", patient_id: "p14",
+      patient_name: "Vikram Tiwari", bed: "ICU-B03", ward: "ICU", severity: "high",
+      reason: "", vitals_summary: null, status: "acknowledged",
+      acknowledged_at: new Date().toISOString(), created_at: new Date().toISOString(),
+    })
   ),
 
   // ── Doctor's portal ───────────────────────────────────────────────────────

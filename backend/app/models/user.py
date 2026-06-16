@@ -79,6 +79,14 @@ class UserRole(str, enum.Enum):
     employee = "employee"
     hr_manager = "hr_manager"
     payroll_admin = "payroll_admin"
+    # Blood Bank portal roles (Phase 1). VARCHAR (native_enum=False) → no
+    # migration needed.
+    #   blood_bank_technician — donor registration, collection, separation,
+    #                           TTI/typing result entry. Cannot release units.
+    #   blood_bank_officer    — HITL screening review/release, deferrals,
+    #                           discards, inventory oversight (the safety gate).
+    blood_bank_technician = "blood_bank_technician"
+    blood_bank_officer = "blood_bank_officer"
 
 
 class User(Base, TimestampMixin):

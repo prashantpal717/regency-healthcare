@@ -1,7 +1,7 @@
 """HR programme P3.S3 — On-call duty & CME/CPD tracking.
 
-Revision ID: 0035_oncall_cme
-Revises: 0034_clinical_rostering
+Revision ID: 0043_oncall_cme
+Revises: 0042_clinical_rostering
 Create Date: 2026-06-16 07:12:00.000000
 
 Adds the on-call/emergency-duty rota (``on_call_assignments``) and CME/CPD
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0035_oncall_cme"
-down_revision: str | None = "0034_clinical_rostering"
+revision: str = "0043_oncall_cme"
+down_revision: str | None = "0042_clinical_rostering"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

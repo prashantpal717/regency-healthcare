@@ -238,6 +238,8 @@ def _mount_routers(app: FastAPI) -> None:
         grievance,
         lab_reports,
         lab_portal,
+        ipd_admissions,
+        nurse_portal,
         prescriptions,
         billing,
         notifications,
@@ -255,6 +257,7 @@ def _mount_routers(app: FastAPI) -> None:
         rostering,
         duty,
         locum,
+        blood_bank,
     )
 
     app.include_router(health.router)
@@ -271,6 +274,8 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(grievance.router)
     app.include_router(lab_reports.router)
     app.include_router(lab_portal.router)  # L1 Lab & Pathology portal (staff ops)
+    app.include_router(ipd_admissions.router)  # Nurse-portal Phase 0 — IPD beds/admissions
+    app.include_router(nurse_portal.router)  # Nurse-portal Phase 1 — ward board + vitals
     app.include_router(prescriptions.router)
     app.include_router(billing.router)
     app.include_router(notifications.router)
@@ -289,6 +294,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(duty.oncall_router)  # HR programme P3.S3 — On-call duty rota
     app.include_router(duty.cme_router)  # HR programme P3.S3 — CME/CPD tracking
     app.include_router(locum.router)  # HR programme P3.S4 — Locum / contract management
+    app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.

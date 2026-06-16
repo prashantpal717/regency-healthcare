@@ -111,10 +111,30 @@ and an append-only audit trail.
 - **Demo data** — 50 drugs across 12 therapeutic classes, 19 known interactions, 450 inventory batches (3 per drug × 3 hospitals), 12 counters. Edge cases: Atorvastatin Lipitor at Kanpur = 0 stock, Metformin low at one batch, Amoxicillin Syrup near-expiry.
 - **Status** — Complete. Frontend `StaffRole` typing update for senior_pharmacist + inventory_manager is the only follow-up.
 
-### 1.17 Nurse portal
-- **What** — Ward-centric dashboard with three tabs (Ward Overview / My Tasks / Vitals Log), four-metric header.
-- **Files** — `frontend/app/(admin)/nurse/page.tsx`, MSW handlers only.
-- **Status** — Frontend complete (MSW-mocked); **backend router not yet implemented** — see [`docs/known_issues.md`](./known_issues.md) §7.3.
+### 1.17 Nurse portal + IPD (Phases 0–4)
+- **What** — the in-patient bedside execution layer, backed by a real IPD source
+  of truth. Five phases:
+  - **P0 — IPD foundation:** `wards` / `beds` / `admissions` entities + bed-occupancy
+    lifecycle (admit → transfer → discharge); the doctor portal's `/api/doctor/ipd`
+    reads these tables (in-memory seed kept only as a fresh-DB fallback).
+  - **P1 — Ward board & vitals:** NEWS2-cued bed-card board + a bedside vitals modal
+    that writes the `vitals` table (`recorded_by=nurse`, °F→C); surfaces live in the
+    doctor IPD canvas. Vitals gain `temperature_c` + `notes`.
+  - **P2 — Tasks & handover:** nursing-task state machine (assign→start→complete) +
+    structured **SBAR** shift handover with a HITL AI draft (assistive, never auto-saved).
+  - **P3 — MAR:** active medications → a timed, idempotent administration schedule;
+    a ward-wide "meds due" round signed off behind a **5-rights** check (given/held/missed).
+  - **P4 — Care plans / I-O / escalation:** goal-intervention checklist, intake/output
+    with a running balance, and a vitals-breach **escalation** auto-graded (server-side
+    NEWS2) to the attending.
+- **Files** — frontend `frontend/app/(admin)/nurse/page.tsx` + `nurseApi` in `lib/api.ts`
+  (en/hi i18n under `t.nurse.*`). Backend `routers/ipd_admissions.py` (`/api/ipd/*`) +
+  `routers/nurse_portal.py` (`/api/nurse/*`); services `ipd_service`, `nurse_service`,
+  `nurse_task_service`, `nurse_mar_service`, `nurse_chart_service`; models
+  `models/ipd.py` + `models/nursing.py`; migrations `0033–0037`.
+- **Status** — ✅ Live. All mutations audited; AI handover draft is HITL-gated.
+  Endpoints in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §4; tables in
+  [`docs/database_schema.md`](./database_schema.md).
 
 ### 1.18 Grievance system
 - **What** — Public submission form + admin queue + status workflow.
@@ -155,6 +175,28 @@ the full design, and `docs/api_reference.md §2.8` + `docs/database_schema.md §
 - **Roles** — config: `admin`/`finance`; desk + claims: `cashier`/`billing_exec`/`finance`/`admin`.
 - **Tests** — `backend/tests/test_billing_{money,account,portal,ipd,claims}.py`.
 - **Status** — MVP (E1–E6) complete. Post-MVP: online payments (Razorpay), AR/collections + reports, corporate statements, PM-JAY/NHCX connectors, GST e-invoice, full multi-tenant isolation.
+
+---
+
+### 1.23 Blood Bank portal (Phases 0–3b)
+Greenfield, self-contained blood-bank subsystem. Donors are a **separate
+entity** with an optional patient link; typing + TTI screening and crossmatch
+run **inside** the blood bank. Two human-in-the-loop release gates — neither
+units nor transfusions are ever auto-released. Backend `routers/blood_bank.py`;
+frontend route group `(blood-bank)` (rose accent). Deep design:
+`backend/ARCHITECTURE.md §13`; tables in `docs/database_schema.md §3.12`;
+endpoints in `docs/api_reference.md §2.19`.
+
+| Phase | What shipped | Key files |
+|---|---|---|
+| **P0–1** | Donor registry + deferral register + eligibility; donation + pre-donation vitals; component separation (component-specific expiry); self-contained ABO + 5 mandatory TTI markers with **officer HITL release** (reactive can never release); FEFO inventory + discard; dashboard. New roles `blood_bank_technician` / `blood_bank_officer`. | migration `0038`, `models/blood_bank.py`, `services/blood_donor_service.py` + `blood_inventory_service.py`, `(blood-bank)/blood-bank/{page,donors,donations,screening,inventory}` |
+| **P2** | Clinical transfusion loop: request → reserve ABO/Rh-compatible stock → **crossmatch HITL** → issue (billing charge in paise) → bedside start/complete → adverse-reaction (haemovigilance). | migration `0039`, `services/blood_request_service.py`, `(blood-bank)/blood-bank/requests/*` |
+| **P3** | Analytics (collection vs demand, wastage, vein-to-issue TAT, retention, distributions, daily trend), operational alerts (low stock / expiring / recall), eRaktKosh/NABH CSV exports. | `services/blood_analytics_service.py`, `(blood-bank)/blood-bank/analytics` |
+| **P3b** | Donation camps (drives + collection-vs-target); public PII-free availability widget; caregiver-aware patient donor card + request tracking. | migration `0040`, `services/blood_camp_service.py`, `(blood-bank)/blood-bank/camps`, `(public)/blood-availability`, `(portal)/portal/blood` |
+
+- **Compliance** — DPDP donor consent (policy version + timestamp); every mutation writes `audit_logs`; patient reads caregiver-aware via `get_active_patient_id`. Mandatory TTI panel + component shelf life align with the Drugs & Cosmetics Act / NABH; CSV registers align with eRaktKosh.
+- **Tests** — `backend/tests/test_blood_bank{,_transfusion,_analytics,_camps,_patient_public}.py` (21 e2e).
+- **Status** — Phases 0–3b complete. Deferred: DLT-registered **SMS dispatch** of alerts (the in-app alerts surface covers the operational need).
 
 ---
 
