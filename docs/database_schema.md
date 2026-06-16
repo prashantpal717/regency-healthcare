@@ -235,3 +235,46 @@ Endpoints in [`api_reference.md`](./api_reference.md) §2.19; feature detail in
 
 ---
 
+### 3.13 Employee/HR & Workforce ERP (migrations 0028–0032 + 0041–0044)
+
+Models in `app/models/{employee,attendance,leave,payroll,statutory,credentialing,rostering,duty,locum}.py`.
+All enums are VARCHAR (`native_enum=False`); money is **integer paise**.
+Statutory PII is minimised — Aadhaar/bank stored as last-4, PAN masked on read,
+full numbers never persisted.
+
+**MVP core (0028–0032)**
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `departments` | `hospital_id FK`, `name_en`/`name_hi?`, `code?`, `is_active` | Org department scoped to a branch. |
+| `designations` | `name_en`/`name_hi?`, `grade?`, `is_active` | Job title / grade band. |
+| `employees` | `employee_code` (unique), `user_id?`/`doctor_id?` (link login + clinician), `full_name`, DOB/gender/blood/contact, `hospital_id FK`, `department_id?`/`designation_id?`/`reporting_manager_id?`, `employment_type` (EmploymentType), `status` (EmployeeStatus), join/exit dates, `qualifications` JSON, statutory IDs (`uan?`/`esic_number?`/`pan?` masked/`aadhaar_last4?`/`bank_*`), `tax_regime`+`declared_deductions_paise` (0032), `immunizations` JSON + `last_health_check?` (NABH HRM.9) | The NABH personal file — one row per person employed. |
+| `employee_documents` | `employee_id FK`, `doc_type`, `title`, `file_url?`, `is_verified` | Attached document (by reference URL). |
+| `employee_licenses` | `employee_id FK`, `license_type` (LicenseType), `license_number?`, `issuing_authority?`, `issued_on?`/`expires_on?`, `status` (LicenseStatus) | Professional registration/licence — powers the expiry tracker. |
+| `shifts` · `shift_assignments` | shift: `name_en`, `code?`, `start_time`/`end_time`. assignment: `employee_id FK`, `shift_id FK`, `department_id?` (0042), `date`, unique `(employee_id,date)` | Named work windows + the roster. |
+| `attendance_records` | `employee_id FK`, `date`, `status` (AttendanceStatus), `source`, `check_in?`/`check_out?`, `worked_minutes?`, `is_regularized`, `marked_by?` | One row per employee-day (unique `(employee_id,date)`). |
+| `leave_types` · `leave_balances` · `leave_requests` | type: code/quota/paid/carry-forward. balance: `employee_id`,`leave_type_id`,`year`,`allocated`/`used`. request: dates, `days`, `status`, `approver_id?` | Leave policy, balances, apply→approve ledger. |
+| `salary_structures` · `salary_components` | structure: `employee_id FK`, `ctc_monthly_paise`. component: `code`, `component_type` (earning/deduction), `calc_type` (fixed/percent_of_basic/percent_of_ctc), `amount_paise`/`percent` | Earnings model fed to the payroll run. |
+| `payroll_runs` · `payslips` | run: `period_month`/`period_year`, `status` (draft→finalised→paid), totals (paise), `created_by?`. payslip: frozen `earnings`/`deductions`/`employer_contributions` JSON, gross/net/paid-days/LOP | Monthly run + frozen payslips (ESS-gated on finalise). |
+| `statutory_configs` | `statute` (Statute: pf/esic/pt/lwf/tds), `state?`, `params` JSON (effective-dated, table-driven), `effective_from`, `is_active` | Rates/slabs as **data, not code**. |
+
+**Phase 3 — healthcare moat (0041–0044)**
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `clinical_privileges` | `code` (unique), `name_en`/`name_hi?`, `category` (PrivilegeCategory), `department_id?`/`specialty_id?`, `is_active` | Catalogue of grantable clinical privileges (S1). |
+| `credentialing_records` | `employee_id FK`, `status` (CredentialingStatus: draft/under_review/verified/rejected/expired), `verified_qualifications` JSON, `primary_source_verified`, `reviewed_by?`/`reviewed_at?`, `valid_until?` | Per-clinician verification dossier; `valid_until` drives periodic re-verify (S1). |
+| `privilege_grants` | `employee_id FK`, `privilege_id FK`, `status` (GrantStatus: requested/granted/denied/revoked/expired), `scope?`, `requested_by?`/`decided_by?`/`decided_at?`, `granted_on?`/`expires_on?` | Employee × privilege — grant gated on a current verified record (S1). |
+| `staffing_requirements` | `department_id FK`, `shift_id FK`, `min_total`/`min_nurses`/`min_doctors`, `required_privilege_id?`, `is_active` | Per ward × shift skill-mix policy; drives the safety report (S2). |
+| `on_call_assignments` | `department_id FK`, `employee_id FK`, `date`, `role` (OnCallRole: primary/backup/specialist), `contact_phone?`, unique `(department_id,date,role)` | On-call/emergency-duty rota (S3). |
+| `cme_records` | `employee_id FK`, `title`, `provider?`, `category` (CmeCategory), `credits` (Float), `activity_date`, `license_type?`, `is_verified` | CME/CPD credit log tagged to a licence type → renewal eligibility (S3). |
+| `locum_engagements` | `employee_id FK`, `department_id?`, `agency?`, `start_date`/`end_date?`, `rate_basis` (RateBasis), `rate_paise`, `status` (LocumStatus: proposed→credentialing→active→completed/cancelled), `created_by?`/`activated_at?` | Temporary-clinician engagement; activation gated on verified credentialing (S4). |
+| `locum_sessions` | `engagement_id FK`, `date`, `units` (Float), `amount_paise` (rate × units; flat for `fixed`), `is_paid` | Worked session under an engagement — drives per-session pay (S4). |
+
+Endpoints in [`api_reference.md`](./api_reference.md) §2.20; feature detail in
+[`features_delivered.md`](./features_delivered.md) §1.24; design in
+[`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §14 +
+[`employee-hr-erp-portal-design.md`](./employee-hr-erp-portal-design.md).
+
+---
+
