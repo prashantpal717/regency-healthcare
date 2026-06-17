@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { EmployeeGuard } from "@/components/layout/EmployeeGuard";
+import { EmployeeNotificationBell } from "@/components/layout/EmployeeNotificationBell";
 import { StaffUserMenu } from "@/components/layout/StaffUserMenu";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { LogoMark, LogoText } from "@/components/ui/LogoMark";
@@ -156,6 +157,7 @@ function EmployeeHeader() {
       </nav>
 
       <div className="flex items-center gap-2 shrink-0">
+        <EmployeeNotificationBell />
         <StaffUserMenu
           accent="blue"
           icon={Users}

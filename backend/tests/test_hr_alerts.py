@@ -183,3 +183,35 @@ async def test_leave_decision_notifies_employee(client, db: AsyncSession, staff)
     notes = await _notifs(db, user_id, NotificationEventType.leave_decided)
     assert len(notes) == 1
     assert "approved" in notes[0].message_en
+
+
+async def test_ess_notifications_list_and_mark_read(client, db: AsyncSession, staff) -> None:
+    """The signed-in employee reads + clears their own notifications (no userId)."""
+    from jose import jwt
+
+    from app.config import settings
+    from app.services.notification_service import enqueue_notification
+
+    user_id, _, _ = staff
+    enqueue_notification(
+        db, user_id=user_id, event_type="payslip_ready",
+        title_en="Payslip ready", message_en="Your payslip for 05/2026 is available.",
+        action_url="/employee/payslips",
+    )
+    await db.commit()
+
+    headers = {"Authorization": f"Bearer {jwt.encode({'sub': str(user_id), 'role': 'employee'}, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)}"}
+    listed = await client.get("/api/employee/me/notifications", headers=headers)
+    assert listed.status_code == 200
+    body = listed.json()
+    assert body["unread_count"] == 1
+    notif_id = body["notifications"][0]["id"]
+
+    marked = await client.post(f"/api/employee/me/notifications/{notif_id}/read", headers=headers)
+    assert marked.status_code == 200
+    after = await client.get("/api/employee/me/notifications", headers=headers)
+    assert after.json()["unread_count"] == 0
+
+    # A patient cannot reach the ESS notifications surface.
+    patient_h = {"Authorization": f"Bearer {jwt.encode({'sub': str(user_id), 'role': 'patient'}, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)}"}
+    assert (await client.get("/api/employee/me/notifications", headers=patient_h)).status_code == 403

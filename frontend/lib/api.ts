@@ -532,6 +532,12 @@ export const employeeApi = {
     return get<OnCallInfo[]>(`/employee/me/oncall${s}`);
   },
   myCme: () => get<CmeSummary>("/employee/me/cme"),
+  // ── P3.S5: in-app notifications (JWT-resolved — no userId in the path) ──
+  notifications: () => get<NotificationListResponse>("/employee/me/notifications"),
+  markNotificationRead: (id: string) =>
+    post<{ ok: boolean }>(`/employee/me/notifications/${id}/read`),
+  markAllNotificationsRead: () =>
+    post<{ updated: number }>("/employee/me/notifications/read-all"),
 };
 
 // ── Payroll (payroll_admin / finance / admin) — HR programme S3 ────────────────

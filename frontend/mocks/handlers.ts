@@ -368,6 +368,13 @@ const ROSTER_SAFETY: Record<string, unknown>[] = [
   { shift_id: "sh-n", shift_name_en: "Night", start_time: "00:00:00", end_time: "08:00:00", assigned_total: 2, assigned_nurses: 0, assigned_doctors: 2, min_total: 2, min_nurses: 0, min_doctors: 1, required_privilege_id: "priv1", required_privilege_name_en: "Admit & manage ICU patients", required_privilege_covered: true, status: "safe", issues: [], entries: [{ assignment_id: "a2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", is_nurse: false, is_doctor: true }, { assignment_id: "a3", employee_id: "emp3", employee_name: "Dr. Meera Nair", is_nurse: false, is_doctor: true }] },
 ];
 
+// ── ESS notification fixtures (P3.S5) ──
+const ESS_NOTIFICATIONS: Record<string, unknown>[] = [
+  { id: "esn1", event_type: "license_expiring", channel: "in_app", title_en: "Licence expiring soon", title_hi: "लाइसेंस जल्द समाप्त", message_en: "Your NMC registration expires in 18 days. Please renew.", message_hi: "आपका NMC पंजीकरण 18 दिन में समाप्त होगा। कृपया नवीनीकरण करें।", status: "sent", sent_at: "2026-06-16T04:00:00Z", read_at: null, action_url: "/employee/profile", metadata: null, created_at: "2026-06-16T04:00:00Z" },
+  { id: "esn2", event_type: "payslip_ready", channel: "in_app", title_en: "Payslip ready", title_hi: "वेतन पर्ची तैयार", message_en: "Your payslip for 05/2026 is now available.", message_hi: "05/2026 के लिए आपकी वेतन पर्ची अब उपलब्ध है।", status: "sent", sent_at: "2026-06-15T06:00:00Z", read_at: null, action_url: "/employee/payslips", metadata: null, created_at: "2026-06-15T06:00:00Z" },
+  { id: "esn3", event_type: "cme_shortfall", channel: "in_app", title_en: "CME credits below renewal target", title_hi: "सीएमई क्रेडिट नवीनीकरण लक्ष्य से कम", message_en: "You are 12 CME credits short of the renewal target.", message_hi: "आप नवीनीकरण लक्ष्य से 12 सीएमई क्रेडिट कम हैं।", status: "read", sent_at: "2026-06-10T04:00:00Z", read_at: "2026-06-11T08:00:00Z", action_url: "/employee/credentials", metadata: null, created_at: "2026-06-10T04:00:00Z" },
+];
+
 // ── On-call & CME fixtures (P3.S3) ──
 const ONCALL_ROTA: Record<string, unknown>[] = [
   { id: "oc1", department_id: "dept-icu", department_name_en: "ICU", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", date: "2026-06-16", role: "primary", contact_phone: "9000000001", notes: null },
@@ -708,6 +715,24 @@ const HR_HANDLERS = [
   http.get("/api/hr/cme/summary/:id", () => HttpResponse.json(CME_SUMMARY)),
   http.get("/api/employee/me/oncall", () => HttpResponse.json(ONCALL_ROTA)),
   http.get("/api/employee/me/cme", () => HttpResponse.json(CME_SUMMARY)),
+  // ── ESS notifications (P3.S5) ──
+  http.get("/api/employee/me/notifications", () =>
+    HttpResponse.json({
+      notifications: ESS_NOTIFICATIONS,
+      unread_count: ESS_NOTIFICATIONS.filter((x) => !x.read_at).length,
+      total: ESS_NOTIFICATIONS.length,
+    })
+  ),
+  http.post("/api/employee/me/notifications/:id/read", ({ params }) => {
+    const x = ESS_NOTIFICATIONS.find((nn) => nn.id === params.id);
+    if (x) x.read_at = new Date().toISOString();
+    return HttpResponse.json({ ok: true });
+  }),
+  http.post("/api/employee/me/notifications/read-all", () => {
+    let updated = 0;
+    ESS_NOTIFICATIONS.forEach((nn) => { if (!nn.read_at) { nn.read_at = new Date().toISOString(); updated++; } });
+    return HttpResponse.json({ updated });
+  }),
 
   // ── Locum / contract (P3.S4) ──
   http.get("/api/hr/locum/engagements", () => HttpResponse.json(LOCUM_ENGAGEMENTS)),
