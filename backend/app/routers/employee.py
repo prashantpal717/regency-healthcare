@@ -19,11 +19,15 @@ Endpoint catalogue
 - ``GET  /api/employee/me/oncall``        — my on-call rota (P3.S3)
 - ``GET  /api/employee/me/cme``           — my CME credit summary (P3.S3)
 - ``GET  /api/employee/me/locum``         — my locum engagements (P3.S4)
+- ``GET  /api/employee/me/notifications``  — my in-app notifications (P3.S5)
+- ``POST /api/employee/me/notifications/{id}/read`` — mark one read
+- ``POST /api/employee/me/notifications/read-all``  — mark all read
 """
 
 from __future__ import annotations
 
 from datetime import date
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import PlainTextResponse
@@ -45,6 +49,7 @@ from app.services import (
     employee_service,
     leave_service,
     locum_service,
+    notification_service,
     oncall_service,
     payroll_service,
     statutory_export_service,
@@ -274,6 +279,42 @@ async def my_locum(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return [EngagementInfo.model_validate(e) for e in data]
+
+
+# ── Notifications (P3.S5) — JWT-resolved, no userId in the path ────────
+@router.get("/me/notifications")
+async def my_notifications(
+    read: bool | None = Query(None),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The signed-in staff member's in-app notifications (HR alerts + events)."""
+    return await notification_service.get_notifications(
+        user.user_id, db, read=read, page=page, size=size
+    )
+
+
+@router.post("/me/notifications/{notification_id}/read")
+async def mark_my_notification_read(
+    notification_id: UUID,
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    ok = await notification_service.mark_read(notification_id, user.user_id, db)
+    if not ok:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notification not found")
+    return {"ok": True}
+
+
+@router.post("/me/notifications/read-all")
+async def mark_all_my_notifications_read(
+    user: CurrentUser = Depends(get_current_employee),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    updated = await notification_service.mark_all_read(user.user_id, db)
+    return {"updated": updated}
 
 
 @router.get("/me/form16/partb", response_class=PlainTextResponse)

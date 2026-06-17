@@ -290,7 +290,23 @@ async def decide_request(
         resource_id=req.id,
         metadata={"employee_id": str(req.employee_id), "days": req.days},
     )
+
+    # Notify the employee of the decision (P3.S5) — in the same transaction.
+    emp = await db.get(Employee, req.employee_id)
+    if emp and emp.user_id:
+        from app.services.notification_service import enqueue_notification
+
+        decided = "approved" if action == "approve" else "rejected"
+        decided_hi = "स्वीकृत" if action == "approve" else "अस्वीकृत"
+        enqueue_notification(
+            db, user_id=emp.user_id, event_type="leave_decided",
+            title_en=f"Leave {decided}", title_hi=f"अवकाश {decided_hi}",
+            message_en=f"Your leave request ({req.start_date} → {req.end_date}, {req.days} day(s)) was {decided}.",
+            message_hi=f"आपका अवकाश अनुरोध ({req.start_date} → {req.end_date}, {req.days} दिन) {decided_hi} हुआ।",
+            action_url="/employee/leave",
+            metadata={"request_id": str(req.id), "status": req.status.value},
+        )
+
     await db.commit()
     lt = await db.get(LeaveType, req.leave_type_id)
-    emp = await db.get(Employee, req.employee_id)
     return _request_info(req, lt, emp.full_name if emp else None)
