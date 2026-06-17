@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import pathlib
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -31,9 +32,78 @@ _RESPONSES_PATH = pathlib.Path(__file__).parent / "demo_responses.json"
 
 _HINDI_CHARS = set("अआइईउऊएऐओऔकखगघचछजझटठडढणतथदधनपफबभमयरलवशषसह")
 
+# Skill / qualification vocab for the offline resume-parse demo. Deterministic
+# keyword matching keeps the demo believable without an API key — it reflects
+# the actual pasted resume rather than returning a fixed stub.
+_SKILL_VOCAB = [
+    "ICU", "BLS", "ACLS", "PALS", "triage", "phlebotomy", "ventilator", "dialysis",
+    "anaesthesia", "surgery", "paediatrics", "cardiology", "radiology", "pharmacy",
+    "nursing", "wound care", "infection control", "NABH", "EMR", "Tally", "Excel",
+    "Python", "phlebotomist", "OT", "emergency", "neonatal",
+]
+_QUAL_VOCAB = [
+    "MBBS", "MD", "MS", "DNB", "DM", "MCh", "BDS", "MDS", "BSc Nursing", "GNM",
+    "ANM", "B.Pharm", "D.Pharm", "M.Pharm", "PhD", "MBA", "DMLT", "BMLT",
+]
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_PHONE_RE = re.compile(r"(?:\+?91[\-\s]?)?[6-9]\d{9}")
+_EXP_RE = re.compile(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)", re.IGNORECASE)
+_TITLE_HINTS = [
+    "staff nurse", "consultant", "resident", "registrar", "technician",
+    "pharmacist", "physiotherapist", "intern", "officer", "head nurse", "matron",
+]
+
 
 def _is_hindi(text: str) -> bool:
     return any(ch in _HINDI_CHARS for ch in text)
+
+
+def _parse_resume_demo(resume_text: str) -> str:
+    """Deterministically extract structured candidate fields from resume text.
+
+    The offline counterpart of the live LLM resume parser — regex + keyword
+    matching so the demo runs with no API key yet still reflects the input.
+    Returns a JSON string in the same shape the live prompt requests.
+    """
+    text = resume_text or ""
+    lower = text.lower()
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+
+    email_m = _EMAIL_RE.search(text)
+    phone_m = _PHONE_RE.search(text)
+    exp_m = _EXP_RE.search(text)
+
+    # Name heuristic: first non-empty line that isn't an email/phone/header.
+    full_name = ""
+    for ln in lines[:5]:
+        if _EMAIL_RE.search(ln) or _PHONE_RE.search(ln):
+            continue
+        words = ln.split()
+        if 1 < len(words) <= 5 and not any(c.isdigit() for c in ln):
+            full_name = ln.title()
+            break
+
+    skills = [s for s in _SKILL_VOCAB if s.lower() in lower]
+    quals = [q for q in _QUAL_VOCAB if q.lower() in lower]
+    current_title = next((t.title() for t in _TITLE_HINTS if t in lower), "")
+    summary = (
+        f"Candidate with ~{exp_m.group(1)} years of experience"
+        if exp_m else "Candidate profile parsed from resume"
+    )
+    if current_title:
+        summary += f" as {current_title}"
+    summary += "."
+
+    return json.dumps({
+        "full_name": full_name,
+        "email": email_m.group(0) if email_m else None,
+        "phone": phone_m.group(0) if phone_m else None,
+        "current_title": current_title or None,
+        "experience_years": float(exp_m.group(1)) if exp_m else None,
+        "skills": skills,
+        "qualifications": quals,
+        "summary": summary,
+    })
 
 
 class DemoClient(LLMClient):
@@ -91,6 +161,12 @@ class DemoClient(LLMClient):
     async def complete(self, system: str, messages: list[dict], **kwargs: Any) -> str:
         # For structured outputs (SOAP, differentials) return a sensible JSON stub
         intent = kwargs.get("intent", "chat")
+        if intent == "resume_parse":
+            # Deterministic extraction from the pasted resume (last user message).
+            last_user = next(
+                (m["content"] for m in reversed(messages) if m.get("role") == "user"), ""
+            )
+            return _parse_resume_demo(last_user)
         if intent == "differentials":
             return json.dumps(
                 {

@@ -247,6 +247,14 @@ from app.models.locum import (
     LocumStatus,
     RateBasis,
 )
+# HR programme — Recruitment / ATS (first AI feature: resume parsing, HITL-gated)
+from app.models.recruitment import (
+    Candidate,
+    CandidateStatus,
+    JobRequisition,
+    ParseStatus,
+    RequisitionStatus,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -481,6 +489,12 @@ __all__ = [
     "LocumSession",
     "LocumStatus",
     "RateBasis",
+    # HR programme — Recruitment / ATS (resume parsing, HITL-gated)
+    "JobRequisition",
+    "Candidate",
+    "RequisitionStatus",
+    "CandidateStatus",
+    "ParseStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",

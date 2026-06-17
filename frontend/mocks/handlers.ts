@@ -458,6 +458,38 @@ function _nabhEvidence(employeeId: string) {
   };
 }
 
+// ── Recruitment / ATS fixtures (first AI feature) ──
+const REQUISITIONS: Record<string, unknown>[] = [
+  { id: "req1", hospital_id: "hosp-kanpur", department_id: null, designation_id: null, title: "Staff Nurse — ICU", description: "24×7 ICU cover, NABH ward.", employment_type: "full_time", openings: 3, status: "open", candidate_count: 2 },
+  { id: "req2", hospital_id: "hosp-lucknow", department_id: null, designation_id: null, title: "Consultant — Cardiology", description: "Interventional cardiology.", employment_type: "consultant", openings: 1, status: "open", candidate_count: 1 },
+];
+const CANDIDATES: Record<string, unknown>[] = [
+  { id: "cand1", requisition_id: "req1", full_name: "Anita Verma", email: null, phone: null, source: "portal", resume_text: "Anita Verma\nanita.verma@example.com\n+91 9876543210\n\nStaff Nurse with 6 years of experience in ICU and emergency care.\nSkills: BLS, ACLS, triage, ventilator, infection control.\nQualifications: BSc Nursing, GNM. NABH-trained.", status: "applied", ai_draft: null, ai_draft_status: "none", parsed_data: null, parsed_at: null, reviewed_at: null },
+  { id: "cand2", requisition_id: "req1", full_name: "Rakesh Kumar", email: "rakesh.k@example.com", phone: null, source: "referral", resume_text: "Rakesh Kumar — Staff Nurse\n4 years experience, dialysis and wound care.\nGNM. BLS certified.", status: "screening", ai_draft: null, ai_draft_status: "none", parsed_data: null, parsed_at: null, reviewed_at: null },
+  { id: "cand3", requisition_id: "req2", full_name: "Dr. Sunita Rao", email: null, phone: null, source: "portal", resume_text: "Dr Sunita Rao\nsunita.rao@example.com\nConsultant Cardiologist, 12 years experience.\nMBBS, MD, DM Cardiology. Skills: cardiology, ICU.", status: "applied", ai_draft: null, ai_draft_status: "none", parsed_data: null, parsed_at: null, reviewed_at: null },
+];
+
+/** Deterministic demo resume parse — mirrors the backend DemoClient offline path. */
+function _demoParse(resumeText: string): Record<string, unknown> {
+  const text = resumeText || "";
+  const vocab = ["ICU", "BLS", "ACLS", "triage", "ventilator", "dialysis", "wound care", "infection control", "cardiology", "nursing", "NABH"];
+  const quals = ["MBBS", "MD", "MS", "DM", "DNB", "BSc Nursing", "GNM", "ANM", "B.Pharm"];
+  const email = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/)?.[0] ?? null;
+  const phone = text.match(/(?:\+?91[-\s]?)?[6-9]\d{9}/)?.[0] ?? null;
+  const exp = text.match(/(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)/i)?.[1];
+  const firstLine = text.split("\n").map((l) => l.trim()).find((l) => l && !l.includes("@") && !/\d{6}/.test(l));
+  return {
+    full_name: firstLine ?? null,
+    email,
+    phone,
+    current_title: /nurse/i.test(text) ? "Staff Nurse" : /consultant/i.test(text) ? "Consultant" : null,
+    experience_years: exp ? Number(exp) : null,
+    skills: vocab.filter((s) => text.toLowerCase().includes(s.toLowerCase())),
+    qualifications: quals.filter((q) => text.toLowerCase().includes(q.toLowerCase())),
+    summary: `Candidate with ${exp ?? "relevant"} years of experience.`,
+  };
+}
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -778,6 +810,66 @@ const HR_HANDLERS = [
   http.get("/api/hr/nabh/evidence/:id", ({ params }) =>
     HttpResponse.json(_nabhEvidence(String(params.id)))
   ),
+  // ── Recruitment / ATS (AI resume parsing, HITL) ──
+  http.get("/api/hr/recruitment/requisitions", () => HttpResponse.json(REQUISITIONS)),
+  http.post("/api/hr/recruitment/requisitions", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const r = {
+      id: `req${REQUISITIONS.length + 1}`, hospital_id: b.hospital_id ?? "hosp-kanpur",
+      department_id: b.department_id ?? null, designation_id: null, title: b.title ?? "New role",
+      description: b.description ?? null, employment_type: b.employment_type ?? null,
+      openings: b.openings ?? 1, status: "open", candidate_count: 0,
+    };
+    REQUISITIONS.unshift(r);
+    return HttpResponse.json(r, { status: 201 });
+  }),
+  http.get("/api/hr/recruitment/requisitions/:id", ({ params }) =>
+    HttpResponse.json(REQUISITIONS.find((r) => r.id === params.id) ?? {})
+  ),
+  http.get("/api/hr/recruitment/candidates", ({ request }) => {
+    const reqId = new URL(request.url).searchParams.get("requisition_id");
+    return HttpResponse.json(reqId ? CANDIDATES.filter((c) => c.requisition_id === reqId) : CANDIDATES);
+  }),
+  http.post("/api/hr/recruitment/candidates", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const c = {
+      id: `cand${CANDIDATES.length + 1}`, requisition_id: b.requisition_id, full_name: b.full_name ?? "New candidate",
+      email: b.email ?? null, phone: b.phone ?? null, source: b.source ?? null, resume_text: b.resume_text ?? null,
+      status: "applied", ai_draft: null, ai_draft_status: "none", parsed_data: null, parsed_at: null, reviewed_at: null,
+    };
+    CANDIDATES.unshift(c);
+    return HttpResponse.json(c, { status: 201 });
+  }),
+  http.get("/api/hr/recruitment/candidates/:id", ({ params }) =>
+    HttpResponse.json(CANDIDATES.find((c) => c.id === params.id) ?? {})
+  ),
+  http.post("/api/hr/recruitment/candidates/:id/parse", ({ params }) => {
+    const c = CANDIDATES.find((x) => x.id === params.id);
+    if (c) { c.ai_draft = _demoParse(String(c.resume_text ?? "")); c.ai_draft_status = "pending"; c.parsed_at = new Date().toISOString(); }
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/recruitment/candidates/:id/parse/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const c = CANDIDATES.find((x) => x.id === params.id);
+    if (c) {
+      if (b.action === "accept") {
+        const d = (c.ai_draft ?? {}) as Record<string, unknown>;
+        c.parsed_data = d; c.ai_draft_status = "accepted";
+        if (!c.email && d.email) c.email = d.email;
+        if (!c.phone && d.phone) c.phone = d.phone;
+      } else {
+        c.ai_draft = null; c.ai_draft_status = "rejected";
+      }
+      c.reviewed_at = new Date().toISOString();
+    }
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/recruitment/candidates/:id/status", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { status?: string };
+    const c = CANDIDATES.find((x) => x.id === params.id);
+    if (c && b.status) c.status = b.status;
+    return HttpResponse.json(c ?? {});
+  }),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>
     HttpResponse.json({
