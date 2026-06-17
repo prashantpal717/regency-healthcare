@@ -1148,6 +1148,92 @@ export const nabhApi = {
   evidence: (employeeId: string) => get<EmployeeEvidencePack>(`/hr/nabh/evidence/${employeeId}`),
 };
 
+// ── Recruitment / ATS (hr_manager / admin) — first AI feature ──────────────────
+//
+// AI resume parsing under a human-in-the-loop gate: `parse` stages the LLM
+// output as `ai_draft` (status "pending"); it is only copied into the trusted
+// `parsed_data` once a reviewer accepts it (root rule #2 — never auto-save AI).
+
+/** Structured fields the resume parser produces (draft and accepted share this). */
+export interface ParsedResume {
+  full_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  current_title?: string | null;
+  experience_years?: number | null;
+  skills?: string[];
+  qualifications?: string[];
+  summary?: string | null;
+}
+
+export interface RequisitionInfo {
+  id: string;
+  hospital_id: string;
+  department_id: string | null;
+  designation_id: string | null;
+  title: string;
+  description: string | null;
+  employment_type: string | null;
+  openings: number;
+  status: string;
+  candidate_count: number | null;
+}
+
+export interface CandidateInfo {
+  id: string;
+  requisition_id: string;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  source: string | null;
+  resume_text: string | null;
+  status: string;
+  ai_draft: ParsedResume | null;
+  ai_draft_status: "none" | "pending" | "accepted" | "rejected";
+  parsed_data: ParsedResume | null;
+  parsed_at: string | null;
+  reviewed_at: string | null;
+}
+
+export const recruitmentApi = {
+  listRequisitions: (params: { status?: string; hospital_id?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set("status", params.status);
+    if (params.hospital_id) qs.set("hospital_id", params.hospital_id);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<RequisitionInfo[]>(`/hr/recruitment/requisitions${s}`);
+  },
+  createRequisition: (body: {
+    hospital_id: string;
+    title: string;
+    department_id?: string | null;
+    designation_id?: string | null;
+    description?: string | null;
+    employment_type?: string | null;
+    openings?: number;
+  }) => post<RequisitionInfo>("/hr/recruitment/requisitions", body),
+  listCandidates: (params: { requisition_id?: string; status?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.requisition_id) qs.set("requisition_id", params.requisition_id);
+    if (params.status) qs.set("status", params.status);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<CandidateInfo[]>(`/hr/recruitment/candidates${s}`);
+  },
+  createCandidate: (body: {
+    requisition_id: string;
+    full_name: string;
+    email?: string | null;
+    phone?: string | null;
+    source?: string | null;
+    resume_text?: string | null;
+  }) => post<CandidateInfo>("/hr/recruitment/candidates", body),
+  parseResume: (id: string) => post<CandidateInfo>(`/hr/recruitment/candidates/${id}/parse`, {}),
+  decideParse: (id: string, action: "accept" | "reject") =>
+    post<CandidateInfo>(`/hr/recruitment/candidates/${id}/parse/decision`, { action }),
+  setStatus: (id: string, status: string) =>
+    post<CandidateInfo>(`/hr/recruitment/candidates/${id}/status`, { status }),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises
