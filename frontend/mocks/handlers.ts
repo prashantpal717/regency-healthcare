@@ -400,6 +400,64 @@ const LOCUM_SESSIONS: Record<string, unknown>[] = [
   { id: "ls2", engagement_id: "le1", date: "2026-06-12", units: 1, amount_paise: 800000, notes: null, is_paid: false },
 ];
 
+// ── NABH HRM evidence fixtures (A3) ──
+const NABH_SUMMARY = {
+  generated_at: "2026-06-17T09:00:00Z", hospital_id: null, department_id: null,
+  total_staff: 14, clinical_staff: 13, readiness_score: 78, staff_with_gaps: 4,
+  elements: [
+    { code: "HRM.1", applies_to: "all", compliant: 12, attention: 2, gap: 0, applicable: 14, not_applicable: 0 },
+    { code: "HRM.9", applies_to: "all", compliant: 9, attention: 3, gap: 2, applicable: 14, not_applicable: 0 },
+    { code: "HRM.CRED", applies_to: "clinical", compliant: 7, attention: 1, gap: 5, applicable: 13, not_applicable: 1 },
+    { code: "HRM.PRIV", applies_to: "clinical", compliant: 7, attention: 1, gap: 5, applicable: 13, not_applicable: 1 },
+    { code: "HRM.LIC", applies_to: "clinical", compliant: 9, attention: 3, gap: 1, applicable: 13, not_applicable: 1 },
+    { code: "HRM.5", applies_to: "clinical", compliant: 6, attention: 4, gap: 3, applicable: 13, not_applicable: 1 },
+  ],
+  gaps: [
+    { employee_id: "emp3", employee_code: "REG-0009", employee_name: "Dr. Meera Nair", gap_codes: ["HRM.CRED", "HRM.PRIV", "HRM.5"], gap_count: 3 },
+    { employee_id: "emp4", employee_code: "REG-0010", employee_name: "Dr. Arjun Rao", gap_codes: ["HRM.CRED", "HRM.PRIV"], gap_count: 2 },
+    { employee_id: "emp5", employee_code: "REG-0011", employee_name: "Dr. Kavita Singh", gap_codes: ["HRM.LIC"], gap_count: 1 },
+    { employee_id: "emp6", employee_code: "REG-0012", employee_name: "Dr. Sanjay Gupta", gap_codes: ["HRM.9"], gap_count: 1 },
+  ],
+};
+
+function _nabhEvidence(employeeId: string) {
+  // emp3 is a deliberately gappy clinician; everyone else is broadly compliant.
+  const gappy = employeeId === "emp3";
+  const el = (code: string, status: string, applicable: boolean, metrics: Record<string, unknown>) =>
+    ({ code, status, applicable, metrics });
+  const elements = gappy
+    ? [
+        el("HRM.1", "compliant", true, { present: 8, total: 8, missing: [] }),
+        el("HRM.9", "attention", true, { immunization_count: 2, immunizations: ["Hepatitis B", "COVID-19"], last_health_check: null, health_check_age_days: null }),
+        el("HRM.CRED", "gap", true, { has_current_verified: false, latest_status: null, days_to_expiry: null, record_count: 0 }),
+        el("HRM.PRIV", "gap", true, { granted_count: 0, requested_count: 0, total: 0 }),
+        el("HRM.LIC", "compliant", true, { total: 1, active: 1, expiring: 0, expired: 0, next_expiry: "2027-02-10" }),
+        el("HRM.5", "gap", true, { total_credits: 0, required_credits: 30, shortfall: 30, eligible: false }),
+      ]
+    : [
+        el("HRM.1", "compliant", true, { present: 8, total: 8, missing: [] }),
+        el("HRM.9", "compliant", true, { immunization_count: 3, immunizations: ["Hepatitis B", "Tetanus", "COVID-19"], last_health_check: "2026-02-01", health_check_age_days: 136 }),
+        el("HRM.CRED", "compliant", true, { has_current_verified: true, latest_status: "verified", days_to_expiry: 300, record_count: 1 }),
+        el("HRM.PRIV", "compliant", true, { granted_count: 2, requested_count: 1, total: 3 }),
+        el("HRM.LIC", "attention", true, { total: 1, active: 0, expiring: 1, expired: 0, next_expiry: "2026-07-12" }),
+        el("HRM.5", "compliant", true, { total_credits: 33, required_credits: 30, shortfall: 0, eligible: true }),
+      ];
+  const applicable = elements.filter((e) => e.status !== "not_applicable");
+  const compliant = applicable.filter((e) => e.status === "compliant").length;
+  const attention = applicable.filter((e) => e.status === "attention").length;
+  const gap = applicable.filter((e) => e.status === "gap").length;
+  return {
+    employee_id: employeeId, employee_code: gappy ? "REG-0009" : "REG-0001",
+    employee_name: gappy ? "Dr. Meera Nair" : "Dr. Rajesh Sharma",
+    department: "ICU", designation: "Consultant", hospital: "Regency Hospital, Kanpur",
+    is_clinical: true, generated_at: "2026-06-17T09:00:00Z", elements,
+    score: Math.round((compliant / applicable.length) * 100),
+    applicable_count: applicable.length, compliant_count: compliant,
+    attention_count: attention, gap_count: gap,
+    readiness: gap ? "action_required" : attention ? "minor_gaps" : "ready",
+  };
+}
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -715,6 +773,11 @@ const HR_HANDLERS = [
   http.get("/api/hr/cme/summary/:id", () => HttpResponse.json(CME_SUMMARY)),
   http.get("/api/employee/me/oncall", () => HttpResponse.json(ONCALL_ROTA)),
   http.get("/api/employee/me/cme", () => HttpResponse.json(CME_SUMMARY)),
+  // ── NABH HRM evidence pack (A3) ──
+  http.get("/api/hr/nabh/summary", () => HttpResponse.json(NABH_SUMMARY)),
+  http.get("/api/hr/nabh/evidence/:id", ({ params }) =>
+    HttpResponse.json(_nabhEvidence(String(params.id)))
+  ),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>
     HttpResponse.json({

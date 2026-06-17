@@ -1075,6 +1075,79 @@ export const locumApi = {
   paySession: (sessionId: string) => post<LocumSessionInfo>(`/hr/locum/sessions/${sessionId}/pay`),
 };
 
+// ── NABH HRM evidence pack (hr_manager / admin) — A3 (moat capstone) ──
+//
+// Read-only compliance reads. Each element carries a stable `code` + `status`
+// + a `metrics` bag; all display labels live in `t.nabh.*` (i18n parity), so
+// the backend never serialises a user-facing string.
+
+/** One NABH HRM objective element evaluated for an employee. */
+export interface EvidenceElement {
+  code: string;                       // e.g. "HRM.CRED" — mapped to a label via t.nabh.elements
+  status: "compliant" | "attention" | "gap" | "not_applicable";
+  applicable: boolean;
+  metrics: Record<string, unknown>;   // element-specific numbers/booleans
+}
+
+export interface EmployeeEvidencePack {
+  employee_id: string;
+  employee_code: string;
+  employee_name: string;
+  department: string | null;
+  designation: string | null;
+  hospital: string | null;
+  is_clinical: boolean;
+  generated_at: string;
+  elements: EvidenceElement[];
+  score: number;
+  applicable_count: number;
+  compliant_count: number;
+  attention_count: number;
+  gap_count: number;
+  readiness: "ready" | "minor_gaps" | "action_required";
+}
+
+export interface FacilityElementStat {
+  code: string;
+  applies_to: "all" | "clinical";
+  compliant: number;
+  attention: number;
+  gap: number;
+  applicable: number;
+  not_applicable: number;
+}
+
+export interface StaffGap {
+  employee_id: string;
+  employee_code: string;
+  employee_name: string;
+  gap_codes: string[];
+  gap_count: number;
+}
+
+export interface FacilitySummary {
+  generated_at: string;
+  hospital_id: string | null;
+  department_id: string | null;
+  total_staff: number;
+  clinical_staff: number;
+  readiness_score: number;
+  staff_with_gaps: number;
+  elements: FacilityElementStat[];
+  gaps: StaffGap[];
+}
+
+export const nabhApi = {
+  summary: (params: { hospital_id?: string; department_id?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params.department_id) qs.set("department_id", params.department_id);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<FacilitySummary>(`/hr/nabh/summary${s}`);
+  },
+  evidence: (employeeId: string) => get<EmployeeEvidencePack>(`/hr/nabh/evidence/${employeeId}`),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises
