@@ -262,6 +262,15 @@ from app.models.payroll_anomaly import (
     AnomalyType,
     PayrollAnomaly,
 )
+# HR programme Phase 2 — Performance / PMS (appraisals; feeds NABH A3)
+from app.models.performance import (
+    Appraisal,
+    AppraisalCycle,
+    AppraisalCycleStatus,
+    AppraisalGoal,
+    AppraisalStatus,
+    SummaryStatus,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -507,6 +516,13 @@ __all__ = [
     "AnomalyType",
     "AnomalySeverity",
     "AnomalyStatus",
+    # HR programme Phase 2 — Performance / PMS (appraisals)
+    "AppraisalCycle",
+    "Appraisal",
+    "AppraisalGoal",
+    "AppraisalCycleStatus",
+    "AppraisalStatus",
+    "SummaryStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",

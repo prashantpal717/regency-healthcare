@@ -1308,6 +1308,85 @@ export const payrollAnomalyApi = {
     post<PayrollAnomalyInfo>(`/hr/payroll/anomalies/${anomalyId}/decision`, { action }),
 };
 
+// ── Performance / PMS (Phase 2 — appraisals, HITL AI summary) ──────────────────
+
+export interface CycleInfo {
+  id: string;
+  name: string;
+  period_label: string | null;
+  status: string;
+  starts_on: string | null;
+  ends_on: string | null;
+  appraisal_count: number | null;
+}
+
+export interface GoalInfo {
+  id: string;
+  title: string;
+  description: string | null;
+  weight: number;
+  self_rating: number | null;
+  manager_rating: number | null;
+  comments: string | null;
+}
+
+export interface AppraisalInfo {
+  id: string;
+  cycle_id: string;
+  employee_id: string;
+  employee_name: string;
+  manager_id: string | null;
+  status: "self_review" | "manager_review" | "completed";
+  self_rating: number | null;
+  self_comments: string | null;
+  self_submitted_at: string | null;
+  manager_rating: number | null;
+  manager_comments: string | null;
+  overall_rating: number | null;
+  finalized_at: string | null;
+  ai_summary_draft: string | null;
+  ai_summary_status: "none" | "pending" | "accepted" | "rejected";
+  goals: GoalInfo[];
+}
+
+interface GoalRatingBody { goal_id: string; rating: number; comments?: string | null }
+
+export const performanceApi = {
+  // HR / manager
+  listCycles: () => get<CycleInfo[]>("/hr/performance/cycles"),
+  createCycle: (body: { name: string; period_label?: string | null }) =>
+    post<CycleInfo>("/hr/performance/cycles", body),
+  listAppraisals: (params: { cycle_id?: string; status?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.cycle_id) qs.set("cycle_id", params.cycle_id);
+    if (params.status) qs.set("status", params.status);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<AppraisalInfo[]>(`/hr/performance/appraisals${s}`);
+  },
+  getAppraisal: (id: string) => get<AppraisalInfo>(`/hr/performance/appraisals/${id}`),
+  openAppraisal: (body: {
+    cycle_id: string;
+    employee_id: string;
+    goals?: { title: string; description?: string | null; weight?: number }[];
+  }) => post<AppraisalInfo>("/hr/performance/appraisals", body),
+  generateSummary: (id: string, language?: string) =>
+    post<AppraisalInfo>(`/hr/performance/appraisals/${id}/summary`, { language: language ?? "en" }),
+  decideSummary: (id: string, action: "accept" | "reject") =>
+    post<AppraisalInfo>(`/hr/performance/appraisals/${id}/summary/decision`, { action }),
+  managerReview: (id: string, body: {
+    manager_rating?: number | null;
+    manager_comments?: string | null;
+    goals?: GoalRatingBody[];
+  }) => post<AppraisalInfo>(`/hr/performance/appraisals/${id}/manager-review`, body),
+  // ESS (self review)
+  myAppraisals: () => get<AppraisalInfo[]>("/employee/me/appraisals"),
+  submitSelfReview: (id: string, body: {
+    self_rating?: number | null;
+    self_comments?: string | null;
+    goals?: GoalRatingBody[];
+  }) => post<AppraisalInfo>(`/employee/me/appraisals/${id}/self-review`, body),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

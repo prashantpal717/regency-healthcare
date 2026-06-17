@@ -28,6 +28,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/hr/recruitment`            | `hr/recruitment/page.tsx`            | `hr_manager, admin`  | `routers/recruitment.py`| ✅ Live (HR — Recruitment/ATS: requisitions + candidate pipeline + **AI resume parsing, HITL-gated**) |
 | `/hr/copilot`                | `hr/copilot/page.tsx`                | `hr_manager, admin`  | `routers/hr_copilot.py` | ✅ Live (HR — **HR Copilot**: advisory, read-only AI chat grounded in a live workforce snapshot) |
 | `/hr/payroll/anomalies`      | `hr/payroll/anomalies/page.tsx`      | `payroll_admin, finance, admin` | `routers/payroll.py` (anomaly endpoints) | ✅ Live (HR — **Payroll anomaly detection**: statistical + LLM scan, **HITL** acknowledge/dismiss) |
+| `/hr/performance`            | `hr/performance/page.tsx`            | `hr_manager, admin`  | `routers/performance.py` | ✅ Live (HR Phase 2 — **Performance/PMS**: cycles + appraisals + manager review w/ **AI-summary HITL**; feeds NABH A3) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

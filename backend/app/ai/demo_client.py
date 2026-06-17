@@ -206,6 +206,26 @@ def _payroll_anomaly_demo(facts: dict[str, Any] | None) -> str:
     return lead
 
 
+def _appraisal_summary_demo(facts: dict[str, Any] | None) -> str:
+    """Deterministic manager-summary draft from the appraisal facts, offline."""
+    f = facts or {}
+    name = f.get("employee") or "The employee"
+    avg = f.get("avg_self_rating")
+    goals = f.get("goals") or []
+    top = next((g.get("title") for g in goals if g.get("title")), None)
+    band = "strong" if (avg or 0) >= 4 else "solid" if (avg or 0) >= 3 else "developing"
+    parts = [f"{name} has delivered {band} performance across {len(goals)} goal(s) this cycle"]
+    if top:
+        parts.append(f", with notable contribution on \"{top}\"")
+    parts.append(".")
+    if avg is not None:
+        parts.append(
+            f" Self-assessment averages {avg}/5; confirm against observed outcomes "
+            "and agree development areas for next cycle."
+        )
+    return "".join(parts)
+
+
 
 
 class DemoClient(LLMClient):
@@ -277,6 +297,8 @@ class DemoClient(LLMClient):
             return _hr_copilot_demo(last_user, kwargs.get("context"))
         if intent == "payroll_anomaly":
             return _payroll_anomaly_demo(kwargs.get("anomaly_facts"))
+        if intent == "appraisal_summary":
+            return _appraisal_summary_demo(kwargs.get("summary_facts"))
         if intent == "differentials":
             return json.dumps(
                 {

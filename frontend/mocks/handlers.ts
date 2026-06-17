@@ -540,6 +540,24 @@ function _copilotAnswer(question: string): string {
   return `Here is a quick read: ${x.headcount.total_active} active staff (${x.headcount.clinical} clinical); ${x.licences.expiring_soon} licence(s) expiring within 30 days; NABH HRM readiness ${x.nabh_hrm.readiness_score}%. Ask me about licences, NABH readiness, credentialing, recruitment or leave.`;
 }
 
+// ── Performance / PMS fixtures (Phase 2) ──
+const PMS_CYCLES: Record<string, unknown>[] = [
+  { id: "cy1", name: "FY25-26 Annual Appraisal", period_label: "FY25-26", status: "active", starts_on: null, ends_on: null, appraisal_count: 1 },
+];
+const PMS_APPRAISALS: Record<string, any>[] = [
+  {
+    id: "ap1", cycle_id: "cy1", employee_id: "emp2", employee_name: "Anita Verma", manager_id: null,
+    status: "self_review", self_rating: null, self_comments: null, self_submitted_at: null,
+    manager_rating: null, manager_comments: null, overall_rating: null, finalized_at: null,
+    ai_summary_draft: null, ai_summary_status: "none",
+    goals: [
+      { id: "g1", title: "Patient safety & infection control", description: null, weight: 2, self_rating: null, manager_rating: null, comments: null },
+      { id: "g2", title: "Teamwork & shift handovers", description: null, weight: 1, self_rating: null, manager_rating: null, comments: null },
+    ],
+  },
+];
+function _findAppraisal(id: string) { return PMS_APPRAISALS.find((a) => a.id === id); }
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -955,6 +973,71 @@ const HR_HANDLERS = [
   http.post("/api/hr/copilot/ask", async ({ request }) => {
     const b = (await request.json().catch(() => ({}))) as { question?: string };
     return HttpResponse.json({ answer: _copilotAnswer(b.question ?? ""), context: COPILOT_CONTEXT });
+  }),
+  // ── Performance / PMS (Phase 2 — appraisals, HITL AI summary) ──
+  http.get("/api/hr/performance/cycles", () => HttpResponse.json(PMS_CYCLES)),
+  http.post("/api/hr/performance/cycles", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const cy = { id: `cy${PMS_CYCLES.length + 1}`, name: b.name ?? "New cycle", period_label: b.period_label ?? null, status: "active", starts_on: null, ends_on: null, appraisal_count: 0 };
+    PMS_CYCLES.unshift(cy);
+    return HttpResponse.json(cy, { status: 201 });
+  }),
+  http.get("/api/hr/performance/appraisals", ({ request }) => {
+    const cid = new URL(request.url).searchParams.get("cycle_id");
+    return HttpResponse.json(cid ? PMS_APPRAISALS.filter((a) => a.cycle_id === cid) : PMS_APPRAISALS);
+  }),
+  http.post("/api/hr/performance/appraisals", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const ap = {
+      id: `ap${PMS_APPRAISALS.length + 1}`, cycle_id: b.cycle_id, employee_id: b.employee_id,
+      employee_name: "New Employee", manager_id: null, status: "self_review",
+      self_rating: null, self_comments: null, self_submitted_at: null,
+      manager_rating: null, manager_comments: null, overall_rating: null, finalized_at: null,
+      ai_summary_draft: null, ai_summary_status: "none",
+      goals: (b.goals ?? []).map((g: any, i: number) => ({ id: `ng${i}`, title: g.title, description: null, weight: g.weight ?? 1, self_rating: null, manager_rating: null, comments: null })),
+    };
+    PMS_APPRAISALS.unshift(ap);
+    return HttpResponse.json(ap, { status: 201 });
+  }),
+  http.get("/api/hr/performance/appraisals/:id", ({ params }) => HttpResponse.json(_findAppraisal(String(params.id)) ?? {})),
+  http.post("/api/hr/performance/appraisals/:id/summary", ({ params }) => {
+    const a = _findAppraisal(String(params.id));
+    if (a) { a.ai_summary_draft = `${a.employee_name} has delivered solid performance across ${a.goals.length} goal(s) this cycle. Self-assessment is constructive; confirm against observed outcomes and agree development areas for next cycle.`; a.ai_summary_status = "pending"; }
+    return HttpResponse.json(a ?? {});
+  }),
+  http.post("/api/hr/performance/appraisals/:id/summary/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    const a = _findAppraisal(String(params.id));
+    if (a) {
+      if (b.action === "accept") { a.manager_comments = a.ai_summary_draft; a.ai_summary_status = "accepted"; }
+      else { a.ai_summary_draft = null; a.ai_summary_status = "rejected"; }
+    }
+    return HttpResponse.json(a ?? {});
+  }),
+  http.post("/api/hr/performance/appraisals/:id/manager-review", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const a = _findAppraisal(String(params.id));
+    if (a) {
+      (b.goals ?? []).forEach((gr: any) => { const g = a.goals.find((x: any) => x.id === gr.goal_id); if (g) g.manager_rating = gr.rating; });
+      const rated = a.goals.filter((g: any) => g.manager_rating != null);
+      const totalW = rated.reduce((s: number, g: any) => s + g.weight, 0) || 1;
+      a.overall_rating = rated.length ? Math.round((rated.reduce((s: number, g: any) => s + g.manager_rating * g.weight, 0) / totalW) * 100) / 100 : b.manager_rating ?? null;
+      a.manager_rating = b.manager_rating ?? null;
+      if (b.manager_comments != null) a.manager_comments = b.manager_comments;
+      a.status = "completed"; a.finalized_at = new Date().toISOString();
+    }
+    return HttpResponse.json(a ?? {});
+  }),
+  http.get("/api/employee/me/appraisals", () => HttpResponse.json(PMS_APPRAISALS)),
+  http.post("/api/employee/me/appraisals/:id/self-review", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const a = _findAppraisal(String(params.id));
+    if (a) {
+      (b.goals ?? []).forEach((gr: any) => { const g = a.goals.find((x: any) => x.id === gr.goal_id); if (g) g.self_rating = gr.rating; });
+      a.self_rating = b.self_rating ?? null; a.self_comments = b.self_comments ?? null;
+      a.self_submitted_at = new Date().toISOString(); a.status = "manager_review";
+    }
+    return HttpResponse.json(a ?? {});
   }),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>

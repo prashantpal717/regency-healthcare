@@ -53,6 +53,7 @@ from app.models.employee import (
     LicenseStatus,
 )
 from app.models.hospital import Hospital
+from app.models.performance import Appraisal, AppraisalStatus
 from app.services.cme_service import DEFAULT_REQUIRED_CREDITS, DEFAULT_WINDOW_DAYS
 
 # ── Compliance statuses (frontend maps to colour + label) ─────────────
@@ -68,6 +69,9 @@ LICENSE_ATTENTION_DAYS = 30
 # Staff health check older than this is no longer "current" (HRM.9).
 HEALTH_CHECK_VALID_DAYS = 365
 
+# A completed appraisal older than this no longer counts as current (HRM appraisal).
+APPRAISAL_VALID_DAYS = 400
+
 # Element catalogue: (code, applies-to). ``clinical`` elements resolve to
 # ``not_applicable`` for non-clinical staff. Order is the assessor's reading
 # order and is preserved in every response.
@@ -78,6 +82,7 @@ ELEMENT_CODES: list[tuple[str, str]] = [
     ("HRM.PRIV", "clinical"),  # privileging — scoped privileges granted
     ("HRM.LIC", "clinical"),   # licence / registration currency
     ("HRM.5", "clinical"),     # CME / CPD currency
+    ("HRM.APPRAISAL", "all"),  # performance appraisal evidence (Phase 2 PMS)
 ]
 
 
@@ -266,6 +271,37 @@ def _eval_cme(cme_records: list[CmeRecord], is_clinical: bool) -> dict[str, Any]
     )
 
 
+def _eval_appraisal(appraisals: list[Appraisal]) -> dict[str, Any]:
+    """HRM appraisal evidence — a recent completed performance appraisal."""
+    today = date.today()
+    completed = [a for a in appraisals if a.status == AppraisalStatus.completed]
+    in_progress = any(
+        a.status in (AppraisalStatus.self_review, AppraisalStatus.manager_review)
+        for a in appraisals
+    )
+
+    def _recent(a: Appraisal) -> bool:
+        when = a.finalized_at.date() if a.finalized_at else None
+        return when is not None and (today - when).days <= APPRAISAL_VALID_DAYS
+
+    current = next((a for a in completed if _recent(a)), None)
+    if current is not None:
+        status = COMPLIANT
+    elif completed or in_progress:
+        status = ATTENTION  # has an appraisal, but stale or still running
+    else:
+        status = GAP
+    return _element(
+        "HRM.APPRAISAL", status, True,
+        {
+            "has_recent_completed": current is not None,
+            "completed_count": len(completed),
+            "in_progress": in_progress,
+            "latest_overall": current.overall_rating if current else None,
+        },
+    )
+
+
 def _is_clinical(
     emp: Employee,
     *,
@@ -292,6 +328,7 @@ def evaluate_elements(
     cred_records: list[CredentialingRecord],
     grants: list[PrivilegeGrant],
     cme_records: list[CmeRecord],
+    appraisals: list[Appraisal] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Evaluate every NABH HRM element for one employee from loaded rows."""
     clinical = _is_clinical(
@@ -304,6 +341,7 @@ def evaluate_elements(
         _eval_privileging(grants, clinical),
         _eval_license(licenses, clinical),
         _eval_cme(cme_records, clinical),
+        _eval_appraisal(appraisals or []),
     ]
     return elements, clinical
 
@@ -348,7 +386,7 @@ async def _load_for_employees(
     N+1 path.
     """
     grouped: dict[str, dict[uuid.UUID, list[Any]]] = {
-        "licenses": {}, "creds": {}, "grants": {}, "cme": {}
+        "licenses": {}, "creds": {}, "grants": {}, "cme": {}, "appraisals": {}
     }
     if not employee_ids:
         return grouped
@@ -364,10 +402,14 @@ async def _load_for_employees(
     cme = (await db.execute(
         select(CmeRecord).where(CmeRecord.employee_id.in_(employee_ids))
     )).scalars().all()
+    appraisals = (await db.execute(
+        select(Appraisal).where(Appraisal.employee_id.in_(employee_ids))
+    )).scalars().all()
     grouped["licenses"] = _group_by_employee(list(licenses))
     grouped["creds"] = _group_by_employee(list(creds))
     grouped["grants"] = _group_by_employee(list(grants))
     grouped["cme"] = _group_by_employee(list(cme))
+    grouped["appraisals"] = _group_by_employee(list(appraisals))
     return grouped
 
 
@@ -400,6 +442,7 @@ async def build_evidence(db: AsyncSession, employee_id: uuid.UUID) -> dict[str, 
         cred_records=grouped["creds"].get(employee_id, []),
         grants=grouped["grants"].get(employee_id, []),
         cme_records=grouped["cme"].get(employee_id, []),
+        appraisals=grouped["appraisals"].get(employee_id, []),
     )
     meta = await _employee_meta(db, emp)
     return {
@@ -451,6 +494,7 @@ async def facility_summary(
             cred_records=grouped["creds"].get(emp.id, []),
             grants=grouped["grants"].get(emp.id, []),
             cme_records=grouped["cme"].get(emp.id, []),
+            appraisals=grouped["appraisals"].get(emp.id, []),
         )
         if clinical:
             clinical_staff += 1
