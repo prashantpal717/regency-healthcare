@@ -1780,6 +1780,66 @@ export const en = {
     loading: "Loading…",
   },
 
+  // ── Onboarding (Phase 2) ───────────────────────────────────────────────────
+  onboarding: {
+    eyebrow: "ONBOARDING",
+    title: "Onboarding",
+    subtitle: "Track new hires from offer to day one — collect documents, verify them, and convert the case into an employee record.",
+    back: "Back to HR",
+    // List
+    newCase: "New hire",
+    noCases: "No onboarding cases yet.",
+    selectCase: "Select a case to manage its checklist.",
+    // Create
+    fullName: "Full name",
+    email: "Email",
+    phone: "Phone",
+    designation: "Designation",
+    joinDate: "Join date",
+    employmentType: "Employment type",
+    seedChecklist: "Seed the standard checklist",
+    create: "Create case",
+    creating: "Creating…",
+    // Detail
+    checklist: "Checklist",
+    progress: "Progress",
+    required: "required",
+    verified: "verified",
+    document: "Document name",
+    submit: "Mark submitted",
+    verify: "Verify",
+    reject: "Reject",
+    rejectReason: "Reason for rejection",
+    completeCase: "Complete → create employee",
+    completing: "Completing…",
+    withdraw: "Withdraw",
+    employeeCreated: "Employee record created",
+    readyHint: "All required tasks verified — ready to complete.",
+    notReadyHint: "Verify all required tasks to enable completion.",
+    // Categories
+    categories: {
+      document: "Document",
+      form: "Form",
+      it_setup: "IT setup",
+      orientation: "Orientation",
+    },
+    assignees: { candidate: "Candidate", hr: "HR" },
+    // Statuses
+    caseStatus: {
+      invited: "Invited",
+      in_progress: "In progress",
+      completed: "Completed",
+      withdrawn: "Withdrawn",
+    },
+    taskStatus: {
+      pending: "Pending",
+      submitted: "Submitted",
+      verified: "Verified",
+      rejected: "Rejected",
+    },
+    loading: "Loading…",
+  },
+
   // ── Staff portal hub ───────────────────────────────────────────────────────
   staffPortal: {
     eyebrow: "STAFF PORTAL",

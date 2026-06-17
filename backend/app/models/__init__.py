@@ -280,6 +280,15 @@ from app.models.training import (
     TrainingSession,
     TrainingSessionStatus,
 )
+# HR programme Phase 2 — Onboarding (pre-join → joined; converts to Employee)
+from app.models.onboarding import (
+    OnboardingCase,
+    OnboardingStatus,
+    OnboardingTask,
+    TaskAssignee,
+    TaskCategory,
+    TaskStatus,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -539,6 +548,13 @@ __all__ = [
     "TrainingCategory",
     "TrainingSessionStatus",
     "TrainingRecordStatus",
+    # HR programme Phase 2 — Onboarding
+    "OnboardingCase",
+    "OnboardingTask",
+    "OnboardingStatus",
+    "TaskCategory",
+    "TaskAssignee",
+    "TaskStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",

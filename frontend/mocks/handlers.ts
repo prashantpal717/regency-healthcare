@@ -571,6 +571,47 @@ const LND_RECORDS: Record<string, any>[] = [
 ];
 function _findRecord(id: string) { return LND_RECORDS.find((r) => r.id === id); }
 
+// ── Onboarding fixtures (Phase 2) ──
+const ONB_DEFAULT_TASKS = [
+  ["Aadhaar card", "document", "candidate", true],
+  ["PAN card", "document", "candidate", true],
+  ["Highest qualification certificate", "document", "candidate", true],
+  ["Passport-size photograph", "document", "candidate", true],
+  ["Cancelled cheque / bank details", "document", "candidate", true],
+  ["Previous experience / relieving letter", "document", "candidate", false],
+  ["Personal details form", "form", "candidate", true],
+  ["Email & system access", "it_setup", "hr", true],
+  ["Induction orientation", "orientation", "hr", true],
+] as const;
+function _onbTasks(caseId: string): Record<string, any>[] {
+  return ONB_DEFAULT_TASKS.map(([title, category, assignee, is_required], i) => ({
+    id: `${caseId}-t${i}`, case_id: caseId, title, category, assignee, is_required,
+    status: "pending", document_name: null, review_note: null, order_index: i,
+  }));
+}
+function _onbProgress(tasks: Record<string, any>[]) {
+  const required = tasks.filter((t) => t.is_required);
+  const verified = required.filter((t) => t.status === "verified");
+  const pct = required.length ? Math.round((verified.length / required.length) * 100) : 100;
+  return { required_total: required.length, verified_count: verified.length, percent: pct, ready_to_complete: required.length > 0 && verified.length === required.length };
+}
+const ONB_CASES: Record<string, any>[] = (() => {
+  const tasks = _onbTasks("onb1");
+  tasks.forEach((t, i) => { if (i < 3 && t.is_required) t.status = "verified"; });
+  return [{
+    id: "onb1", full_name: "Meera Joshi", email: "meera@example.com", phone: "9000000000",
+    designation_title: "Staff Nurse", department_id: null, hospital_id: "h1", join_date: "2026-07-01",
+    employment_type: "full_time", status: "in_progress", employee_id: null, notes: null,
+    tasks, progress: _onbProgress(tasks),
+  }];
+})();
+function _findCase(id: string) { return ONB_CASES.find((c) => c.id === id); }
+function _findTask(id: string) {
+  for (const c of ONB_CASES) { const t = c.tasks.find((x: any) => x.id === id); if (t) return { task: t, kase: c }; }
+  return null;
+}
+function _refreshProgress(c: Record<string, any>) { c.progress = _onbProgress(c.tasks); }
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -1099,6 +1140,56 @@ const HR_HANDLERS = [
     return HttpResponse.json(r ?? {});
   }),
   http.get("/api/employee/me/training", () => HttpResponse.json(LND_RECORDS)),
+  // ── Onboarding (Phase 2 — cases + checklist) ──
+  http.get("/api/hr/onboarding/cases", ({ request }) => {
+    const st = new URL(request.url).searchParams.get("status");
+    return HttpResponse.json(st ? ONB_CASES.filter((c) => c.status === st) : ONB_CASES);
+  }),
+  http.post("/api/hr/onboarding/cases", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const id = `onb${ONB_CASES.length + 1}`;
+    const tasks = b.seed_checklist === false ? [] : _onbTasks(id);
+    const kase = {
+      id, full_name: b.full_name ?? "New Hire", email: b.email ?? null, phone: b.phone ?? null,
+      designation_title: b.designation_title ?? null, department_id: null, hospital_id: b.hospital_id ?? "h1",
+      join_date: b.join_date ?? null, employment_type: b.employment_type ?? "full_time",
+      status: "invited", employee_id: null, notes: null, tasks, progress: _onbProgress(tasks),
+    };
+    ONB_CASES.unshift(kase);
+    return HttpResponse.json(kase, { status: 201 });
+  }),
+  http.get("/api/hr/onboarding/cases/:id", ({ params }) => HttpResponse.json(_findCase(String(params.id)) ?? {})),
+  http.patch("/api/hr/onboarding/cases/:id/status", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { status?: string };
+    const c = _findCase(String(params.id));
+    if (c && b.status && b.status !== "completed") c.status = b.status;
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/onboarding/cases/:id/complete", ({ params }) => {
+    const c = _findCase(String(params.id));
+    if (c && c.progress.ready_to_complete) { c.status = "completed"; c.employee_id = `emp-${c.id}`; }
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/onboarding/tasks/:id/submit", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { document_name?: string };
+    const found = _findTask(String(params.id));
+    if (found) {
+      found.task.status = "submitted"; found.task.document_name = b.document_name ?? null; found.task.review_note = null;
+      if (found.kase.status === "invited") found.kase.status = "in_progress";
+      _refreshProgress(found.kase);
+    }
+    return HttpResponse.json(found?.task ?? {});
+  }),
+  http.post("/api/hr/onboarding/tasks/:id/verify", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string; note?: string };
+    const found = _findTask(String(params.id));
+    if (found && found.task.status === "submitted") {
+      found.task.status = b.action === "verify" ? "verified" : "rejected";
+      found.task.review_note = b.note ?? null;
+      _refreshProgress(found.kase);
+    }
+    return HttpResponse.json(found?.task ?? {});
+  }),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>
     HttpResponse.json({
