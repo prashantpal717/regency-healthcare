@@ -271,6 +271,15 @@ from app.models.performance import (
     AppraisalStatus,
     SummaryStatus,
 )
+# HR programme Phase 2 — Training / L&D (feeds NABH A3 HRM.TRAINING)
+from app.models.training import (
+    TrainingCategory,
+    TrainingCourse,
+    TrainingRecord,
+    TrainingRecordStatus,
+    TrainingSession,
+    TrainingSessionStatus,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -523,6 +532,13 @@ __all__ = [
     "AppraisalCycleStatus",
     "AppraisalStatus",
     "SummaryStatus",
+    # HR programme Phase 2 — Training / L&D
+    "TrainingCourse",
+    "TrainingSession",
+    "TrainingRecord",
+    "TrainingCategory",
+    "TrainingSessionStatus",
+    "TrainingRecordStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",

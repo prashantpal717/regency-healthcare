@@ -985,6 +985,7 @@ export const en = {
       roster: "My Roster",
       credentials: "Credentials",
       performance: "Performance",
+      training: "Training",
     },
     dashboard: {
       title: "Employee Self-Service",
@@ -1711,6 +1712,67 @@ export const en = {
     reject: "Reject",
     accepted: "Accepted into comments",
     completedNote: "This appraisal is finalised.",
+    loading: "Loading…",
+  },
+
+  // ── Training / L&D (Phase 2) ───────────────────────────────────────────────
+  training: {
+    eyebrow: "TRAINING · L&D",
+    title: "Training & Development",
+    subtitle: "Maintain the course catalogue, schedule sessions, nominate staff, and record completions — mandatory training feeds NABH evidence.",
+    back: "Back to HR",
+    // Tabs
+    catalog: "Catalogue",
+    sessions: "Sessions",
+    roster: "Roster",
+    // Courses
+    newCourse: "New course",
+    courseTitle: "Course title",
+    category: "Category",
+    mandatory: "Mandatory",
+    validityDays: "Validity (days)",
+    noExpiry: "No expiry",
+    create: "Create",
+    creating: "Creating…",
+    noCourses: "No courses in the catalogue yet.",
+    categories: {
+      induction: "Induction",
+      clinical: "Clinical",
+      safety: "Safety",
+      compliance: "Compliance",
+      soft_skills: "Soft skills",
+    },
+    // Sessions
+    scheduleSession: "Schedule session",
+    course: "Course",
+    date: "Date",
+    faculty: "Faculty",
+    venue: "Venue",
+    capacity: "Capacity",
+    schedule: "Schedule",
+    noSessions: "No sessions scheduled yet.",
+    selectSession: "Select a session to manage its roster.",
+    // Roster / nominations
+    nominate: "Nominate staff",
+    nominateBtn: "Nominate",
+    markComplete: "Mark complete",
+    completing: "Saving…",
+    score: "Score",
+    noRecords: "No one nominated to this session yet.",
+    // ESS
+    myTitle: "My Training",
+    mySubtitle: "Your nominations and completed training, with renewal dates.",
+    noMine: "No training records yet.",
+    completedOn: "Completed",
+    expicon: "Expires",
+    // Statuses
+    status: {
+      nominated: "Nominated",
+      completed: "Completed",
+      cancelled: "Cancelled",
+    },
+    expired: "Expired",
+    current: "Current",
     loading: "Loading…",
   },
 

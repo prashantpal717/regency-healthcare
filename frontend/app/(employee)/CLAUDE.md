@@ -14,6 +14,7 @@ and MSW standards.
 | `/employee` | `employee/page.tsx` | `EmployeeGuard` (employee, hr_manager, payroll_admin, admin) | `employeeApi.dashboard` | ✅ Live (dashboard) |
 | `/employee/credentials` | `employee/credentials/page.tsx` | `EmployeeGuard` | `employeeApi.my{Credentialing,Privileges,Cme}` | ✅ Live (HR P3 — ESS credentialing status + privileges + CME card) |
 | `/employee/performance` | `employee/performance/page.tsx` | `EmployeeGuard` | `performanceApi.{myAppraisals,submitSelfReview}` | ✅ Live (HR Phase 2 — ESS appraisal self-review) |
+| `/employee/training` | `employee/training/page.tsx` | `EmployeeGuard` | `trainingApi.myTraining` | ✅ Live (HR Phase 2 — ESS training records + renewal dates) |
 
 Live ESS pages: `/employee/{profile,attendance,leave,payslips,credentials}`.
 Still **disabled** in the shell (`ready: false`): `/licenses`, `/roster` —

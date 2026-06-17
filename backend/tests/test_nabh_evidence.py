@@ -161,6 +161,22 @@ async def _add_completed_appraisal(db: AsyncSession, emp_id):
     return appraisal
 
 
+async def _add_completed_training(db: AsyncSession, emp_id):
+    from app.models.training import TrainingCourse, TrainingRecord, TrainingRecordStatus
+
+    course = TrainingCourse(title="Fire & BLS", is_mandatory=True, validity_days=365)
+    db.add(course)
+    await db.flush()
+    rec = TrainingRecord(
+        employee_id=emp_id, employee_name="x", course_id=course.id, course_title=course.title,
+        is_mandatory=True, status=TrainingRecordStatus.completed,
+        completed_on=date.today() - timedelta(days=10), expires_on=date.today() + timedelta(days=355),
+    )
+    db.add(rec)
+    await db.flush()
+    return rec
+
+
 def _by_code(pack: dict) -> dict[str, dict]:
     return {e["code"]: e for e in pack["elements"]}
 
@@ -172,6 +188,7 @@ async def test_clinical_employee_fully_compliant(db: AsyncSession, org) -> None:
     await _add_granted_privilege(db, emp.id)
     await _add_cme(db, emp.id, credit_value=svc.DEFAULT_REQUIRED_CREDITS + 5)
     await _add_completed_appraisal(db, emp.id)
+    await _add_completed_training(db, emp.id)
 
     pack = await svc.build_evidence(db, emp.id)
     elements = _by_code(pack)
@@ -225,9 +242,11 @@ async def test_non_clinical_employee_marks_clinical_elements_na(db: AsyncSession
     # Personnel file + staff health still apply (and are complete here).
     assert elements["HRM.1"]["status"] == svc.COMPLIANT
     assert elements["HRM.9"]["status"] == svc.COMPLIANT
-    # Appraisal applies to all staff; none on file → gap (HRM.1, HRM.9, HRM.APPRAISAL applicable).
+    # Appraisal + training apply to all staff; none on file → gap
+    # (HRM.1, HRM.9, HRM.APPRAISAL, HRM.TRAINING applicable).
     assert elements["HRM.APPRAISAL"]["status"] == svc.GAP
-    assert pack["applicable_count"] == 3
+    assert elements["HRM.TRAINING"]["status"] == svc.GAP
+    assert pack["applicable_count"] == 4
 
 
 async def test_incomplete_personnel_file_and_missing_health(db: AsyncSession, org) -> None:
@@ -248,6 +267,7 @@ async def test_facility_summary_aggregates_and_lists_gaps(db: AsyncSession, org)
     await _add_granted_privilege(db, good.id)
     await _add_cme(db, good.id, credit_value=svc.DEFAULT_REQUIRED_CREDITS + 1)
     await _add_completed_appraisal(db, good.id)
+    await _add_completed_training(db, good.id)
 
     bad = await _employee(db, org)
     await _add_license(db, bad.id, days_to_expiry=200)  # clinical but nothing else

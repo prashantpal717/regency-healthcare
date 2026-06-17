@@ -558,6 +558,19 @@ const PMS_APPRAISALS: Record<string, any>[] = [
 ];
 function _findAppraisal(id: string) { return PMS_APPRAISALS.find((a) => a.id === id); }
 
+// ── Training / L&D fixtures (Phase 2) ──
+const LND_COURSES: Record<string, any>[] = [
+  { id: "co1", title: "Fire Safety & BLS", category: "safety", description: null, is_mandatory: true, validity_days: 365, is_active: true },
+  { id: "co2", title: "DPDP & Data Privacy", category: "compliance", description: null, is_mandatory: true, validity_days: 365, is_active: true },
+];
+const LND_SESSIONS: Record<string, any>[] = [
+  { id: "se1", course_id: "co1", course_title: "Fire Safety & BLS", scheduled_on: "2026-07-01", faculty: "Dr Rao", venue: "Auditorium", capacity: 40, status: "scheduled" },
+];
+const LND_RECORDS: Record<string, any>[] = [
+  { id: "re1", employee_id: "emp2", employee_name: "Anita Verma", course_id: "co1", session_id: "se1", course_title: "Fire Safety & BLS", is_mandatory: true, status: "nominated", completed_on: null, expires_on: null, expired: false, score: null },
+];
+function _findRecord(id: string) { return LND_RECORDS.find((r) => r.id === id); }
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -1039,6 +1052,53 @@ const HR_HANDLERS = [
     }
     return HttpResponse.json(a ?? {});
   }),
+  // ── Training / L&D (Phase 2 — catalogue, sessions, roster) ──
+  http.get("/api/hr/training/courses", () => HttpResponse.json(LND_COURSES)),
+  http.post("/api/hr/training/courses", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const co = { id: `co${LND_COURSES.length + 1}`, title: b.title ?? "New course", category: b.category ?? "clinical", description: b.description ?? null, is_mandatory: !!b.is_mandatory, validity_days: b.validity_days ?? null, is_active: true };
+    LND_COURSES.unshift(co);
+    return HttpResponse.json(co, { status: 201 });
+  }),
+  http.get("/api/hr/training/sessions", () => HttpResponse.json(LND_SESSIONS)),
+  http.post("/api/hr/training/sessions", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const co = LND_COURSES.find((x) => x.id === b.course_id);
+    const se = { id: `se${LND_SESSIONS.length + 1}`, course_id: b.course_id, course_title: co?.title ?? null, scheduled_on: b.scheduled_on ?? null, faculty: b.faculty ?? null, venue: b.venue ?? null, capacity: b.capacity ?? null, status: "scheduled" };
+    LND_SESSIONS.unshift(se);
+    return HttpResponse.json(se, { status: 201 });
+  }),
+  http.post("/api/hr/training/nominate", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const se = LND_SESSIONS.find((x) => x.id === b.session_id);
+    const co = LND_COURSES.find((x) => x.id === se?.course_id);
+    const out = (b.employee_ids ?? []).map((eid: string) => {
+      const ex = LND_RECORDS.find((r) => r.session_id === b.session_id && r.employee_id === eid);
+      if (ex) return ex;
+      const rec = { id: `re${LND_RECORDS.length + 1}`, employee_id: eid, employee_name: "New Employee", course_id: se?.course_id, session_id: b.session_id, course_title: co?.title ?? "", is_mandatory: !!co?.is_mandatory, status: "nominated", completed_on: null, expires_on: null, expired: false, score: null };
+      LND_RECORDS.unshift(rec);
+      return rec;
+    });
+    return HttpResponse.json(out, { status: 201 });
+  }),
+  http.get("/api/hr/training/records", ({ request }) => {
+    const sid = new URL(request.url).searchParams.get("session_id");
+    return HttpResponse.json(sid ? LND_RECORDS.filter((r) => r.session_id === sid) : LND_RECORDS);
+  }),
+  http.post("/api/hr/training/records/:id/complete", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const r = _findRecord(String(params.id));
+    if (r) {
+      const co = LND_COURSES.find((x) => x.id === r.course_id);
+      const today = new Date();
+      r.status = "completed";
+      r.completed_on = (b.completed_on ?? today.toISOString().slice(0, 10));
+      r.expires_on = co?.validity_days ? new Date(today.getTime() + co.validity_days * 864e5).toISOString().slice(0, 10) : null;
+      r.score = b.score ?? null; r.expired = false;
+    }
+    return HttpResponse.json(r ?? {});
+  }),
+  http.get("/api/employee/me/training", () => HttpResponse.json(LND_RECORDS)),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>
     HttpResponse.json({
