@@ -1509,6 +1509,61 @@ export const onboardingApi = {
     post<OnboardingTaskInfo>(`/hr/onboarding/tasks/${taskId}/verify`, { action, note }),
 };
 
+// ── Reimbursements (Phase 2 — expense claims; money is paise) ──────────────────
+
+export interface ReimbursementItemInfo {
+  id: string;
+  expense_date: string | null;
+  description: string;
+  amount_paise: number;
+  receipt_name: string | null;
+}
+
+export interface ReimbursementClaimInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  hospital_id: string | null;
+  category: "travel" | "medical" | "food" | "communication" | "training" | "other";
+  title: string;
+  description: string | null;
+  total_paise: number;
+  approved_paise: number | null;
+  status: "draft" | "submitted" | "approved" | "rejected" | "paid";
+  submitted_at: string | null;
+  review_note: string | null;
+  paid_at: string | null;
+  payment_ref: string | null;
+  items: ReimbursementItemInfo[];
+}
+
+interface ClaimItemInput {
+  description: string;
+  amount_paise: number;
+  expense_date?: string | null;
+  receipt_name?: string | null;
+}
+
+export const reimbursementApi = {
+  // ESS
+  myClaims: () => get<ReimbursementClaimInfo[]>("/employee/me/reimbursements"),
+  createClaim: (body: {
+    title: string; category: string; description?: string | null; items: ClaimItemInput[];
+  }) => post<ReimbursementClaimInfo>("/employee/me/reimbursements", body),
+  submitClaim: (id: string) =>
+    post<ReimbursementClaimInfo>(`/employee/me/reimbursements/${id}/submit`, {}),
+  // HR / finance
+  listClaims: (status?: string) =>
+    get<ReimbursementClaimInfo[]>(`/hr/reimbursements${status ? `?status=${status}` : ""}`),
+  getClaim: (id: string) => get<ReimbursementClaimInfo>(`/hr/reimbursements/${id}`),
+  approve: (id: string, body: { approved_paise?: number | null; note?: string | null }) =>
+    post<ReimbursementClaimInfo>(`/hr/reimbursements/${id}/approve`, body),
+  reject: (id: string, note?: string | null) =>
+    post<ReimbursementClaimInfo>(`/hr/reimbursements/${id}/reject`, { note }),
+  pay: (id: string, payment_ref?: string | null) =>
+    post<ReimbursementClaimInfo>(`/hr/reimbursements/${id}/pay`, { payment_ref }),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

@@ -266,6 +266,7 @@ def _mount_routers(app: FastAPI) -> None:
         performance,
         training,
         onboarding,
+        reimbursement,
         blood_bank,
     )
 
@@ -311,6 +312,8 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(training.hr_router)  # HR programme Phase 2 — Training/L&D (catalogue/sessions)
     app.include_router(training.ess_router)  # HR programme Phase 2 — Training/L&D (ESS my-training)
     app.include_router(onboarding.hr_router)  # HR programme Phase 2 — Onboarding (pre-join → employee)
+    app.include_router(reimbursement.ess_router)  # HR programme Phase 2 — Reimbursements (ESS claims)
+    app.include_router(reimbursement.hr_router)  # HR programme Phase 2 — Reimbursements (HR/finance review)
     app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
 
 
