@@ -120,6 +120,12 @@ function HRDirectoryInner() {
               {t.training.title}
             </Link>
           </Button>
+          <Button variant="outline" asChild>
+            <Link href="/hr/onboarding">
+              <UserPlus className="h-4 w-4 mr-2" aria-hidden />
+              {t.onboarding.title}
+            </Link>
+          </Button>
           <Button asChild>
             <Link href="/hr/onboard">
               <UserPlus className="h-4 w-4 mr-2" aria-hidden />

@@ -1452,6 +1452,63 @@ export const trainingApi = {
   myTraining: () => get<TrainingRecordInfo[]>("/employee/me/training"),
 };
 
+// ── Onboarding (Phase 2 — cases + checklist, converts to employee) ─────────────
+
+export interface OnboardingTaskInfo {
+  id: string;
+  case_id: string;
+  title: string;
+  category: "document" | "form" | "it_setup" | "orientation";
+  is_required: boolean;
+  assignee: "candidate" | "hr";
+  status: "pending" | "submitted" | "verified" | "rejected";
+  document_name: string | null;
+  review_note: string | null;
+  order_index: number;
+}
+
+export interface OnboardingProgress {
+  required_total: number;
+  verified_count: number;
+  percent: number;
+  ready_to_complete: boolean;
+}
+
+export interface OnboardingCaseInfo {
+  id: string;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  designation_title: string | null;
+  department_id: string | null;
+  hospital_id: string;
+  join_date: string | null;
+  employment_type: string;
+  status: "invited" | "in_progress" | "completed" | "withdrawn";
+  employee_id: string | null;
+  notes: string | null;
+  tasks: OnboardingTaskInfo[];
+  progress: OnboardingProgress;
+}
+
+export const onboardingApi = {
+  listCases: (status?: string) =>
+    get<OnboardingCaseInfo[]>(`/hr/onboarding/cases${status ? `?status=${status}` : ""}`),
+  getCase: (id: string) => get<OnboardingCaseInfo>(`/hr/onboarding/cases/${id}`),
+  createCase: (body: {
+    full_name: string; email?: string | null; phone?: string | null;
+    designation_title?: string | null; hospital_id: string;
+    join_date?: string | null; employment_type?: string; seed_checklist?: boolean;
+  }) => post<OnboardingCaseInfo>("/hr/onboarding/cases", body),
+  setStatus: (id: string, status: string) =>
+    patch<OnboardingCaseInfo>(`/hr/onboarding/cases/${id}/status`, { status }),
+  complete: (id: string) => post<OnboardingCaseInfo>(`/hr/onboarding/cases/${id}/complete`, {}),
+  submitTask: (taskId: string, document_name?: string | null) =>
+    post<OnboardingTaskInfo>(`/hr/onboarding/tasks/${taskId}/submit`, { document_name }),
+  verifyTask: (taskId: string, action: "verify" | "reject", note?: string | null) =>
+    post<OnboardingTaskInfo>(`/hr/onboarding/tasks/${taskId}/verify`, { action, note }),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

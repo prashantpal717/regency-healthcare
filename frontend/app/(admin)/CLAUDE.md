@@ -30,6 +30,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/hr/payroll/anomalies`      | `hr/payroll/anomalies/page.tsx`      | `payroll_admin, finance, admin` | `routers/payroll.py` (anomaly endpoints) | ✅ Live (HR — **Payroll anomaly detection**: statistical + LLM scan, **HITL** acknowledge/dismiss) |
 | `/hr/performance`            | `hr/performance/page.tsx`            | `hr_manager, admin`  | `routers/performance.py` | ✅ Live (HR Phase 2 — **Performance/PMS**: cycles + appraisals + manager review w/ **AI-summary HITL**; feeds NABH A3) |
 | `/hr/training`               | `hr/training/page.tsx`               | `hr_manager, admin`  | `routers/training.py` | ✅ Live (HR Phase 2 — **Training/L&D**: catalogue + sessions + roster/completion; feeds NABH A3 `HRM.TRAINING`) |
+| `/hr/onboarding`             | `hr/onboarding/page.tsx`             | `hr_manager, admin`  | `routers/onboarding.py` | ✅ Live (HR Phase 2 — **Onboarding**: pre-join checklist + doc verification gate; completion converts case → Employee) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants
