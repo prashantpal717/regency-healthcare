@@ -143,6 +143,24 @@ async def _add_cme(db: AsyncSession, emp_id, *, credit_value: float):
     return rec
 
 
+async def _add_completed_appraisal(db: AsyncSession, emp_id):
+    from datetime import datetime, timezone
+
+    from app.models.performance import Appraisal, AppraisalCycle, AppraisalCycleStatus, AppraisalStatus
+
+    cycle = AppraisalCycle(name="Cycle", status=AppraisalCycleStatus.active)
+    db.add(cycle)
+    await db.flush()
+    appraisal = Appraisal(
+        cycle_id=cycle.id, employee_id=emp_id, employee_name="x",
+        status=AppraisalStatus.completed, overall_rating=4.0,
+        finalized_at=datetime.now(timezone.utc) - timedelta(days=20),
+    )
+    db.add(appraisal)
+    await db.flush()
+    return appraisal
+
+
 def _by_code(pack: dict) -> dict[str, dict]:
     return {e["code"]: e for e in pack["elements"]}
 
@@ -153,6 +171,7 @@ async def test_clinical_employee_fully_compliant(db: AsyncSession, org) -> None:
     await _add_verified_credentialing(db, emp.id)
     await _add_granted_privilege(db, emp.id)
     await _add_cme(db, emp.id, credit_value=svc.DEFAULT_REQUIRED_CREDITS + 5)
+    await _add_completed_appraisal(db, emp.id)
 
     pack = await svc.build_evidence(db, emp.id)
     elements = _by_code(pack)
@@ -206,7 +225,9 @@ async def test_non_clinical_employee_marks_clinical_elements_na(db: AsyncSession
     # Personnel file + staff health still apply (and are complete here).
     assert elements["HRM.1"]["status"] == svc.COMPLIANT
     assert elements["HRM.9"]["status"] == svc.COMPLIANT
-    assert pack["applicable_count"] == 2
+    # Appraisal applies to all staff; none on file → gap (HRM.1, HRM.9, HRM.APPRAISAL applicable).
+    assert elements["HRM.APPRAISAL"]["status"] == svc.GAP
+    assert pack["applicable_count"] == 3
 
 
 async def test_incomplete_personnel_file_and_missing_health(db: AsyncSession, org) -> None:
@@ -226,6 +247,7 @@ async def test_facility_summary_aggregates_and_lists_gaps(db: AsyncSession, org)
     await _add_verified_credentialing(db, good.id)
     await _add_granted_privilege(db, good.id)
     await _add_cme(db, good.id, credit_value=svc.DEFAULT_REQUIRED_CREDITS + 1)
+    await _add_completed_appraisal(db, good.id)
 
     bad = await _employee(db, org)
     await _add_license(db, bad.id, days_to_expiry=200)  # clinical but nothing else

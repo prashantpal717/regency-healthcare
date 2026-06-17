@@ -263,6 +263,7 @@ def _mount_routers(app: FastAPI) -> None:
         nabh,
         recruitment,
         hr_copilot,
+        performance,
         blood_bank,
     )
 
@@ -303,6 +304,8 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(nabh.router)  # HR programme A3 — NABH HRM evidence pack
     app.include_router(recruitment.router)  # HR programme — Recruitment/ATS (AI resume parsing, HITL)
     app.include_router(hr_copilot.router)  # HR programme — HR Copilot (advisory, read-only AI)
+    app.include_router(performance.hr_router)  # HR programme Phase 2 — Performance/PMS (HR/manager)
+    app.include_router(performance.ess_router)  # HR programme Phase 2 — Performance/PMS (ESS self-review)
     app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
 
 
