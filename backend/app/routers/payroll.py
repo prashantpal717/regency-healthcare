@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,7 +38,18 @@ from app.schemas.payroll import (
     StatutoryConfigInfo,
     StatutorySummary,
 )
-from app.services import payroll_service, statutory_export_service, statutory_service
+from app.schemas.payroll_anomaly import (
+    AnomalyDecision,
+    AnomalyInfo,
+    AnomalyScanRequest,
+    AnomalyScanResult,
+)
+from app.services import (
+    payroll_anomaly_service,
+    payroll_service,
+    statutory_export_service,
+    statutory_service,
+)
 
 
 def _attach(text: str, filename: str) -> PlainTextResponse:
@@ -252,3 +263,54 @@ async def form_24q(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return Form24QInfo.model_validate(data)
+
+
+# ── Anomaly detection (AI-assisted, HITL-gated) ───────────────────────
+@router.post("/runs/{run_id}/anomalies/scan", response_model=AnomalyScanResult)
+async def scan_anomalies(
+    run_id: UUID,
+    body: AnomalyScanRequest,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> AnomalyScanResult:
+    """Detect payroll anomalies across a run → flagged findings + LLM summary."""
+    try:
+        data = await payroll_anomaly_service.scan_run(
+            db, run_id, user.user_id, language=body.language
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return AnomalyScanResult.model_validate(data)
+
+
+@router.get("/runs/{run_id}/anomalies", response_model=list[AnomalyInfo])
+async def list_anomalies(
+    run_id: UUID,
+    status_filter: str | None = Query(None, alias="status"),
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> list[AnomalyInfo]:
+    try:
+        rows = await payroll_anomaly_service.list_anomalies(db, run_id=run_id, status=status_filter)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return [AnomalyInfo.model_validate(r) for r in rows]
+
+
+@router.post("/anomalies/{anomaly_id}/decision", response_model=AnomalyInfo)
+async def decide_anomaly(
+    anomaly_id: UUID,
+    body: AnomalyDecision,
+    user: CurrentUser = Depends(get_current_payroll),
+    db: AsyncSession = Depends(get_db),
+) -> AnomalyInfo:
+    """Acknowledge or dismiss a flagged anomaly (the HITL gate)."""
+    try:
+        data = await payroll_anomaly_service.decide_anomaly(
+            db, anomaly_id, body.action, user.user_id
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return AnomalyInfo.model_validate(data)

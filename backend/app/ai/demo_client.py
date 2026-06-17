@@ -182,6 +182,30 @@ def _hr_copilot_demo(question: str, context: dict[str, Any] | None) -> str:
     )
 
 
+def _payroll_anomaly_demo(facts: dict[str, Any] | None) -> str:
+    """Deterministic advisory summary over the anomaly counts, offline."""
+    f = facts or {}
+    total = f.get("total", 0)
+    if not total:
+        return "No payroll anomalies were detected for this run — the payslips look consistent."
+    by_sev = f.get("by_severity", {})
+    high = by_sev.get("high", 0)
+    medium = by_sev.get("medium", 0)
+    low = by_sev.get("low", 0)
+    lead = (
+        f"Detected {total} anomaly(ies) for {f.get('period', 'this run')}: "
+        f"{high} high, {medium} medium, {low} low."
+    )
+    if high:
+        lead += (
+            " Review the high-severity items first "
+            "(negative net or large month-on-month swings)."
+        )
+    else:
+        lead += " No high-severity items; review the medium swings and deduction outliers."
+    return lead
+
+
 
 
 class DemoClient(LLMClient):
@@ -251,6 +275,8 @@ class DemoClient(LLMClient):
                 (m["content"] for m in reversed(messages) if m.get("role") == "user"), ""
             )
             return _hr_copilot_demo(last_user, kwargs.get("context"))
+        if intent == "payroll_anomaly":
+            return _payroll_anomaly_demo(kwargs.get("anomaly_facts"))
         if intent == "differentials":
             return json.dumps(
                 {

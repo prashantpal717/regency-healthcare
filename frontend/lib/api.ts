@@ -1269,6 +1269,45 @@ export const copilotApi = {
     post<CopilotResponse>("/hr/copilot/ask", body),
 };
 
+// ── Payroll anomaly detection (payroll_admin / finance / admin) — AI + HITL ────
+//
+// A scan flags suspicious payslips; each finding is reviewed (acknowledge /
+// dismiss) before it is treated as actionable — the HITL gate. Findings carry
+// numeric `detail`; the frontend localises the explanation (i18n parity).
+
+export interface PayrollAnomalyInfo {
+  id: string;
+  payroll_run_id: string;
+  payslip_id: string | null;
+  employee_id: string;
+  employee_name: string;
+  anomaly_type: "net_pay_swing" | "net_pay_outlier" | "negative_net" | "missing_deductions" | "high_deduction_ratio";
+  severity: "low" | "medium" | "high";
+  score: number;
+  detail: Record<string, number | string>;
+  status: "flagged" | "acknowledged" | "dismissed";
+  reviewed_at: string | null;
+}
+
+export interface AnomalyScanResult {
+  run_id: string;
+  period: string;
+  scanned_payslips: number;
+  flagged: number;
+  severity_counts: Record<string, number>;
+  summary: string;
+  anomalies: PayrollAnomalyInfo[];
+}
+
+export const payrollAnomalyApi = {
+  scan: (runId: string, language?: string) =>
+    post<AnomalyScanResult>(`/hr/payroll/runs/${runId}/anomalies/scan`, { language: language ?? "en" }),
+  list: (runId: string, status?: string) =>
+    get<PayrollAnomalyInfo[]>(`/hr/payroll/runs/${runId}/anomalies${status ? `?status=${status}` : ""}`),
+  decide: (anomalyId: string, action: "acknowledge" | "dismiss") =>
+    post<PayrollAnomalyInfo>(`/hr/payroll/anomalies/${anomalyId}/decision`, { action }),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

@@ -61,6 +61,12 @@ function HRDirectoryInner() {
             </Link>
           </Button>
           <Button variant="outline" asChild>
+            <Link href="/hr/payroll/anomalies">
+              <Sparkles className="h-4 w-4 mr-2" aria-hidden />
+              {t.payrollAnomaly.title}
+            </Link>
+          </Button>
+          <Button variant="outline" asChild>
             <Link href="/hr/credentialing">
               <ShieldCheck className="h-4 w-4 mr-2" aria-hidden />
               {t.credentialing.title}

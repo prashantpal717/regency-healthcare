@@ -11,7 +11,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Play, CheckCircle2, IndianRupee, Loader2, AlertCircle, FileDown } from "lucide-react";
+import { ArrowLeft, Play, CheckCircle2, IndianRupee, Loader2, AlertCircle, FileDown, ScanLine } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { payrollApi } from "@/lib/api";
@@ -87,9 +87,17 @@ function PayrollInner() {
         {t.hr.back}
       </Link>
 
-      <div className="mb-6">
-        <h1 className={cn("text-2xl font-bold tracking-tight", isHindi && "font-hindi")}>{p.title}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{p.subtitle}</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className={cn("text-2xl font-bold tracking-tight", isHindi && "font-hindi")}>{p.title}</h1>
+          <p className="text-sm text-muted-foreground mt-1">{p.subtitle}</p>
+        </div>
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/hr/payroll/anomalies">
+            <ScanLine className="h-4 w-4 mr-2" aria-hidden />
+            {t.payrollAnomaly.title}
+          </Link>
+        </Button>
       </div>
 
       {/* Run form */}

@@ -1614,6 +1614,46 @@ export const en = {
     error: "Something went wrong. Please try again.",
   },
 
+  // ── Payroll anomaly detection (AI-assisted, HITL) ──────────────────────────
+  payrollAnomaly: {
+    eyebrow: "PAYROLL · AI CONTROLS",
+    title: "Payroll Anomaly Detection",
+    subtitle: "Scan a payroll run for irregularities. Every flagged item is reviewed before it's actioned.",
+    back: "Back to Payroll",
+    selectRun: "Payroll run",
+    noRuns: "No payroll runs found.",
+    scan: "Scan run",
+    scanning: "Scanning…",
+    rescan: "Re-scan",
+    aiSummary: "AI summary",
+    flagged: "flagged",
+    scanned: "payslips scanned",
+    clean: "No anomalies detected — the payslips look consistent.",
+    reviewNote: "Automated findings are advisory and never auto-actioned — acknowledge or dismiss each.",
+    acknowledge: "Acknowledge",
+    dismiss: "Dismiss",
+    acknowledged: "Acknowledged",
+    dismissed: "Dismissed",
+    severity: { high: "High", medium: "Medium", low: "Low" },
+    // Anomaly type labels
+    types: {
+      net_pay_swing: "Net-pay swing",
+      net_pay_outlier: "Pay outlier",
+      negative_net: "Negative net pay",
+      missing_deductions: "Missing deductions",
+      high_deduction_ratio: "High deduction ratio",
+    },
+    // Explanation templates ({0} placeholders filled from detail)
+    explainSwing: "Net {net} is {pct} vs last month's {prev}.",
+    explainOutlier: "Net {net} is a statistical outlier (z {z}) vs the run average {mean}.",
+    explainNegative: "Net pay is negative ({net}).",
+    explainMissing: "Gross {gross} but no deductions recorded.",
+    explainHighDeduction: "Deductions {ded} are {ratio} of gross {gross}.",
+    higher: "higher",
+    lower: "lower",
+    loading: "Loading…",
+  },
+
   // ── Staff portal hub ───────────────────────────────────────────────────────
   staffPortal: {
     eyebrow: "STAFF PORTAL",
