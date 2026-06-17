@@ -54,6 +54,7 @@ from app.models.employee import (
 )
 from app.models.hospital import Hospital
 from app.models.performance import Appraisal, AppraisalStatus
+from app.models.training import TrainingRecord, TrainingRecordStatus
 from app.services.cme_service import DEFAULT_REQUIRED_CREDITS, DEFAULT_WINDOW_DAYS
 
 # ── Compliance statuses (frontend maps to colour + label) ─────────────
@@ -83,6 +84,7 @@ ELEMENT_CODES: list[tuple[str, str]] = [
     ("HRM.LIC", "clinical"),   # licence / registration currency
     ("HRM.5", "clinical"),     # CME / CPD currency
     ("HRM.APPRAISAL", "all"),  # performance appraisal evidence (Phase 2 PMS)
+    ("HRM.TRAINING", "all"),   # induction / in-service training evidence (Phase 2 L&D)
 ]
 
 
@@ -302,6 +304,34 @@ def _eval_appraisal(appraisals: list[Appraisal]) -> dict[str, Any]:
     )
 
 
+def _eval_training(trainings: list[TrainingRecord]) -> dict[str, Any]:
+    """HRM training evidence — current mandatory induction / in-service training."""
+    today = date.today()
+    completed = [t for t in trainings if t.status == TrainingRecordStatus.completed]
+    nominated = any(t.status == TrainingRecordStatus.nominated for t in trainings)
+
+    def _current(t: TrainingRecord) -> bool:
+        return t.expires_on is None or t.expires_on >= today
+
+    mandatory_current = any(t.is_mandatory and _current(t) for t in completed)
+    expired_mandatory = any(t.is_mandatory and not _current(t) for t in completed)
+    if mandatory_current:
+        status = COMPLIANT
+    elif completed or nominated:
+        status = ATTENTION  # has training, but not current mandatory (or only optional)
+    else:
+        status = GAP
+    return _element(
+        "HRM.TRAINING", status, True,
+        {
+            "mandatory_current": mandatory_current,
+            "completed_count": len(completed),
+            "expired_mandatory": expired_mandatory,
+            "nominated": nominated,
+        },
+    )
+
+
 def _is_clinical(
     emp: Employee,
     *,
@@ -329,6 +359,7 @@ def evaluate_elements(
     grants: list[PrivilegeGrant],
     cme_records: list[CmeRecord],
     appraisals: list[Appraisal] | None = None,
+    trainings: list[TrainingRecord] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Evaluate every NABH HRM element for one employee from loaded rows."""
     clinical = _is_clinical(
@@ -342,6 +373,7 @@ def evaluate_elements(
         _eval_license(licenses, clinical),
         _eval_cme(cme_records, clinical),
         _eval_appraisal(appraisals or []),
+        _eval_training(trainings or []),
     ]
     return elements, clinical
 
@@ -386,7 +418,7 @@ async def _load_for_employees(
     N+1 path.
     """
     grouped: dict[str, dict[uuid.UUID, list[Any]]] = {
-        "licenses": {}, "creds": {}, "grants": {}, "cme": {}, "appraisals": {}
+        "licenses": {}, "creds": {}, "grants": {}, "cme": {}, "appraisals": {}, "trainings": {}
     }
     if not employee_ids:
         return grouped
@@ -405,11 +437,15 @@ async def _load_for_employees(
     appraisals = (await db.execute(
         select(Appraisal).where(Appraisal.employee_id.in_(employee_ids))
     )).scalars().all()
+    trainings = (await db.execute(
+        select(TrainingRecord).where(TrainingRecord.employee_id.in_(employee_ids))
+    )).scalars().all()
     grouped["licenses"] = _group_by_employee(list(licenses))
     grouped["creds"] = _group_by_employee(list(creds))
     grouped["grants"] = _group_by_employee(list(grants))
     grouped["cme"] = _group_by_employee(list(cme))
     grouped["appraisals"] = _group_by_employee(list(appraisals))
+    grouped["trainings"] = _group_by_employee(list(trainings))
     return grouped
 
 
@@ -443,6 +479,7 @@ async def build_evidence(db: AsyncSession, employee_id: uuid.UUID) -> dict[str, 
         grants=grouped["grants"].get(employee_id, []),
         cme_records=grouped["cme"].get(employee_id, []),
         appraisals=grouped["appraisals"].get(employee_id, []),
+        trainings=grouped["trainings"].get(employee_id, []),
     )
     meta = await _employee_meta(db, emp)
     return {
@@ -495,6 +532,7 @@ async def facility_summary(
             grants=grouped["grants"].get(emp.id, []),
             cme_records=grouped["cme"].get(emp.id, []),
             appraisals=grouped["appraisals"].get(emp.id, []),
+            trainings=grouped["trainings"].get(emp.id, []),
         )
         if clinical:
             clinical_staff += 1

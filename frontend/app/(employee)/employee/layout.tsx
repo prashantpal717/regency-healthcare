@@ -22,7 +22,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, UserCircle, CalendarClock, CalendarDays, Receipt,
-  BadgeCheck, CalendarRange, ShieldCheck, ChevronRight, Users, Lock, Star,
+  BadgeCheck, CalendarRange, ShieldCheck, ChevronRight, Users, Lock, Star, GraduationCap,
 } from "lucide-react";
 
 import { EmployeeGuard } from "@/components/layout/EmployeeGuard";
@@ -33,7 +33,7 @@ import { LogoMark, LogoText } from "@/components/ui/LogoMark";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { cn } from "@/lib/utils";
 
-type NavKey = "dashboard" | "profile" | "attendance" | "leave" | "payslips" | "licenses" | "roster" | "credentials" | "performance";
+type NavKey = "dashboard" | "profile" | "attendance" | "leave" | "payslips" | "licenses" | "roster" | "credentials" | "performance" | "training";
 
 const NAV: { href: string; icon: typeof LayoutDashboard; key: NavKey; exact?: boolean; ready: boolean }[] = [
   { href: "/employee",            icon: LayoutDashboard, key: "dashboard",   exact: true, ready: true },
@@ -43,6 +43,7 @@ const NAV: { href: string; icon: typeof LayoutDashboard; key: NavKey; exact?: bo
   { href: "/employee/payslips",   icon: Receipt,         key: "payslips",    ready: true },
   { href: "/employee/credentials", icon: ShieldCheck,    key: "credentials", ready: true },
   { href: "/employee/performance", icon: Star,           key: "performance", ready: true },
+  { href: "/employee/training",   icon: GraduationCap,   key: "training",    ready: true },
   { href: "/employee/licenses",   icon: BadgeCheck,      key: "licenses",    ready: false },
   { href: "/employee/roster",     icon: CalendarRange,   key: "roster",      ready: false },
 ];

@@ -1387,6 +1387,71 @@ export const performanceApi = {
   }) => post<AppraisalInfo>(`/employee/me/appraisals/${id}/self-review`, body),
 };
 
+// ── Training / L&D (Phase 2 — catalogue, sessions, records) ────────────────────
+
+export interface CourseInfo {
+  id: string;
+  title: string;
+  category: string;
+  description: string | null;
+  is_mandatory: boolean;
+  validity_days: number | null;
+  is_active: boolean;
+}
+
+export interface TrainingSessionInfo {
+  id: string;
+  course_id: string;
+  course_title: string | null;
+  scheduled_on: string | null;
+  faculty: string | null;
+  venue: string | null;
+  capacity: number | null;
+  status: string;
+}
+
+export interface TrainingRecordInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  course_id: string;
+  session_id: string | null;
+  course_title: string;
+  is_mandatory: boolean;
+  status: "nominated" | "completed" | "cancelled";
+  completed_on: string | null;
+  expires_on: string | null;
+  expired: boolean;
+  score: number | null;
+}
+
+export const trainingApi = {
+  // HR
+  listCourses: () => get<CourseInfo[]>("/hr/training/courses"),
+  createCourse: (body: {
+    title: string; category: string; description?: string | null;
+    is_mandatory?: boolean; validity_days?: number | null;
+  }) => post<CourseInfo>("/hr/training/courses", body),
+  listSessions: () => get<TrainingSessionInfo[]>("/hr/training/sessions"),
+  scheduleSession: (body: {
+    course_id: string; scheduled_on?: string | null;
+    faculty?: string | null; venue?: string | null; capacity?: number | null;
+  }) => post<TrainingSessionInfo>("/hr/training/sessions", body),
+  nominate: (body: { session_id: string; employee_ids: string[] }) =>
+    post<TrainingRecordInfo[]>("/hr/training/nominate", body),
+  listRecords: (params: { session_id?: string; status?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.session_id) qs.set("session_id", params.session_id);
+    if (params.status) qs.set("status", params.status);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<TrainingRecordInfo[]>(`/hr/training/records${s}`);
+  },
+  complete: (recordId: string, body: { completed_on?: string | null; score?: number | null }) =>
+    post<TrainingRecordInfo>(`/hr/training/records/${recordId}/complete`, body),
+  // ESS
+  myTraining: () => get<TrainingRecordInfo[]>("/employee/me/training"),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises
