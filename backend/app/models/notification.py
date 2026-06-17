@@ -46,6 +46,15 @@ class NotificationEventType(str, enum.Enum):
     invoice_generated = "invoice_generated"
     payment_recorded = "payment_recorded"
     caregiver_invite = "caregiver_invite"
+    # HR programme (P3.S5 — HR alerts & notifications). VARCHAR enum →
+    # no migration needed to add members.
+    license_expiring = "license_expiring"
+    license_expired = "license_expired"
+    credentialing_due = "credentialing_due"
+    privilege_expiring = "privilege_expiring"
+    cme_shortfall = "cme_shortfall"
+    leave_decided = "leave_decided"
+    payslip_ready = "payslip_ready"
     general = "general"
 
 
