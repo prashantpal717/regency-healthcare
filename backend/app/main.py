@@ -260,6 +260,7 @@ def _mount_routers(app: FastAPI) -> None:
         rostering,
         duty,
         locum,
+        nabh,
         blood_bank,
     )
 
@@ -297,6 +298,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(duty.oncall_router)  # HR programme P3.S3 — On-call duty rota
     app.include_router(duty.cme_router)  # HR programme P3.S3 — CME/CPD tracking
     app.include_router(locum.router)  # HR programme P3.S4 — Locum / contract management
+    app.include_router(nabh.router)  # HR programme A3 — NABH HRM evidence pack
     app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
 
 

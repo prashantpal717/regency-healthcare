@@ -24,6 +24,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/hr/rostering`              | `hr/rostering/page.tsx`              | `hr_manager, admin`  | `routers/rostering.py`  | ✅ Live (HR P3.S2 — skill-mix safety board) |
 | `/hr/duty`                   | `hr/duty/page.tsx`                   | `hr_manager, admin`  | `routers/duty.py`       | ✅ Live (HR P3.S3 — on-call rota + CME tracker) |
 | `/hr/locum`                  | `hr/locum/page.tsx`                  | `hr_manager, admin`  | `routers/locum.py`      | ✅ Live (HR P3.S4 — locum engagements + per-session pay) |
+| `/hr/nabh`                   | `hr/nabh/page.tsx`                   | `hr_manager, admin`  | `routers/nabh.py`       | ✅ Live (HR A3 — NABH HRM evidence pack: facility readiness + per-employee compliance dossier) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants
