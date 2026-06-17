@@ -490,6 +490,43 @@ function _demoParse(resumeText: string): Record<string, unknown> {
   };
 }
 
+// ── HR Copilot fixtures (advisory, read-only AI) ──
+const COPILOT_CONTEXT = {
+  headcount: { total_active: 13, clinical: 12, non_clinical: 1 },
+  licences: {
+    expiring_soon: 2, expired: 0,
+    examples: [
+      { employee: "Anita Verma", license_type: "nursing_council", expires_on: "2026-07-12", days_left: 25 },
+      { employee: "Dr. Rajesh Sharma", license_type: "nmc", expires_on: "2026-07-05", days_left: 18 },
+    ],
+  },
+  credentialing: { pending_review: 1 },
+  nabh_hrm: { readiness_score: 78, staff_with_gaps: 4 },
+  recruitment: { open_requisitions: 2, active_candidates: 3 },
+  leave: { pending_requests: 2 },
+};
+
+/** Deterministic grounded copilot answer — mirrors the backend DemoClient. */
+function _copilotAnswer(question: string): string {
+  const q = question.toLowerCase();
+  const x = COPILOT_CONTEXT;
+  if (/licen|expir|renew|registrat|nmc|council/.test(q)) {
+    const names = x.licences.examples.map((e) => `${e.employee} (${e.license_type.toUpperCase()}, ${e.days_left}d)`).join(", ");
+    return `${x.licences.expiring_soon} licence(s) expire within 30 days. Soonest: ${names}. Open HR → Employees → Credentials to act on these.`;
+  }
+  if (/nabh|complian|audit|readiness|accredit|hrm/.test(q))
+    return `NABH HRM readiness is ${x.nabh_hrm.readiness_score}% across staff in scope; ${x.nabh_hrm.staff_with_gaps} staff have at least one open gap. See HR → NABH Evidence for the breakdown.`;
+  if (/credential|privile|verif/.test(q))
+    return `${x.credentialing.pending_review} credentialing dossier(s) are awaiting review. Verify them in HR → Credentialing.`;
+  if (/recruit|candidate|hir|requisition|vacanc|resume/.test(q))
+    return `There are ${x.recruitment.open_requisitions} open requisition(s) and ${x.recruitment.active_candidates} candidate(s) in the pipeline. Manage them — and AI-parse resumes — in HR → Recruitment.`;
+  if (/leave/.test(q))
+    return `${x.leave.pending_requests} leave request(s) are pending approval. Approve or reject them in HR → Leave.`;
+  if (/headcount|how many|staff|nurse|doctor|employee|strength/.test(q))
+    return `Current active headcount is ${x.headcount.total_active} (${x.headcount.clinical} clinical, ${x.headcount.non_clinical} non-clinical).`;
+  return `Here is a quick read: ${x.headcount.total_active} active staff (${x.headcount.clinical} clinical); ${x.licences.expiring_soon} licence(s) expiring within 30 days; NABH HRM readiness ${x.nabh_hrm.readiness_score}%. Ask me about licences, NABH readiness, credentialing, recruitment or leave.`;
+}
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -869,6 +906,12 @@ const HR_HANDLERS = [
     const c = CANDIDATES.find((x) => x.id === params.id);
     if (c && b.status) c.status = b.status;
     return HttpResponse.json(c ?? {});
+  }),
+  // ── HR Copilot (advisory, read-only AI) ──
+  http.get("/api/hr/copilot/context", () => HttpResponse.json(COPILOT_CONTEXT)),
+  http.post("/api/hr/copilot/ask", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as { question?: string };
+    return HttpResponse.json({ answer: _copilotAnswer(b.question ?? ""), context: COPILOT_CONTEXT });
   }),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>

@@ -1234,6 +1234,41 @@ export const recruitmentApi = {
     post<CandidateInfo>(`/hr/recruitment/candidates/${id}/status`, { status }),
 };
 
+// ── HR Copilot (hr_manager / admin) — advisory, read-only AI assistant ─────────
+//
+// Answers HR questions grounded in a live workforce snapshot. Read-only: it
+// never mutates data (so no HITL gate is needed — rule #2 governs AI mutations).
+
+export interface CopilotContext {
+  headcount: { total_active: number; clinical: number; non_clinical: number };
+  licences: {
+    expiring_soon: number;
+    expired: number;
+    examples: { employee: string | null; license_type: string; expires_on: string; days_left: number }[];
+  };
+  credentialing: { pending_review: number };
+  nabh_hrm: { readiness_score: number; staff_with_gaps: number };
+  recruitment: { open_requisitions: number; active_candidates: number };
+  leave: { pending_requests: number };
+}
+
+export interface CopilotTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface CopilotResponse {
+  answer: string;
+  context: CopilotContext;
+}
+
+export const copilotApi = {
+  context: (hospitalId?: string) =>
+    get<CopilotContext>(`/hr/copilot/context${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  ask: (body: { question: string; history?: CopilotTurn[]; language?: string; hospital_id?: string }) =>
+    post<CopilotResponse>("/hr/copilot/ask", body),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

@@ -262,6 +262,7 @@ def _mount_routers(app: FastAPI) -> None:
         locum,
         nabh,
         recruitment,
+        hr_copilot,
         blood_bank,
     )
 
@@ -301,6 +302,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(locum.router)  # HR programme P3.S4 — Locum / contract management
     app.include_router(nabh.router)  # HR programme A3 — NABH HRM evidence pack
     app.include_router(recruitment.router)  # HR programme — Recruitment/ATS (AI resume parsing, HITL)
+    app.include_router(hr_copilot.router)  # HR programme — HR Copilot (advisory, read-only AI)
     app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
 
 

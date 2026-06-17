@@ -1577,6 +1577,39 @@ export const en = {
     loading: "Loading…",
   },
 
+  // ── HR Copilot (advisory, read-only AI assistant) ──────────────────────────
+  copilot: {
+    eyebrow: "HR COPILOT · AI",
+    title: "HR Copilot",
+    subtitle: "Ask about your workforce, compliance, licences and recruitment — answers are grounded in live data.",
+    back: "Back to HR",
+    placeholder: "Ask about licences, NABH readiness, headcount, recruitment…",
+    send: "Send",
+    thinking: "Thinking…",
+    readOnlyNote: "Advisory & read-only — the copilot never changes data; it tells you where to act.",
+    greeting: "Hi! I'm your HR Copilot. Ask me about licences, NABH HRM readiness, credentialing, recruitment or leave.",
+    clear: "Clear chat",
+    // Suggested prompts
+    suggestions: "Try asking",
+    s1: "Which licences are expiring soon?",
+    s2: "What's our NABH HRM readiness?",
+    s3: "How many staff do we have?",
+    s4: "Any credentialing pending review?",
+    // Snapshot sidebar
+    snapshot: "Live snapshot",
+    headcount: "Active staff",
+    clinical: "clinical",
+    expiringLicences: "Licences expiring (30d)",
+    expired: "expired",
+    nabhReadiness: "NABH HRM readiness",
+    staffGaps: "staff with gaps",
+    pendingCredentialing: "Credentialing pending",
+    openRequisitions: "Open requisitions",
+    candidates: "candidates",
+    pendingLeave: "Leave pending",
+    error: "Something went wrong. Please try again.",
+  },
+
   // ── Staff portal hub ───────────────────────────────────────────────────────
   staffPortal: {
     eyebrow: "STAFF PORTAL",

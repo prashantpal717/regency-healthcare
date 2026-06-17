@@ -106,6 +106,84 @@ def _parse_resume_demo(resume_text: str) -> str:
     })
 
 
+def _hr_copilot_demo(question: str, context: dict[str, Any] | None) -> str:
+    """Compose a grounded HR-copilot answer from the live snapshot, offline.
+
+    Keyword-routes the question to the relevant slice of the context the
+    service assembled, so the demo answers reflect real seeded data without an
+    API key. Read-only / advisory — never claims to have changed anything.
+    """
+    ctx = context or {}
+    q = (question or "").lower()
+    head = ctx.get("headcount", {})
+    lic = ctx.get("licences", {})
+    nabh = ctx.get("nabh_hrm", {})
+    cred = ctx.get("credentialing", {})
+    rec = ctx.get("recruitment", {})
+    leave = ctx.get("leave", {})
+
+    if any(k in q for k in ("licen", "registrat", "expir", "renew", "nmc", "council")):
+        ex = lic.get("examples", [])
+        names = ", ".join(
+            f"{e['employee']} ({e['license_type'].upper()}, {e['days_left']}d)" for e in ex[:5]
+        )
+        msg = (
+            f"{lic.get('expiring_soon', 0)} licence(s) expire within 30 days and "
+            f"{lic.get('expired', 0)} are already expired."
+        )
+        if names:
+            msg += f" Soonest: {names}."
+        return msg + " Open HR → Employees → Credentials, or the licence tracker, to act on these."
+
+    if any(k in q for k in ("nabh", "complian", "audit", "readiness", "accredit", "hrm")):
+        return (
+            f"NABH HRM readiness is {nabh.get('readiness_score', 0)}% across staff in scope; "
+            f"{nabh.get('staff_with_gaps', 0)} staff have at least one open gap. "
+            "See HR → NABH Evidence for the per-element breakdown and the gap follow-up list."
+        )
+
+    if any(k in q for k in ("credential", "privile", "verif")):
+        return (
+            f"{cred.get('pending_review', 0)} credentialing dossier(s) are awaiting review. "
+            "Verify them in HR → Credentialing (privileges can only be granted once a dossier "
+            "is verified)."
+        )
+
+    if any(k in q for k in ("recruit", "candidate", "hir", "requisition", "vacanc", "resume")):
+        return (
+            f"There are {rec.get('open_requisitions', 0)} open requisition(s) and "
+            f"{rec.get('active_candidates', 0)} candidate(s) in the pipeline. "
+            "Manage them — and AI-parse resumes — in HR → Recruitment."
+        )
+
+    if "leave" in q:
+        return (
+            f"{leave.get('pending_requests', 0)} leave request(s) are pending approval. "
+            "Approve or reject them in HR → Leave."
+        )
+
+    if any(k in q for k in (
+        "headcount", "how many", "staff", "nurse", "doctor", "employee", "strength",
+    )):
+        return (
+            f"Current active headcount is {head.get('total_active', 0)} "
+            f"({head.get('clinical', 0)} clinical, {head.get('non_clinical', 0)} non-clinical)."
+        )
+
+    # Default: a concise estate overview.
+    return (
+        f"Here is a quick read: {head.get('total_active', 0)} active staff "
+        f"({head.get('clinical', 0)} clinical); {lic.get('expiring_soon', 0)} licence(s) expiring "
+        f"within 30 days; NABH HRM readiness {nabh.get('readiness_score', 0)}% with "
+        f"{nabh.get('staff_with_gaps', 0)} staff needing attention; "
+        f"{cred.get('pending_review', 0)} credentialing review(s) and "
+        f"{leave.get('pending_requests', 0)} leave request(s) pending. "
+        "Ask me about licences, NABH readiness, credentialing, recruitment or leave."
+    )
+
+
+
+
 class DemoClient(LLMClient):
     """Deterministic fallback — no API key required.
 
@@ -167,6 +245,12 @@ class DemoClient(LLMClient):
                 (m["content"] for m in reversed(messages) if m.get("role") == "user"), ""
             )
             return _parse_resume_demo(last_user)
+        if intent == "hr_copilot":
+            # Grounded answer composed from the live HR snapshot in kwargs.
+            last_user = next(
+                (m["content"] for m in reversed(messages) if m.get("role") == "user"), ""
+            )
+            return _hr_copilot_demo(last_user, kwargs.get("context"))
         if intent == "differentials":
             return json.dumps(
                 {
