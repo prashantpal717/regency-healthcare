@@ -343,6 +343,19 @@ const PAYROLL_RUNS: Record<string, unknown>[] = [
   },
 ];
 
+// ── Payroll anomaly fixtures (AI-assisted, HITL) ──
+const PAYROLL_ANOMALIES: Record<string, Record<string, unknown>[]> = {};
+function _buildAnomalies(runId: string): Record<string, unknown>[] {
+  const mk = (i: number, type: string, sev: string, score: number, name: string, detail: Record<string, number | string>) =>
+    ({ id: `an-${runId}-${i}`, payroll_run_id: runId, payslip_id: `ps${i}`, employee_id: `emp${i}`, employee_name: name, anomaly_type: type, severity: sev, score, detail, status: "flagged", reviewed_at: null });
+  return [
+    mk(1, "net_pay_swing", "high", 0.6, "Asha Verma", { net_paise: 8000000, previous_net_paise: 5000000, pct_change: 0.6, period: "2026-03", previous_period: "2026-02" }),
+    mk(2, "negative_net", "high", 100, "Bhanu Kumar", { net_paise: -100, period: "2026-03" }),
+    mk(3, "missing_deductions", "medium", 1, "Chetan Rao", { gross_paise: 4000000, period: "2026-03" }),
+    mk(4, "net_pay_outlier", "low", 2.7, "Divya Singh", { net_paise: 1200000, peer_mean_paise: 5200000, z_score: -2.7, period: "2026-03" }),
+  ];
+}
+
 // ── Credentialing & Privileging fixtures (P3.S1) ──
 const CRED_PRIVILEGES: Record<string, unknown>[] = [
   { id: "priv1", code: "ADM-ICU", name_en: "Admit & manage ICU patients", name_hi: "आईसीयू रोगियों को भर्ती करें", category: "admission", description: null, department_id: null, specialty_id: null, is_active: true },
@@ -664,6 +677,36 @@ const HR_HANDLERS = [
   ),
   http.get("/api/employee/me/payslips/:id", () => HttpResponse.json(PAYSLIP_DETAIL)),
   http.get("/api/hr/payroll/runs", () => HttpResponse.json(PAYROLL_RUNS)),
+  // ── Payroll anomaly detection (AI-assisted, HITL) ──
+  http.post("/api/hr/payroll/runs/:id/anomalies/scan", ({ params }) => {
+    const runId = String(params.id);
+    PAYROLL_ANOMALIES[runId] = _buildAnomalies(runId);
+    const list = PAYROLL_ANOMALIES[runId];
+    const counts = { high: 0, medium: 0, low: 0 } as Record<string, number>;
+    list.forEach((a) => { counts[String(a.severity)] += 1; });
+    return HttpResponse.json({
+      run_id: runId, period: "2026-03", scanned_payslips: 4, flagged: list.length,
+      severity_counts: counts,
+      summary: `Detected ${list.length} anomaly(ies) for 2026-03: ${counts.high} high, ${counts.medium} medium, ${counts.low} low. Review the high-severity items first (negative net or large month-on-month swings).`,
+      anomalies: list,
+    });
+  }),
+  http.get("/api/hr/payroll/runs/:id/anomalies", ({ params }) =>
+    HttpResponse.json(PAYROLL_ANOMALIES[String(params.id)] ?? [])
+  ),
+  http.post("/api/hr/payroll/anomalies/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { action?: string };
+    let found: Record<string, unknown> | undefined;
+    for (const list of Object.values(PAYROLL_ANOMALIES)) {
+      found = list.find((a) => a.id === params.id);
+      if (found) break;
+    }
+    if (found && b.action) {
+      found.status = b.action === "acknowledge" ? "acknowledged" : "dismissed";
+      found.reviewed_at = new Date().toISOString();
+    }
+    return HttpResponse.json(found ?? {});
+  }),
   http.post("/api/hr/payroll/runs", async ({ request }) => {
     const b = (await request.json().catch(() => ({}))) as { period_month?: number; period_year?: number };
     const exists = PAYROLL_RUNS.some(

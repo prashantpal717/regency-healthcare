@@ -255,6 +255,13 @@ from app.models.recruitment import (
     ParseStatus,
     RequisitionStatus,
 )
+# HR programme — Payroll anomaly detection (AI-assisted, HITL-gated)
+from app.models.payroll_anomaly import (
+    AnomalySeverity,
+    AnomalyStatus,
+    AnomalyType,
+    PayrollAnomaly,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -495,6 +502,11 @@ __all__ = [
     "RequisitionStatus",
     "CandidateStatus",
     "ParseStatus",
+    # HR programme — Payroll anomaly detection (AI-assisted, HITL-gated)
+    "PayrollAnomaly",
+    "AnomalyType",
+    "AnomalySeverity",
+    "AnomalyStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",
