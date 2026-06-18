@@ -8,7 +8,6 @@
  * staff health, licences (with expiry status) and documents.
  */
 
-import { use } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, BadgeCheck, FileText, ShieldCheck, HeartPulse } from "lucide-react";
@@ -142,11 +141,10 @@ function EmployeeDetailInner({ id }: { id: string }) {
   );
 }
 
-export default function HREmployeeDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function HREmployeeDetailPage({ params }: { params: { id: string } }) {
   return (
     <AdminGuard allow={["hr_manager", "admin"]} portal="employee">
-      <EmployeeDetailInner id={id} />
+      <EmployeeDetailInner id={params.id} />
     </AdminGuard>
   );
 }
