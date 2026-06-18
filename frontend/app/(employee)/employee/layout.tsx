@@ -22,7 +22,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, UserCircle, CalendarClock, CalendarDays, Receipt,
-  BadgeCheck, CalendarRange, ShieldCheck, ChevronRight, Users, Lock, Star, GraduationCap, Receipt, Landmark,
+  BadgeCheck, CalendarRange, ShieldCheck, ChevronRight, Users, Lock, Star, GraduationCap, Landmark,
 } from "lucide-react";
 
 import { EmployeeGuard } from "@/components/layout/EmployeeGuard";
