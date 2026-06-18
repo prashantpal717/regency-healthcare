@@ -5902,4 +5902,205 @@ export interface BloodRequestDetail {
   transfusions: BloodTransfusionItem[];
 }
 
+// ── Inventory portal (Phase 1) — general non-drug supply chain ───────────────
+
+export type InventoryCategory =
+  | "consumable" | "surgical" | "equipment" | "reagent" | "linen"
+  | "ppe" | "instrument" | "implant" | "stationery" | "other";
+
+export type InventoryUom =
+  | "piece" | "box" | "pack" | "strip" | "bottle" | "vial" | "pair"
+  | "roll" | "metre" | "litre" | "kg" | "gram" | "set" | "dozen" | "other";
+
+export type InventoryItemStatus = "active" | "inactive";
+export type InventoryStoreType = "central" | "sub_store" | "ward" | "department";
+export type InventoryBatchStatus =
+  | "active" | "quarantined" | "expired" | "recalled" | "consumed";
+/** Derived traffic-light state from on-hand vs reorder point. */
+export type InventoryStockStatus = "ok" | "low" | "out";
+
+export interface InventoryItemRow {
+  id: string;
+  item_code: string;
+  barcode: string | null;
+  name_en: string;
+  name_hi: string | null;
+  category: InventoryCategory;
+  uom: InventoryUom;
+  pack_size: number;
+  hsn_code: string | null;
+  gst_rate: number;
+  reorder_point: number;
+  min_stock: number;
+  max_stock: number | null;
+  par_level: number | null;
+  abc_class: string | null;
+  is_cold_chain: boolean;
+  is_controlled: boolean;
+  track_expiry: boolean;
+  default_cost_paise: number | null;
+  manufacturer: string | null;
+  status: InventoryItemStatus;
+  total_on_hand: number;
+  total_available: number;
+  stock_value_paise: number;
+  stock_status: InventoryStockStatus;
+}
+
+export interface InventoryItemCreateInput {
+  item_code: string;
+  name_en: string;
+  name_hi?: string;
+  category: InventoryCategory;
+  uom?: InventoryUom;
+  pack_size?: number;
+  barcode?: string;
+  hsn_code?: string;
+  gst_rate?: number;
+  reorder_point?: number;
+  min_stock?: number;
+  max_stock?: number;
+  par_level?: number;
+  is_cold_chain?: boolean;
+  is_controlled?: boolean;
+  track_expiry?: boolean;
+  default_cost_paise?: number;
+  manufacturer?: string;
+  description_en?: string;
+}
+
+export interface InventoryStoreRow {
+  id: string;
+  hospital_id: string;
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  store_type: InventoryStoreType;
+  parent_store_id: string | null;
+  location_desc: string | null;
+  is_active: boolean;
+}
+
+export interface InventoryStoreCreateInput {
+  hospital_id: string;
+  code: string;
+  name_en: string;
+  name_hi?: string;
+  store_type?: InventoryStoreType;
+  parent_store_id?: string;
+  location_desc?: string;
+}
+
+export interface InventoryBatchRow {
+  id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  store_id: string;
+  store_name_en: string;
+  batch_number: string;
+  mfg_date: string | null;
+  expiry_date: string | null;
+  quantity_available: number;
+  quantity_reserved: number;
+  cost_price_paise: number | null;
+  mrp_paise: number | null;
+  status: InventoryBatchStatus;
+  vendor_name: string | null;
+  received_at: string;
+  days_to_expiry: number | null;
+}
+
+export interface InventoryDashboardSummary {
+  total_items: number;
+  active_items: number;
+  total_stock_value_paise: number;
+  low_stock_count: number;
+  out_of_stock_count: number;
+  near_expiry_count: number;
+  expired_count: number;
+  quarantined_count: number;
+  store_count: number;
+}
+
+export interface InventoryAlertItem {
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  category: InventoryCategory;
+  alert_type: "low_stock" | "out_of_stock" | "near_expiry" | "expired";
+  on_hand: number;
+  reorder_point: number;
+  batch_number: string | null;
+  store_name_en: string | null;
+  expiry_date: string | null;
+  days_to_expiry: number | null;
+}
+
+export interface InventoryAlertsResponse {
+  low_stock: InventoryAlertItem[];
+  out_of_stock: InventoryAlertItem[];
+  near_expiry: InventoryAlertItem[];
+  expired: InventoryAlertItem[];
+}
+
+/** Inventory portal client. Mirrors `/api/inventory/*` (see
+ *  `backend/app/routers/inventory_portal.py`). */
+export const inventoryPortalApi = {
+  summary: (hospitalId?: string) =>
+    get<InventoryDashboardSummary>(
+      `/inventory/summary${hospitalId ? `?hospital_id=${hospitalId}` : ""}`,
+    ),
+  alerts: (hospitalId?: string) =>
+    get<InventoryAlertsResponse>(
+      `/inventory/alerts${hospitalId ? `?hospital_id=${hospitalId}` : ""}`,
+    ),
+  listItems: (params?: {
+    hospital_id?: string;
+    search?: string;
+    category?: string;
+    status?: string;
+    stock_status?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.search) qs.set("search", params.search);
+    if (params?.category) qs.set("category", params.category);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.stock_status) qs.set("stock_status", params.stock_status);
+    const s = qs.toString();
+    return get<InventoryItemRow[]>(`/inventory/items${s ? `?${s}` : ""}`);
+  },
+  getItem: (itemId: string, hospitalId?: string) =>
+    get<InventoryItemRow>(
+      `/inventory/items/${itemId}${hospitalId ? `?hospital_id=${hospitalId}` : ""}`,
+    ),
+  createItem: (body: InventoryItemCreateInput) =>
+    post<InventoryItemRow>(`/inventory/items`, body),
+  updateItem: (itemId: string, body: Partial<InventoryItemCreateInput> & { status?: InventoryItemStatus; abc_class?: string }) =>
+    patch<InventoryItemRow>(`/inventory/items/${itemId}`, body),
+  listStores: (hospitalId?: string) =>
+    get<InventoryStoreRow[]>(
+      `/inventory/stores${hospitalId ? `?hospital_id=${hospitalId}` : ""}`,
+    ),
+  createStore: (body: InventoryStoreCreateInput) =>
+    post<InventoryStoreRow>(`/inventory/stores`, body),
+  listBatches: (params?: {
+    hospital_id?: string;
+    item_id?: string;
+    store_id?: string;
+    status?: string;
+    near_expiry?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.item_id) qs.set("item_id", params.item_id);
+    if (params?.store_id) qs.set("store_id", params.store_id);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.near_expiry) qs.set("near_expiry", "true");
+    const s = qs.toString();
+    return get<InventoryBatchRow[]>(`/inventory/batches${s ? `?${s}` : ""}`);
+  },
+};
+
 export { ApiError };

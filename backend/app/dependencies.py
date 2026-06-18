@@ -351,6 +351,33 @@ async def get_current_payroll(user: CurrentUser = Depends(get_current_user)) -> 
     return user
 
 
+async def get_current_inventory_staff(
+    user: CurrentUser = Depends(get_current_user),
+) -> CurrentUser:
+    """Ensure the caller may operate the Inventory portal.
+
+    The general (non-drug) supply chain is run by ``inventory_manager``,
+    ``store_keeper`` and ``procurement_officer``, with hospital ``admin``
+    able to oversee. Separation of duties between these roles (receive ≠
+    approve PO ≠ pay) is enforced per-action in later phases; this gate is
+    the portal-entry allow-list. Clinical/billing roles are excluded.
+
+    Raises:
+        HTTPException 403: Caller's role is outside the inventory allow-list.
+    """
+    if user.role not in (
+        "inventory_manager",
+        "store_keeper",
+        "procurement_officer",
+        "admin",
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Inventory staff only",
+        )
+    return user
+
+
 async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     """Ensure the caller is an admin or doctor (admin-shared endpoints).
 

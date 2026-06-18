@@ -61,7 +61,11 @@ export type StaffRole =
   | "payroll_admin"
   // Blood Bank portal (Phase 1).
   | "blood_bank_technician"
-  | "blood_bank_officer";
+  | "blood_bank_officer"
+  // Inventory portal (Phase 1) — general non-drug supply chain.
+  | "inventory_manager"
+  | "store_keeper"
+  | "procurement_officer";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;

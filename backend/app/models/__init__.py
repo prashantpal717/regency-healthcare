@@ -139,6 +139,18 @@ from app.models.inventory import (
     InventoryBatch,
     BatchStatus,
 )
+# Inventory portal (Phase 1) — general non-drug supply chain: item master,
+# store hierarchy, batch-level stock. Separate from pharmacy drug stock.
+from app.models.inventory_portal import (
+    InventoryItem,
+    Store,
+    SupplyBatch,
+    ItemCategory,
+    UnitOfMeasure,
+    ItemStatus,
+    StoreType,
+    SupplyBatchStatus,
+)
 # Pharmacy MVP: workflow rows (counters, tokens, substitutions, PRs)
 from app.models.pharmacy import (
     PharmacyCounter,
@@ -466,6 +478,15 @@ __all__ = [
     "InteractionSeverity",
     "InventoryBatch",
     "BatchStatus",
+    # Inventory portal (Phase 1) — general non-drug supply chain
+    "InventoryItem",
+    "Store",
+    "SupplyBatch",
+    "ItemCategory",
+    "UnitOfMeasure",
+    "ItemStatus",
+    "StoreType",
+    "SupplyBatchStatus",
     "PharmacyCounter",
     "PharmacyLane",
     "PharmacyToken",

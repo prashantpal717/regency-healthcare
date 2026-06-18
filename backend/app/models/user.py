@@ -50,6 +50,13 @@ class UserRole(str, enum.Enum):
     # Inventory-only role for the smart-inventory dashboard: views stock,
     # near-expiry alerts, and raises purchase requests. Cannot dispense.
     inventory_manager = "inventory_manager"
+    # Inventory portal operational roles (general non-drug supply chain).
+    # VARCHAR (native_enum=False) → no migration needed. Separation of
+    # duties: store_keeper receives/issues/counts stock but cannot approve
+    # purchase orders; procurement_officer raises/approves POs + manages
+    # vendors but does not receive against its own PO.
+    store_keeper = "store_keeper"
+    procurement_officer = "procurement_officer"
     # Front-desk / reception staff — registers patients, books/issues tokens,
     # checks patients in, and collects consultation fees. No clinical access.
     # No migration needed: native_enum=False stores as VARCHAR.
