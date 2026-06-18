@@ -18,6 +18,9 @@ const STAFF_ROLES: StaffRole[] = [
   // Blood Bank roles — so they reach the staff-portal hub and see the
   // Blood Bank card.
   "blood_bank_technician", "blood_bank_officer",
+  // Inventory portal roles — so they reach the staff-portal hub and see
+  // the Inventory card.
+  "inventory_manager", "store_keeper", "procurement_officer",
 ];
 
 interface AdminGuardProps {

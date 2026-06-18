@@ -1,0 +1,199 @@
+"""Inventory portal — general (non-drug) supply chain endpoints (Phase 1).
+
+The item-master → stores → stock-visibility surface::
+
+    # Dashboard
+    GET   /api/inventory/summary          — top-strip KPI roll-up
+    GET   /api/inventory/alerts           — grouped at-risk lists
+
+    # Item master
+    GET   /api/inventory/items            — search/filter item list + stock
+    POST  /api/inventory/items            — create an item   (staff)
+    GET   /api/inventory/items/{item_id}  — item detail + stock
+    PATCH /api/inventory/items/{item_id}  — update an item    (staff)
+
+    # Stores
+    GET   /api/inventory/stores           — list stores (scoped by hospital)
+    POST  /api/inventory/stores           — create a store   (staff)
+
+    # Stock
+    GET   /api/inventory/batches          — batch-level stock (FEFO order)
+
+Routers stay thin (routers/CLAUDE.md #1): validate input, delegate to
+``inventory_portal_service``, map domain errors to HTTP (``ValueError`` →
+400, ``LookupError`` → 404). Reads use ``get_optional_user`` so they work
+for demo callers while still carrying a user_id into audit when a staff
+token is present; mutations require an inventory role via
+``get_current_inventory_staff``. The frontend ``<AdminGuard>`` is the
+primary RBAC surface, consistent with the other admin portals.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import (
+    CurrentUser,
+    get_current_inventory_staff,
+    get_optional_user,
+)
+from app.schemas.inventory_portal import (
+    AlertsResponse,
+    BatchRow,
+    DashboardSummary,
+    ItemCreate,
+    ItemRow,
+    ItemUpdate,
+    StoreCreate,
+    StoreRow,
+)
+from app.services import inventory_portal_service as svc
+
+router = APIRouter(prefix="/api/inventory", tags=["inventory"])
+
+
+# ── Dashboard ─────────────────────────────────────────────────────────────────
+
+
+@router.get("/summary", response_model=DashboardSummary)
+async def get_summary(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> DashboardSummary:
+    """Top-strip KPI roll-up (item counts, stock value, at-risk counts)."""
+    return await svc.dashboard_summary(db, hospital_id)
+
+
+@router.get("/alerts", response_model=AlertsResponse)
+async def get_alerts(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> AlertsResponse:
+    """Grouped at-risk lists: low-stock, out-of-stock, near-expiry, expired."""
+    return await svc.get_alerts(db, hospital_id)
+
+
+# ── Item master ───────────────────────────────────────────────────────────────
+
+
+@router.get("/items", response_model=list[ItemRow])
+async def list_items(
+    hospital_id: Optional[UUID] = Query(None),
+    search: Optional[str] = Query(None),
+    category: Optional[str] = Query(None),
+    item_status: Optional[str] = Query(None, alias="status"),
+    stock_status: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[ItemRow]:
+    """Item-master list with live stock roll-up + faceted filters."""
+    return await svc.list_items(
+        db,
+        hospital_id=hospital_id,
+        search=search,
+        category=category,
+        status=item_status,
+        stock_status=stock_status,
+    )
+
+
+@router.post("/items", response_model=ItemRow, status_code=status.HTTP_201_CREATED)
+async def create_item(
+    body: ItemCreate,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_inventory_staff),
+) -> ItemRow:
+    """Create an item-master row. 400 on duplicate item_code/barcode."""
+    try:
+        item = await svc.create_item(db, body)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return await svc.get_item(db, item.id)
+
+
+@router.get("/items/{item_id}", response_model=ItemRow)
+async def get_item(
+    item_id: UUID,
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> ItemRow:
+    """Single item detail enriched with stock roll-up. 404 if missing."""
+    try:
+        return await svc.get_item(db, item_id, hospital_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.patch("/items/{item_id}", response_model=ItemRow)
+async def update_item(
+    item_id: UUID,
+    body: ItemUpdate,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_inventory_staff),
+) -> ItemRow:
+    """Patch an item-master row. 404 if missing."""
+    try:
+        await svc.update_item(db, item_id, body)
+        return await svc.get_item(db, item_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Stores ────────────────────────────────────────────────────────────────────
+
+
+@router.get("/stores", response_model=list[StoreRow])
+async def list_stores(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[StoreRow]:
+    """List stocking locations, optionally scoped to one hospital."""
+    return await svc.list_stores(db, hospital_id)
+
+
+@router.post("/stores", response_model=StoreRow, status_code=status.HTTP_201_CREATED)
+async def create_store(
+    body: StoreCreate,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_inventory_staff),
+) -> StoreRow:
+    """Create a store. 400 on duplicate code, 404 if parent store missing."""
+    try:
+        return StoreRow.model_validate(await svc.create_store(db, body))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Stock ─────────────────────────────────────────────────────────────────────
+
+
+@router.get("/batches", response_model=list[BatchRow])
+async def list_batches(
+    hospital_id: Optional[UUID] = Query(None),
+    item_id: Optional[UUID] = Query(None),
+    store_id: Optional[UUID] = Query(None),
+    batch_status: Optional[str] = Query(None, alias="status"),
+    near_expiry: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[BatchRow]:
+    """Batch-level stock in FEFO order, with item + store labels joined in."""
+    return await svc.list_batches(
+        db,
+        hospital_id=hospital_id,
+        item_id=item_id,
+        store_id=store_id,
+        status=batch_status,
+        near_expiry=near_expiry,
+    )

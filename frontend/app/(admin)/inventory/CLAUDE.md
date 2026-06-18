@@ -1,0 +1,41 @@
+# Inventory Portal — Claude Code Context
+
+General (non-drug) hospital supply chain: item master, store hierarchy,
+batch-level stock, and (later phases) GRN, indents/transfers, purchase
+orders, vendors, compliance registers, and analytics. **Drug stock stays
+owned by the Pharmacy portal** — never read/write `drug_master` or
+`inventory_batches` from here.
+
+Backend: `backend/app/routers/inventory_portal.py` ·
+`services/inventory_portal_service.py` · `models/inventory_portal.py`
+(tables `inventory_items`, `inventory_stores`, `inventory_supply_batches`).
+
+## Local Inventory
+
+| Path | File | Guard | Backend | Status |
+|---|---|---|---|---|
+| `/inventory`        | `page.tsx`        | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 1 — KPI dashboard + at-risk zone) |
+| `/inventory/items`  | `items/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 1 — item master + create) |
+
+## Local Invariants
+
+1. **Guard Wrap:** every page wraps in `<AdminGuard allow={[...]}>` with the
+   inventory roles + `admin`. Pass `portal="inventory"`.
+2. **i18n Namespace:** strings live under `t.inventory.*` in **both**
+   `en.ts` and `hi.ts` (parity is enforced).
+3. **Query keys:** `["inventory", <resource>, ...params]` so a single
+   `invalidateQueries({ queryKey: ["inventory"] })` refreshes the portal.
+4. **Polling:** dashboard summary + alerts poll at 60s (admin convention).
+5. **Money:** all amounts are integer **paise**; render with `formatINR`.
+6. **Separation of duties** (Phase 4+): receiving ≠ PO approval ≠ payment.
+   `store_keeper` receives/issues/counts; `procurement_officer` raises/
+   approves POs + manages vendors; `inventory_manager` oversees.
+
+## Roadmap (phase by phase)
+
+- **P1 (done):** item master · stores · batch stock visibility · dashboard.
+- **P2:** vendors + GRN (scan-at-receiving, batch/expiry capture).
+- **P3:** indents/requisitions · inter-store transfers · cycle counting.
+- **P4:** purchase requisition → PO → approval → returns.
+- **P5:** expiry/FEFO alerts tiers · recall traceability · controlled/cold-chain.
+- **P6:** analytics/reports · notifications · AI demand-forecast (HITL).

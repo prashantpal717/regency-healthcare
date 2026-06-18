@@ -396,6 +396,11 @@ async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> N
         "pharmacy_counters",
         "drug_interactions",
         "drug_master",
+        # Inventory portal (0054) — batches ref items + stores; stores are
+        # self-referential. Wipe batches → items → stores, ahead of hospitals.
+        "inventory_supply_batches",
+        "inventory_items",
+        "inventory_stores",
         # Patient lifecycle leafs (0002)
         "notifications",
         "payments", "invoice_line_items", "invoices",
@@ -1978,6 +1983,10 @@ async def seed_support_data_preserving_doctors() -> None:
         from seed_lab import seed_lab_catalog
         await seed_lab_catalog(db, hospitals)
 
+        print("\nSeeding inventory portal data...")
+        from seed_inventory import seed_inventory
+        await seed_inventory(db, hospitals)
+
         await db.commit()
         print("\n✓ Support data committed (real doctors preserved)")
 
@@ -2257,6 +2266,10 @@ async def main() -> None:
         print("\nSeeding blood bank (donors, donations, screening, units)...")
         from seed_blood_bank import seed_blood_bank
         await seed_blood_bank(db, hospitals)
+
+        print("\nSeeding inventory portal (items, stores, supply batches)...")
+        from seed_inventory import seed_inventory
+        await seed_inventory(db, hospitals)
 
         await db.commit()
         print("\n✓ All data committed to database")

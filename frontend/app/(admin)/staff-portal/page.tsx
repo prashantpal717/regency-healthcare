@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, BarChart3, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse, MonitorCheck, IndianRupee, Microscope, Users, Briefcase, Droplet } from "lucide-react";
+import { ArrowRight, BarChart3, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse, MonitorCheck, IndianRupee, Microscope, Users, Briefcase, Droplet, Boxes } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 interface PortalCardConfig {
   href: string;
-  key: "doctor" | "operations" | "pharmacy" | "grievance" | "nurse" | "frontdesk" | "billing" | "lab" | "bloodBank" | "employee" | "hr";
+  key: "doctor" | "operations" | "pharmacy" | "grievance" | "nurse" | "frontdesk" | "billing" | "lab" | "bloodBank" | "employee" | "hr" | "inventory";
   icon: typeof BarChart3;
   allow: StaffRole[];
   accent: string;
@@ -97,6 +97,13 @@ const PORTALS: PortalCardConfig[] = [
     icon: Briefcase,
     allow: ["hr_manager", "admin"],
     accent: "from-indigo-500/15 to-blue-500/5 ring-indigo-500/20",
+  },
+  {
+    href: "/inventory",
+    key: "inventory",
+    icon: Boxes,
+    allow: ["inventory_manager", "store_keeper", "procurement_officer", "admin"],
+    accent: "from-amber-500/15 to-orange-500/5 ring-amber-500/20",
   },
 ];
 
