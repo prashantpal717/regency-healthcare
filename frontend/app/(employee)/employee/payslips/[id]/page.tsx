@@ -8,7 +8,6 @@
  * TODO(prashant): server-side PDF generation for payslips (S3.1).
  */
 
-import { use } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Printer } from "lucide-react";
@@ -110,7 +109,6 @@ function PayslipInner({ id }: { id: string }) {
   );
 }
 
-export default function EmployeePayslipDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
-  return <PayslipInner id={id} />;
+export default function EmployeePayslipDetailPage({ params }: { params: { id: string } }) {
+  return <PayslipInner id={params.id} />;
 }
