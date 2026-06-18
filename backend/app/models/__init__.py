@@ -289,6 +289,13 @@ from app.models.onboarding import (
     TaskCategory,
     TaskStatus,
 )
+# HR programme Phase 2 — Reimbursements (expense claims; ESS + HR approval)
+from app.models.reimbursement import (
+    ReimbursementCategory,
+    ReimbursementClaim,
+    ReimbursementItem,
+    ReimbursementStatus,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -555,6 +562,11 @@ __all__ = [
     "TaskCategory",
     "TaskAssignee",
     "TaskStatus",
+    # HR programme Phase 2 — Reimbursements
+    "ReimbursementClaim",
+    "ReimbursementItem",
+    "ReimbursementCategory",
+    "ReimbursementStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",

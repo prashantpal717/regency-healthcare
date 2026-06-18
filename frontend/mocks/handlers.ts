@@ -612,6 +612,21 @@ function _findTask(id: string) {
 }
 function _refreshProgress(c: Record<string, any>) { c.progress = _onbProgress(c.tasks); }
 
+// ── Reimbursement fixtures (Phase 2) — money is paise ──
+const REIM_CLAIMS: Record<string, any>[] = [
+  {
+    id: "rc1", employee_id: "emp2", employee_name: "Anita Verma", hospital_id: "h1",
+    category: "travel", title: "Client site visit — Lucknow", description: null,
+    total_paise: 75000, approved_paise: null, status: "submitted",
+    submitted_at: "2026-06-10T09:00:00Z", review_note: null, paid_at: null, payment_ref: null,
+    items: [
+      { id: "ri1", expense_date: "2026-06-08", description: "Taxi", amount_paise: 45000, receipt_name: "taxi.pdf" },
+      { id: "ri2", expense_date: "2026-06-08", description: "Lunch", amount_paise: 30000, receipt_name: null },
+    ],
+  },
+];
+function _findClaim(id: string) { return REIM_CLAIMS.find((c) => c.id === id); }
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -1189,6 +1204,56 @@ const HR_HANDLERS = [
       _refreshProgress(found.kase);
     }
     return HttpResponse.json(found?.task ?? {});
+  }),
+  // ── Reimbursements (Phase 2 — expense claims; money is paise) ──
+  http.get("/api/employee/me/reimbursements", () => HttpResponse.json(REIM_CLAIMS)),
+  http.post("/api/employee/me/reimbursements", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const items = (b.items ?? []).map((it: any, i: number) => ({
+      id: `ri-${Date.now()}-${i}`, expense_date: it.expense_date ?? null, description: it.description,
+      amount_paise: it.amount_paise ?? 0, receipt_name: it.receipt_name ?? null,
+    }));
+    const total = items.reduce((s: number, it: any) => s + it.amount_paise, 0);
+    const claim = {
+      id: `rc${REIM_CLAIMS.length + 1}`, employee_id: "emp2", employee_name: "Anita Verma", hospital_id: "h1",
+      category: b.category ?? "other", title: b.title ?? "Claim", description: b.description ?? null,
+      total_paise: total, approved_paise: null, status: "draft",
+      submitted_at: null, review_note: null, paid_at: null, payment_ref: null, items,
+    };
+    REIM_CLAIMS.unshift(claim);
+    return HttpResponse.json(claim, { status: 201 });
+  }),
+  http.post("/api/employee/me/reimbursements/:id/submit", ({ params }) => {
+    const c = _findClaim(String(params.id));
+    if (c && c.status === "draft" && c.total_paise > 0) { c.status = "submitted"; c.submitted_at = new Date().toISOString(); }
+    return HttpResponse.json(c ?? {});
+  }),
+  http.get("/api/hr/reimbursements", ({ request }) => {
+    const st = new URL(request.url).searchParams.get("status");
+    return HttpResponse.json(st ? REIM_CLAIMS.filter((c) => c.status === st) : REIM_CLAIMS);
+  }),
+  http.get("/api/hr/reimbursements/:id", ({ params }) => HttpResponse.json(_findClaim(String(params.id)) ?? {})),
+  http.post("/api/hr/reimbursements/:id/approve", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { approved_paise?: number; note?: string };
+    const c = _findClaim(String(params.id));
+    if (c && c.status === "submitted") {
+      c.status = "approved";
+      c.approved_paise = b.approved_paise ?? c.total_paise;
+      c.review_note = b.note ?? null;
+    }
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/reimbursements/:id/reject", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { note?: string };
+    const c = _findClaim(String(params.id));
+    if (c && c.status === "submitted") { c.status = "rejected"; c.review_note = b.note ?? null; }
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/reimbursements/:id/pay", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { payment_ref?: string };
+    const c = _findClaim(String(params.id));
+    if (c && c.status === "approved") { c.status = "paid"; c.paid_at = new Date().toISOString(); c.payment_ref = b.payment_ref ?? null; }
+    return HttpResponse.json(c ?? {});
   }),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>

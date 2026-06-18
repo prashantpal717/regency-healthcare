@@ -990,6 +990,7 @@ export const en = {
       credentials: "Credentials",
       performance: "Performance",
       training: "Training",
+      reimbursements: "Reimbursements",
     },
     dashboard: {
       title: "Employee Self-Service",
@@ -1836,6 +1837,65 @@ export const en = {
       submitted: "Submitted",
       verified: "Verified",
       rejected: "Rejected",
+    },
+    loading: "Loading…",
+  },
+
+  // ── Reimbursements (Phase 2) ───────────────────────────────────────────────
+  reimbursements: {
+    eyebrow: "REIMBURSEMENTS",
+    title: "Reimbursements",
+    back: "Back to HR",
+    // ESS
+    myTitle: "My Reimbursements",
+    mySubtitle: "Raise expense claims with receipts, submit them for approval, and track payment.",
+    newClaim: "New claim",
+    noMine: "No claims yet.",
+    // HR
+    hrTitle: "Reimbursements",
+    hrSubtitle: "Review submitted expense claims — approve (in full or part), reject, or mark paid.",
+    noClaims: "No claims to review.",
+    selectClaim: "Select a claim to review.",
+    // Form
+    claimTitle: "Claim title",
+    category: "Category",
+    addItem: "Add expense",
+    itemDesc: "Description",
+    amount: "Amount (₹)",
+    expenseDate: "Date",
+    receipt: "Receipt name",
+    create: "Create draft",
+    creating: "Creating…",
+    submit: "Submit for approval",
+    // Detail / review
+    items: "Expenses",
+    claimed: "Claimed",
+    approved: "Approved",
+    approve: "Approve",
+    approveAmount: "Approved amount (₹)",
+    reject: "Reject",
+    rejectReason: "Reason",
+    pay: "Mark paid",
+    paymentRef: "Payment reference",
+    paid: "Paid",
+    by: "by",
+    reviewNote: "Note",
+    // Categories
+    categories: {
+      travel: "Travel",
+      medical: "Medical",
+      food: "Food",
+      communication: "Communication",
+      training: "Training",
+      other: "Other",
+    },
+    // Statuses
+    status: {
+      draft: "Draft",
+      submitted: "Submitted",
+      approved: "Approved",
+      rejected: "Rejected",
+      paid: "Paid",
     },
     loading: "Loading…",
   },
