@@ -268,6 +268,7 @@ def _mount_routers(app: FastAPI) -> None:
         onboarding,
         reimbursement,
         loan,
+        exit_,
         blood_bank,
     )
 
@@ -317,6 +318,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(reimbursement.hr_router)  # HR programme Phase 2 — Reimbursements (HR/finance review)
     app.include_router(loan.ess_router)  # HR programme Phase 2 — Loans (ESS request/track)
     app.include_router(loan.hr_router)  # HR programme Phase 2 — Loans (HR/finance approve/disburse)
+    app.include_router(exit_.hr_router)  # HR programme Phase 2 — Exit + auto-FnF (lifecycle capstone)
     app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
 
 

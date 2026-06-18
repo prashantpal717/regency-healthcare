@@ -1614,6 +1614,63 @@ export const loanApi = {
     post<LoanInfo>(`/hr/loans/repayments/${repaymentId}/pay`, {}),
 };
 
+// ── Exit + auto-FnF (Phase 2 capstone — money is paise) ────────────────────────
+
+export interface ClearanceInfo {
+  id: string;
+  department: string;
+  status: "pending" | "cleared" | "blocked";
+  note: string | null;
+  order_index: number;
+}
+
+export interface ExitCaseInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  hospital_id: string | null;
+  exit_type: "resignation" | "termination" | "retirement" | "end_of_contract" | "absconding";
+  reason: string | null;
+  notice_date: string | null;
+  last_working_day: string | null;
+  status: "initiated" | "clearance" | "settlement" | "completed" | "cancelled";
+  settlement_status: "pending" | "computed" | "approved" | "paid";
+  final_salary_paise: number;
+  leave_encashment_paise: number;
+  gratuity_paise: number;
+  bonus_paise: number;
+  reimbursement_payable_paise: number;
+  loan_recovery_paise: number;
+  notice_recovery_paise: number;
+  other_deduction_paise: number;
+  gross_settlement_paise: number;
+  net_settlement_paise: number;
+  settlement_note: string | null;
+  settled_at: string | null;
+  clearance_complete: boolean;
+  clearance_items: ClearanceInfo[];
+}
+
+export const exitApi = {
+  listCases: (status?: string) =>
+    get<ExitCaseInfo[]>(`/hr/exits${status ? `?status=${status}` : ""}`),
+  getCase: (id: string) => get<ExitCaseInfo>(`/hr/exits/${id}`),
+  createCase: (body: {
+    employee_id: string; exit_type: string; reason?: string | null;
+    notice_date?: string | null; last_working_day?: string | null; seed_clearance?: boolean;
+  }) => post<ExitCaseInfo>("/hr/exits", body),
+  updateClearance: (itemId: string, status: string, note?: string | null) =>
+    post<ExitCaseInfo>(`/hr/exits/clearance/${itemId}`, { status, note }),
+  computeSettlement: (id: string, body: {
+    final_salary_paise: number; leave_encashment_paise: number; gratuity_paise: number;
+    bonus_paise: number; notice_recovery_paise: number; other_deduction_paise: number;
+    note?: string | null;
+  }) => post<ExitCaseInfo>(`/hr/exits/${id}/settlement`, body),
+  approveSettlement: (id: string) => post<ExitCaseInfo>(`/hr/exits/${id}/settlement/approve`, {}),
+  complete: (id: string) => post<ExitCaseInfo>(`/hr/exits/${id}/complete`, {}),
+  cancel: (id: string) => post<ExitCaseInfo>(`/hr/exits/${id}/cancel`, {}),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

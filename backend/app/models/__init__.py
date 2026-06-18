@@ -304,6 +304,15 @@ from app.models.loan import (
     LoanType,
     RepaymentStatus,
 )
+# HR programme Phase 2 — Exit + auto-FnF (lifecycle capstone)
+from app.models.exit_ import (
+    ClearanceItem,
+    ClearanceStatus,
+    ExitCase,
+    ExitStatus,
+    ExitType,
+    SettlementStatus,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -581,6 +590,13 @@ __all__ = [
     "LoanType",
     "LoanStatus",
     "RepaymentStatus",
+    # HR programme Phase 2 — Exit + auto-FnF
+    "ExitCase",
+    "ClearanceItem",
+    "ExitType",
+    "ExitStatus",
+    "SettlementStatus",
+    "ClearanceStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",

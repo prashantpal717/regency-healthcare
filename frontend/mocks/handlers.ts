@@ -642,6 +642,30 @@ function _findRepayment(id: string) {
   return null;
 }
 
+// ── Exit + auto-FnF fixtures (Phase 2) — money is paise ──
+const EXIT_DEPTS = ["Reporting Manager", "IT / Systems", "Finance / Accounts", "Assets / Administration", "Library / Records", "Human Resources"];
+function _exitClearance(caseId: string): Record<string, any>[] {
+  return EXIT_DEPTS.map((d, i) => ({ id: `${caseId}-cl${i}`, department: d, status: "pending", note: null, order_index: i }));
+}
+function _exitComplete(items: Record<string, any>[]) { return items.length > 0 && items.every((i) => i.status === "cleared"); }
+const EXIT_CASES: Record<string, any>[] = (() => {
+  const items = _exitClearance("ex1");
+  return [{
+    id: "ex1", employee_id: "emp2", employee_name: "Anita Verma", hospital_id: "h1",
+    exit_type: "resignation", reason: "New opportunity", notice_date: "2026-06-01", last_working_day: "2026-06-30",
+    status: "clearance", settlement_status: "pending",
+    final_salary_paise: 0, leave_encashment_paise: 0, gratuity_paise: 0, bonus_paise: 0,
+    reimbursement_payable_paise: 0, loan_recovery_paise: 0, notice_recovery_paise: 0, other_deduction_paise: 0,
+    gross_settlement_paise: 0, net_settlement_paise: 0, settlement_note: null, settled_at: null,
+    clearance_complete: false, clearance_items: items,
+  }];
+})();
+function _findExit(id: string) { return EXIT_CASES.find((c) => c.id === id); }
+function _findClearance(id: string) {
+  for (const c of EXIT_CASES) { const it = c.clearance_items.find((x: any) => x.id === id); if (it) return { item: it, kase: c }; }
+  return null;
+}
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -1335,6 +1359,74 @@ const HR_HANDLERS = [
       if (found.loan.repayments.every((r: any) => r.status === "paid")) found.loan.status = "closed";
     }
     return HttpResponse.json(found?.loan ?? {});
+  }),
+  // ── Exit + auto-FnF (Phase 2 capstone — money is paise) ──
+  http.get("/api/hr/exits", ({ request }) => {
+    const st = new URL(request.url).searchParams.get("status");
+    return HttpResponse.json(st ? EXIT_CASES.filter((c) => c.status === st) : EXIT_CASES);
+  }),
+  http.post("/api/hr/exits", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const id = `ex${EXIT_CASES.length + 1}`;
+    const items = b.seed_clearance === false ? [] : _exitClearance(id);
+    const kase = {
+      id, employee_id: b.employee_id, employee_name: "New Exit", hospital_id: "h1",
+      exit_type: b.exit_type ?? "resignation", reason: b.reason ?? null,
+      notice_date: b.notice_date ?? null, last_working_day: b.last_working_day ?? null,
+      status: items.length ? "clearance" : "initiated", settlement_status: "pending",
+      final_salary_paise: 0, leave_encashment_paise: 0, gratuity_paise: 0, bonus_paise: 0,
+      reimbursement_payable_paise: 0, loan_recovery_paise: 0, notice_recovery_paise: 0, other_deduction_paise: 0,
+      gross_settlement_paise: 0, net_settlement_paise: 0, settlement_note: null, settled_at: null,
+      clearance_complete: false, clearance_items: items,
+    };
+    EXIT_CASES.unshift(kase);
+    return HttpResponse.json(kase, { status: 201 });
+  }),
+  http.get("/api/hr/exits/:id", ({ params }) => HttpResponse.json(_findExit(String(params.id)) ?? {})),
+  http.post("/api/hr/exits/clearance/:itemId", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { status?: string; note?: string };
+    const found = _findClearance(String(params.itemId));
+    if (found) {
+      found.item.status = b.status ?? "cleared"; found.item.note = b.note ?? null;
+      found.kase.clearance_complete = _exitComplete(found.kase.clearance_items);
+    }
+    return HttpResponse.json(found?.kase ?? {});
+  }),
+  http.post("/api/hr/exits/:id/settlement", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, number>;
+    const c = _findExit(String(params.id));
+    if (c && _exitComplete(c.clearance_items)) {
+      // Auto-pull: outstanding active loans + approved-unpaid reimbursements for the employee.
+      c.loan_recovery_paise = LOANS.filter((l) => l.employee_id === c.employee_id && l.status === "active")
+        .reduce((s, l) => s + l.outstanding_paise, 0);
+      c.reimbursement_payable_paise = REIM_CLAIMS.filter((r) => r.employee_id === c.employee_id && r.status === "approved")
+        .reduce((s, r) => s + (r.approved_paise ?? 0), 0);
+      c.final_salary_paise = b.final_salary_paise ?? 0;
+      c.leave_encashment_paise = b.leave_encashment_paise ?? 0;
+      c.gratuity_paise = b.gratuity_paise ?? 0;
+      c.bonus_paise = b.bonus_paise ?? 0;
+      c.notice_recovery_paise = b.notice_recovery_paise ?? 0;
+      c.other_deduction_paise = b.other_deduction_paise ?? 0;
+      c.gross_settlement_paise = c.final_salary_paise + c.leave_encashment_paise + c.gratuity_paise + c.bonus_paise + c.reimbursement_payable_paise;
+      c.net_settlement_paise = c.gross_settlement_paise - (c.loan_recovery_paise + c.notice_recovery_paise + c.other_deduction_paise);
+      c.settlement_status = "computed"; c.status = "settlement";
+    }
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/exits/:id/settlement/approve", ({ params }) => {
+    const c = _findExit(String(params.id));
+    if (c && c.settlement_status === "computed") c.settlement_status = "approved";
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/exits/:id/complete", ({ params }) => {
+    const c = _findExit(String(params.id));
+    if (c && c.settlement_status === "approved") { c.settlement_status = "paid"; c.status = "completed"; c.settled_at = new Date().toISOString(); }
+    return HttpResponse.json(c ?? {});
+  }),
+  http.post("/api/hr/exits/:id/cancel", ({ params }) => {
+    const c = _findExit(String(params.id));
+    if (c && c.status !== "completed") c.status = "cancelled";
+    return HttpResponse.json(c ?? {});
   }),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>
