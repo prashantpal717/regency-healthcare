@@ -16,6 +16,7 @@ and MSW standards.
 | `/employee/performance` | `employee/performance/page.tsx` | `EmployeeGuard` | `performanceApi.{myAppraisals,submitSelfReview}` | ✅ Live (HR Phase 2 — ESS appraisal self-review) |
 | `/employee/training` | `employee/training/page.tsx` | `EmployeeGuard` | `trainingApi.myTraining` | ✅ Live (HR Phase 2 — ESS training records + renewal dates) |
 | `/employee/reimbursements` | `employee/reimbursements/page.tsx` | `EmployeeGuard` | `reimbursementApi.{myClaims,createClaim,submitClaim}` | ✅ Live (HR Phase 2 — ESS expense claims: create/submit/track) |
+| `/employee/loans` | `employee/loans/page.tsx` | `EmployeeGuard` | `loanApi.{myLoans,requestLoan,cancelLoan}` | ✅ Live (HR Phase 2 — ESS loan/advance requests + EMI schedule) |
 
 Live ESS pages: `/employee/{profile,attendance,leave,payslips,credentials}`.
 Still **disabled** in the shell (`ready: false`): `/licenses`, `/roster` —

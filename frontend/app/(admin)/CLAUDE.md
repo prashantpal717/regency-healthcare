@@ -32,6 +32,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/hr/training`               | `hr/training/page.tsx`               | `hr_manager, admin`  | `routers/training.py` | ✅ Live (HR Phase 2 — **Training/L&D**: catalogue + sessions + roster/completion; feeds NABH A3 `HRM.TRAINING`) |
 | `/hr/onboarding`             | `hr/onboarding/page.tsx`             | `hr_manager, admin`  | `routers/onboarding.py` | ✅ Live (HR Phase 2 — **Onboarding**: pre-join checklist + doc verification gate; completion converts case → Employee) |
 | `/hr/reimbursements`         | `hr/reimbursements/page.tsx`         | `hr_manager, payroll_admin, finance, admin` | `routers/reimbursement.py` | ✅ Live (HR Phase 2 — **Reimbursements** review: approve/reduce/reject/pay; money in paise) |
+| `/hr/loans`                  | `hr/loans/page.tsx`                  | `hr_manager, payroll_admin, finance, admin` | `routers/loan.py` | ✅ Live (HR Phase 2 — **Loans**: approve (rate/tenure→EMI), disburse→schedule, mark EMIs paid; money in paise) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants
