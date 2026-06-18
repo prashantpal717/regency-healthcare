@@ -435,7 +435,7 @@ behaviour: `backend/ARCHITECTURE.md §13`.
 
 ---
 
-### 2.20 Employee/HR & Workforce ERP (`routers/{hr,employee,payroll,credentialing,rostering,duty,locum}.py`)
+### 2.20 Employee/HR & Workforce ERP (`routers/{hr,employee,payroll,credentialing,rostering,duty,locum,recruitment,hr_copilot,performance,training,onboarding,reimbursement,loan,exit_,attrition}.py`)
 
 HR admin under `/api/hr/*` (role `hr_manager`/`admin`); payroll under
 `/api/hr/payroll/*` (role `payroll_admin`/`finance`/`admin`); ESS under
@@ -467,6 +467,24 @@ HR admin under `/api/hr/*` (role `hr_manager`/`admin`); payroll under
 | GET/POST | `/hr/oncall` · GET/POST `/hr/cme` · GET `/hr/cme/summary/{id}` | On-call rota · CME log · renewal-eligibility summary (S3) |
 | GET/POST | `/hr/locum/engagements` · GET `…/{id}` · POST `…/{id}/decision` · POST `…/{id}/sessions` · POST `/hr/locum/sessions/{id}/pay` | Locum engagements (**activate gated on verified credentialing**) · sessions · pay (S4) |
 | GET | `/employee/me/{credentialing,privileges,oncall,cme,locum}` | **ESS** — my credentialing/privileges (S1), on-call/CME (S3), locum (S4) |
+
+**Phase 2 — talent lifecycle + AI (migrations 0045–0053)** — admin gated by
+`get_current_hr`, ESS by `get_current_employee`; money in paise; AI drafts via
+`get_llm_client` adopted only on HITL accept.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET/POST | `/hr/recruitment/requisitions` · `/hr/recruitment/candidates` · POST `…/{id}/parse` · `…/{id}/parse/decision` | ATS requisitions + candidates · **AI résumé parse** (HITL accept/reject) |
+| POST | `/hr/payroll/runs/{id}/anomalies/scan` · GET `…/anomalies` · POST `/hr/payroll/anomalies/{id}/decision` | Payroll anomaly scan (statistical + LLM) · acknowledge/dismiss (HITL) |
+| GET/POST | `/hr/performance/cycles` · `/hr/performance/appraisals` · POST `…/{id}/summary` · `…/{id}/summary/decision` · `…/{id}/manager-review` | PMS cycles/appraisals · **AI summary** (HITL) · finalise |
+| POST | `/employee/me/appraisals` · GET `/employee/me/appraisals` · POST `…/{id}/self-review` | **ESS** — my appraisals + self-review |
+| GET/POST | `/hr/training/{courses,sessions}` · POST `/hr/training/nominate` · GET `/hr/training/records` · POST `…/records/{id}/complete` | L&D catalogue/sessions · nominate · mark complete |
+| GET | `/employee/me/training` | **ESS** — my training records + renewal dates |
+| GET/POST | `/hr/onboarding/cases` · POST `…/{id}/tasks` · `/tasks/{id}/{submit,verify}` · `…/{id}/complete` | Onboarding checklist · doc verify (HITL) · complete → **creates Employee** |
+| GET/POST | `/hr/reimbursements` · POST `…/{id}/{approve,reject,pay}` · ESS `/employee/me/reimbursements` (+ `…/{id}/submit`) | Expense claims — ESS submit · HR approve(full/reduced)/reject/pay |
+| GET/POST | `/hr/loans` · POST `…/{id}/{approve,reject,disburse}` · `/hr/loans/repayments/{id}/pay` · ESS `/employee/me/loans` (+ `…/{id}/cancel`) | Loans — ESS request · HR approve→disburse(schedule)→repay→close |
+| GET/POST | `/hr/exits` · POST `/hr/exits/clearance/{id}` · `…/{id}/settlement` · `…/settlement/approve` · `…/{id}/complete` | Exit + **auto-FnF** (pulls loans + reimbursements) → Employee `exited` |
+| POST | `/hr/attrition/scan` · GET `/hr/attrition/risks` · POST `…/{id}/action` · `…/{id}/decision` | Attrition scan + LLM briefing · **AI retention action** · acknowledge/dismiss (HITL) |
 
 Error mapping is the standard `ValueError → 400`, `PermissionError → 403`,
 `LookupError → 404`. Full behaviour: `backend/ARCHITECTURE.md §14`.

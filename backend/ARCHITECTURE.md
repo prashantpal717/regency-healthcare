@@ -98,7 +98,7 @@ for the full root-cause.
 
 ---
 
-## 4. Routers (27 total, mounted in `main.py`)
+## 4. Routers (36 total, mounted in `main.py`)
 
 | File | Prefix | Purpose |
 |---|---|---|
@@ -133,13 +133,22 @@ for the full root-cause.
 | `rostering.py`       | `/api/hr/rostering` | **HR P3.S2** (role `hr_manager`/`admin`) — staffing requirements + ward assignment + per-shift skill-mix safety report (`safe`/`understaffed`/`unsafe`, unsafe = required privilege not on duty) |
 | `duty.py`            | `/api/hr/oncall` + `/api/hr/cme` | **HR P3.S3** (role `hr_manager`/`admin`) — on-call rota (primary/backup/specialist) + CME/CPD credit log + renewal-eligibility summary (two routers in one module) |
 | `locum.py`           | `/api/hr/locum` | **HR P3.S4** (role `hr_manager`/`admin`) — locum engagement lifecycle (activate gated on verified credentialing) + per-session pay (paise) + payable roll-up |
+| `recruitment.py`     | `/api/hr/recruitment` | **HR Phase 2** (role `hr_manager`/`admin`) — job requisitions + candidates; **AI résumé parsing** drafts fields under a HITL accept/reject gate |
+| `hr_copilot.py`      | `/api/hr/copilot` | **HR Phase 2** (role `hr_manager`/`admin`) — advisory, read-only AI assistant over HR context (no mutations, so no HITL gate) |
+| `performance.py`     | `/api/hr/performance` + `/api/employee/me/appraisals` | **HR Phase 2 (PMS)** — appraisal cycles + self→manager review with an **AI summary HITL** gate; ESS self-review |
+| `training.py`        | `/api/hr/training` + `/api/employee/me/training` | **HR Phase 2 (L&D)** — course catalogue → sessions → nominate → complete (computed expiry); feeds NABH `HRM.TRAINING`; ESS records |
+| `onboarding.py`      | `/api/hr/onboarding` | **HR Phase 2** (role `hr_manager`/`admin`) — pre-join checklist + doc-verification gate; completion **creates the Employee** |
+| `reimbursement.py`   | `/api/hr/reimbursements` + `/api/employee/me/reimbursements` | **HR Phase 2** — ESS expense claims → HR approve (full/reduced)/reject/pay (paise) |
+| `loan.py`            | `/api/hr/loans` + `/api/employee/me/loans` | **HR Phase 2** — ESS loan request → HR approve (flat-interest EMI)/disburse (schedule)/repay/close (paise) |
+| `exit_.py`           | `/api/hr/exits` | **HR Phase 2 capstone** (role `hr_manager`/`admin`) — clearance + FnF that **auto-pulls** loans + reimbursements → marks Employee `exited` |
+| `attrition.py`       | `/api/hr/attrition` | **HR Phase 2** (role `hr_manager`/`admin`) — heuristic flight-risk scan + LLM briefing + **AI retention-action HITL** (acknowledge/dismiss) |
 
 Full endpoint tables: [`docs/api_reference.md`](../docs/api_reference.md).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
 
 ---
 
-## 5. Services (53 total)
+## 5. Services (62 total)
 
 Counts below cover the flat `app/services/*.py` set plus the
 `app/services/billing/` package. Lab and billing clusters are summarised
@@ -206,7 +215,7 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-50+ SQLAlchemy models in `app/models/`. Migration head: **0044**.
+70+ SQLAlchemy models in `app/models/`. Migration head: **0053**.
 
 Full field-by-field catalogue: [`docs/database_schema.md`](../docs/database_schema.md).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
@@ -241,6 +250,16 @@ Recent migrations:
 - **0042** `clinical_rostering` — **HR P3.S2**: `staffing_requirements` + nullable `shift_assignments.department_id`.
 - **0043** `oncall_cme` — **HR P3.S3**: `on_call_assignments`, `cme_records`.
 - **0044** `locum` — **HR P3.S4**: `locum_engagements`, `locum_sessions` (money in paise).
+- **0045** `recruitment` — **HR Phase 2**: `job_requisitions`, `candidates` (AI résumé parsing, HITL).
+- **0046** `payroll_anomaly` — **HR Phase 2**: `payroll_anomalies` (statistical + LLM, HITL).
+- **0047** `performance` — **HR Phase 2 (PMS)**: `appraisal_cycles`, `appraisals`, `appraisal_goals` (AI summary HITL). Feeds NABH `HRM.APPRAISAL`.
+- **0048** `training` — **HR Phase 2 (L&D)**: `training_courses`, `training_sessions`, `training_records`. Feeds NABH `HRM.TRAINING`.
+- **0049** `onboarding` — **HR Phase 2**: `onboarding_cases`, `onboarding_tasks` (completion creates an Employee).
+- **0050** `reimbursement` — **HR Phase 2**: `reimbursement_claims`, `reimbursement_items` (money in paise).
+- **0051** `loan` — **HR Phase 2**: `employee_loans`, `loan_repayments` (flat-interest EMI schedule; paise).
+- **0052** `exit` — **HR Phase 2 capstone**: `exit_cases`, `exit_clearance_items` (FnF auto-pulls loans + reimbursements; paise).
+- **0053** `attrition` — **HR Phase 2**: `attrition_risks` (heuristic scan + AI retention action, HITL).
+- HR Phase-2 models live in `models/{recruitment,payroll_anomaly,performance,training,onboarding,reimbursement,loan,exit_,attrition}.py`; routers `recruitment` / `hr_copilot` / `performance.{hr,ess}_router` / `training.{hr,ess}_router` / `onboarding` / `reimbursement.{ess,hr}_router` / `loan.{ess,hr}_router` / `exit_` / `attrition`; services `{recruitment,payroll_anomaly,performance,training,onboarding,reimbursement,loan,exit,attrition}_service`. AI summaries route through `app.ai.get_llm_client`. See `docs/features_delivered.md §1.24` + `docs/employee-hr-erp-portal-design.md §8`.
 - Blood Bank models live in `models/blood_bank.py`; router `blood_bank`; services `blood_donor_service` / `blood_inventory_service` / `blood_request_service` / `blood_analytics_service` / `blood_camp_service`. See §13 + `docs/features_delivered.md`.
 - HR Phase-3 (moat) models live in `models/{credentialing,rostering,duty,locum}.py`; routers `credentialing` / `rostering` / `duty` (`oncall_router` + `cme_router`) / `locum`; services `credentialing_service` / `rostering_service` / `oncall_service` / `cme_service` / `locum_service`. See §14 + `docs/employee-hr-erp-portal-design.md` §9.
 - Nurse/IPD models live in `models/ipd.py` + `models/nursing.py`; routers `ipd_admissions` + `nurse_portal`; services `ipd_service` / `nurse_*`. See `docs/features_delivered.md §1.17`.

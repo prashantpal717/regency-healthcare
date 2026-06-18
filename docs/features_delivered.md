@@ -214,6 +214,36 @@ payroll** (PF/ESIC/PT/LWF/TDS, effective-dated table-driven config, Form 16 +
 leave/payslips), plus the three moat *teasers* (licence-expiry tracker, staff
 health, read-only roster). Migrations `0028–0032`.
 
+**Phase 2 — compliance depth + talent lifecycle + first AI** (migrations
+`0045–0053`). The full talent lifecycle chained end-to-end (**onboarding creates
+the employee → … → exit/FnF retires it**) plus four HITL-gated AI assists.
+Blueprint §8. Money in integer paise; ESS surfaces gated by `get_current_employee`,
+admin by `get_current_hr`.
+
+| Module | What shipped | Key files |
+|---|---|---|
+| **Recruitment / ATS** | Job requisitions + candidates; **AI résumé parsing** drafts structured fields that are never auto-saved — HR accepts/edits/rejects (HITL). | migration `0045`, `models/recruitment.py`, `services/recruitment_service.py`, `(admin)/hr/recruitment` |
+| **Payroll anomaly detection** | Per-run statistical scan (z-score / month-on-month swing / negative-net) + an advisory LLM briefing; each anomaly HITL acknowledge/dismiss. | migration `0046`, `models/payroll_anomaly.py`, `services/payroll_anomaly_service.py`, `(admin)/hr/payroll/anomalies` |
+| **Performance / PMS** | Appraisal cycle → appraisal (goals/KRAs) → **employee self-review** (ESS) → **manager review** with an **AI-drafted summary** staged `pending` until accepted (HITL) → weighted overall. Feeds NABH **`HRM.APPRAISAL`**. | migration `0047`, `models/performance.py`, `services/performance_service.py`, `(admin)/hr/performance`, ESS `(employee)/employee/performance` |
+| **Training / L&D** | Course catalogue (mandatory + validity recurrence) → scheduled sessions → nominations → completion (computes `expires_on`). Feeds NABH **`HRM.TRAINING`**. | migration `0048`, `models/training.py`, `services/training_service.py`, `(admin)/hr/training`, ESS `(employee)/employee/training` |
+| **Onboarding** | Pre-join case + seeded checklist; documents submitted (label only — DPDP) and **human-verified**; completion **converts the case into an `Employee`**. | migration `0049`, `models/onboarding.py`, `services/onboarding_service.py`, `(admin)/hr/onboarding` |
+| **Reimbursements** | ESS expense claims (line items, paise) → submit → HR approve (in full or reduced) / reject / mark paid. | migration `0050`, `models/reimbursement.py`, `services/reimbursement_service.py`, `(admin)/hr/reimbursements`, ESS `(employee)/employee/reimbursements` |
+| **Loans / advances** | ESS request → HR approve (flat-interest EMI) → disburse (generates the EMI schedule) → record repayments → auto-close. | migration `0051`, `models/loan.py`, `services/loan_service.py`, `(admin)/hr/loans`, ESS `(employee)/employee/loans` |
+| **Exit + auto-FnF** | Exit case → department clearance checklist → FnF settlement that **auto-pulls** outstanding active loans (recovery) + approved-unpaid reimbursements (payable) → approve → pay → Employee `exited`. | migration `0052`, `models/exit_.py`, `services/exit_service.py`, `(admin)/hr/exits` |
+| **Attrition prediction** | Heuristic flight-risk scan over active staff (appraisal / loan / training / tenure signals) + an advisory LLM briefing; per risk an **AI-drafted retention action** is staged `pending` and adopted on *acknowledge* / discarded on *dismiss* (HITL). | migration `0053`, `models/attrition.py`, `services/attrition_service.py`, `(admin)/hr/attrition` |
+
+- **AI + HITL** — résumé parsing, payroll anomaly, appraisal summary and the
+  attrition retention action are all reached via `app.ai.get_llm_client`
+  (offline demo branch) and never auto-applied: each LLM-drafted mutation passes
+  the accept/reject gate (root rule #2). i18n parity for
+  `t.{performance,training,onboarding,reimbursements,loans,exits,attrition}.*`.
+- **Cross-module reconciliation** — Onboarding creates the employee; Exit/FnF
+  closes the ledger by reading the Loans + Reimbursements modules directly.
+- **Tests** — `backend/tests/test_{performance,training,onboarding,reimbursement,
+  loan,exit,attrition}.py` (35+ e2e), incl. the auto-FnF reconciliation, the
+  EMI-schedule math, and the AI-summary / retention-action HITL accept-vs-reject
+  paths.
+
 **Phase 3 — the healthcare moat** (the differentiation no Indian HRMS bundles).
 Four slices chained into one HITL-gated, audited flow. Deep design:
 `backend/ARCHITECTURE.md §14`; blueprint §9.
@@ -233,9 +263,11 @@ Four slices chained into one HITL-gated, audited flow. Deep design:
   (19 e2e), incl. the moat cases (grant blocked without credentialing; roster
   `unsafe → safe` once credentialed; locum activation gated). 48 HR-programme
   tests green.
-- **Status** — MVP S0–S4.2 + Phase 3 S1–S4 complete. Deferred: NABH HRM full
-  evidence pack, HR copilot; wiring the expiry/eligibility checks to background
-  jobs (credentialing re-verify, CME shortfall, licence expiry).
+- **Status** — MVP S0–S4.2 + **Phase 2 (talent lifecycle + AI, migrations
+  0045–0053)** + Phase 3 S1–S4 complete; NABH A3 evidence pack extended with
+  `HRM.APPRAISAL` + `HRM.TRAINING`; HR copilot live. Deferred: wiring the
+  expiry/eligibility checks to background jobs (credentialing re-verify, CME
+  shortfall, licence expiry, training-renewal + attrition-scan schedules).
 
 ---
 
