@@ -10,7 +10,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Search, UserPlus, Users, ChevronRight, CalendarCheck, IndianRupee, ShieldCheck, CalendarRange, PhoneCall, UserCog, FileCheck2, Sparkles, Star, GraduationCap, Receipt } from "lucide-react";
+import { Search, UserPlus, Users, ChevronRight, CalendarCheck, IndianRupee, ShieldCheck, CalendarRange, PhoneCall, UserCog, FileCheck2, Sparkles, Star, GraduationCap, Receipt, Landmark } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { hrApi, hospitalsApi } from "@/lib/api";
@@ -130,6 +130,12 @@ function HRDirectoryInner() {
             <Link href="/hr/reimbursements">
               <Receipt className="h-4 w-4 mr-2" aria-hidden />
               {t.reimbursements.hrTitle}
+            </Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/hr/loans">
+              <Landmark className="h-4 w-4 mr-2" aria-hidden />
+              {t.loans.hrTitle}
             </Link>
           </Button>
           <Button asChild>

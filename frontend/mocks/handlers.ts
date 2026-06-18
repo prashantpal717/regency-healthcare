@@ -627,6 +627,21 @@ const REIM_CLAIMS: Record<string, any>[] = [
 ];
 function _findClaim(id: string) { return REIM_CLAIMS.find((c) => c.id === id); }
 
+// ── Loan fixtures (Phase 2) — money is paise ──
+const LOANS: Record<string, any>[] = [
+  {
+    id: "ln1", employee_id: "emp2", employee_name: "Anita Verma", hospital_id: "h1",
+    loan_type: "salary_advance", principal_paise: 1200000, interest_rate: 0, tenure_months: 6,
+    emi_paise: 0, total_payable_paise: 0, outstanding_paise: 0, reason: "Festival advance",
+    status: "requested", review_note: null, disbursed_at: null, repayments: [],
+  },
+];
+function _findLoan(id: string) { return LOANS.find((l) => l.id === id); }
+function _findRepayment(id: string) {
+  for (const l of LOANS) { const r = l.repayments.find((x: any) => x.id === id); if (r) return { rep: r, loan: l }; }
+  return null;
+}
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -1254,6 +1269,72 @@ const HR_HANDLERS = [
     const c = _findClaim(String(params.id));
     if (c && c.status === "approved") { c.status = "paid"; c.paid_at = new Date().toISOString(); c.payment_ref = b.payment_ref ?? null; }
     return HttpResponse.json(c ?? {});
+  }),
+  // ── Loans (Phase 2 — salary advances; money is paise) ──
+  http.get("/api/employee/me/loans", () => HttpResponse.json(LOANS)),
+  http.post("/api/employee/me/loans", async ({ request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const loan = {
+      id: `ln${LOANS.length + 1}`, employee_id: "emp2", employee_name: "Anita Verma", hospital_id: "h1",
+      loan_type: b.loan_type ?? "salary_advance", principal_paise: b.principal_paise ?? 0,
+      interest_rate: 0, tenure_months: b.tenure_months ?? 1, emi_paise: 0, total_payable_paise: 0,
+      outstanding_paise: 0, reason: b.reason ?? null, status: "requested", review_note: null,
+      disbursed_at: null, repayments: [],
+    };
+    LOANS.unshift(loan);
+    return HttpResponse.json(loan, { status: 201 });
+  }),
+  http.post("/api/employee/me/loans/:id/cancel", ({ params }) => {
+    const l = _findLoan(String(params.id));
+    if (l && l.status === "requested") l.status = "cancelled";
+    return HttpResponse.json(l ?? {});
+  }),
+  http.get("/api/hr/loans", ({ request }) => {
+    const st = new URL(request.url).searchParams.get("status");
+    return HttpResponse.json(st ? LOANS.filter((l) => l.status === st) : LOANS);
+  }),
+  http.get("/api/hr/loans/:id", ({ params }) => HttpResponse.json(_findLoan(String(params.id)) ?? {})),
+  http.post("/api/hr/loans/:id/approve", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as Record<string, any>;
+    const l = _findLoan(String(params.id));
+    if (l && l.status === "requested") {
+      if (b.interest_rate != null) l.interest_rate = b.interest_rate;
+      if (b.tenure_months != null) l.tenure_months = b.tenure_months;
+      const interest = Math.round(l.principal_paise * (l.interest_rate / 100) * (l.tenure_months / 12));
+      l.total_payable_paise = l.principal_paise + interest;
+      l.emi_paise = Math.floor(l.total_payable_paise / l.tenure_months);
+      l.status = "approved"; l.review_note = b.note ?? null;
+    }
+    return HttpResponse.json(l ?? {});
+  }),
+  http.post("/api/hr/loans/:id/reject", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { note?: string };
+    const l = _findLoan(String(params.id));
+    if (l && l.status === "requested") { l.status = "rejected"; l.review_note = b.note ?? null; }
+    return HttpResponse.json(l ?? {});
+  }),
+  http.post("/api/hr/loans/:id/disburse", ({ params }) => {
+    const l = _findLoan(String(params.id));
+    if (l && l.status === "approved") {
+      const lastEmi = l.total_payable_paise - l.emi_paise * (l.tenure_months - 1);
+      l.repayments = Array.from({ length: l.tenure_months }, (_, i) => ({
+        id: `${l.id}-r${i + 1}`, installment_no: i + 1, due_date: null,
+        amount_paise: i + 1 === l.tenure_months ? lastEmi : l.emi_paise,
+        status: "scheduled", paid_on: null,
+      }));
+      l.outstanding_paise = l.total_payable_paise; l.status = "active";
+      l.disbursed_at = new Date().toISOString();
+    }
+    return HttpResponse.json(l ?? {});
+  }),
+  http.post("/api/hr/loans/repayments/:rid/pay", ({ params }) => {
+    const found = _findRepayment(String(params.rid));
+    if (found && found.rep.status === "scheduled") {
+      found.rep.status = "paid"; found.rep.paid_on = new Date().toISOString().slice(0, 10);
+      found.loan.outstanding_paise = Math.max(0, found.loan.outstanding_paise - found.rep.amount_paise);
+      if (found.loan.repayments.every((r: any) => r.status === "paid")) found.loan.status = "closed";
+    }
+    return HttpResponse.json(found?.loan ?? {});
   }),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>

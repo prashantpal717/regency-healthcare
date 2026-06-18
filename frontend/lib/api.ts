@@ -1564,6 +1564,56 @@ export const reimbursementApi = {
     post<ReimbursementClaimInfo>(`/hr/reimbursements/${id}/pay`, { payment_ref }),
 };
 
+// ── Loans (Phase 2 — salary advances; money is paise) ──────────────────────────
+
+export interface LoanRepaymentInfo {
+  id: string;
+  installment_no: number;
+  due_date: string | null;
+  amount_paise: number;
+  status: "scheduled" | "paid" | "waived";
+  paid_on: string | null;
+}
+
+export interface LoanInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  hospital_id: string | null;
+  loan_type: "salary_advance" | "personal" | "emergency" | "festival" | "other";
+  principal_paise: number;
+  interest_rate: number;
+  tenure_months: number;
+  emi_paise: number;
+  total_payable_paise: number;
+  outstanding_paise: number;
+  reason: string | null;
+  status: "requested" | "approved" | "rejected" | "cancelled" | "active" | "closed";
+  review_note: string | null;
+  disbursed_at: string | null;
+  repayments: LoanRepaymentInfo[];
+}
+
+export const loanApi = {
+  // ESS
+  myLoans: () => get<LoanInfo[]>("/employee/me/loans"),
+  requestLoan: (body: {
+    loan_type: string; principal_paise: number; tenure_months: number; reason?: string | null;
+  }) => post<LoanInfo>("/employee/me/loans", body),
+  cancelLoan: (id: string) => post<LoanInfo>(`/employee/me/loans/${id}/cancel`, {}),
+  // HR / finance
+  listLoans: (status?: string) =>
+    get<LoanInfo[]>(`/hr/loans${status ? `?status=${status}` : ""}`),
+  getLoan: (id: string) => get<LoanInfo>(`/hr/loans/${id}`),
+  approve: (id: string, body: { interest_rate?: number | null; tenure_months?: number | null; note?: string | null }) =>
+    post<LoanInfo>(`/hr/loans/${id}/approve`, body),
+  reject: (id: string, note?: string | null) =>
+    post<LoanInfo>(`/hr/loans/${id}/reject`, { note }),
+  disburse: (id: string) => post<LoanInfo>(`/hr/loans/${id}/disburse`, {}),
+  payInstallment: (repaymentId: string) =>
+    post<LoanInfo>(`/hr/loans/repayments/${repaymentId}/pay`, {}),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

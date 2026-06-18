@@ -296,6 +296,14 @@ from app.models.reimbursement import (
     ReimbursementItem,
     ReimbursementStatus,
 )
+# HR programme Phase 2 — Loans (salary advances; ESS request + EMI schedule)
+from app.models.loan import (
+    EmployeeLoan,
+    LoanRepayment,
+    LoanStatus,
+    LoanType,
+    RepaymentStatus,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -567,6 +575,12 @@ __all__ = [
     "ReimbursementItem",
     "ReimbursementCategory",
     "ReimbursementStatus",
+    # HR programme Phase 2 — Loans
+    "EmployeeLoan",
+    "LoanRepayment",
+    "LoanType",
+    "LoanStatus",
+    "RepaymentStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",
