@@ -34,6 +34,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/hr/reimbursements`         | `hr/reimbursements/page.tsx`         | `hr_manager, payroll_admin, finance, admin` | `routers/reimbursement.py` | ✅ Live (HR Phase 2 — **Reimbursements** review: approve/reduce/reject/pay; money in paise) |
 | `/hr/loans`                  | `hr/loans/page.tsx`                  | `hr_manager, payroll_admin, finance, admin` | `routers/loan.py` | ✅ Live (HR Phase 2 — **Loans**: approve (rate/tenure→EMI), disburse→schedule, mark EMIs paid; money in paise) |
 | `/hr/exits`                  | `hr/exits/page.tsx`                  | `hr_manager, payroll_admin, finance, admin` | `routers/exit_.py` | ✅ Live (HR Phase 2 capstone — **Exit + auto-FnF**: clearance + FnF auto-pulling loans/reimbursements → marks employee exited) |
+| `/hr/attrition`              | `hr/attrition/page.tsx`              | `hr_manager, admin`  | `routers/attrition.py` | ✅ Live (HR Phase 2 — **Attrition prediction**: heuristic flight-risk scan + AI briefing + **AI retention action HITL** acknowledge/dismiss) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

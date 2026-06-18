@@ -2036,6 +2036,39 @@ export const en = {
     loading: "Loading…",
   },
 
+  // ── Attrition prediction (Phase 2 — AI + HITL) ─────────────────────────────
+  attrition: {
+    eyebrow: "ATTRITION · RETENTION",
+    title: "Attrition Risk",
+    subtitle: "Scan active staff for flight risk from appraisal, loan, training and tenure signals — then draft an AI retention action you approve.",
+    back: "Back to HR",
+    scan: "Run scan",
+    scanning: "Scanning…",
+    aiBriefing: "AI briefing",
+    aiBadge: "AI-generated",
+    scanned: "scanned",
+    flagged: "flagged",
+    noRisks: "No flagged risks. Run a scan to assess current staff.",
+    factors: "Risk factors",
+    score: "Score",
+    // Per-risk action (HITL)
+    recommendedAction: "Retention action",
+    draftAction: "Draft with AI",
+    drafting: "Drafting…",
+    reviewNote: "Review the AI draft — it is adopted only when you acknowledge the risk.",
+    acknowledge: "Acknowledge",
+    dismiss: "Dismiss",
+    addNote: "Note (optional)",
+    acknowledged: "Acknowledged — action adopted",
+    dismissed: "Dismissed",
+    // Bands
+    bands: { low: "Low", medium: "Medium", high: "High" },
+    // Statuses
+    status: { open: "Open", acknowledged: "Acknowledged", dismissed: "Dismissed" },
+    filterAll: "All",
+    loading: "Loading…",
+  },
+
   // ── Staff portal hub ───────────────────────────────────────────────────────
   staffPortal: {
     eyebrow: "STAFF PORTAL",

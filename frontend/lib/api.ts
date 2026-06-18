@@ -1671,6 +1671,47 @@ export const exitApi = {
   cancel: (id: string) => post<ExitCaseInfo>(`/hr/exits/${id}/cancel`, {}),
 };
 
+// ── Attrition prediction (Phase 2 — AI-assisted, HITL-gated) ───────────────────
+
+export interface AttritionRiskInfo {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  hospital_id: string | null;
+  score: number;
+  band: "low" | "medium" | "high";
+  factors: string[];
+  recommended_action: string | null;
+  ai_action_status: "none" | "pending" | "accepted" | "rejected";
+  status: "open" | "acknowledged" | "dismissed";
+  review_note: string | null;
+  last_scan_at: string | null;
+}
+
+export interface AttritionScanResult {
+  scanned: number;
+  flagged: number;
+  by_band: Record<string, number>;
+  briefing: string;
+  risks: AttritionRiskInfo[];
+}
+
+export const attritionApi = {
+  scan: (hospital_id?: string, language?: string) =>
+    post<AttritionScanResult>("/hr/attrition/scan", { hospital_id, language: language ?? "en" }),
+  listRisks: (params: { status?: string; band?: string } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set("status", params.status);
+    if (params.band) qs.set("band", params.band);
+    const s = qs.toString() ? `?${qs.toString()}` : "";
+    return get<AttritionRiskInfo[]>(`/hr/attrition/risks${s}`);
+  },
+  generateAction: (riskId: string, language?: string) =>
+    post<AttritionRiskInfo>(`/hr/attrition/risks/${riskId}/action`, { language: language ?? "en" }),
+  decide: (riskId: string, decision: "acknowledge" | "dismiss", note?: string | null) =>
+    post<AttritionRiskInfo>(`/hr/attrition/risks/${riskId}/decision`, { decision, note }),
+};
+
 // ── Hospitals ─────────────────────────────────────────────────────────────────
 //
 // Same canonical-vs-friendly-name story as doctors: the backend serialises

@@ -666,6 +666,25 @@ function _findClearance(id: string) {
   return null;
 }
 
+// ── Attrition-risk fixtures (Phase 2 — AI + HITL) ──
+const ATTR_RISKS: Record<string, any>[] = [
+  {
+    id: "ar1", employee_id: "emp3", employee_name: "Rahul Singh", hospital_id: "h1",
+    score: 75, band: "high", factors: ["Low recent appraisal rating (2.2)", "Outstanding loan / financial obligation", "Mandatory training lapsed"],
+    recommended_action: null, ai_action_status: "none", status: "open", review_note: null, last_scan_at: "2026-06-15T09:00:00Z",
+  },
+  {
+    id: "ar2", employee_id: "emp4", employee_name: "Sneha Patel", hospital_id: "h1",
+    score: 40, band: "medium", factors: ["Below-par appraisal rating (3.1)", "Early tenure (<1 year)"],
+    recommended_action: null, ai_action_status: "none", status: "open", review_note: null, last_scan_at: "2026-06-15T09:00:00Z",
+  },
+];
+function _findRisk(id: string) { return ATTR_RISKS.find((r) => r.id === id); }
+function _attritionAction(r: Record<string, any>): string {
+  const top = r.factors?.[0] ?? "engagement signals";
+  return `${r.band[0].toUpperCase() + r.band.slice(1)}-risk — primary driver: ${top}. Suggested retention plan: 1) Schedule a 1:1 retention conversation with ${r.employee_name} within the next week. 2) Agree a clear development / growth plan tied to the next review.`;
+}
+
 function _employeeDetail(e: MockEmployee) {
   return {
     ...e,
@@ -1427,6 +1446,45 @@ const HR_HANDLERS = [
     const c = _findExit(String(params.id));
     if (c && c.status !== "completed") c.status = "cancelled";
     return HttpResponse.json(c ?? {});
+  }),
+  // ── Attrition prediction (Phase 2 — AI + HITL) ──
+  http.post("/api/hr/attrition/scan", () => {
+    const flagged = ATTR_RISKS.filter((r) => r.band !== "low");
+    flagged.forEach((r) => { r.last_scan_at = new Date().toISOString(); });
+    const by_band = { high: flagged.filter((r) => r.band === "high").length, medium: flagged.filter((r) => r.band === "medium").length };
+    return HttpResponse.json({
+      scanned: 12, flagged: flagged.length, by_band,
+      briefing: `${flagged.length} staff are flagged for attrition risk (${by_band.high} high, ${by_band.medium} medium). Most common drivers: low appraisal ratings, financial stress. Prioritise 1:1 retention conversations with the high-band staff first.`,
+      risks: flagged,
+    });
+  }),
+  http.get("/api/hr/attrition/risks", ({ request }) => {
+    const st = new URL(request.url).searchParams.get("status");
+    const band = new URL(request.url).searchParams.get("band");
+    let rows = ATTR_RISKS;
+    if (st) rows = rows.filter((r) => r.status === st);
+    if (band) rows = rows.filter((r) => r.band === band);
+    return HttpResponse.json(rows);
+  }),
+  http.post("/api/hr/attrition/risks/:id/action", ({ params }) => {
+    const r = _findRisk(String(params.id));
+    if (r) { r.recommended_action = _attritionAction(r); r.ai_action_status = "pending"; }
+    return HttpResponse.json(r ?? {});
+  }),
+  http.post("/api/hr/attrition/risks/:id/decision", async ({ params, request }) => {
+    const b = (await request.json().catch(() => ({}))) as { decision?: string; note?: string };
+    const r = _findRisk(String(params.id));
+    if (r) {
+      if (b.decision === "acknowledge") {
+        r.status = "acknowledged";
+        if (r.ai_action_status === "pending") r.ai_action_status = "accepted";
+      } else {
+        r.status = "dismissed";
+        if (r.ai_action_status === "pending") { r.ai_action_status = "rejected"; r.recommended_action = null; }
+      }
+      r.review_note = b.note ?? null;
+    }
+    return HttpResponse.json(r ?? {});
   }),
   // ── ESS notifications (P3.S5) ──
   http.get("/api/employee/me/notifications", () =>

@@ -226,6 +226,52 @@ def _appraisal_summary_demo(facts: dict[str, Any] | None) -> str:
     return "".join(parts)
 
 
+def _attrition_briefing_demo(facts: dict[str, Any] | None) -> str:
+    """Deterministic cohort attrition briefing from the scan facts, offline."""
+    f = facts or {}
+    flagged = f.get("flagged") or 0
+    high = (f.get("by_band") or {}).get("high", 0)
+    medium = (f.get("by_band") or {}).get("medium", 0)
+    if not flagged:
+        return "No staff are flagged for attrition risk in this scan."
+    lead = (
+        f"{flagged} staff are flagged for attrition risk ({high} high, {medium} medium). "
+    )
+    drivers = f.get("top_factors") or []
+    if drivers:
+        lead += "Most common drivers: " + ", ".join(drivers[:3]) + ". "
+    lead += (
+        "Prioritise 1:1 retention conversations with the high-band staff first; "
+        "review compensation and growth paths where low appraisal ratings recur."
+    )
+    return lead
+
+
+def _attrition_action_demo(facts: dict[str, Any] | None) -> str:
+    """Deterministic retention-action draft for one at-risk employee, offline."""
+    f = facts or {}
+    name = f.get("employee") or "This employee"
+    band = f.get("band") or "medium"
+    factors = f.get("factors") or []
+    top = factors[0] if factors else "engagement signals"
+    steps = [
+        f"Schedule a 1:1 retention conversation with {name} within the next week.",
+    ]
+    joined = " ".join(factors).lower()
+    if "appraisal" in joined or "rating" in joined:
+        steps.append("Agree a clear development / growth plan tied to the next review.")
+    if "loan" in joined or "financial" in joined:
+        steps.append("Offer a confidential review of compensation / financial-support options.")
+    if "training" in joined:
+        steps.append("Enrol them in a relevant skill or certification programme.")
+    if "tenure" in joined:
+        steps.append("Pair with a mentor and clarify the medium-term career path.")
+    return (
+        f"{band.capitalize()}-risk — primary driver: {top}. Suggested retention plan: "
+        + " ".join(f"{i + 1}) {s}" for i, s in enumerate(steps))
+    )
+
+
 
 
 class DemoClient(LLMClient):
@@ -299,6 +345,10 @@ class DemoClient(LLMClient):
             return _payroll_anomaly_demo(kwargs.get("anomaly_facts"))
         if intent == "appraisal_summary":
             return _appraisal_summary_demo(kwargs.get("summary_facts"))
+        if intent == "attrition_briefing":
+            return _attrition_briefing_demo(kwargs.get("attrition_facts"))
+        if intent == "attrition_action":
+            return _attrition_action_demo(kwargs.get("risk_facts"))
         if intent == "differentials":
             return json.dumps(
                 {
