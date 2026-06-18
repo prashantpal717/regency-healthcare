@@ -235,7 +235,7 @@ Endpoints in [`api_reference.md`](./api_reference.md) §2.19; feature detail in
 
 ---
 
-### 3.13 Employee/HR & Workforce ERP (migrations 0028–0032 + 0041–0044)
+### 3.13 Employee/HR & Workforce ERP (migrations 0028–0032 + 0041–0053)
 
 Models in `app/models/{employee,attendance,leave,payroll,statutory,credentialing,rostering,duty,locum}.py`.
 All enums are VARCHAR (`native_enum=False`); money is **integer paise**.
@@ -270,6 +270,30 @@ full numbers never persisted.
 | `cme_records` | `employee_id FK`, `title`, `provider?`, `category` (CmeCategory), `credits` (Float), `activity_date`, `license_type?`, `is_verified` | CME/CPD credit log tagged to a licence type → renewal eligibility (S3). |
 | `locum_engagements` | `employee_id FK`, `department_id?`, `agency?`, `start_date`/`end_date?`, `rate_basis` (RateBasis), `rate_paise`, `status` (LocumStatus: proposed→credentialing→active→completed/cancelled), `created_by?`/`activated_at?` | Temporary-clinician engagement; activation gated on verified credentialing (S4). |
 | `locum_sessions` | `engagement_id FK`, `date`, `units` (Float), `amount_paise` (rate × units; flat for `fixed`), `is_paid` | Worked session under an engagement — drives per-session pay (S4). |
+
+**Phase 2 — talent lifecycle + AI (0045–0053)** — money in integer paise; AI
+fields staged `pending` until a HITL accept.
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `job_requisitions` | `hospital_id FK`, `title`, `department_id?`, `status`, `openings` | Open roles for the ATS (0045). |
+| `candidates` | `requisition_id FK`, `full_name`, `parsed_fields` JSON, `stage`, `ai_parse_status` | Applicants; AI-parsed résumé fields adopted only via HITL (0045). |
+| `payroll_anomalies` | `payroll_run_id FK`, `payslip_id?`, `employee_id FK`, `anomaly_type`, `severity`, `score`, `detail` JSON, `status` | Flagged payslip anomalies; acknowledge/dismiss HITL (0046). |
+| `appraisal_cycles` | `name`, `period_label?`, `status`, `starts_on?`/`ends_on?` | A review period (0047). |
+| `appraisals` | `cycle_id FK`, `employee_id FK`, `status` (self_review→manager_review→completed), `self_rating?`/`manager_rating?`/`overall_rating?`, `ai_summary_draft?`, `ai_summary_status` | One employee's appraisal; AI summary HITL. Feeds NABH `HRM.APPRAISAL` (0047). |
+| `appraisal_goals` | `appraisal_id FK`, `title`, `weight`, `self_rating?`/`manager_rating?` | KRA/goal scored by employee then manager (0047). |
+| `training_courses` | `title`, `category`, `is_mandatory`, `validity_days?` | Catalogue course with recurrence (0048). |
+| `training_sessions` | `course_id FK`, `scheduled_on?`, `faculty?`/`venue?`, `capacity?`, `status` | A scheduled offering (0048). |
+| `training_records` | `employee_id FK`, `course_id FK`, `course_title`, `is_mandatory`, `status`, `completed_on?`/`expires_on?` | Nomination → completion (computed expiry). Feeds NABH `HRM.TRAINING` (0048). |
+| `onboarding_cases` | `full_name`, `hospital_id FK`, `status` (invited→in_progress→completed/withdrawn), `employee_id?` | Pre-join case; completion links the created Employee (0049). |
+| `onboarding_tasks` | `case_id FK`, `title`, `category`, `assignee`, `status` (pending→submitted→verified/rejected), `document_name?` (label only) | Checklist item; documents human-verified (0049). |
+| `reimbursement_claims` | `employee_id FK`, `category`, `total_paise`, `approved_paise?`, `status` (draft→submitted→approved/rejected→paid) | Expense claim (0050). |
+| `reimbursement_items` | `claim_id FK`, `description`, `amount_paise`, `receipt_name?` (label only) | An expense line (0050). |
+| `employee_loans` | `employee_id FK`, `loan_type`, `principal_paise`, `interest_rate` (flat), `tenure_months`, `emi_paise`, `outstanding_paise`, `status` (requested→approved→active→closed) | Loan/advance; flat-interest EMI (0051). |
+| `loan_repayments` | `loan_id FK`, `installment_no`, `due_date?`, `amount_paise`, `status` (scheduled→paid) | One EMI instalment (0051). |
+| `exit_cases` | `employee_id FK`, `exit_type`, `last_working_day?`, `status`, `settlement_status`, FnF snapshot (`*_paise`; `loan_recovery`/`reimbursement_payable` auto-pulled) | Exit + Full & Final settlement (0052). |
+| `exit_clearance_items` | `exit_case_id FK`, `department`, `status` (pending→cleared/blocked) | Department clearance sign-off (0052). |
+| `attrition_risks` | `employee_id FK`, `score`, `band` (low/medium/high), `factors` JSON, `recommended_action?`, `ai_action_status`, `status` (open/acknowledged/dismissed) | Heuristic flight-risk + AI retention action (HITL) (0053). |
 
 Endpoints in [`api_reference.md`](./api_reference.md) §2.20; feature detail in
 [`features_delivered.md`](./features_delivered.md) §1.24; design in

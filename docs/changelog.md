@@ -3,6 +3,48 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Employee/HR ERP — Phase 2 (compliance depth + talent lifecycle) (Jun 17–18 2026)
+
+The talent-lifecycle + first-AI layer over the MVP, chained end-to-end
+(**onboarding creates the employee → … → exit/FnF retires it**) and feeding the
+NABH A3 evidence pack. Every AI touch passes the HITL accept/reject gate (root
+`CLAUDE.md` rule #2) and is reached only through `app.ai.get_llm_client`
+(offline-capable). Deep design `docs/features_delivered.md §1.24` (Phase 2
+table); blueprint `docs/employee-hr-erp-portal-design.md §8`.
+
+- **Recruitment/ATS** (migration `0045`). `job_requisitions`, `candidates`;
+  `recruitment_service` (AI résumé parsing, **HITL**-gated); router `recruitment`.
+- **Payroll anomaly detection** (migration `0046`). `payroll_anomalies`;
+  `payroll_anomaly_service` (statistical + LLM briefing); HITL acknowledge/dismiss.
+- **Performance / PMS** (migration `0047`). `appraisal_cycles`, `appraisals`,
+  `appraisal_goals`; `performance_service` (self→manager review, **AI summary
+  HITL**); routers `performance.{hr,ess}` + `(admin)/hr/performance` +
+  `(employee)/employee/performance`. Feeds NABH **`HRM.APPRAISAL`**.
+- **Training / L&D** (migration `0048`). `training_courses`, `training_sessions`,
+  `training_records`; `training_service` (catalogue → session → nominate →
+  complete, computed expiry); routers `training.{hr,ess}` + `(admin)/hr/training`
+  + `(employee)/employee/training`. Feeds NABH **`HRM.TRAINING`**.
+- **Onboarding** (migration `0049`). `onboarding_cases`, `onboarding_tasks`;
+  `onboarding_service` (checklist + doc-verification gate; completion **creates
+  the Employee**); router `onboarding` + `(admin)/hr/onboarding`.
+- **Reimbursements** (migration `0050`). `reimbursement_claims`,
+  `reimbursement_items` (paise); `reimbursement_service` (ESS submit → HR
+  approve/reduce/reject/pay); routers `reimbursement.{ess,hr}` + ESS/admin pages.
+- **Loans / advances** (migration `0051`). `employee_loans`, `loan_repayments`
+  (paise); `loan_service` (approve→flat-interest EMI→disburse schedule→repay→
+  close); routers `loan.{ess,hr}` + ESS/admin pages.
+- **Exit + auto-FnF** (migration `0052`). `exit_cases`, `exit_clearance_items`
+  (paise); `exit_service` (clearance → FnF **auto-pulls** outstanding loans +
+  approved-unpaid reimbursements → approve → pay → Employee `exited`); router
+  `exit_` + `(admin)/hr/exits`.
+- **Attrition prediction** (migration `0053`). `attrition_risks`;
+  `attrition_service` (heuristic flight-risk scan + LLM briefing + **AI retention
+  action HITL**); router `attrition` + `(admin)/hr/attrition`.
+- 35+ e2e tests (`test_{performance,training,onboarding,reimbursement,loan,exit,
+  attrition}.py`); i18n parity for `t.{performance,training,onboarding,
+  reimbursements,loans,exits,attrition}.*`. Migrations `0045–0053` stack
+  linearly on the Phase-3 head `0044`.
+
 ### Employee/HR ERP — Phase 3 (healthcare moat) (Jun 16 2026)
 
 The differentiation layer atop the statutory-payroll MVP (S0–S4.2). Four

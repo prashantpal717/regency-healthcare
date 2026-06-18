@@ -156,6 +156,13 @@ Single file, ~2,000 lines, single source of truth for:
   `/api/hr/*`; ESS reads added to `employeeApi`
   (`my{Credentialing,Privileges,OnCall,Cme,Locum}`). Money fields are paise →
   `formatINR` at the edge.
+- HR Phase-2 (talent lifecycle + AI) clients: `recruitmentApi`,
+  `payrollAnomalyApi`, `performanceApi` (+ ESS `myAppraisals`/`submitSelfReview`),
+  `trainingApi` (+ ESS `myTraining`), `onboardingApi`, `reimbursementApi`,
+  `loanApi`, `exitApi`, `attritionApi` — `/api/hr/*` with ESS reads/writes on
+  `/api/employee/me/*`. AI-drafted fields (appraisal summary, retention action,
+  résumé parse) carry an `ai_*_status` (`pending → accepted/rejected`) the UI
+  gates on. Money is paise → `formatINR(p, 2)`.
 
 ### `request<T>()` + `requestWithMeta<T>()`
 
@@ -326,8 +333,23 @@ available on every public page.
 | `/hr/rostering`            | `<AdminGuard allow={["hr_manager","admin"]}>` — ward × date skill-mix safety board (safe/understaffed/unsafe). `rosteringApi` | ✅ Live (HR P3.S2) |
 | `/hr/duty`                 | `<AdminGuard allow={["hr_manager","admin"]}>` — 2 tabs: on-call rota / CME credit tracker (eligible · shortfall). `dutyApi` | ✅ Live (HR P3.S3) |
 | `/hr/locum`                | `<AdminGuard allow={["hr_manager","admin"]}>` — locum engagements (activate/complete/cancel) + expandable sessions panel (log + pay). `locumApi` | ✅ Live (HR P3.S4) |
+| `/hr/recruitment`          | `<AdminGuard allow={["hr_manager","admin"]}>` — requisitions + candidates; **AI résumé parse** (HITL). `recruitmentApi` | ✅ Live (HR Phase 2) |
+| `/hr/payroll/anomalies`    | `<AdminGuard allow={["payroll_admin","finance","admin"]}>` — anomaly scan + acknowledge/dismiss (HITL). `payrollAnomalyApi` | ✅ Live (HR Phase 2) |
+| `/hr/performance`          | `<AdminGuard allow={["hr_manager","admin"]}>` — cycles → appraisals → manager review w/ **AI summary HITL**. `performanceApi` | ✅ Live (HR Phase 2 — PMS) |
+| `/hr/training`             | `<AdminGuard allow={["hr_manager","admin"]}>` — catalogue / sessions / roster (nominate + complete). `trainingApi` | ✅ Live (HR Phase 2 — L&D) |
+| `/hr/onboarding`           | `<AdminGuard allow={["hr_manager","admin"]}>` — checklist + doc-verification gate → creates Employee. `onboardingApi` | ✅ Live (HR Phase 2) |
+| `/hr/reimbursements`       | `<AdminGuard allow={["hr_manager","payroll_admin","finance","admin"]}>` — approve(full/reduced)/reject/pay (paise). `reimbursementApi` | ✅ Live (HR Phase 2) |
+| `/hr/loans`                | `<AdminGuard allow={["hr_manager","payroll_admin","finance","admin"]}>` — approve(EMI)/disburse(schedule)/repay (paise). `loanApi` | ✅ Live (HR Phase 2) |
+| `/hr/exits`                | `<AdminGuard allow={["hr_manager","payroll_admin","finance","admin"]}>` — clearance + **auto-FnF** → marks Employee exited. `exitApi` | ✅ Live (HR Phase 2 capstone) |
+| `/hr/attrition`            | `<AdminGuard allow={["hr_manager","admin"]}>` — flight-risk scan + briefing + **AI retention action HITL**. `attritionApi` | ✅ Live (HR Phase 2) |
 | `/staff-portal`            | (any staff role) | ✅ Live — card grid linking to each portal |
 | `/staff/profile`           | (any staff role) | ✅ Live — read-only identity + change-password form. Linked from the `StaffUserMenu` dropdown in `PortalLogoBar`. |
+
+**Employee Self-Service (ESS)** — the `(employee)/employee/*` route group
+(shell `<EmployeeGuard>` + sidebar) is inventoried in
+[`app/(employee)/CLAUDE.md`](./app/(employee)/CLAUDE.md). Live ESS pages:
+`/employee/{dashboard,profile,attendance,leave,payslips,credentials,performance,
+training,reimbursements,loans}` — the last four are HR Phase 2.
 
 > `StaffRole` (`lib/store.ts`) still types `"admin" | "doctor" | "pharmacist" | "nurse"`.
 > Backend seed already mints `senior_pharmacist` + `inventory_manager`
