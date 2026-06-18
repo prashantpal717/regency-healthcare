@@ -313,6 +313,13 @@ from app.models.exit_ import (
     ExitType,
     SettlementStatus,
 )
+# HR programme Phase 2 — Attrition prediction (AI-assisted, HITL-gated)
+from app.models.attrition import (
+    AttritionRisk,
+    RetentionActionStatus,
+    RiskBand,
+    RiskStatus,
+)
 # Blood Bank portal (Phase 0–1) — donors, donations, screening, unit inventory
 from app.models.blood_bank import (
     BloodDonor,
@@ -597,6 +604,11 @@ __all__ = [
     "ExitStatus",
     "SettlementStatus",
     "ClearanceStatus",
+    # HR programme Phase 2 — Attrition prediction
+    "AttritionRisk",
+    "RiskBand",
+    "RiskStatus",
+    "RetentionActionStatus",
     # Blood Bank portal (Phase 0–1)
     "BloodDonor",
     "BloodDonation",
