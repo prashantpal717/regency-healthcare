@@ -41,6 +41,9 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/inventory/receive`         | `inventory/receive/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P2 — goods receipt / GRN) |
 | `/inventory/indents`         | `inventory/indents/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P3 — indents / FEFO transfers) |
 | `/inventory/counts`          | `inventory/counts/page.tsx` + `[id]` | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P3 — cycle counting) |
+| `/inventory/requisitions`    | `inventory/requisitions/page.tsx`    | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P4 — requisitions) |
+| `/inventory/purchase-orders` | `inventory/purchase-orders/page.tsx` | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P4 — purchase orders) |
+| `/inventory/returns`         | `inventory/returns/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P4 — vendor returns) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

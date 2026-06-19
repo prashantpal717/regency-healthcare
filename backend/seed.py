@@ -406,6 +406,14 @@ async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> N
         "inventory_indents",
         "inventory_goods_receipt_lines",
         "inventory_goods_receipts",
+        # Phase 4 purchasing — returns/requisitions/POs ref vendors + POs;
+        # goods_receipts (above) ref POs, so POs wipe after receipts.
+        "inventory_vendor_return_lines",
+        "inventory_vendor_returns",
+        "inventory_purchase_requisition_lines",
+        "inventory_purchase_requisitions",
+        "inventory_purchase_order_lines",
+        "inventory_purchase_orders",
         "inventory_vendors",
         "inventory_supply_batches",
         "inventory_items",

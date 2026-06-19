@@ -291,6 +291,8 @@ class GoodsReceiptCreate(BaseModel):
     hospital_id: UUID
     store_id: UUID
     vendor_id: Optional[UUID] = None
+    # Phase 4: when set, receiving bumps the PO's received quantities + status.
+    po_id: Optional[UUID] = None
     invoice_number: Optional[str] = Field(None, max_length=60)
     invoice_date: Optional[date] = None
     notes: Optional[str] = None
@@ -497,3 +499,184 @@ class StockCountDetail(StockCountRow):
     """Cycle-count header + its lines."""
 
     lines: list[StockCountLineRow] = []
+
+
+# ── Phase 4 — reorder suggestions ────────────────────────────────────────────
+
+
+class ReorderSuggestion(BaseModel):
+    """A below-reorder item with a suggested purchase quantity."""
+
+    item_id: UUID
+    item_code: str
+    item_name_en: str
+    on_hand: int
+    reorder_point: int
+    max_stock: Optional[int] = None
+    suggested_qty: int
+    # True when an open (draft/approved/sent) PO already covers this item —
+    # the UI suppresses re-ordering to avoid duplicate POs (alert-fatigue).
+    has_open_po: bool = False
+
+
+# ── Phase 4 — Purchase orders ────────────────────────────────────────────────
+
+
+class PurchaseOrderLineInput(BaseModel):
+    item_id: UUID
+    quantity_ordered: int = Field(..., gt=0)
+    unit_cost_paise: Optional[int] = Field(None, ge=0)
+
+
+class PurchaseOrderCreate(BaseModel):
+    """Request body for ``POST /api/inventory/purchase-orders``."""
+
+    hospital_id: UUID
+    store_id: UUID
+    vendor_id: UUID
+    expected_date: Optional[date] = None
+    notes: Optional[str] = None
+    lines: list[PurchaseOrderLineInput] = Field(..., min_length=1)
+
+
+class PurchaseOrderLineRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    item_id: UUID
+    item_code: str = ""
+    item_name_en: str = ""
+    quantity_ordered: int
+    quantity_received: int
+    unit_cost_paise: Optional[int] = None
+
+
+class PurchaseOrderRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    po_number: str
+    hospital_id: UUID
+    store_id: UUID
+    store_name_en: str = ""
+    vendor_id: UUID
+    vendor_name_en: str = ""
+    status: str
+    expected_date: Optional[date] = None
+    total_value_paise: int
+    notes: Optional[str] = None
+    created_at: datetime
+    line_count: int = 0
+
+
+class PurchaseOrderDetail(PurchaseOrderRow):
+    lines: list[PurchaseOrderLineRow] = []
+
+
+# ── Phase 4 — Purchase requisitions ──────────────────────────────────────────
+
+
+class RequisitionLineInput(BaseModel):
+    item_id: UUID
+    quantity: int = Field(..., gt=0)
+    suggested_vendor_id: Optional[UUID] = None
+
+
+class RequisitionCreate(BaseModel):
+    """Request body for ``POST /api/inventory/requisitions``."""
+
+    hospital_id: UUID
+    store_id: UUID
+    notes: Optional[str] = None
+    lines: list[RequisitionLineInput] = Field(..., min_length=1)
+
+
+class RequisitionConvert(BaseModel):
+    """Convert an approved requisition into a PO for one vendor."""
+
+    vendor_id: UUID
+    expected_date: Optional[date] = None
+
+
+class RequisitionLineRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    item_id: UUID
+    item_code: str = ""
+    item_name_en: str = ""
+    quantity: int
+    suggested_vendor_id: Optional[UUID] = None
+
+
+class RequisitionRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    requisition_number: str
+    hospital_id: UUID
+    store_id: UUID
+    store_name_en: str = ""
+    status: str
+    po_id: Optional[UUID] = None
+    notes: Optional[str] = None
+    created_at: datetime
+    line_count: int = 0
+
+
+class RequisitionDetail(RequisitionRow):
+    lines: list[RequisitionLineRow] = []
+
+
+# ── Phase 4 — Vendor returns ─────────────────────────────────────────────────
+
+
+class VendorReturnLineInput(BaseModel):
+    item_id: UUID
+    quantity: int = Field(..., gt=0)
+    batch_id: Optional[UUID] = None
+    unit_cost_paise: Optional[int] = Field(None, ge=0)
+
+
+class VendorReturnCreate(BaseModel):
+    """Request body for ``POST /api/inventory/returns``."""
+
+    hospital_id: UUID
+    store_id: UUID
+    vendor_id: Optional[UUID] = None
+    reason: str = "other"
+    notes: Optional[str] = None
+    lines: list[VendorReturnLineInput] = Field(..., min_length=1)
+
+
+class VendorReturnLineRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    item_id: UUID
+    item_code: str = ""
+    item_name_en: str = ""
+    batch_id: Optional[UUID] = None
+    quantity: int
+    unit_cost_paise: Optional[int] = None
+
+
+class VendorReturnRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    return_number: str
+    hospital_id: UUID
+    store_id: UUID
+    store_name_en: str = ""
+    vendor_id: Optional[UUID] = None
+    vendor_name_en: Optional[str] = None
+    reason: str
+    total_value_paise: int
+    notes: Optional[str] = None
+    created_at: datetime
+    line_count: int = 0
+
+
+class VendorReturnDetail(VendorReturnRow):
+    lines: list[VendorReturnLineRow] = []

@@ -27,6 +27,9 @@ from app.models.inventory_portal import (
     GoodsReceiptLine,
     GoodsReceiptStatus,
     InventoryItem,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    PurchaseOrderStatus,
     Store,
     SupplyBatch,
     SupplyBatchStatus,
@@ -157,6 +160,14 @@ async def create_goods_receipt(
         if vendor is None:
             raise LookupError("Vendor not found")
 
+    po: Optional[PurchaseOrder] = None
+    if body.po_id is not None:
+        po = await db.get(PurchaseOrder, body.po_id)
+        if po is None:
+            raise LookupError("Purchase order not found")
+        if po.hospital_id != body.hospital_id:
+            raise ValueError("Purchase order belongs to a different hospital")
+
     # Pre-validate all lines before writing anything.
     items: dict[UUID, InventoryItem] = {}
     for line in body.lines:
@@ -172,6 +183,7 @@ async def create_goods_receipt(
         hospital_id=body.hospital_id,
         store_id=body.store_id,
         vendor_id=body.vendor_id,
+        po_id=body.po_id,
         invoice_number=body.invoice_number,
         invoice_date=body.invoice_date,
         notes=body.notes,
@@ -241,6 +253,26 @@ async def create_goods_receipt(
         total += line.quantity * (cost or 0)
 
     grn.total_value_paise = total
+
+    # Phase 4: receiving against a PO bumps its line received-qty + status.
+    if po is not None:
+        po_lines = (
+            await db.execute(select(PurchaseOrderLine).where(PurchaseOrderLine.po_id == po.id))
+        ).scalars().all()
+        received_by_item: dict[UUID, int] = {}
+        for line in body.lines:
+            received_by_item[line.item_id] = received_by_item.get(line.item_id, 0) + line.quantity
+        for pol in po_lines:
+            got = received_by_item.get(pol.item_id, 0)
+            if got:
+                pol.quantity_received += got
+        fully = all(pol.quantity_received >= pol.quantity_ordered for pol in po_lines)
+        any_recv = any(pol.quantity_received > 0 for pol in po_lines)
+        if fully:
+            po.status = PurchaseOrderStatus.received
+        elif any_recv:
+            po.status = PurchaseOrderStatus.partially_received
+
     _audit(
         db,
         user_id=user_id,
@@ -251,6 +283,7 @@ async def create_goods_receipt(
             "grn_number": grn.grn_number,
             "store_id": str(body.store_id),
             "vendor_id": str(body.vendor_id) if body.vendor_id else None,
+            "po_id": str(body.po_id) if body.po_id else None,
             "line_count": len(body.lines),
             "total_value_paise": total,
         },

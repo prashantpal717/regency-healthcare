@@ -26,6 +26,16 @@ import type {
   InventoryIndentCreateInput,
   InventoryStockCountRow,
   InventoryStockCountDetail,
+  InventoryReorderSuggestion,
+  InventoryPoRow,
+  InventoryPoDetail,
+  InventoryPoCreateInput,
+  InventoryRequisitionRow,
+  InventoryRequisitionDetail,
+  InventoryRequisitionCreateInput,
+  InventoryReturnRow,
+  InventoryReturnDetail,
+  InventoryReturnCreateInput,
 } from "@/lib/api";
 
 function daysFromNow(n: number): string {
@@ -253,4 +263,84 @@ export const inventoryHandlers = [
   }),
   http.patch("/api/inventory/stock-counts/:id/lines/:lineId", () => HttpResponse.json({ ok: true })),
   http.post("/api/inventory/stock-counts/:id/complete", () => HttpResponse.json({ ok: true })),
+
+  // Phase 4 — reorder suggestions
+  http.get("/api/inventory/reorder-suggestions", () => HttpResponse.json<InventoryReorderSuggestion[]>([
+    { item_id: "inv-1", item_code: "RH-GLOVE-L", item_name_en: "Nitrile Gloves (L)", on_hand: 6, reorder_point: 10, max_stock: 80, suggested_qty: 74, has_open_po: false },
+    { item_id: "inv-3", item_code: "RH-PCR-REAGENT", item_name_en: "PCR Reagent Kit", on_hand: 0, reorder_point: 20, max_stock: 100, suggested_qty: 100, has_open_po: false },
+  ])),
+
+  // Phase 4 — purchase orders
+  http.get("/api/inventory/purchase-orders", () => HttpResponse.json<InventoryPoRow[]>([])),
+  http.get("/api/inventory/purchase-orders/:id", ({ params }: { params: Record<string, string> }) =>
+    HttpResponse.json<InventoryPoDetail>({
+      id: params.id, po_number: "PO-2026-000001", hospital_id: "h1", store_id: "store-1", store_name_en: "Central Store",
+      vendor_id: "vend-1", vendor_name_en: "MedSupply Co", status: "draft", expected_date: null,
+      total_value_paise: 0, notes: null, created_at: new Date().toISOString(), line_count: 0, lines: [],
+    })),
+  http.post("/api/inventory/purchase-orders", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as InventoryPoCreateInput;
+    const total = body.lines.reduce((s, l) => s + l.quantity_ordered * (l.unit_cost_paise ?? 0), 0);
+    const detail: InventoryPoDetail = {
+      id: `po-${Date.now()}`, po_number: `PO-2026-${String(Date.now()).slice(-6)}`, hospital_id: body.hospital_id,
+      store_id: body.store_id, store_name_en: "Central Store", vendor_id: body.vendor_id, vendor_name_en: "Vendor",
+      status: "draft", expected_date: body.expected_date ?? null, total_value_paise: total, notes: body.notes ?? null,
+      created_at: new Date().toISOString(), line_count: body.lines.length,
+      lines: body.lines.map((l, i) => ({ id: `pol-${i}`, item_id: l.item_id, item_code: "", item_name_en: "",
+        quantity_ordered: l.quantity_ordered, quantity_received: 0, unit_cost_paise: l.unit_cost_paise ?? null })),
+    };
+    return HttpResponse.json(detail, { status: 201 });
+  }),
+  http.post("/api/inventory/purchase-orders/:id/approve", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/purchase-orders/:id/send", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/purchase-orders/:id/cancel", () => HttpResponse.json({ ok: true })),
+
+  // Phase 4 — requisitions
+  http.get("/api/inventory/requisitions", () => HttpResponse.json<InventoryRequisitionRow[]>([])),
+  http.get("/api/inventory/requisitions/:id", ({ params }: { params: Record<string, string> }) =>
+    HttpResponse.json<InventoryRequisitionDetail>({
+      id: params.id, requisition_number: "REQ-2026-000001", hospital_id: "h1", store_id: "store-1",
+      store_name_en: "Central Store", status: "pending", po_id: null, notes: null,
+      created_at: new Date().toISOString(), line_count: 0, lines: [],
+    })),
+  http.post("/api/inventory/requisitions", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as InventoryRequisitionCreateInput;
+    const detail: InventoryRequisitionDetail = {
+      id: `req-${Date.now()}`, requisition_number: `REQ-2026-${String(Date.now()).slice(-6)}`, hospital_id: body.hospital_id,
+      store_id: body.store_id, store_name_en: "Central Store", status: "pending", po_id: null, notes: body.notes ?? null,
+      created_at: new Date().toISOString(), line_count: body.lines.length,
+      lines: body.lines.map((l, i) => ({ id: `rl-${i}`, item_id: l.item_id, item_code: "", item_name_en: "",
+        quantity: l.quantity, suggested_vendor_id: l.suggested_vendor_id ?? null })),
+    };
+    return HttpResponse.json(detail, { status: 201 });
+  }),
+  http.post("/api/inventory/requisitions/:id/approve", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/requisitions/:id/reject", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/requisitions/:id/convert", ({ params }: { params: Record<string, string> }) =>
+    HttpResponse.json<InventoryPoDetail>({
+      id: `po-${Date.now()}`, po_number: `PO-2026-${String(Date.now()).slice(-6)}`, hospital_id: "h1", store_id: "store-1",
+      store_name_en: "Central Store", vendor_id: "vend-1", vendor_name_en: "Vendor", status: "draft", expected_date: null,
+      total_value_paise: 0, notes: `From requisition ${params.id}`, created_at: new Date().toISOString(), line_count: 0, lines: [],
+    }, { status: 201 })),
+
+  // Phase 4 — vendor returns
+  http.get("/api/inventory/returns", () => HttpResponse.json<InventoryReturnRow[]>([])),
+  http.get("/api/inventory/returns/:id", ({ params }: { params: Record<string, string> }) =>
+    HttpResponse.json<InventoryReturnDetail>({
+      id: params.id, return_number: "RET-2026-000001", hospital_id: "h1", store_id: "store-1", store_name_en: "Central Store",
+      vendor_id: null, vendor_name_en: null, reason: "damaged", total_value_paise: 0, notes: null,
+      created_at: new Date().toISOString(), line_count: 0, lines: [],
+    })),
+  http.post("/api/inventory/returns", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as InventoryReturnCreateInput;
+    const detail: InventoryReturnDetail = {
+      id: `ret-${Date.now()}`, return_number: `RET-2026-${String(Date.now()).slice(-6)}`, hospital_id: body.hospital_id,
+      store_id: body.store_id, store_name_en: "Central Store", vendor_id: body.vendor_id ?? null, vendor_name_en: null,
+      reason: body.reason, total_value_paise: 0, notes: body.notes ?? null, created_at: new Date().toISOString(),
+      line_count: body.lines.length,
+      lines: body.lines.map((l, i) => ({ id: `retl-${i}`, item_id: l.item_id, item_code: "", item_name_en: "",
+        batch_id: l.batch_id ?? null, quantity: l.quantity, unit_cost_paise: l.unit_cost_paise ?? null })),
+    };
+    return HttpResponse.json(detail, { status: 201 });
+  }),
 ];

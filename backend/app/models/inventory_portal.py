@@ -398,6 +398,14 @@ class GoodsReceipt(Base, TimestampMixin):
         nullable=True,
         index=True,
     )
+    # Phase 4: when a receipt fulfils a purchase order, bumps PO line
+    # received quantities + recomputes PO status. NULL for direct receipts.
+    po_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_purchase_orders.id"),
+        nullable=True,
+        index=True,
+    )
 
     invoice_number: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
     invoice_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
@@ -652,3 +660,217 @@ class StockCountLine(Base, TimestampMixin):
     reason_code: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     # True once the count was completed and the adjustment written to stock.
     applied: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+# ── Phase 4 — Purchase requisitions → POs → returns ───────────────────────────
+
+
+class RequisitionStatus(str, enum.Enum):
+    """Lifecycle of a purchase requisition (intent to procure)."""
+
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+    converted = "converted"  # turned into a purchase order
+
+
+class PurchaseOrderStatus(str, enum.Enum):
+    """Lifecycle of a purchase order to a vendor.
+
+    ::
+
+        draft              — created, not yet approved
+        approved           — approved (SoD: approver ≠ raiser)
+        sent               — issued to the vendor
+        partially_received — some GRN lines received
+        received           — fully received
+        cancelled          — withdrawn
+    """
+
+    draft = "draft"
+    approved = "approved"
+    sent = "sent"
+    partially_received = "partially_received"
+    received = "received"
+    cancelled = "cancelled"
+
+
+class VendorReturnReason(str, enum.Enum):
+    """Why stock is being returned to a vendor (debit note)."""
+
+    damaged = "damaged"
+    expired = "expired"
+    recall = "recall"
+    wrong_item = "wrong_item"
+    excess = "excess"
+    other = "other"
+
+
+class PurchaseOrder(Base, TimestampMixin):
+    """A purchase order issued to a vendor for delivery into a store."""
+
+    __tablename__ = "inventory_purchase_orders"
+    __table_args__ = (
+        UniqueConstraint("po_number", name="uq_inventory_purchase_orders_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    po_number: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+    )
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_stores.id"), nullable=False, index=True
+    )
+    vendor_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_vendors.id"), nullable=False, index=True
+    )
+    status: Mapped[PurchaseOrderStatus] = mapped_column(
+        SAEnum(PurchaseOrderStatus, name="purchaseorderstatus", native_enum=False),
+        nullable=False,
+        default=PurchaseOrderStatus.draft,
+    )
+    expected_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    total_value_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    raised_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    approved_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class PurchaseOrderLine(Base, TimestampMixin):
+    """One ordered item on a PO, tracking ordered vs received quantity."""
+
+    __tablename__ = "inventory_purchase_order_lines"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    po_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_purchase_orders.id"), nullable=False, index=True
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_items.id"), nullable=False, index=True
+    )
+    quantity_ordered: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity_received: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    unit_cost_paise: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+class PurchaseRequisition(Base, TimestampMixin):
+    """An intent to procure, raised before a PO exists (approve → convert)."""
+
+    __tablename__ = "inventory_purchase_requisitions"
+    __table_args__ = (
+        UniqueConstraint("requisition_number", name="uq_inventory_purchase_requisitions_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    requisition_number: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+    )
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_stores.id"), nullable=False, index=True
+    )
+    status: Mapped[RequisitionStatus] = mapped_column(
+        SAEnum(RequisitionStatus, name="requisitionstatus", native_enum=False),
+        nullable=False,
+        default=RequisitionStatus.pending,
+    )
+    raised_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    approved_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when the requisition is converted into a purchase order.
+    po_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_purchase_orders.id"), nullable=True
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class PurchaseRequisitionLine(Base, TimestampMixin):
+    """One requested item + suggested vendor on a purchase requisition."""
+
+    __tablename__ = "inventory_purchase_requisition_lines"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    requisition_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_purchase_requisitions.id"), nullable=False, index=True
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_items.id"), nullable=False, index=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    suggested_vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_vendors.id"), nullable=True
+    )
+
+
+class VendorReturn(Base, TimestampMixin):
+    """A return of stock to a vendor (debit note) — decrements batches FEFO."""
+
+    __tablename__ = "inventory_vendor_returns"
+    __table_args__ = (
+        UniqueConstraint("return_number", name="uq_inventory_vendor_returns_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    return_number: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+    )
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_stores.id"), nullable=False, index=True
+    )
+    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_vendors.id"), nullable=True, index=True
+    )
+    reason: Mapped[VendorReturnReason] = mapped_column(
+        SAEnum(VendorReturnReason, name="vendorreturnreason", native_enum=False),
+        nullable=False,
+        default=VendorReturnReason.other,
+    )
+    total_value_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class VendorReturnLine(Base, TimestampMixin):
+    """One returned item line — optionally pinned to a specific batch."""
+
+    __tablename__ = "inventory_vendor_return_lines"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    return_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_vendor_returns.id"), nullable=False, index=True
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_items.id"), nullable=False, index=True
+    )
+    batch_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_supply_batches.id"), nullable=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_cost_paise: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
