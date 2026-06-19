@@ -213,3 +213,152 @@ class AlertsResponse(BaseModel):
     out_of_stock: list[AlertItem]
     near_expiry: list[AlertItem]
     expired: list[AlertItem]
+
+
+# ── Phase 2 — Vendors ───────────────────────────────────────────────────────
+
+
+class VendorCreate(BaseModel):
+    """Request body for ``POST /api/inventory/vendors``."""
+
+    code: str = Field(..., min_length=1, max_length=40)
+    name_en: str = Field(..., min_length=2, max_length=160)
+    name_hi: Optional[str] = Field(None, max_length=160)
+    gstin: Optional[str] = Field(None, max_length=15)
+    drug_license_no: Optional[str] = Field(None, max_length=40)
+    gln: Optional[str] = Field(None, max_length=13)
+    contact_person: Optional[str] = Field(None, max_length=120)
+    phone: Optional[str] = Field(None, max_length=15)
+    email: Optional[str] = Field(None, max_length=120)
+    address: Optional[str] = None
+    lead_time_days: Optional[int] = Field(None, ge=0)
+
+
+class VendorUpdate(BaseModel):
+    """Partial update for a vendor. Only provided fields are written."""
+
+    name_en: Optional[str] = Field(None, min_length=2, max_length=160)
+    name_hi: Optional[str] = Field(None, max_length=160)
+    gstin: Optional[str] = Field(None, max_length=15)
+    drug_license_no: Optional[str] = Field(None, max_length=40)
+    gln: Optional[str] = Field(None, max_length=13)
+    contact_person: Optional[str] = Field(None, max_length=120)
+    phone: Optional[str] = Field(None, max_length=15)
+    email: Optional[str] = Field(None, max_length=120)
+    address: Optional[str] = None
+    lead_time_days: Optional[int] = Field(None, ge=0)
+    is_active: Optional[bool] = None
+
+
+class VendorRow(BaseModel):
+    """A vendor row for the list + receiving dropdown."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
+    name_en: str
+    name_hi: Optional[str] = None
+    gstin: Optional[str] = None
+    drug_license_no: Optional[str] = None
+    gln: Optional[str] = None
+    contact_person: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    lead_time_days: Optional[int] = None
+    is_active: bool
+
+
+# ── Phase 2 — Goods Receipt (GRN) ────────────────────────────────────────────
+
+
+class GoodsReceiptLineInput(BaseModel):
+    """One received line submitted with a GRN."""
+
+    item_id: UUID
+    batch_number: str = Field(..., min_length=1, max_length=40)
+    quantity: int = Field(..., gt=0)
+    expiry_date: Optional[date] = None
+    mfg_date: Optional[date] = None
+    cost_price_paise: Optional[int] = Field(None, ge=0)
+    mrp_paise: Optional[int] = Field(None, ge=0)
+
+
+class GoodsReceiptCreate(BaseModel):
+    """Request body for ``POST /api/inventory/goods-receipts``."""
+
+    hospital_id: UUID
+    store_id: UUID
+    vendor_id: Optional[UUID] = None
+    invoice_number: Optional[str] = Field(None, max_length=60)
+    invoice_date: Optional[date] = None
+    notes: Optional[str] = None
+    lines: list[GoodsReceiptLineInput] = Field(..., min_length=1)
+
+
+class GoodsReceiptLineRow(BaseModel):
+    """A persisted GRN line, with the item label joined for display."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    item_id: UUID
+    item_code: str = ""
+    item_name_en: str = ""
+    batch_number: str
+    mfg_date: Optional[date] = None
+    expiry_date: Optional[date] = None
+    quantity: int
+    cost_price_paise: Optional[int] = None
+    mrp_paise: Optional[int] = None
+    supply_batch_id: Optional[UUID] = None
+
+
+class GoodsReceiptRow(BaseModel):
+    """GRN header row for the receiving-history list."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    grn_number: str
+    hospital_id: UUID
+    store_id: UUID
+    store_name_en: str = ""
+    vendor_id: Optional[UUID] = None
+    vendor_name_en: Optional[str] = None
+    invoice_number: Optional[str] = None
+    invoice_date: Optional[date] = None
+    status: str
+    total_value_paise: int
+    received_at: datetime
+    line_count: int = 0
+
+
+class GoodsReceiptDetail(GoodsReceiptRow):
+    """GRN header + its received lines."""
+
+    notes: Optional[str] = None
+    lines: list[GoodsReceiptLineRow] = []
+
+
+# ── Phase 2 — GS1 barcode parsing (scan-to-fill) ─────────────────────────────
+
+
+class Gs1ParseRequest(BaseModel):
+    """A raw scanned GS1 (DataMatrix / GS1-128) payload."""
+
+    barcode: str = Field(..., min_length=1)
+
+
+class Gs1ParseResult(BaseModel):
+    """Decoded GS1 application identifiers used to pre-fill a GRN line."""
+
+    gtin: Optional[str] = None
+    batch_number: Optional[str] = None
+    expiry_date: Optional[date] = None
+    mfg_date: Optional[date] = None
+    # The item matched by GTIN ↔ barcode, when one exists.
+    item_id: Optional[UUID] = None
+    item_code: Optional[str] = None
+    item_name_en: Optional[str] = None

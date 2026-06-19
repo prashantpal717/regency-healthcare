@@ -6044,6 +6044,102 @@ export interface InventoryAlertsResponse {
   expired: InventoryAlertItem[];
 }
 
+// Phase 2 — vendors + goods receipt (GRN)
+export interface InventoryVendorRow {
+  id: string;
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  gstin: string | null;
+  drug_license_no: string | null;
+  gln: string | null;
+  contact_person: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  lead_time_days: number | null;
+  is_active: boolean;
+}
+
+export interface InventoryVendorCreateInput {
+  code: string;
+  name_en: string;
+  name_hi?: string;
+  gstin?: string;
+  drug_license_no?: string;
+  gln?: string;
+  contact_person?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  lead_time_days?: number;
+}
+
+export interface InventoryGrnLineInput {
+  item_id: string;
+  batch_number: string;
+  quantity: number;
+  expiry_date?: string;
+  mfg_date?: string;
+  cost_price_paise?: number;
+  mrp_paise?: number;
+}
+
+export interface InventoryGrnCreateInput {
+  hospital_id: string;
+  store_id: string;
+  vendor_id?: string;
+  invoice_number?: string;
+  invoice_date?: string;
+  notes?: string;
+  lines: InventoryGrnLineInput[];
+}
+
+export interface InventoryGrnLineRow {
+  id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  batch_number: string;
+  mfg_date: string | null;
+  expiry_date: string | null;
+  quantity: number;
+  cost_price_paise: number | null;
+  mrp_paise: number | null;
+  supply_batch_id: string | null;
+}
+
+export interface InventoryGrnRow {
+  id: string;
+  grn_number: string;
+  hospital_id: string;
+  store_id: string;
+  store_name_en: string;
+  vendor_id: string | null;
+  vendor_name_en: string | null;
+  invoice_number: string | null;
+  invoice_date: string | null;
+  status: string;
+  total_value_paise: number;
+  received_at: string;
+  line_count: number;
+}
+
+export interface InventoryGrnDetail extends InventoryGrnRow {
+  notes: string | null;
+  lines: InventoryGrnLineRow[];
+}
+
+export interface InventoryGs1ParseResult {
+  gtin: string | null;
+  batch_number: string | null;
+  expiry_date: string | null;
+  mfg_date: string | null;
+  item_id: string | null;
+  item_code: string | null;
+  item_name_en: string | null;
+}
+
 /** Inventory portal client. Mirrors `/api/inventory/*` (see
  *  `backend/app/routers/inventory_portal.py`). */
 export const inventoryPortalApi = {
@@ -6101,6 +6197,35 @@ export const inventoryPortalApi = {
     const s = qs.toString();
     return get<InventoryBatchRow[]>(`/inventory/batches${s ? `?${s}` : ""}`);
   },
+
+  // Phase 2 — vendors
+  listVendors: (params?: { search?: string; active_only?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params?.search) qs.set("search", params.search);
+    if (params?.active_only) qs.set("active_only", "true");
+    const s = qs.toString();
+    return get<InventoryVendorRow[]>(`/inventory/vendors${s ? `?${s}` : ""}`);
+  },
+  getVendor: (vendorId: string) => get<InventoryVendorRow>(`/inventory/vendors/${vendorId}`),
+  createVendor: (body: InventoryVendorCreateInput) =>
+    post<InventoryVendorRow>(`/inventory/vendors`, body),
+  updateVendor: (vendorId: string, body: Partial<InventoryVendorCreateInput> & { is_active?: boolean }) =>
+    patch<InventoryVendorRow>(`/inventory/vendors/${vendorId}`, body),
+
+  // Phase 2 — goods receipt (GRN)
+  listGoodsReceipts: (params?: { hospital_id?: string; store_id?: string; vendor_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.store_id) qs.set("store_id", params.store_id);
+    if (params?.vendor_id) qs.set("vendor_id", params.vendor_id);
+    const s = qs.toString();
+    return get<InventoryGrnRow[]>(`/inventory/goods-receipts${s ? `?${s}` : ""}`);
+  },
+  getGoodsReceipt: (grnId: string) => get<InventoryGrnDetail>(`/inventory/goods-receipts/${grnId}`),
+  createGoodsReceipt: (body: InventoryGrnCreateInput) =>
+    post<InventoryGrnDetail>(`/inventory/goods-receipts`, body),
+  parseGs1: (barcode: string) =>
+    post<InventoryGs1ParseResult>(`/inventory/parse-gs1`, { barcode }),
 };
 
 export { ApiError };

@@ -46,13 +46,22 @@ from app.schemas.inventory_portal import (
     AlertsResponse,
     BatchRow,
     DashboardSummary,
+    GoodsReceiptCreate,
+    GoodsReceiptDetail,
+    GoodsReceiptRow,
+    Gs1ParseRequest,
+    Gs1ParseResult,
     ItemCreate,
     ItemRow,
     ItemUpdate,
     StoreCreate,
     StoreRow,
+    VendorCreate,
+    VendorRow,
+    VendorUpdate,
 )
 from app.services import inventory_portal_service as svc
+from app.services import inventory_procurement_service as proc
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
@@ -197,3 +206,120 @@ async def list_batches(
         status=batch_status,
         near_expiry=near_expiry,
     )
+
+
+# ── Vendors (Phase 2) ─────────────────────────────────────────────────────────
+
+
+@router.get("/vendors", response_model=list[VendorRow])
+async def list_vendors(
+    search: Optional[str] = Query(None),
+    active_only: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[VendorRow]:
+    """List suppliers, optionally filtered by search / active flag."""
+    return await proc.list_vendors(db, search=search, active_only=active_only)
+
+
+@router.post("/vendors", response_model=VendorRow, status_code=status.HTTP_201_CREATED)
+async def create_vendor(
+    body: VendorCreate,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_inventory_staff),
+) -> VendorRow:
+    """Create a vendor. 400 on duplicate code."""
+    try:
+        return VendorRow.model_validate(await proc.create_vendor(db, body))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.get("/vendors/{vendor_id}", response_model=VendorRow)
+async def get_vendor(
+    vendor_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> VendorRow:
+    """Single vendor detail. 404 if missing."""
+    try:
+        return await proc.get_vendor(db, vendor_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.patch("/vendors/{vendor_id}", response_model=VendorRow)
+async def update_vendor(
+    vendor_id: UUID,
+    body: VendorUpdate,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_inventory_staff),
+) -> VendorRow:
+    """Patch a vendor. 404 if missing."""
+    try:
+        return VendorRow.model_validate(await proc.update_vendor(db, vendor_id, body))
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Goods receipt / GRN (Phase 2) ─────────────────────────────────────────────
+
+
+@router.get("/goods-receipts", response_model=list[GoodsReceiptRow])
+async def list_goods_receipts(
+    hospital_id: Optional[UUID] = Query(None),
+    store_id: Optional[UUID] = Query(None),
+    vendor_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[GoodsReceiptRow]:
+    """Receiving history (most recent first)."""
+    return await proc.list_goods_receipts(
+        db, hospital_id=hospital_id, store_id=store_id, vendor_id=vendor_id
+    )
+
+
+@router.post(
+    "/goods-receipts",
+    response_model=GoodsReceiptDetail,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_goods_receipt(
+    body: GoodsReceiptCreate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> GoodsReceiptDetail:
+    """Receive a delivery → creates the GRN and upserts a batch per line.
+
+    400 on validation errors (wrong hospital/store, missing expiry on an
+    expiry-tracked item); 404 if store / vendor / item not found.
+    """
+    try:
+        return await proc.create_goods_receipt(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get("/goods-receipts/{grn_id}", response_model=GoodsReceiptDetail)
+async def get_goods_receipt(
+    grn_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> GoodsReceiptDetail:
+    """GRN header + received lines. 404 if missing."""
+    try:
+        return await proc.get_goods_receipt(db, grn_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/parse-gs1", response_model=Gs1ParseResult)
+async def parse_gs1(
+    body: Gs1ParseRequest,
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> Gs1ParseResult:
+    """Decode a scanned GS1 payload → pre-fill GRN line (scan-to-fill)."""
+    return await proc.parse_gs1(db, body.barcode)

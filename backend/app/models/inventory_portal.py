@@ -314,3 +314,140 @@ class SupplyBatch(Base, TimestampMixin):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+# ── Phase 2 — Vendors + Goods Receipt (inbound supply chain) ──────────────────
+
+
+class GoodsReceiptStatus(str, enum.Enum):
+    """State of a goods-receipt note."""
+
+    received = "received"
+    cancelled = "cancelled"
+
+
+class Vendor(Base, TimestampMixin):
+    """A supplier the hospital procures non-drug supplies from.
+
+    Shared across locations (like the item master). Carries the India-
+    specific tax / licensing identifiers (``gstin``, ``drug_license_no``)
+    and the GS1 ``gln`` so receiving can reconcile scanned GS1 payloads to
+    a known trading partner. ``lead_time_days`` feeds reorder suggestions
+    in later phases.
+    """
+
+    __tablename__ = "inventory_vendors"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_inventory_vendors_code"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    code: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    name_en: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    name_hi: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+
+    # GSTIN (15 chars) + drug/wholesale licence. GLN is the GS1 location id.
+    gstin: Mapped[Optional[str]] = mapped_column(String(15), nullable=True)
+    drug_license_no: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    gln: Mapped[Optional[str]] = mapped_column(String(13), nullable=True)
+
+    contact_person: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(15), nullable=True)
+    email: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    lead_time_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class GoodsReceipt(Base, TimestampMixin):
+    """Header for one goods-receipt note (GRN) — a delivery into one store.
+
+    Receiving a GRN is what *creates stock*: each :class:`GoodsReceiptLine`
+    upserts a :class:`SupplyBatch` in the destination store. The header
+    captures the supplier, invoice reference, who received it and when.
+    """
+
+    __tablename__ = "inventory_goods_receipts"
+    __table_args__ = (
+        UniqueConstraint("grn_number", name="uq_inventory_goods_receipts_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    # Human-facing serial, e.g. "GRN-2026-000042". Unique + indexed.
+    grn_number: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("hospitals.id"),
+        nullable=False,
+        index=True,
+    )
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_stores.id"),
+        nullable=False,
+        index=True,
+    )
+    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_vendors.id"),
+        nullable=True,
+        index=True,
+    )
+
+    invoice_number: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    invoice_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+
+    status: Mapped[GoodsReceiptStatus] = mapped_column(
+        SAEnum(GoodsReceiptStatus, name="goodsreceiptstatus", native_enum=False),
+        nullable=False,
+        default=GoodsReceiptStatus.received,
+    )
+    # Denormalised total (Σ line qty × cost) in paise — cheap dashboarding.
+    total_value_paise: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    received_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class GoodsReceiptLine(Base, TimestampMixin):
+    """One received line of a GRN → upserts exactly one supply batch."""
+
+    __tablename__ = "inventory_goods_receipt_lines"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    grn_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_goods_receipts.id"),
+        nullable=False,
+        index=True,
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_items.id"),
+        nullable=False,
+        index=True,
+    )
+    batch_number: Mapped[str] = mapped_column(String(40), nullable=False)
+    mfg_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    expiry_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    cost_price_paise: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    mrp_paise: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Link to the batch this line created or topped up (for traceability).
+    supply_batch_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_supply_batches.id"),
+        nullable=True,
+    )

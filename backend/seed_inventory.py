@@ -33,6 +33,7 @@ from app.models.inventory_portal import (
     SupplyBatch,
     SupplyBatchStatus,
     UnitOfMeasure,
+    Vendor,
 )
 
 # Deterministic so each seed run produces the same demo data.
@@ -63,6 +64,23 @@ async def seed_inventory(db: AsyncSession, hospitals: dict[str, Hospital]) -> No
         return
 
     today = date.today()
+
+    # Vendor master (shared across locations) — populates the receiving dropdown.
+    vendors = [
+        Vendor(code="VEND-MEDSUP", name_en="MedSupply Co", name_hi="मेडसप्लाई कंपनी",
+               gstin="09ABCDE1234F1Z5", contact_person="R. Sharma", phone="0512-2200001",
+               lead_time_days=5),
+        Vendor(code="VEND-SURGI", name_en="SurgiCare Distributors", name_hi="सर्जिकेयर वितरक",
+               gstin="09FGHIJ5678K2Z1", contact_person="A. Verma", phone="0522-3300002",
+               lead_time_days=7),
+        Vendor(code="VEND-LABREAG", name_en="LabReagents India", name_hi="लैबरीजेंट्स इंडिया",
+               gstin="09KLMNO9012P3Z9", contact_person="S. Gupta", phone="0551-4400003",
+               lead_time_days=10),
+    ]
+    for v in vendors:
+        db.add(v)
+    await db.flush()
+    print(f"✓ Seeded {len(vendors)} vendors")
 
     # Item master (shared catalogue across all locations).
     items: list[InventoryItem] = []
