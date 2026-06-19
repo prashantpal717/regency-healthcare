@@ -18,6 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Boxes, IndianRupee, TrendingDown, ArchiveX, Timer, CalendarX2,
   ShieldAlert, Warehouse, AlertTriangle, ChevronRight, Package,
+  Truck, PackagePlus,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -193,14 +194,16 @@ function InventoryDashboardInner() {
           <h1 className="text-2xl font-semibold text-gray-900">{t.inventory.title}</h1>
           <p className="text-sm text-gray-500">{t.inventory.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <HospitalPicker value={hospitalId} onChange={setHospitalId} />
-          <Link
-            href="/inventory/items"
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-gray-900 px-3 text-sm font-medium text-white hover:bg-gray-800"
-          >
-            <Package className="h-4 w-4" />
-            {t.inventory.nav.items}
+          <Link href="/inventory/items" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Package className="h-4 w-4" />{t.inventory.nav.items}
+          </Link>
+          <Link href="/inventory/vendors" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Truck className="h-4 w-4" />{t.inventory.nav.vendors}
+          </Link>
+          <Link href="/inventory/receive" className="inline-flex h-9 items-center gap-1.5 rounded-md bg-gray-900 px-3 text-sm font-medium text-white hover:bg-gray-800">
+            <PackagePlus className="h-4 w-4" />{t.inventory.nav.receive}
           </Link>
         </div>
       </div>

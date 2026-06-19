@@ -15,6 +15,12 @@ import type {
   InventoryAlertsResponse,
   InventoryItemCreateInput,
   InventoryStoreCreateInput,
+  InventoryVendorRow,
+  InventoryVendorCreateInput,
+  InventoryGrnRow,
+  InventoryGrnDetail,
+  InventoryGrnCreateInput,
+  InventoryGs1ParseResult,
 } from "@/lib/api";
 
 function daysFromNow(n: number): string {
@@ -107,12 +113,75 @@ const ALERTS: InventoryAlertsResponse = {
   }],
 };
 
+const VENDORS: InventoryVendorRow[] = [
+  {
+    id: "vend-1", code: "VEND-MEDSUP", name_en: "MedSupply Co", name_hi: "मेडसप्लाई कंपनी",
+    gstin: "09ABCDE1234F1Z5", drug_license_no: null, gln: null, contact_person: "R. Sharma",
+    phone: "0512-2200001", email: null, address: null, lead_time_days: 5, is_active: true,
+  },
+  {
+    id: "vend-2", code: "VEND-SURGI", name_en: "SurgiCare Distributors", name_hi: "सर्जिकेयर वितरक",
+    gstin: "09FGHIJ5678K2Z1", drug_license_no: null, gln: null, contact_person: "A. Verma",
+    phone: "0522-3300002", email: null, address: null, lead_time_days: 7, is_active: true,
+  },
+];
+
+const RECEIPTS: InventoryGrnRow[] = [
+  {
+    id: "grn-1", grn_number: "GRN-2026-000001", hospital_id: "h1", store_id: "store-1",
+    store_name_en: "Central Store", vendor_id: "vend-1", vendor_name_en: "MedSupply Co",
+    invoice_number: "INV-88", invoice_date: null, status: "received", total_value_paise: 2000000,
+    received_at: new Date().toISOString(), line_count: 2,
+  },
+];
+
 export const inventoryHandlers = [
   http.get("/api/inventory/summary", () => HttpResponse.json(SUMMARY)),
   http.get("/api/inventory/alerts", () => HttpResponse.json(ALERTS)),
   http.get("/api/inventory/items", () => HttpResponse.json(ITEMS)),
   http.get("/api/inventory/stores", () => HttpResponse.json(STORES)),
   http.get("/api/inventory/batches", () => HttpResponse.json(BATCHES)),
+  http.get("/api/inventory/vendors", () => HttpResponse.json(VENDORS)),
+  http.get("/api/inventory/goods-receipts", () => HttpResponse.json(RECEIPTS)),
+  http.post("/api/inventory/vendors", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as InventoryVendorCreateInput;
+    const row: InventoryVendorRow = {
+      id: `vend-${Date.now()}`, code: body.code, name_en: body.name_en, name_hi: body.name_hi ?? null,
+      gstin: body.gstin ?? null, drug_license_no: body.drug_license_no ?? null, gln: body.gln ?? null,
+      contact_person: body.contact_person ?? null, phone: body.phone ?? null, email: body.email ?? null,
+      address: body.address ?? null, lead_time_days: body.lead_time_days ?? null, is_active: true,
+    };
+    return HttpResponse.json(row, { status: 201 });
+  }),
+  http.post("/api/inventory/goods-receipts", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as InventoryGrnCreateInput;
+    const total = body.lines.reduce((s, l) => s + l.quantity * (l.cost_price_paise ?? 0), 0);
+    const detail: InventoryGrnDetail = {
+      id: `grn-${Date.now()}`, grn_number: `GRN-2026-${String(Date.now()).slice(-6)}`,
+      hospital_id: body.hospital_id, store_id: body.store_id, store_name_en: "Central Store",
+      vendor_id: body.vendor_id ?? null, vendor_name_en: null, invoice_number: body.invoice_number ?? null,
+      invoice_date: body.invoice_date ?? null, status: "received", total_value_paise: total,
+      received_at: new Date().toISOString(), line_count: body.lines.length, notes: body.notes ?? null,
+      lines: body.lines.map((l, i) => ({
+        id: `grnl-${i}`, item_id: l.item_id, item_code: "", item_name_en: "", batch_number: l.batch_number,
+        mfg_date: l.mfg_date ?? null, expiry_date: l.expiry_date ?? null, quantity: l.quantity,
+        cost_price_paise: l.cost_price_paise ?? null, mrp_paise: l.mrp_paise ?? null, supply_batch_id: null,
+      })),
+    };
+    return HttpResponse.json(detail, { status: 201 });
+  }),
+  http.post("/api/inventory/parse-gs1", async ({ request }: { request: Request }) => {
+    const { barcode } = (await request.json()) as { barcode: string };
+    const m = /\(?01\)?(\d{14})/.exec(barcode);
+    const batch = /\(?10\)?([^(\x1d]+)/.exec(barcode);
+    const result: InventoryGs1ParseResult = {
+      gtin: m ? m[1] : null,
+      batch_number: batch ? batch[1].trim() : null,
+      expiry_date: null, mfg_date: null,
+      item_id: null, item_code: null, item_name_en: null,
+    };
+    return HttpResponse.json(result);
+  }),
   http.post("/api/inventory/items", async ({ request }: { request: Request }) => {
     const body = (await request.json()) as InventoryItemCreateInput;
     const row: InventoryItemRow = {

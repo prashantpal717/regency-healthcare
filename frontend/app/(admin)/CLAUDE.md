@@ -37,6 +37,8 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/hr/attrition`              | `hr/attrition/page.tsx`              | `hr_manager, admin`  | `routers/attrition.py` | ✅ Live (HR Phase 2 — **Attrition prediction**: heuristic flight-risk scan + AI briefing + **AI retention action HITL** acknowledge/dismiss) |
 | `/inventory`                 | `inventory/page.tsx`                 | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P1 — KPI dashboard + at-risk zone) |
 | `/inventory/items`           | `inventory/items/page.tsx`           | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P1 — item master + create) |
+| `/inventory/vendors`         | `inventory/vendors/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P2 — vendor master) |
+| `/inventory/receive`         | `inventory/receive/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P2 — goods receipt / GRN) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

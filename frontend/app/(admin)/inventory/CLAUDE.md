@@ -14,8 +14,10 @@ Backend: `backend/app/routers/inventory_portal.py` ·
 
 | Path | File | Guard | Backend | Status |
 |---|---|---|---|---|
-| `/inventory`        | `page.tsx`        | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 1 — KPI dashboard + at-risk zone) |
-| `/inventory/items`  | `items/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 1 — item master + create) |
+| `/inventory`          | `page.tsx`          | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 1 — KPI dashboard + at-risk zone) |
+| `/inventory/items`    | `items/page.tsx`    | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 1 — item master + create) |
+| `/inventory/vendors`  | `vendors/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 2 — vendor master + create) |
+| `/inventory/receive`  | `receive/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 2 — goods receipt: scan-to-fill GRN + history) |
 
 ## Local Invariants
 
@@ -34,7 +36,8 @@ Backend: `backend/app/routers/inventory_portal.py` ·
 ## Roadmap (phase by phase)
 
 - **P1 (done):** item master · stores · batch stock visibility · dashboard.
-- **P2:** vendors + GRN (scan-at-receiving, batch/expiry capture).
+- **P2 (done):** vendor master · GRN receiving (scan-to-fill via GS1 parse,
+  batch/expiry capture, batch top-up) · receiving history.
 - **P3:** indents/requisitions · inter-store transfers · cycle counting.
 - **P4:** purchase requisition → PO → approval → returns.
 - **P5:** expiry/FEFO alerts tiers · recall traceability · controlled/cold-chain.

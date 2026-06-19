@@ -150,6 +150,10 @@ from app.models.inventory_portal import (
     ItemStatus,
     StoreType,
     SupplyBatchStatus,
+    Vendor,
+    GoodsReceipt,
+    GoodsReceiptLine,
+    GoodsReceiptStatus,
 )
 # Pharmacy MVP: workflow rows (counters, tokens, substitutions, PRs)
 from app.models.pharmacy import (
@@ -487,6 +491,10 @@ __all__ = [
     "ItemStatus",
     "StoreType",
     "SupplyBatchStatus",
+    "Vendor",
+    "GoodsReceipt",
+    "GoodsReceiptLine",
+    "GoodsReceiptStatus",
     "PharmacyCounter",
     "PharmacyLane",
     "PharmacyToken",
