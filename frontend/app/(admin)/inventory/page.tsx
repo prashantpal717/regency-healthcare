@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Boxes, IndianRupee, TrendingDown, ArchiveX, Timer, CalendarX2,
   ShieldAlert, Warehouse, AlertTriangle, ChevronRight, Package,
-  Truck, PackagePlus,
+  Truck, PackagePlus, ArrowLeftRight, ClipboardList,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -201,6 +201,12 @@ function InventoryDashboardInner() {
           </Link>
           <Link href="/inventory/vendors" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
             <Truck className="h-4 w-4" />{t.inventory.nav.vendors}
+          </Link>
+          <Link href="/inventory/indents" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <ArrowLeftRight className="h-4 w-4" />{t.inventory.nav.indents}
+          </Link>
+          <Link href="/inventory/counts" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <ClipboardList className="h-4 w-4" />{t.inventory.nav.counts}
           </Link>
           <Link href="/inventory/receive" className="inline-flex h-9 items-center gap-1.5 rounded-md bg-gray-900 px-3 text-sm font-medium text-white hover:bg-gray-800">
             <PackagePlus className="h-4 w-4" />{t.inventory.nav.receive}

@@ -21,6 +21,11 @@ import type {
   InventoryGrnDetail,
   InventoryGrnCreateInput,
   InventoryGs1ParseResult,
+  InventoryIndentRow,
+  InventoryIndentDetail,
+  InventoryIndentCreateInput,
+  InventoryStockCountRow,
+  InventoryStockCountDetail,
 } from "@/lib/api";
 
 function daysFromNow(n: number): string {
@@ -206,4 +211,46 @@ export const inventoryHandlers = [
     };
     return HttpResponse.json(row, { status: 201 });
   }),
+
+  // Phase 3 — indents
+  http.get("/api/inventory/indents", () => HttpResponse.json<InventoryIndentRow[]>([])),
+  http.post("/api/inventory/indents", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as InventoryIndentCreateInput;
+    const detail: InventoryIndentDetail = {
+      id: `ind-${Date.now()}`, indent_number: `INV-IND-2026-${String(Date.now()).slice(-6)}`,
+      hospital_id: body.hospital_id, requesting_store_id: body.requesting_store_id, requesting_store_name_en: "Ward 1",
+      source_store_id: body.source_store_id, source_store_name_en: "Central Store",
+      status: "pending", priority: body.priority ?? "routine", notes: body.notes ?? null,
+      created_at: new Date().toISOString(), line_count: body.lines.length,
+      lines: body.lines.map((l, i) => ({
+        id: `indl-${i}`, item_id: l.item_id, item_code: "", item_name_en: "",
+        quantity_requested: l.quantity_requested, quantity_approved: null, quantity_issued: 0,
+      })),
+    };
+    return HttpResponse.json(detail, { status: 201 });
+  }),
+  http.post("/api/inventory/indents/:id/approve", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/indents/:id/issue", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/indents/:id/cancel", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/indents/:id/reject", () => HttpResponse.json({ ok: true })),
+
+  // Phase 3 — cycle counts
+  http.get("/api/inventory/stock-counts", () => HttpResponse.json<InventoryStockCountRow[]>([])),
+  http.get("/api/inventory/stock-counts/:id", ({ params }: { params: Record<string, string> }) =>
+    HttpResponse.json<InventoryStockCountDetail>({
+      id: params.id, count_number: "INV-CNT-2026-000001", hospital_id: "h1", store_id: "store-1",
+      store_name_en: "Central Store", status: "in_progress", notes: null,
+      created_at: new Date().toISOString(), line_count: 0, lines: [],
+    })),
+  http.post("/api/inventory/stock-counts", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as { hospital_id: string; store_id: string };
+    const detail: InventoryStockCountDetail = {
+      id: `cnt-${Date.now()}`, count_number: `INV-CNT-2026-${String(Date.now()).slice(-6)}`,
+      hospital_id: body.hospital_id, store_id: body.store_id, store_name_en: "Central Store",
+      status: "in_progress", notes: null, created_at: new Date().toISOString(), line_count: 0, lines: [],
+    };
+    return HttpResponse.json(detail, { status: 201 });
+  }),
+  http.patch("/api/inventory/stock-counts/:id/lines/:lineId", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/stock-counts/:id/complete", () => HttpResponse.json({ ok: true })),
 ];

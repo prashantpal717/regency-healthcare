@@ -362,3 +362,138 @@ class Gs1ParseResult(BaseModel):
     item_id: Optional[UUID] = None
     item_code: Optional[str] = None
     item_name_en: Optional[str] = None
+
+
+# ── Phase 3 — Indents (requisition → issue / transfer) ───────────────────────
+
+
+class IndentLineInput(BaseModel):
+    """A requested item line on a new indent."""
+
+    item_id: UUID
+    quantity_requested: int = Field(..., gt=0)
+
+
+class IndentCreate(BaseModel):
+    """Request body for ``POST /api/inventory/indents``."""
+
+    hospital_id: UUID
+    requesting_store_id: UUID
+    source_store_id: UUID
+    priority: str = "routine"
+    notes: Optional[str] = None
+    lines: list[IndentLineInput] = Field(..., min_length=1)
+
+
+class IndentApproveLine(BaseModel):
+    """An approved quantity for one indent line."""
+
+    line_id: UUID
+    quantity_approved: int = Field(..., ge=0)
+
+
+class IndentApprove(BaseModel):
+    """Approval payload — per-line approved quantities (default = requested)."""
+
+    lines: list[IndentApproveLine] = []
+
+
+class IndentLineRow(BaseModel):
+    """An indent line with the item label joined for display."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    item_id: UUID
+    item_code: str = ""
+    item_name_en: str = ""
+    quantity_requested: int
+    quantity_approved: Optional[int] = None
+    quantity_issued: int
+
+
+class IndentRow(BaseModel):
+    """Indent header row for the requisition list."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    indent_number: str
+    hospital_id: UUID
+    requesting_store_id: UUID
+    requesting_store_name_en: str = ""
+    source_store_id: UUID
+    source_store_name_en: str = ""
+    status: str
+    priority: str
+    notes: Optional[str] = None
+    created_at: datetime
+    line_count: int = 0
+
+
+class IndentDetail(IndentRow):
+    """Indent header + its lines."""
+
+    lines: list[IndentLineRow] = []
+
+
+# ── Phase 3 — Cycle counts ───────────────────────────────────────────────────
+
+
+class StockCountCreate(BaseModel):
+    """Request body for ``POST /api/inventory/stock-counts``.
+
+    Snapshots every active batch in the store as a count line.
+    """
+
+    hospital_id: UUID
+    store_id: UUID
+    notes: Optional[str] = None
+
+
+class StockCountLineUpdate(BaseModel):
+    """Enter the physical count for one line."""
+
+    counted_qty: int = Field(..., ge=0)
+    reason_code: Optional[str] = Field(None, max_length=40)
+
+
+class StockCountLineRow(BaseModel):
+    """A cycle-count line: system vs counted, with variance + item/batch labels."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    batch_id: UUID
+    item_id: UUID
+    item_code: str = ""
+    item_name_en: str = ""
+    batch_number: str = ""
+    expiry_date: Optional[date] = None
+    system_qty: int
+    counted_qty: Optional[int] = None
+    variance: Optional[int] = None
+    reason_code: Optional[str] = None
+    applied: bool
+
+
+class StockCountRow(BaseModel):
+    """Cycle-count header row for the list."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    count_number: str
+    hospital_id: UUID
+    store_id: UUID
+    store_name_en: str = ""
+    status: str
+    notes: Optional[str] = None
+    created_at: datetime
+    line_count: int = 0
+
+
+class StockCountDetail(StockCountRow):
+    """Cycle-count header + its lines."""
+
+    lines: list[StockCountLineRow] = []

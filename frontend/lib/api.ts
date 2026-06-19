@@ -6140,6 +6140,76 @@ export interface InventoryGs1ParseResult {
   item_name_en: string | null;
 }
 
+// Phase 3 — indents (requisition → issue / transfer) + cycle counts
+export interface InventoryIndentLineRow {
+  id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  quantity_requested: number;
+  quantity_approved: number | null;
+  quantity_issued: number;
+}
+
+export interface InventoryIndentRow {
+  id: string;
+  indent_number: string;
+  hospital_id: string;
+  requesting_store_id: string;
+  requesting_store_name_en: string;
+  source_store_id: string;
+  source_store_name_en: string;
+  status: string;
+  priority: string;
+  notes: string | null;
+  created_at: string;
+  line_count: number;
+}
+
+export interface InventoryIndentDetail extends InventoryIndentRow {
+  lines: InventoryIndentLineRow[];
+}
+
+export interface InventoryIndentCreateInput {
+  hospital_id: string;
+  requesting_store_id: string;
+  source_store_id: string;
+  priority?: string;
+  notes?: string;
+  lines: { item_id: string; quantity_requested: number }[];
+}
+
+export interface InventoryStockCountLineRow {
+  id: string;
+  batch_id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  batch_number: string;
+  expiry_date: string | null;
+  system_qty: number;
+  counted_qty: number | null;
+  variance: number | null;
+  reason_code: string | null;
+  applied: boolean;
+}
+
+export interface InventoryStockCountRow {
+  id: string;
+  count_number: string;
+  hospital_id: string;
+  store_id: string;
+  store_name_en: string;
+  status: string;
+  notes: string | null;
+  created_at: string;
+  line_count: number;
+}
+
+export interface InventoryStockCountDetail extends InventoryStockCountRow {
+  lines: InventoryStockCountLineRow[];
+}
+
 /** Inventory portal client. Mirrors `/api/inventory/*` (see
  *  `backend/app/routers/inventory_portal.py`). */
 export const inventoryPortalApi = {
@@ -6226,6 +6296,39 @@ export const inventoryPortalApi = {
     post<InventoryGrnDetail>(`/inventory/goods-receipts`, body),
   parseGs1: (barcode: string) =>
     post<InventoryGs1ParseResult>(`/inventory/parse-gs1`, { barcode }),
+
+  // Phase 3 — indents
+  listIndents: (params?: { hospital_id?: string; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.status) qs.set("status", params.status);
+    const s = qs.toString();
+    return get<InventoryIndentRow[]>(`/inventory/indents${s ? `?${s}` : ""}`);
+  },
+  getIndent: (id: string) => get<InventoryIndentDetail>(`/inventory/indents/${id}`),
+  createIndent: (body: InventoryIndentCreateInput) =>
+    post<InventoryIndentDetail>(`/inventory/indents`, body),
+  approveIndent: (id: string, lines: { line_id: string; quantity_approved: number }[] = []) =>
+    post<InventoryIndentDetail>(`/inventory/indents/${id}/approve`, { lines }),
+  issueIndent: (id: string) => post<InventoryIndentDetail>(`/inventory/indents/${id}/issue`, {}),
+  cancelIndent: (id: string) => post<InventoryIndentDetail>(`/inventory/indents/${id}/cancel`, {}),
+  rejectIndent: (id: string) => post<InventoryIndentDetail>(`/inventory/indents/${id}/reject`, {}),
+
+  // Phase 3 — cycle counts
+  listStockCounts: (params?: { hospital_id?: string; store_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.store_id) qs.set("store_id", params.store_id);
+    const s = qs.toString();
+    return get<InventoryStockCountRow[]>(`/inventory/stock-counts${s ? `?${s}` : ""}`);
+  },
+  getStockCount: (id: string) => get<InventoryStockCountDetail>(`/inventory/stock-counts/${id}`),
+  createStockCount: (body: { hospital_id: string; store_id: string; notes?: string }) =>
+    post<InventoryStockCountDetail>(`/inventory/stock-counts`, body),
+  updateCountLine: (id: string, lineId: string, body: { counted_qty: number; reason_code?: string }) =>
+    patch<InventoryStockCountDetail>(`/inventory/stock-counts/${id}/lines/${lineId}`, body),
+  completeStockCount: (id: string) =>
+    post<InventoryStockCountDetail>(`/inventory/stock-counts/${id}/complete`, {}),
 };
 
 export { ApiError };

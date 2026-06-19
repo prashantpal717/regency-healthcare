@@ -451,3 +451,204 @@ class GoodsReceiptLine(Base, TimestampMixin):
         ForeignKey("inventory_supply_batches.id"),
         nullable=True,
     )
+
+
+# ── Phase 3 — Indents (requisition → issue) + cycle counting ──────────────────
+
+
+class IndentStatus(str, enum.Enum):
+    """Lifecycle of a stock requisition between two stores.
+
+    ::
+
+        pending   — raised by the requesting store, awaiting approval
+        approved  — approver set the approved quantities (SoD: ≠ raiser)
+        issued    — stock moved (FEFO) from source → requesting store
+        cancelled — withdrawn by the requester before issue
+        rejected  — declined by the approver
+    """
+
+    pending = "pending"
+    approved = "approved"
+    issued = "issued"
+    cancelled = "cancelled"
+    rejected = "rejected"
+
+
+class IndentPriority(str, enum.Enum):
+    """Urgency of a requisition — drives sort order on the approval board."""
+
+    routine = "routine"
+    urgent = "urgent"
+
+
+class Indent(Base, TimestampMixin):
+    """A stock requisition: the requesting store asks a source store for items.
+
+    Issuing an approved indent moves stock FEFO from ``source_store`` into
+    ``requesting_store`` — that movement *is* the inter-store transfer, with
+    batch identity preserved across stores for recall traceability.
+    """
+
+    __tablename__ = "inventory_indents"
+    __table_args__ = (
+        UniqueConstraint("indent_number", name="uq_inventory_indents_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    indent_number: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("hospitals.id"),
+        nullable=False,
+        index=True,
+    )
+    # The store that needs stock (destination of the transfer).
+    requesting_store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_stores.id"),
+        nullable=False,
+        index=True,
+    )
+    # The store fulfilling the request (source of the transfer).
+    source_store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_stores.id"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[IndentStatus] = mapped_column(
+        SAEnum(IndentStatus, name="indentstatus", native_enum=False),
+        nullable=False,
+        default=IndentStatus.pending,
+    )
+    priority: Mapped[IndentPriority] = mapped_column(
+        SAEnum(IndentPriority, name="indentpriority", native_enum=False),
+        nullable=False,
+        default=IndentPriority.routine,
+    )
+
+    # Separation of duties: raiser, approver and issuer are tracked distinctly.
+    raised_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    approved_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    issued_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    issued_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class IndentLine(Base, TimestampMixin):
+    """One requested item on an indent, with requested/approved/issued qty."""
+
+    __tablename__ = "inventory_indent_lines"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    indent_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_indents.id"),
+        nullable=False,
+        index=True,
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_items.id"),
+        nullable=False,
+        index=True,
+    )
+    quantity_requested: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Set at approval; ``None`` until then. Issue uses approved (or requested).
+    quantity_approved: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    quantity_issued: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class StockCountStatus(str, enum.Enum):
+    """Lifecycle of a cycle count."""
+
+    in_progress = "in_progress"
+    completed = "completed"
+    cancelled = "cancelled"
+
+
+class StockCount(Base, TimestampMixin):
+    """A cycle count of a store: snapshot system qty, enter counts, adjust.
+
+    On completion each counted line writes its ``counted_qty`` back onto the
+    batch and records the variance — every adjustment audited.
+    """
+
+    __tablename__ = "inventory_stock_counts"
+    __table_args__ = (
+        UniqueConstraint("count_number", name="uq_inventory_stock_counts_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    count_number: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("hospitals.id"),
+        nullable=False,
+        index=True,
+    )
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_stores.id"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[StockCountStatus] = mapped_column(
+        SAEnum(StockCountStatus, name="stockcountstatus", native_enum=False),
+        nullable=False,
+        default=StockCountStatus.in_progress,
+    )
+    counted_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class StockCountLine(Base, TimestampMixin):
+    """One batch line in a cycle count: system vs counted, with variance."""
+
+    __tablename__ = "inventory_stock_count_lines"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    count_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_stock_counts.id"),
+        nullable=False,
+        index=True,
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_supply_batches.id"),
+        nullable=False,
+        index=True,
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_items.id"),
+        nullable=False,
+    )
+    # Snapshot of quantity_available when the count opened.
+    system_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Physical count entered by the counter; ``None`` until entered.
+    counted_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    variance: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    reason_code: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    # True once the count was completed and the adjustment written to stock.
+    applied: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
