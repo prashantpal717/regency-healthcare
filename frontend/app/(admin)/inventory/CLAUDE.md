@@ -18,6 +18,8 @@ Backend: `backend/app/routers/inventory_portal.py` ·
 | `/inventory/items`    | `items/page.tsx`    | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 1 — item master + create) |
 | `/inventory/vendors`  | `vendors/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 2 — vendor master + create) |
 | `/inventory/receive`  | `receive/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 2 — goods receipt: scan-to-fill GRN + history) |
+| `/inventory/indents`  | `indents/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 3 — requisitions: raise/approve/issue FEFO transfer) |
+| `/inventory/counts`   | `counts/page.tsx` · `counts/[id]/page.tsx` | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 3 — cycle counts: open/enter/complete) |
 
 ## Local Invariants
 
@@ -38,7 +40,9 @@ Backend: `backend/app/routers/inventory_portal.py` ·
 - **P1 (done):** item master · stores · batch stock visibility · dashboard.
 - **P2 (done):** vendor master · GRN receiving (scan-to-fill via GS1 parse,
   batch/expiry capture, batch top-up) · receiving history.
-- **P3:** indents/requisitions · inter-store transfers · cycle counting.
+- **P3 (done):** indents (raise→approve→issue) · FEFO inter-store transfer
+  (batch identity preserved) · cycle counting (snapshot→count→adjust). SoD:
+  approver ≠ raiser enforced server-side.
 - **P4:** purchase requisition → PO → approval → returns.
 - **P5:** expiry/FEFO alerts tiers · recall traceability · controlled/cold-chain.
 - **P6:** analytics/reports · notifications · AI demand-forecast (HITL).

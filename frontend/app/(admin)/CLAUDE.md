@@ -39,6 +39,8 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/inventory/items`           | `inventory/items/page.tsx`           | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P1 — item master + create) |
 | `/inventory/vendors`         | `inventory/vendors/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P2 — vendor master) |
 | `/inventory/receive`         | `inventory/receive/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P2 — goods receipt / GRN) |
+| `/inventory/indents`         | `inventory/indents/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P3 — indents / FEFO transfers) |
+| `/inventory/counts`          | `inventory/counts/page.tsx` + `[id]` | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P3 — cycle counting) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

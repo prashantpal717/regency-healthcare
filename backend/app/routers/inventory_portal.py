@@ -51,9 +51,17 @@ from app.schemas.inventory_portal import (
     GoodsReceiptRow,
     Gs1ParseRequest,
     Gs1ParseResult,
+    IndentApprove,
+    IndentCreate,
+    IndentDetail,
+    IndentRow,
     ItemCreate,
     ItemRow,
     ItemUpdate,
+    StockCountCreate,
+    StockCountDetail,
+    StockCountLineUpdate,
+    StockCountRow,
     StoreCreate,
     StoreRow,
     VendorCreate,
@@ -62,6 +70,7 @@ from app.schemas.inventory_portal import (
 )
 from app.services import inventory_portal_service as svc
 from app.services import inventory_procurement_service as proc
+from app.services import inventory_movement_service as mv
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
@@ -323,3 +332,182 @@ async def parse_gs1(
 ) -> Gs1ParseResult:
     """Decode a scanned GS1 payload → pre-fill GRN line (scan-to-fill)."""
     return await proc.parse_gs1(db, body.barcode)
+
+
+# ── Indents / inter-store transfers (Phase 3) ─────────────────────────────────
+
+
+@router.get("/indents", response_model=list[IndentRow])
+async def list_indents(
+    hospital_id: Optional[UUID] = Query(None),
+    indent_status: Optional[str] = Query(None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[IndentRow]:
+    """List requisitions (most recent first), optionally filtered by status."""
+    return await mv.list_indents(db, hospital_id=hospital_id, status=indent_status)
+
+
+@router.post("/indents", response_model=IndentDetail, status_code=status.HTTP_201_CREATED)
+async def create_indent(
+    body: IndentCreate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> IndentDetail:
+    """Raise a requisition. 400 on bad stores/priority, 404 if item missing."""
+    try:
+        return await mv.create_indent(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get("/indents/{indent_id}", response_model=IndentDetail)
+async def get_indent(
+    indent_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> IndentDetail:
+    """Indent header + lines. 404 if missing."""
+    try:
+        return await mv.get_indent(db, indent_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/indents/{indent_id}/approve", response_model=IndentDetail)
+async def approve_indent(
+    indent_id: UUID,
+    body: IndentApprove,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> IndentDetail:
+    """Approve a pending indent (approver ≠ raiser). 403 on SoD violation."""
+    try:
+        return await mv.approve_indent(db, indent_id, body, user.user_id)
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/indents/{indent_id}/issue", response_model=IndentDetail)
+async def issue_indent(
+    indent_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> IndentDetail:
+    """Issue an approved indent — FEFO-transfer source → requesting store."""
+    try:
+        return await mv.issue_indent(db, indent_id, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/indents/{indent_id}/cancel", response_model=IndentDetail)
+async def cancel_indent(
+    indent_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> IndentDetail:
+    """Cancel an open indent."""
+    try:
+        return await mv.set_indent_status(db, indent_id, "cancel", user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/indents/{indent_id}/reject", response_model=IndentDetail)
+async def reject_indent(
+    indent_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> IndentDetail:
+    """Reject an open indent."""
+    try:
+        return await mv.set_indent_status(db, indent_id, "reject", user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Cycle counting (Phase 3) ──────────────────────────────────────────────────
+
+
+@router.get("/stock-counts", response_model=list[StockCountRow])
+async def list_stock_counts(
+    hospital_id: Optional[UUID] = Query(None),
+    store_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[StockCountRow]:
+    """List cycle counts (most recent first)."""
+    return await mv.list_stock_counts(db, hospital_id=hospital_id, store_id=store_id)
+
+
+@router.post("/stock-counts", response_model=StockCountDetail, status_code=status.HTTP_201_CREATED)
+async def create_stock_count(
+    body: StockCountCreate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> StockCountDetail:
+    """Open a cycle count — snapshots active batches in the store."""
+    try:
+        return await mv.create_stock_count(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get("/stock-counts/{count_id}", response_model=StockCountDetail)
+async def get_stock_count(
+    count_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> StockCountDetail:
+    """Cycle-count header + lines. 404 if missing."""
+    try:
+        return await mv.get_stock_count(db, count_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.patch("/stock-counts/{count_id}/lines/{line_id}", response_model=StockCountDetail)
+async def update_count_line(
+    count_id: UUID,
+    line_id: UUID,
+    body: StockCountLineUpdate,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_inventory_staff),
+) -> StockCountDetail:
+    """Enter the physical count for one line. 400 if count not in progress."""
+    try:
+        return await mv.update_count_line(db, count_id, line_id, body)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/stock-counts/{count_id}/complete", response_model=StockCountDetail)
+async def complete_stock_count(
+    count_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> StockCountDetail:
+    """Apply counted variances back to stock and close the count."""
+    try:
+        return await mv.complete_stock_count(db, count_id, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc

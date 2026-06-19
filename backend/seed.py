@@ -396,9 +396,14 @@ async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> N
         "pharmacy_counters",
         "drug_interactions",
         "drug_master",
-        # Inventory portal (0054-0055). GRN lines ref receipts + items;
-        # receipts ref vendors/stores/hospitals/users; batches ref items +
-        # stores. Wipe children → parents, ahead of items/stores/hospitals.
+        # Inventory portal (0054-0056). Phase 3 movement tables ref counts/
+        # indents + batches/items; GRN lines ref receipts + items; receipts
+        # ref vendors/stores/hospitals/users; batches ref items + stores.
+        # Wipe children → parents, ahead of items/stores/hospitals.
+        "inventory_stock_count_lines",
+        "inventory_stock_counts",
+        "inventory_indent_lines",
+        "inventory_indents",
         "inventory_goods_receipt_lines",
         "inventory_goods_receipts",
         "inventory_vendors",
