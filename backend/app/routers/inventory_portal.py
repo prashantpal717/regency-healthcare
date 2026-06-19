@@ -58,6 +58,14 @@ from app.schemas.inventory_portal import (
     ItemCreate,
     ItemRow,
     ItemUpdate,
+    PurchaseOrderCreate,
+    PurchaseOrderDetail,
+    PurchaseOrderRow,
+    ReorderSuggestion,
+    RequisitionConvert,
+    RequisitionCreate,
+    RequisitionDetail,
+    RequisitionRow,
     StockCountCreate,
     StockCountDetail,
     StockCountLineUpdate,
@@ -65,12 +73,16 @@ from app.schemas.inventory_portal import (
     StoreCreate,
     StoreRow,
     VendorCreate,
+    VendorReturnCreate,
+    VendorReturnDetail,
+    VendorReturnRow,
     VendorRow,
     VendorUpdate,
 )
 from app.services import inventory_portal_service as svc
 from app.services import inventory_procurement_service as proc
 from app.services import inventory_movement_service as mv
+from app.services import inventory_purchasing_service as pur
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
@@ -509,5 +521,240 @@ async def complete_stock_count(
         return await mv.complete_stock_count(db, count_id, user.user_id)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Reorder suggestions (Phase 4) ─────────────────────────────────────────────
+
+
+@router.get("/reorder-suggestions", response_model=list[ReorderSuggestion])
+async def reorder_suggestions(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[ReorderSuggestion]:
+    """Items at/below reorder point with a suggested purchase quantity."""
+    return await pur.reorder_suggestions(db, hospital_id)
+
+
+# ── Purchase orders (Phase 4) ─────────────────────────────────────────────────
+
+
+@router.get("/purchase-orders", response_model=list[PurchaseOrderRow])
+async def list_purchase_orders(
+    hospital_id: Optional[UUID] = Query(None),
+    po_status: Optional[str] = Query(None, alias="status"),
+    vendor_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[PurchaseOrderRow]:
+    """List purchase orders (most recent first)."""
+    return await pur.list_pos(db, hospital_id=hospital_id, status=po_status, vendor_id=vendor_id)
+
+
+@router.post("/purchase-orders", response_model=PurchaseOrderDetail, status_code=status.HTTP_201_CREATED)
+async def create_purchase_order(
+    body: PurchaseOrderCreate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> PurchaseOrderDetail:
+    """Create a draft PO. 400 on bad store/hospital; 404 if vendor/item missing."""
+    try:
+        return await pur.create_po(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get("/purchase-orders/{po_id}", response_model=PurchaseOrderDetail)
+async def get_purchase_order(
+    po_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> PurchaseOrderDetail:
+    """PO header + lines. 404 if missing."""
+    try:
+        return await pur.get_po(db, po_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/purchase-orders/{po_id}/approve", response_model=PurchaseOrderDetail)
+async def approve_purchase_order(
+    po_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> PurchaseOrderDetail:
+    """Approve a draft PO (approver ≠ raiser → 403)."""
+    try:
+        return await pur.approve_po(db, po_id, user.user_id)
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/purchase-orders/{po_id}/send", response_model=PurchaseOrderDetail)
+async def send_purchase_order(
+    po_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> PurchaseOrderDetail:
+    """Mark an approved PO as sent to the vendor."""
+    try:
+        return await pur.send_po(db, po_id, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/purchase-orders/{po_id}/cancel", response_model=PurchaseOrderDetail)
+async def cancel_purchase_order(
+    po_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> PurchaseOrderDetail:
+    """Cancel a PO that is not fully received."""
+    try:
+        return await pur.cancel_po(db, po_id, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Purchase requisitions (Phase 4) ───────────────────────────────────────────
+
+
+@router.get("/requisitions", response_model=list[RequisitionRow])
+async def list_requisitions(
+    hospital_id: Optional[UUID] = Query(None),
+    req_status: Optional[str] = Query(None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[RequisitionRow]:
+    """List purchase requisitions (most recent first)."""
+    return await pur.list_requisitions(db, hospital_id=hospital_id, status=req_status)
+
+
+@router.post("/requisitions", response_model=RequisitionDetail, status_code=status.HTTP_201_CREATED)
+async def create_requisition(
+    body: RequisitionCreate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> RequisitionDetail:
+    """Raise a purchase requisition. 400 bad store; 404 if item missing."""
+    try:
+        return await pur.create_requisition(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get("/requisitions/{req_id}", response_model=RequisitionDetail)
+async def get_requisition(
+    req_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> RequisitionDetail:
+    """Requisition header + lines. 404 if missing."""
+    try:
+        return await pur.get_requisition(db, req_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/requisitions/{req_id}/approve", response_model=RequisitionDetail)
+async def approve_requisition(
+    req_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> RequisitionDetail:
+    """Approve a pending requisition (approver ≠ raiser → 403)."""
+    try:
+        return await pur.approve_requisition(db, req_id, user.user_id)
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/requisitions/{req_id}/reject", response_model=RequisitionDetail)
+async def reject_requisition(
+    req_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> RequisitionDetail:
+    """Reject an open requisition."""
+    try:
+        return await pur.reject_requisition(db, req_id, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/requisitions/{req_id}/convert", response_model=PurchaseOrderDetail, status_code=status.HTTP_201_CREATED)
+async def convert_requisition(
+    req_id: UUID,
+    body: RequisitionConvert,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> PurchaseOrderDetail:
+    """Convert an approved requisition into a draft PO for a vendor."""
+    try:
+        return await pur.convert_requisition(db, req_id, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Vendor returns (Phase 4) ──────────────────────────────────────────────────
+
+
+@router.get("/returns", response_model=list[VendorReturnRow])
+async def list_vendor_returns(
+    hospital_id: Optional[UUID] = Query(None),
+    vendor_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[VendorReturnRow]:
+    """List vendor returns (most recent first)."""
+    return await pur.list_vendor_returns(db, hospital_id=hospital_id, vendor_id=vendor_id)
+
+
+@router.post("/returns", response_model=VendorReturnDetail, status_code=status.HTTP_201_CREATED)
+async def create_vendor_return(
+    body: VendorReturnCreate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> VendorReturnDetail:
+    """Return stock to a vendor. 400 on insufficient stock / bad store."""
+    try:
+        return await pur.create_vendor_return(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get("/returns/{ret_id}", response_model=VendorReturnDetail)
+async def get_vendor_return(
+    ret_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> VendorReturnDetail:
+    """Vendor return header + lines. 404 if missing."""
+    try:
+        return await pur.get_vendor_return(db, ret_id)
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc

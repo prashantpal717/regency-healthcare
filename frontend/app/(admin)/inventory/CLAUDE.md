@@ -20,6 +20,9 @@ Backend: `backend/app/routers/inventory_portal.py` ·
 | `/inventory/receive`  | `receive/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 2 — goods receipt: scan-to-fill GRN + history) |
 | `/inventory/indents`  | `indents/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 3 — requisitions: raise/approve/issue FEFO transfer) |
 | `/inventory/counts`   | `counts/page.tsx` · `counts/[id]/page.tsx` | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 3 — cycle counts: open/enter/complete) |
+| `/inventory/requisitions`     | `requisitions/page.tsx`     | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 4 — requisitions: raise/approve/convert→PO) |
+| `/inventory/purchase-orders`  | `purchase-orders/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 4 — POs: reorder-suggest/create/approve/send; receive via GRN po_id) |
+| `/inventory/returns`          | `returns/page.tsx`          | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 4 — vendor returns / debit notes) |
 
 ## Local Invariants
 
@@ -43,6 +46,9 @@ Backend: `backend/app/routers/inventory_portal.py` ·
 - **P3 (done):** indents (raise→approve→issue) · FEFO inter-store transfer
   (batch identity preserved) · cycle counting (snapshot→count→adjust). SoD:
   approver ≠ raiser enforced server-side.
-- **P4:** purchase requisition → PO → approval → returns.
+- **P4 (done):** reorder suggestions (open-PO suppression) · requisition
+  (raise→approve→convert) · purchase order (create/approve/send, SoD) ·
+  receive-against-PO (GRN ``po_id`` bumps received qty + status) · vendor
+  returns (FEFO decrement, debit note).
 - **P5:** expiry/FEFO alerts tiers · recall traceability · controlled/cold-chain.
 - **P6:** analytics/reports · notifications · AI demand-forecast (HITL).

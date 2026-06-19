@@ -6210,6 +6210,128 @@ export interface InventoryStockCountDetail extends InventoryStockCountRow {
   lines: InventoryStockCountLineRow[];
 }
 
+// Phase 4 — reorder suggestions, purchase orders, requisitions, returns
+export interface InventoryReorderSuggestion {
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  on_hand: number;
+  reorder_point: number;
+  max_stock: number | null;
+  suggested_qty: number;
+  has_open_po: boolean;
+}
+
+export interface InventoryPoLineRow {
+  id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  quantity_ordered: number;
+  quantity_received: number;
+  unit_cost_paise: number | null;
+}
+
+export interface InventoryPoRow {
+  id: string;
+  po_number: string;
+  hospital_id: string;
+  store_id: string;
+  store_name_en: string;
+  vendor_id: string;
+  vendor_name_en: string;
+  status: string;
+  expected_date: string | null;
+  total_value_paise: number;
+  notes: string | null;
+  created_at: string;
+  line_count: number;
+}
+
+export interface InventoryPoDetail extends InventoryPoRow {
+  lines: InventoryPoLineRow[];
+}
+
+export interface InventoryPoCreateInput {
+  hospital_id: string;
+  store_id: string;
+  vendor_id: string;
+  expected_date?: string;
+  notes?: string;
+  lines: { item_id: string; quantity_ordered: number; unit_cost_paise?: number }[];
+}
+
+export interface InventoryRequisitionLineRow {
+  id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  quantity: number;
+  suggested_vendor_id: string | null;
+}
+
+export interface InventoryRequisitionRow {
+  id: string;
+  requisition_number: string;
+  hospital_id: string;
+  store_id: string;
+  store_name_en: string;
+  status: string;
+  po_id: string | null;
+  notes: string | null;
+  created_at: string;
+  line_count: number;
+}
+
+export interface InventoryRequisitionDetail extends InventoryRequisitionRow {
+  lines: InventoryRequisitionLineRow[];
+}
+
+export interface InventoryRequisitionCreateInput {
+  hospital_id: string;
+  store_id: string;
+  notes?: string;
+  lines: { item_id: string; quantity: number; suggested_vendor_id?: string }[];
+}
+
+export interface InventoryReturnLineRow {
+  id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  batch_id: string | null;
+  quantity: number;
+  unit_cost_paise: number | null;
+}
+
+export interface InventoryReturnRow {
+  id: string;
+  return_number: string;
+  hospital_id: string;
+  store_id: string;
+  store_name_en: string;
+  vendor_id: string | null;
+  vendor_name_en: string | null;
+  reason: string;
+  total_value_paise: number;
+  notes: string | null;
+  created_at: string;
+  line_count: number;
+}
+
+export interface InventoryReturnDetail extends InventoryReturnRow {
+  lines: InventoryReturnLineRow[];
+}
+
+export interface InventoryReturnCreateInput {
+  hospital_id: string;
+  store_id: string;
+  vendor_id?: string;
+  reason: string;
+  notes?: string;
+  lines: { item_id: string; quantity: number; batch_id?: string; unit_cost_paise?: number }[];
+}
+
 /** Inventory portal client. Mirrors `/api/inventory/*` (see
  *  `backend/app/routers/inventory_portal.py`). */
 export const inventoryPortalApi = {
@@ -6329,6 +6451,51 @@ export const inventoryPortalApi = {
     patch<InventoryStockCountDetail>(`/inventory/stock-counts/${id}/lines/${lineId}`, body),
   completeStockCount: (id: string) =>
     post<InventoryStockCountDetail>(`/inventory/stock-counts/${id}/complete`, {}),
+
+  // Phase 4 — reorder suggestions
+  reorderSuggestions: (hospitalId?: string) =>
+    get<InventoryReorderSuggestion[]>(`/inventory/reorder-suggestions${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+
+  // Phase 4 — purchase orders
+  listPurchaseOrders: (params?: { hospital_id?: string; status?: string; vendor_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.vendor_id) qs.set("vendor_id", params.vendor_id);
+    const s = qs.toString();
+    return get<InventoryPoRow[]>(`/inventory/purchase-orders${s ? `?${s}` : ""}`);
+  },
+  getPurchaseOrder: (id: string) => get<InventoryPoDetail>(`/inventory/purchase-orders/${id}`),
+  createPurchaseOrder: (body: InventoryPoCreateInput) => post<InventoryPoDetail>(`/inventory/purchase-orders`, body),
+  approvePurchaseOrder: (id: string) => post<InventoryPoDetail>(`/inventory/purchase-orders/${id}/approve`, {}),
+  sendPurchaseOrder: (id: string) => post<InventoryPoDetail>(`/inventory/purchase-orders/${id}/send`, {}),
+  cancelPurchaseOrder: (id: string) => post<InventoryPoDetail>(`/inventory/purchase-orders/${id}/cancel`, {}),
+
+  // Phase 4 — requisitions
+  listRequisitions: (params?: { hospital_id?: string; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.status) qs.set("status", params.status);
+    const s = qs.toString();
+    return get<InventoryRequisitionRow[]>(`/inventory/requisitions${s ? `?${s}` : ""}`);
+  },
+  getRequisition: (id: string) => get<InventoryRequisitionDetail>(`/inventory/requisitions/${id}`),
+  createRequisition: (body: InventoryRequisitionCreateInput) => post<InventoryRequisitionDetail>(`/inventory/requisitions`, body),
+  approveRequisition: (id: string) => post<InventoryRequisitionDetail>(`/inventory/requisitions/${id}/approve`, {}),
+  rejectRequisition: (id: string) => post<InventoryRequisitionDetail>(`/inventory/requisitions/${id}/reject`, {}),
+  convertRequisition: (id: string, body: { vendor_id: string; expected_date?: string }) =>
+    post<InventoryPoDetail>(`/inventory/requisitions/${id}/convert`, body),
+
+  // Phase 4 — vendor returns
+  listReturns: (params?: { hospital_id?: string; vendor_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.vendor_id) qs.set("vendor_id", params.vendor_id);
+    const s = qs.toString();
+    return get<InventoryReturnRow[]>(`/inventory/returns${s ? `?${s}` : ""}`);
+  },
+  getReturn: (id: string) => get<InventoryReturnDetail>(`/inventory/returns/${id}`),
+  createReturn: (body: InventoryReturnCreateInput) => post<InventoryReturnDetail>(`/inventory/returns`, body),
 };
 
 export { ApiError };

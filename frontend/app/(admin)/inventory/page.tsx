@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Boxes, IndianRupee, TrendingDown, ArchiveX, Timer, CalendarX2,
   ShieldAlert, Warehouse, AlertTriangle, ChevronRight, Package,
-  Truck, PackagePlus, ArrowLeftRight, ClipboardList,
+  Truck, PackagePlus, ArrowLeftRight, ClipboardList, FileText, ShoppingCart, Undo2,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -207,6 +207,15 @@ function InventoryDashboardInner() {
           </Link>
           <Link href="/inventory/counts" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
             <ClipboardList className="h-4 w-4" />{t.inventory.nav.counts}
+          </Link>
+          <Link href="/inventory/requisitions" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <FileText className="h-4 w-4" />{t.inventory.nav.requisitions}
+          </Link>
+          <Link href="/inventory/purchase-orders" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <ShoppingCart className="h-4 w-4" />{t.inventory.nav.purchaseOrders}
+          </Link>
+          <Link href="/inventory/returns" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Undo2 className="h-4 w-4" />{t.inventory.nav.returns}
           </Link>
           <Link href="/inventory/receive" className="inline-flex h-9 items-center gap-1.5 rounded-md bg-gray-900 px-3 text-sm font-medium text-white hover:bg-gray-800">
             <PackagePlus className="h-4 w-4" />{t.inventory.nav.receive}
