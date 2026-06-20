@@ -6332,6 +6332,132 @@ export interface InventoryReturnCreateInput {
   lines: { item_id: string; quantity: number; batch_id?: string; unit_cost_paise?: number }[];
 }
 
+// Phase 5 — compliance: expiry tiers, recall, cold-chain, controlled register
+export interface InventoryExpiryBatch {
+  batch_id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  store_id: string;
+  store_name_en: string;
+  batch_number: string;
+  expiry_date: string;
+  quantity_available: number;
+  days_to_expiry: number;
+  is_cold_chain: boolean;
+  is_controlled: boolean;
+}
+
+export interface InventoryExpiryReport {
+  expired: InventoryExpiryBatch[];
+  within_7: InventoryExpiryBatch[];
+  within_30: InventoryExpiryBatch[];
+  within_90: InventoryExpiryBatch[];
+  expired_count: number;
+  within_7_count: number;
+  within_30_count: number;
+  within_90_count: number;
+}
+
+export interface InventoryRecallRow {
+  id: string;
+  recall_number: string;
+  hospital_id: string | null;
+  item_id: string | null;
+  batch_number: string;
+  recall_class: string;
+  status: string;
+  reason: string | null;
+  affected_batch_count: number;
+  affected_quantity: number;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface InventoryRecallCreateInput {
+  batch_number: string;
+  item_id?: string;
+  hospital_id?: string;
+  recall_class?: string;
+  reason?: string;
+  notes?: string;
+}
+
+export interface InventoryRecallTraceLocation {
+  batch_id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  store_id: string;
+  store_name_en: string;
+  hospital_id: string;
+  quantity_available: number;
+  status: string;
+}
+
+export interface InventoryRecallTraceReceipt {
+  grn_number: string;
+  store_name_en: string;
+  vendor_name: string | null;
+  quantity: number;
+  received_at: string;
+}
+
+export interface InventoryRecallTrace {
+  batch_number: string;
+  item_id: string | null;
+  locations: InventoryRecallTraceLocation[];
+  receipts: InventoryRecallTraceReceipt[];
+  total_on_hand: number;
+  recalls: InventoryRecallRow[];
+}
+
+export interface InventoryExcursionRow {
+  id: string;
+  hospital_id: string;
+  store_id: string;
+  store_name_en: string;
+  item_id: string | null;
+  item_name_en: string | null;
+  batch_id: string | null;
+  batch_number: string | null;
+  temperature_c: number;
+  breach_type: string;
+  duration_minutes: number | null;
+  status: string;
+  recorded_at: string;
+  notes: string | null;
+}
+
+export interface InventoryExcursionCreateInput {
+  hospital_id: string;
+  store_id: string;
+  temperature_c: number;
+  breach_type: string;
+  item_id?: string;
+  batch_id?: string;
+  duration_minutes?: number;
+  notes?: string;
+}
+
+export interface InventoryControlledMovement {
+  when: string;
+  kind: string;
+  document: string;
+  store_name_en: string;
+  batch_number: string;
+  quantity: number;
+}
+
+export interface InventoryControlledItem {
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  on_hand: number;
+  batch_count: number;
+  movements: InventoryControlledMovement[];
+}
+
 /** Inventory portal client. Mirrors `/api/inventory/*` (see
  *  `backend/app/routers/inventory_portal.py`). */
 export const inventoryPortalApi = {
@@ -6496,6 +6622,32 @@ export const inventoryPortalApi = {
   },
   getReturn: (id: string) => get<InventoryReturnDetail>(`/inventory/returns/${id}`),
   createReturn: (body: InventoryReturnCreateInput) => post<InventoryReturnDetail>(`/inventory/returns`, body),
+
+  // Phase 5 — compliance
+  expiryReport: (hospitalId?: string) =>
+    get<InventoryExpiryReport>(`/inventory/expiry-report${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  listRecalls: (hospitalId?: string) =>
+    get<InventoryRecallRow[]>(`/inventory/recalls${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  createRecall: (body: InventoryRecallCreateInput) => post<InventoryRecallRow>(`/inventory/recalls`, body),
+  closeRecall: (id: string) => post<InventoryRecallRow>(`/inventory/recalls/${id}/close`, {}),
+  recallTrace: (params: { batch_number: string; item_id?: string; hospital_id?: string }) => {
+    const qs = new URLSearchParams({ batch_number: params.batch_number });
+    if (params.item_id) qs.set("item_id", params.item_id);
+    if (params.hospital_id) qs.set("hospital_id", params.hospital_id);
+    return get<InventoryRecallTrace>(`/inventory/recall-trace?${qs.toString()}`);
+  },
+  listColdChain: (params?: { hospital_id?: string; store_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.store_id) qs.set("store_id", params.store_id);
+    const s = qs.toString();
+    return get<InventoryExcursionRow[]>(`/inventory/cold-chain${s ? `?${s}` : ""}`);
+  },
+  recordExcursion: (body: InventoryExcursionCreateInput) => post<InventoryExcursionRow>(`/inventory/cold-chain`, body),
+  resolveExcursion: (id: string, body: { action: string; notes?: string }) =>
+    post<InventoryExcursionRow>(`/inventory/cold-chain/${id}/resolve`, body),
+  controlledRegister: (hospitalId?: string) =>
+    get<InventoryControlledItem[]>(`/inventory/controlled-register${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
 };
 
 export { ApiError };

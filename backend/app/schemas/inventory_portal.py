@@ -680,3 +680,169 @@ class VendorReturnRow(BaseModel):
 
 class VendorReturnDetail(VendorReturnRow):
     lines: list[VendorReturnLineRow] = []
+
+
+# ── Phase 5 — multi-tier expiry report ───────────────────────────────────────
+
+
+class ExpiryBatchRow(BaseModel):
+    """A batch in an expiry tier, with item + store labels + days-to-expiry."""
+
+    batch_id: UUID
+    item_id: UUID
+    item_code: str
+    item_name_en: str
+    store_id: UUID
+    store_name_en: str
+    batch_number: str
+    expiry_date: date
+    quantity_available: int
+    days_to_expiry: int
+    is_cold_chain: bool = False
+    is_controlled: bool = False
+
+
+class ExpiryReport(BaseModel):
+    """Batches bucketed by expiry horizon (the 90/30/7 tiered alert model)."""
+
+    expired: list[ExpiryBatchRow]
+    within_7: list[ExpiryBatchRow]
+    within_30: list[ExpiryBatchRow]
+    within_90: list[ExpiryBatchRow]
+    expired_count: int
+    within_7_count: int
+    within_30_count: int
+    within_90_count: int
+
+
+# ── Phase 5 — recall management ──────────────────────────────────────────────
+
+
+class RecallCreate(BaseModel):
+    """Request body for ``POST /api/inventory/recalls`` — quarantines stock."""
+
+    batch_number: str = Field(..., min_length=1, max_length=40)
+    item_id: Optional[UUID] = None
+    hospital_id: Optional[UUID] = None  # None → group-wide
+    recall_class: str = "class_ii"
+    reason: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class RecallRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    recall_number: str
+    hospital_id: Optional[UUID] = None
+    item_id: Optional[UUID] = None
+    batch_number: str
+    recall_class: str
+    status: str
+    reason: Optional[str] = None
+    affected_batch_count: int
+    affected_quantity: int
+    notes: Optional[str] = None
+    created_at: datetime
+
+
+class RecallTraceLocation(BaseModel):
+    """A current location holding the recalled batch."""
+
+    batch_id: UUID
+    item_id: UUID
+    item_code: str
+    item_name_en: str
+    store_id: UUID
+    store_name_en: str
+    hospital_id: UUID
+    quantity_available: int
+    status: str
+
+
+class RecallTraceReceipt(BaseModel):
+    """A GRN that brought the batch in — the inbound provenance."""
+
+    grn_number: str
+    store_name_en: str
+    vendor_name: Optional[str] = None
+    quantity: int
+    received_at: datetime
+
+
+class RecallTrace(BaseModel):
+    """Answer to "where did batch X go?" — locations + inbound provenance."""
+
+    batch_number: str
+    item_id: Optional[UUID] = None
+    locations: list[RecallTraceLocation]
+    receipts: list[RecallTraceReceipt]
+    total_on_hand: int
+    recalls: list[RecallRow]
+
+
+# ── Phase 5 — cold-chain excursion register ──────────────────────────────────
+
+
+class ExcursionCreate(BaseModel):
+    """Request body for ``POST /api/inventory/cold-chain`` — logs a breach."""
+
+    hospital_id: UUID
+    store_id: UUID
+    temperature_c: float
+    breach_type: str  # "high" | "low"
+    item_id: Optional[UUID] = None
+    batch_id: Optional[UUID] = None
+    duration_minutes: Optional[int] = Field(None, ge=0)
+    notes: Optional[str] = None
+
+
+class ExcursionResolve(BaseModel):
+    """Resolve an open excursion: release back to stock or discard."""
+
+    action: str  # "release" | "discard"
+    notes: Optional[str] = None
+
+
+class ExcursionRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    hospital_id: UUID
+    store_id: UUID
+    store_name_en: str = ""
+    item_id: Optional[UUID] = None
+    item_name_en: Optional[str] = None
+    batch_id: Optional[UUID] = None
+    batch_number: Optional[str] = None
+    temperature_c: float
+    breach_type: str
+    duration_minutes: Optional[int] = None
+    status: str
+    recorded_at: datetime
+    notes: Optional[str] = None
+
+
+# ── Phase 5 — controlled-substance register ──────────────────────────────────
+
+
+class ControlledMovement(BaseModel):
+    """One inbound/outbound movement of a controlled item (register row)."""
+
+    when: datetime
+    kind: str  # "receipt" | "return"
+    document: str  # GRN / RET number
+    store_name_en: str
+    batch_number: str
+    quantity: int  # +in / -out
+
+
+class ControlledRegisterItem(BaseModel):
+    """A controlled item with current on-hand + recent movements."""
+
+    item_id: UUID
+    item_code: str
+    item_name_en: str
+    on_hand: int
+    batch_count: int
+    movements: list[ControlledMovement]

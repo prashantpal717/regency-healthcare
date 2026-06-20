@@ -170,6 +170,12 @@ from app.models.inventory_portal import (
     VendorReturn,
     VendorReturnLine,
     VendorReturnReason,
+    RecallNotice,
+    RecallClass,
+    RecallStatus,
+    ColdChainExcursion,
+    ColdChainBreach,
+    ExcursionStatus,
 )
 # Pharmacy MVP: workflow rows (counters, tokens, substitutions, PRs)
 from app.models.pharmacy import (
@@ -527,6 +533,12 @@ __all__ = [
     "VendorReturn",
     "VendorReturnLine",
     "VendorReturnReason",
+    "RecallNotice",
+    "RecallClass",
+    "RecallStatus",
+    "ColdChainExcursion",
+    "ColdChainBreach",
+    "ExcursionStatus",
     "PharmacyCounter",
     "PharmacyLane",
     "PharmacyToken",

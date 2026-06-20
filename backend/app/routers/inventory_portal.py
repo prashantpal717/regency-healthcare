@@ -78,11 +78,20 @@ from app.schemas.inventory_portal import (
     VendorReturnRow,
     VendorRow,
     VendorUpdate,
+    ControlledRegisterItem,
+    ExcursionCreate,
+    ExcursionResolve,
+    ExcursionRow,
+    ExpiryReport,
+    RecallCreate,
+    RecallRow,
+    RecallTrace,
 )
 from app.services import inventory_portal_service as svc
 from app.services import inventory_procurement_service as proc
 from app.services import inventory_movement_service as mv
 from app.services import inventory_purchasing_service as pur
+from app.services import inventory_compliance_service as comp
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
@@ -758,3 +767,127 @@ async def get_vendor_return(
         return await pur.get_vendor_return(db, ret_id)
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Multi-tier expiry report (Phase 5) ────────────────────────────────────────
+
+
+@router.get("/expiry-report", response_model=ExpiryReport)
+async def expiry_report(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> ExpiryReport:
+    """Active on-hand batches bucketed by expiry horizon (expired/≤7/≤30/≤90)."""
+    return await comp.get_expiry_report(db, hospital_id)
+
+
+# ── Recall management (Phase 5) ───────────────────────────────────────────────
+
+
+@router.get("/recalls", response_model=list[RecallRow])
+async def list_recalls(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[RecallRow]:
+    """List recall notices (most recent first)."""
+    return await comp.list_recalls(db, hospital_id)
+
+
+@router.post("/recalls", response_model=RecallRow, status_code=status.HTTP_201_CREATED)
+async def create_recall(
+    body: RecallCreate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> RecallRow:
+    """Raise a recall → quarantines every matching batch across stores."""
+    try:
+        return await comp.create_recall(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.get("/recall-trace", response_model=RecallTrace)
+async def recall_trace(
+    batch_number: str = Query(...),
+    item_id: Optional[UUID] = Query(None),
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> RecallTrace:
+    """Trace a batch: current locations + GRN inbound provenance + recalls."""
+    return await comp.recall_trace(db, batch_number=batch_number, item_id=item_id, hospital_id=hospital_id)
+
+
+@router.post("/recalls/{recall_id}/close", response_model=RecallRow)
+async def close_recall(
+    recall_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> RecallRow:
+    """Close an open recall."""
+    try:
+        return await comp.close_recall(db, recall_id, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Cold-chain excursion register (Phase 5) ───────────────────────────────────
+
+
+@router.get("/cold-chain", response_model=list[ExcursionRow])
+async def list_excursions(
+    hospital_id: Optional[UUID] = Query(None),
+    store_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[ExcursionRow]:
+    """List cold-chain excursions (most recent first)."""
+    return await comp.list_excursions(db, hospital_id=hospital_id, store_id=store_id)
+
+
+@router.post("/cold-chain", response_model=ExcursionRow, status_code=status.HTTP_201_CREATED)
+async def record_excursion(
+    body: ExcursionCreate,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> ExcursionRow:
+    """Log a temperature excursion → quarantines the affected batch."""
+    try:
+        return await comp.record_excursion(db, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/cold-chain/{exc_id}/resolve", response_model=ExcursionRow)
+async def resolve_excursion(
+    exc_id: UUID,
+    body: ExcursionResolve,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> ExcursionRow:
+    """Release the quarantined batch back to stock, or discard it."""
+    try:
+        return await comp.resolve_excursion(db, exc_id, body, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+# ── Controlled-substance register (Phase 5) ───────────────────────────────────
+
+
+@router.get("/controlled-register", response_model=list[ControlledRegisterItem])
+async def controlled_register(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[ControlledRegisterItem]:
+    """Controlled items with on-hand + recent inbound/outbound movements."""
+    return await comp.controlled_register(db, hospital_id)

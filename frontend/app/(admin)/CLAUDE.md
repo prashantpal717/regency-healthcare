@@ -44,6 +44,10 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/inventory/requisitions`    | `inventory/requisitions/page.tsx`    | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P4 — requisitions) |
 | `/inventory/purchase-orders` | `inventory/purchase-orders/page.tsx` | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P4 — purchase orders) |
 | `/inventory/returns`         | `inventory/returns/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P4 — vendor returns) |
+| `/inventory/expiry`          | `inventory/expiry/page.tsx`          | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P5 — tiered expiry report) |
+| `/inventory/recalls`         | `inventory/recalls/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P5 — recall + batch trace) |
+| `/inventory/cold-chain`      | `inventory/cold-chain/page.tsx`      | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P5 — cold-chain register) |
+| `/inventory/controlled`      | `inventory/controlled/page.tsx`      | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P5 — controlled register) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants

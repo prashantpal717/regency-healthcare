@@ -36,6 +36,13 @@ import type {
   InventoryReturnRow,
   InventoryReturnDetail,
   InventoryReturnCreateInput,
+  InventoryExpiryReport,
+  InventoryRecallRow,
+  InventoryRecallCreateInput,
+  InventoryRecallTrace,
+  InventoryExcursionRow,
+  InventoryExcursionCreateInput,
+  InventoryControlledItem,
 } from "@/lib/api";
 
 function daysFromNow(n: number): string {
@@ -343,4 +350,39 @@ export const inventoryHandlers = [
     };
     return HttpResponse.json(detail, { status: 201 });
   }),
+
+  // Phase 5 — compliance
+  http.get("/api/inventory/expiry-report", () => HttpResponse.json<InventoryExpiryReport>({
+    expired: [], within_7: [], within_30: [], within_90: [],
+    expired_count: 0, within_7_count: 0, within_30_count: 0, within_90_count: 0,
+  })),
+  http.get("/api/inventory/recalls", () => HttpResponse.json<InventoryRecallRow[]>([])),
+  http.post("/api/inventory/recalls", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as InventoryRecallCreateInput;
+    return HttpResponse.json<InventoryRecallRow>({
+      id: `rcl-${Date.now()}`, recall_number: `RCL-2026-${String(Date.now()).slice(-6)}`,
+      hospital_id: body.hospital_id ?? null, item_id: body.item_id ?? null, batch_number: body.batch_number,
+      recall_class: body.recall_class ?? "class_ii", status: "open", reason: body.reason ?? null,
+      affected_batch_count: 0, affected_quantity: 0, notes: body.notes ?? null, created_at: new Date().toISOString(),
+    }, { status: 201 });
+  }),
+  http.post("/api/inventory/recalls/:id/close", () => HttpResponse.json({ ok: true })),
+  http.get("/api/inventory/recall-trace", ({ request }: { request: Request }) => {
+    const batch = new URL(request.url).searchParams.get("batch_number") ?? "";
+    return HttpResponse.json<InventoryRecallTrace>({
+      batch_number: batch, item_id: null, locations: [], receipts: [], total_on_hand: 0, recalls: [],
+    });
+  }),
+  http.get("/api/inventory/cold-chain", () => HttpResponse.json<InventoryExcursionRow[]>([])),
+  http.post("/api/inventory/cold-chain", async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as InventoryExcursionCreateInput;
+    return HttpResponse.json<InventoryExcursionRow>({
+      id: `exc-${Date.now()}`, hospital_id: body.hospital_id, store_id: body.store_id, store_name_en: "Central Store",
+      item_id: body.item_id ?? null, item_name_en: null, batch_id: body.batch_id ?? null, batch_number: null,
+      temperature_c: body.temperature_c, breach_type: body.breach_type, duration_minutes: body.duration_minutes ?? null,
+      status: "open", recorded_at: new Date().toISOString(), notes: body.notes ?? null,
+    }, { status: 201 });
+  }),
+  http.post("/api/inventory/cold-chain/:id/resolve", () => HttpResponse.json({ ok: true })),
+  http.get("/api/inventory/controlled-register", () => HttpResponse.json<InventoryControlledItem[]>([])),
 ];
