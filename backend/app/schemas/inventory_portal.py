@@ -846,3 +846,90 @@ class ControlledRegisterItem(BaseModel):
     on_hand: int
     batch_count: int
     movements: list[ControlledMovement]
+
+
+# ── Phase 6 — analytics ──────────────────────────────────────────────────────
+
+
+class CategoryValue(BaseModel):
+    category: str
+    value_paise: int
+    item_count: int
+
+
+class AbcBucket(BaseModel):
+    abc_class: str  # "A" | "B" | "C"
+    item_count: int
+    value_paise: int
+
+
+class MoverItem(BaseModel):
+    item_id: UUID
+    item_code: str
+    item_name_en: str
+    out_qty: int
+
+
+class AnalyticsSummary(BaseModel):
+    """Roll-up metrics for the analytics dashboard."""
+
+    total_items: int
+    active_items: int
+    total_stock_value_paise: int
+    stock_out_count: int
+    low_stock_count: int
+    near_expiry_count: int
+    expired_count: int
+    open_recalls: int
+    open_excursions: int
+    value_by_category: list[CategoryValue]
+    abc: list[AbcBucket]
+    fast_movers: list[MoverItem]
+    slow_movers: list[MoverItem]
+
+
+class DigestRow(BaseModel):
+    label: str
+    detail: str
+
+
+class AtRiskDigest(BaseModel):
+    """The daily-digest content — what a notification would summarise."""
+
+    generated_at: datetime
+    low_stock_count: int
+    expiring_30_count: int
+    open_recalls: int
+    open_excursions: int
+    low_stock: list[DigestRow]
+    expiring_30: list[DigestRow]
+
+
+# ── Phase 6 — AI demand forecast (HITL) ──────────────────────────────────────
+
+
+class ForecastRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    item_id: UUID
+    item_code: str = ""
+    item_name_en: str = ""
+    window_days: int
+    total_out: int
+    avg_daily_use: float
+    on_hand: int
+    lead_time_days: int
+    suggested_order_qty: int
+    rationale: Optional[str] = None
+    status: str
+    requisition_id: Optional[UUID] = None
+    created_at: datetime
+
+
+class ForecastGenerateResponse(BaseModel):
+    """Result of a forecast run — an AI briefing + the gated suggestions."""
+
+    generated: int
+    briefing: str
+    forecasts: list[ForecastRow]

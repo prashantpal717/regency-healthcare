@@ -33,7 +33,7 @@ from __future__ import annotations
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -86,12 +86,18 @@ from app.schemas.inventory_portal import (
     RecallCreate,
     RecallRow,
     RecallTrace,
+    AnalyticsSummary,
+    AtRiskDigest,
+    ForecastGenerateResponse,
+    ForecastRow,
 )
 from app.services import inventory_portal_service as svc
 from app.services import inventory_procurement_service as proc
 from app.services import inventory_movement_service as mv
 from app.services import inventory_purchasing_service as pur
 from app.services import inventory_compliance_service as comp
+from app.services import inventory_analytics_service as anl
+from app.services import inventory_forecast_service as fc
 
 router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
@@ -891,3 +897,104 @@ async def controlled_register(
 ) -> list[ControlledRegisterItem]:
     """Controlled items with on-hand + recent inbound/outbound movements."""
     return await comp.controlled_register(db, hospital_id)
+
+
+# ── Analytics & reporting (Phase 6) ───────────────────────────────────────────
+
+
+@router.get("/analytics", response_model=AnalyticsSummary)
+async def analytics(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> AnalyticsSummary:
+    """Dashboard roll-up: value-by-category, ABC, movers, at-risk counts."""
+    return await anl.analytics_summary(db, hospital_id)
+
+
+@router.get("/digest", response_model=AtRiskDigest)
+async def digest(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> AtRiskDigest:
+    """The daily at-risk digest content (low stock, expiring, recalls, excursions)."""
+    return await anl.at_risk_digest(db, hospital_id)
+
+
+@router.get("/reports/valuation.csv")
+async def valuation_csv(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> Response:
+    """Stock-valuation report as CSV."""
+    body = await anl.valuation_csv(db, hospital_id)
+    return Response(content=body, media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=stock_valuation.csv"})
+
+
+@router.get("/reports/expiry.csv")
+async def expiry_csv(
+    hospital_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> Response:
+    """Expiry report as CSV."""
+    body = await anl.expiry_csv(db, hospital_id)
+    return Response(content=body, media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=expiry_report.csv"})
+
+
+# ── AI demand forecast — HITL (Phase 6) ───────────────────────────────────────
+
+
+@router.get("/forecasts", response_model=list[ForecastRow])
+async def list_forecasts(
+    hospital_id: Optional[UUID] = Query(None),
+    forecast_status: Optional[str] = Query(None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    _user: Optional[CurrentUser] = Depends(get_optional_user),
+) -> list[ForecastRow]:
+    """List demand-forecast suggestions (most-needed first)."""
+    return await fc.list_forecasts(db, hospital_id=hospital_id, status=forecast_status)
+
+
+@router.post("/forecasts/generate", response_model=ForecastGenerateResponse)
+async def generate_forecasts(
+    hospital_id: UUID = Query(...),
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> ForecastGenerateResponse:
+    """Recompute AI reorder suggestions for a hospital (suggestions only)."""
+    return await fc.generate_forecasts(db, hospital_id, user.user_id)
+
+
+@router.post("/forecasts/{forecast_id}/accept", response_model=ForecastRow)
+async def accept_forecast(
+    forecast_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> ForecastRow:
+    """HITL accept → raise a draft requisition. 400 if not pending / no store."""
+    try:
+        return await fc.accept_forecast(db, forecast_id, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/forecasts/{forecast_id}/dismiss", response_model=ForecastRow)
+async def dismiss_forecast(
+    forecast_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_inventory_staff),
+) -> ForecastRow:
+    """HITL dismiss → discard the suggestion."""
+    try:
+        return await fc.dismiss_forecast(db, forecast_id, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc

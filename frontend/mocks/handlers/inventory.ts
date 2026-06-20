@@ -43,6 +43,10 @@ import type {
   InventoryExcursionRow,
   InventoryExcursionCreateInput,
   InventoryControlledItem,
+  InventoryAnalytics,
+  InventoryDigest,
+  InventoryForecastRow,
+  InventoryForecastGenerate,
 } from "@/lib/api";
 
 function daysFromNow(n: number): string {
@@ -385,4 +389,31 @@ export const inventoryHandlers = [
   }),
   http.post("/api/inventory/cold-chain/:id/resolve", () => HttpResponse.json({ ok: true })),
   http.get("/api/inventory/controlled-register", () => HttpResponse.json<InventoryControlledItem[]>([])),
+
+  // Phase 6 — analytics, digest, forecasts
+  http.get("/api/inventory/analytics", () => HttpResponse.json<InventoryAnalytics>({
+    total_items: 12, active_items: 12, total_stock_value_paise: 1500000, stock_out_count: 1, low_stock_count: 1,
+    near_expiry_count: 1, expired_count: 1, open_recalls: 0, open_excursions: 0,
+    value_by_category: [{ category: "consumable", value_paise: 1200000, item_count: 8 }],
+    abc: [{ abc_class: "A", item_count: 2, value_paise: 1200000 }, { abc_class: "B", item_count: 4, value_paise: 250000 }, { abc_class: "C", item_count: 6, value_paise: 50000 }],
+    fast_movers: [{ item_id: "inv-2", item_code: "RH-SYRINGE-5ML", item_name_en: "Disposable Syringe 5ml", out_qty: 320 }],
+    slow_movers: [{ item_id: "inv-1", item_code: "RH-GLOVE-L", item_name_en: "Nitrile Gloves (L)", out_qty: 2 }],
+  })),
+  http.get("/api/inventory/digest", () => HttpResponse.json<InventoryDigest>({
+    generated_at: new Date().toISOString(), low_stock_count: 1, expiring_30_count: 1, open_recalls: 0, open_excursions: 0,
+    low_stock: [{ label: "Nitrile Gloves (L)", detail: "on-hand 6 / reorder 10" }],
+    expiring_30: [{ label: "Nitrile Gloves (L)", detail: "batch GL-2026-01 @ Central Store · 25d" }],
+  })),
+  http.get("/api/inventory/forecasts", () => HttpResponse.json<InventoryForecastRow[]>([])),
+  http.post("/api/inventory/forecasts/generate", () => HttpResponse.json<InventoryForecastGenerate>({
+    generated: 1, briefing: "1 item below projected demand cover. Review and accept to raise requisitions.",
+    forecasts: [{
+      id: "fc-1", item_id: "inv-2", item_code: "RH-SYRINGE-5ML", item_name_en: "Disposable Syringe 5ml",
+      window_days: 90, total_out: 320, avg_daily_use: 3.6, on_hand: 40, lead_time_days: 7, suggested_order_qty: 10,
+      rationale: "90-day usage 320 (~3.6/day). Cover 14d needs ~50; on-hand 40 → suggest ordering 10.",
+      status: "pending", requisition_id: null, created_at: new Date().toISOString(),
+    }],
+  })),
+  http.post("/api/inventory/forecasts/:id/accept", () => HttpResponse.json({ ok: true })),
+  http.post("/api/inventory/forecasts/:id/dismiss", () => HttpResponse.json({ ok: true })),
 ];

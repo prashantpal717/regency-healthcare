@@ -1009,3 +1009,65 @@ class ColdChainExcursion(Base, TimestampMixin):
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+# ── Phase 6 — AI demand forecast (HITL) ───────────────────────────────────────
+
+
+class ForecastStatus(str, enum.Enum):
+    """HITL gate state for an AI demand-forecast suggestion.
+
+    Forecasts are **suggestions only** — never auto-ordered (root CLAUDE.md
+    rule #2). ``accepted`` raises a draft requisition for review; ``dismissed``
+    discards the suggestion. Nothing mutates stock or procurement directly.
+    """
+
+    pending = "pending"
+    accepted = "accepted"
+    dismissed = "dismissed"
+
+
+class DemandForecast(Base, TimestampMixin):
+    """An AI-assisted reorder suggestion for one item, awaiting HITL review.
+
+    The quantity is computed statistically from recent outflow; the LLM
+    contributes a natural-language rationale. The row is a *proposal* —
+    accepting it raises a draft requisition (it never orders on its own).
+    """
+
+    __tablename__ = "inventory_demand_forecasts"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+    )
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_items.id"), nullable=False, index=True
+    )
+    window_days: Mapped[int] = mapped_column(Integer, nullable=False, default=90)
+    total_out: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    avg_daily_use: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    on_hand: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
+    suggested_order_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rationale: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[ForecastStatus] = mapped_column(
+        SAEnum(ForecastStatus, name="forecaststatus", native_enum=False),
+        nullable=False,
+        default=ForecastStatus.pending,
+    )
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    decided_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when an accepted forecast is turned into a requisition.
+    requisition_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("inventory_purchase_requisitions.id"),
+        nullable=True,
+    )
