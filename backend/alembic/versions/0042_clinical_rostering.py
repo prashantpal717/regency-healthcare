@@ -25,10 +25,12 @@ _UUID = sa.Uuid(as_uuid=True, native_uuid=True)
 
 
 def upgrade() -> None:
-    op.add_column(
-        "shift_assignments",
-        sa.Column("department_id", _UUID, sa.ForeignKey("departments.id"), nullable=True),
-    )
+    # batch_alter_table → plain ALTER on Postgres, copy-and-move on SQLite
+    # (SQLite cannot ALTER-add a column carrying a FOREIGN KEY otherwise).
+    with op.batch_alter_table("shift_assignments") as batch:
+        batch.add_column(
+            sa.Column("department_id", _UUID, sa.ForeignKey("departments.id"), nullable=True)
+        )
     op.create_index(
         "ix_shift_assignments_department_id", "shift_assignments", ["department_id"]
     )
@@ -54,4 +56,5 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("staffing_requirements")
     op.drop_index("ix_shift_assignments_department_id", table_name="shift_assignments")
-    op.drop_column("shift_assignments", "department_id")
+    with op.batch_alter_table("shift_assignments") as batch:
+        batch.drop_column("department_id")

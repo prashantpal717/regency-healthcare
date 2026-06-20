@@ -39,7 +39,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any  # noqa: F401  (kept for downstream type hints)
 
-from sqlalchemy import DateTime, func
+from sqlalchemy import DateTime, MetaData, func
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -99,7 +99,26 @@ class Base(DeclarativeBase):
 
     Defined here (rather than in each model file) so Alembic auto-generation
     can discover all models via a single import of ``app.models``.
+
+    The explicit ``naming_convention`` gives every constraint a deterministic
+    name. This is required for Alembic **batch** migrations on SQLite (local
+    dev): batch mode recreates the table and must re-emit reflected
+    constraints, which fails with "Constraint must have a name" for any
+    constraint an older migration created unnamed. ``op.batch_alter_table``
+    inherits this convention from the target metadata, so all batch
+    migrations can auto-name those constraints. Postgres (prod) never uses
+    batch mode, so production DDL is unaffected.
     """
+
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(column_0_label)s",
+            "uq": "uq_%(table_name)s_%(column_0_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
 
 
 class TimestampMixin:
