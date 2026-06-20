@@ -491,3 +491,35 @@ Error mapping is the standard `ValueError → 400`, `PermissionError → 403`,
 
 ---
 
+
+### 2.21 Inventory portal (`routers/inventory_portal.py`, prefix `/api/inventory`)
+
+General (non-drug) supply chain (Phases 1–6). Reads use `get_optional_user`
+(RBAC via the frontend `<AdminGuard>`); mutations require an inventory role
+(`inventory_manager`/`store_keeper`/`procurement_officer`/`admin`). Drug stock
+stays in the Pharmacy portal.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/summary` · `/alerts` | Dashboard KPIs · grouped at-risk lists (P1) |
+| GET/POST | `/items` · GET/PATCH `/items/{id}` | Item master list (faceted) + create/update; live stock roll-up (P1) |
+| GET/POST | `/stores` · GET `/batches` | Store hierarchy · FEFO batch stock (P1) |
+| GET/POST | `/vendors` · GET/PATCH `/vendors/{id}` | Vendor master (P2) |
+| GET/POST | `/goods-receipts` · GET `/goods-receipts/{id}` · POST `/parse-gs1` | GRN receiving (upserts batches, optional PO link) · GS1 scan-to-fill (P2) |
+| GET/POST | `/indents` · POST `/indents/{id}/{approve,issue,cancel,reject}` | Requisition raise→approve(SoD)→issue (FEFO transfer) (P3) |
+| GET/POST | `/stock-counts` · GET `/stock-counts/{id}` · PATCH `…/lines/{lineId}` · POST `…/complete` | Cycle count open→enter→complete (variance write-back) (P3) |
+| GET | `/reorder-suggestions` | Below-reorder items + suggested qty (open-PO suppression) (P4) |
+| GET/POST | `/purchase-orders` · GET `/purchase-orders/{id}` · POST `…/{approve,send,cancel}` | PO lifecycle (approve = SoD) (P4) |
+| GET/POST | `/requisitions` · GET `/requisitions/{id}` · POST `…/{approve,reject,convert}` | Requisition → convert into a draft PO (P4) |
+| GET/POST | `/returns` · GET `/returns/{id}` | Vendor returns (FEFO/specific-batch decrement) (P4) |
+| GET | `/expiry-report` | Batches bucketed expired/≤7/≤30/≤90 days (P5) |
+| GET/POST | `/recalls` · GET `/recall-trace` · POST `/recalls/{id}/close` | Recall (quarantines matching batches) + trace (locations + GRN provenance) (P5) |
+| GET/POST | `/cold-chain` · POST `/cold-chain/{id}/resolve` | Excursion register (auto-quarantine) · release/discard (P5) |
+| GET | `/controlled-register` | Schedule H1/X & NDPS movement ledger (P5) |
+| GET | `/analytics` · `/digest` · `/reports/{valuation,expiry}.csv` | Analytics roll-up · daily digest · CSV exports (P6) |
+| GET/POST | `/forecasts` · POST `/forecasts/generate` · `…/{id}/{accept,dismiss}` | **AI demand forecast (HITL)** — accept raises a draft requisition, never auto-orders (P6) |
+
+Error mapping is the standard `ValueError → 400`, `PermissionError → 403`,
+`LookupError → 404`. Full behaviour: `backend/ARCHITECTURE.md §15`.
+
+---

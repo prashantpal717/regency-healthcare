@@ -271,3 +271,28 @@ Four slices chained into one HITL-gated, audited flow. Deep design:
 
 ---
 
+
+### 1.25 Inventory portal (Phases 1–6)
+General (non-drug) hospital supply chain — consumables, surgical, equipment,
+reagents, linen, PPE, instruments, implants, stationery. **Drug stock stays in
+the Pharmacy portal**; this domain never touches it. Batch-as-atomic-unit
+(FEFO, recall-safe); separation of duties on every approval; HITL on the AI
+forecast. Backend `routers/inventory_portal.py` (one module, 7 services);
+frontend route group `(admin)/inventory`. Deep design:
+`backend/ARCHITECTURE.md §15`; tables in `docs/database_schema.md §3.14`;
+endpoints in `docs/api_reference.md §2.21`.
+
+| Phase | What shipped | Key files |
+|---|---|---|
+| **P1** | Item/SKU master (faceted search, bilingual, ABC/cold-chain/controlled flags), per-hospital store hierarchy, batch stock (single-source on-hand roll-up), KPI dashboard + at-risk zone. New roles `store_keeper` / `procurement_officer`. | migration `0054`, `models/inventory_portal.py`, `services/inventory_portal_service.py`, `(admin)/inventory/{page,items}` |
+| **P2** | Vendor master; goods receipt (GRN) that upserts batches; **GS1 (DataMatrix/GS1-128) scan-to-fill** at receiving. | migration `0055`, `services/inventory_procurement_service.py`, `(admin)/inventory/{vendors,receive}` |
+| **P3** | Indents (raise→approve→issue) with a shared **FEFO inter-store transfer engine** (batch identity preserved); cycle counting (snapshot→count→complete variance write-back). SoD: approver ≠ raiser. | migration `0056`, `services/inventory_movement_service.py`, `(admin)/inventory/{indents,counts,counts/[id]}` |
+| **P4** | Reorder suggestions (open-PO suppression); purchase requisition → approve → **convert to PO**; PO lifecycle (approve SoD → send → cancel); receive-against-PO bumps received qty/status; vendor returns (FEFO/specific-batch). | migration `0057`, `services/inventory_purchasing_service.py`, `(admin)/inventory/{requisitions,purchase-orders,returns}` |
+| **P5** | Tiered expiry report (expired/≤7/≤30/≤90); recall (quarantines matching batches across stores) + **batch trace** (locations + GRN provenance); cold-chain excursion register (auto-quarantine → release/discard); controlled-substance register (Schedule H1/X & NDPS movement ledger). | migration `0058`, `services/inventory_compliance_service.py`, `(admin)/inventory/{expiry,recalls,cold-chain,controlled}` |
+| **P6** | Analytics (value-by-category, ABC distribution, fast/slow movers), daily at-risk digest, CSV exports (valuation, expiry), **AI demand-forecast (HITL)** — statistical reorder qty + LLM briefing; accept raises a draft requisition, never auto-orders. | migration `0059`, `services/inventory_analytics_service.py` + `inventory_forecast_service.py`, `(admin)/inventory/{analytics,forecasts}` |
+
+- **Compliance & safety** — every mutation writes `audit_logs`; approvals enforce separation of duties (approver ≠ raiser → 403); AI output is gated (root rule #2 — suggestions only, never auto-saved/auto-ordered); recall/cold-chain align with CDSCO recall classes + cold-chain quarantine; controlled register supports Schedule H1/X & NDPS oversight. Portable ORM types; money in integer paise; full English/Hindi i18n parity.
+- **Tests** — `backend/tests/test_inventory_{portal,procurement,movement,purchasing,compliance,analytics}.py` (38 e2e).
+- **Status** — Phases 1–6 complete. Deferred (not scheduled): barcode/label printing, offline PWA scanning, real notification-channel dispatch (SMS/WhatsApp) via the platform notification layer, ABDM/UDI hooks.
+
+---

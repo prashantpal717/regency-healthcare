@@ -3,6 +3,22 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Inventory portal — Phases 1–6 (Jun 18–20 2026)
+
+General (non-drug) supply chain; drug stock stays in Pharmacy. One model
+module + 7 services + route group `(admin)/inventory`; migrations `0054–0059`.
+Design `backend/ARCHITECTURE.md §15` · `frontend/ARCHITECTURE.md §11.8`;
+schema `docs/database_schema.md §3.14`; API `docs/api_reference.md §2.21`;
+features `docs/features_delivered.md §1.25`.
+
+- **P1 (0054)** — item/SKU master, store hierarchy, batch stock (single-source on-hand), dashboard + at-risk zone. New roles `store_keeper`/`procurement_officer`. PR #63.
+- **P2 (0055)** — vendor master, goods receipt (GRN), GS1 scan-to-fill. PR #64.
+- **P3 (0056)** — indents → FEFO inter-store transfers + cycle counting (SoD). PR #65.
+- **P4 (0057)** — reorder suggestions, requisitions → POs → receive-against-PO → vendor returns (SoD). PR #66.
+- **P5 (0058)** — tiered expiry report, recall quarantine + batch trace, cold-chain excursion register, controlled-substance register. PR #67.
+- **P6 (0059)** — analytics + CSV exports + daily at-risk digest + **AI demand-forecast (HITL)**. PR #68.
+- 38 e2e tests (`backend/tests/test_inventory_*.py`); full English/Hindi i18n parity; money in paise; append-only audit on every mutation; AI gated (never auto-orders).
+
 ### Employee/HR ERP — Phase 2 (compliance depth + talent lifecycle) (Jun 17–18 2026)
 
 The talent-lifecycle + first-AI layer over the MVP, chained end-to-end
