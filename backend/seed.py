@@ -400,8 +400,10 @@ async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> N
         # indents + batches/items; GRN lines ref receipts + items; receipts
         # ref vendors/stores/hospitals/users; batches ref items + stores.
         # Wipe children → parents, ahead of items/stores/hospitals.
-        # Phase 5 compliance — recall notices + cold-chain excursions ref
-        # items/batches/stores, so wipe before those below.
+        # Phase 6 forecasts ref items + requisitions; Phase 5 compliance —
+        # recall notices + cold-chain excursions ref items/batches/stores.
+        # Wipe all before those below.
+        "inventory_demand_forecasts",
         "inventory_cold_chain_excursions",
         "inventory_recall_notices",
         "inventory_stock_count_lines",

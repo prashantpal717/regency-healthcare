@@ -6458,6 +6458,61 @@ export interface InventoryControlledItem {
   movements: InventoryControlledMovement[];
 }
 
+// Phase 6 — analytics, digest, AI forecast
+export interface InventoryCategoryValue { category: string; value_paise: number; item_count: number; }
+export interface InventoryAbcBucket { abc_class: string; item_count: number; value_paise: number; }
+export interface InventoryMover { item_id: string; item_code: string; item_name_en: string; out_qty: number; }
+
+export interface InventoryAnalytics {
+  total_items: number;
+  active_items: number;
+  total_stock_value_paise: number;
+  stock_out_count: number;
+  low_stock_count: number;
+  near_expiry_count: number;
+  expired_count: number;
+  open_recalls: number;
+  open_excursions: number;
+  value_by_category: InventoryCategoryValue[];
+  abc: InventoryAbcBucket[];
+  fast_movers: InventoryMover[];
+  slow_movers: InventoryMover[];
+}
+
+export interface InventoryDigestRow { label: string; detail: string; }
+export interface InventoryDigest {
+  generated_at: string;
+  low_stock_count: number;
+  expiring_30_count: number;
+  open_recalls: number;
+  open_excursions: number;
+  low_stock: InventoryDigestRow[];
+  expiring_30: InventoryDigestRow[];
+}
+
+export interface InventoryForecastRow {
+  id: string;
+  item_id: string;
+  item_code: string;
+  item_name_en: string;
+  window_days: number;
+  total_out: number;
+  avg_daily_use: number;
+  on_hand: number;
+  lead_time_days: number;
+  suggested_order_qty: number;
+  rationale: string | null;
+  status: string;
+  requisition_id: string | null;
+  created_at: string;
+}
+
+export interface InventoryForecastGenerate {
+  generated: number;
+  briefing: string;
+  forecasts: InventoryForecastRow[];
+}
+
 /** Inventory portal client. Mirrors `/api/inventory/*` (see
  *  `backend/app/routers/inventory_portal.py`). */
 export const inventoryPortalApi = {
@@ -6648,6 +6703,28 @@ export const inventoryPortalApi = {
     post<InventoryExcursionRow>(`/inventory/cold-chain/${id}/resolve`, body),
   controlledRegister: (hospitalId?: string) =>
     get<InventoryControlledItem[]>(`/inventory/controlled-register${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+
+  // Phase 6 — analytics, digest, CSV exports, AI forecast (HITL)
+  analytics: (hospitalId?: string) =>
+    get<InventoryAnalytics>(`/inventory/analytics${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  digest: (hospitalId?: string) =>
+    get<InventoryDigest>(`/inventory/digest${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  /** Direct CSV URLs (reads are open) — use with an <a download> link. */
+  valuationCsvUrl: (hospitalId?: string) =>
+    `${BASE}/inventory/reports/valuation.csv${hospitalId ? `?hospital_id=${hospitalId}` : ""}`,
+  expiryCsvUrl: (hospitalId?: string) =>
+    `${BASE}/inventory/reports/expiry.csv${hospitalId ? `?hospital_id=${hospitalId}` : ""}`,
+  listForecasts: (params?: { hospital_id?: string; status?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.hospital_id) qs.set("hospital_id", params.hospital_id);
+    if (params?.status) qs.set("status", params.status);
+    const s = qs.toString();
+    return get<InventoryForecastRow[]>(`/inventory/forecasts${s ? `?${s}` : ""}`);
+  },
+  generateForecasts: (hospitalId: string) =>
+    post<InventoryForecastGenerate>(`/inventory/forecasts/generate?hospital_id=${hospitalId}`, {}),
+  acceptForecast: (id: string) => post<InventoryForecastRow>(`/inventory/forecasts/${id}/accept`, {}),
+  dismissForecast: (id: string) => post<InventoryForecastRow>(`/inventory/forecasts/${id}/dismiss`, {}),
 };
 
 export { ApiError };

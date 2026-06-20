@@ -176,6 +176,8 @@ from app.models.inventory_portal import (
     ColdChainExcursion,
     ColdChainBreach,
     ExcursionStatus,
+    DemandForecast,
+    ForecastStatus,
 )
 # Pharmacy MVP: workflow rows (counters, tokens, substitutions, PRs)
 from app.models.pharmacy import (
@@ -539,6 +541,8 @@ __all__ = [
     "ColdChainExcursion",
     "ColdChainBreach",
     "ExcursionStatus",
+    "DemandForecast",
+    "ForecastStatus",
     "PharmacyCounter",
     "PharmacyLane",
     "PharmacyToken",

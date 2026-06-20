@@ -27,6 +27,8 @@ Backend: `backend/app/routers/inventory_portal.py` ·
 | `/inventory/recalls`          | `recalls/page.tsx`          | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 5 — recall + batch trace + quarantine) |
 | `/inventory/cold-chain`       | `cold-chain/page.tsx`       | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 5 — excursion register, auto-quarantine) |
 | `/inventory/controlled`       | `controlled/page.tsx`       | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 5 — controlled-substance register) |
+| `/inventory/analytics`        | `analytics/page.tsx`        | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 6 — analytics, digest, CSV exports) |
+| `/inventory/forecasts`        | `forecasts/page.tsx`        | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 6 — AI demand forecast, HITL) |
 
 ## Local Invariants
 
@@ -58,4 +60,11 @@ Backend: `backend/app/routers/inventory_portal.py` ·
   batches + trace locations/GRN provenance) · cold-chain excursion register
   (auto-quarantine, release/discard) · controlled-substance register
   (Sch. H1/X & NDPS movement ledger).
-- **P6:** analytics/reports · notifications · AI demand-forecast (HITL).
+- **P6 (done):** analytics dashboard (value-by-category · ABC · fast/slow
+  movers) · daily at-risk digest · CSV report exports (valuation, expiry) ·
+  **AI demand-forecast (HITL)** — statistical reorder suggestions + LLM
+  briefing; accept raises a draft requisition, never auto-orders.
+
+**All six phases delivered.** Remaining ideas (not scheduled): barcode/label
+printing, offline PWA scanning, real notification-channel dispatch
+(SMS/WhatsApp) via the platform notification layer, ABDM/UDI hooks.

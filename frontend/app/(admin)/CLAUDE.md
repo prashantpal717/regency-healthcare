@@ -48,6 +48,8 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/inventory/recalls`         | `inventory/recalls/page.tsx`         | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P5 — recall + batch trace) |
 | `/inventory/cold-chain`      | `inventory/cold-chain/page.tsx`      | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P5 — cold-chain register) |
 | `/inventory/controlled`      | `inventory/controlled/page.tsx`      | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P5 — controlled register) |
+| `/inventory/analytics`       | `inventory/analytics/page.tsx`       | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P6 — analytics + CSV exports) |
+| `/inventory/forecasts`       | `inventory/forecasts/page.tsx`       | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Inventory P6 — AI demand forecast, HITL) |
 | `/staff-portal`              | `staff-portal/page.tsx`              | any staff            | (UI hub — no backend)   | ✅ Live |
 
 ## Local Invariants
