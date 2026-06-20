@@ -51,14 +51,17 @@ def upgrade() -> None:
     op.create_index("ix_blood_camps_scheduled_date", "blood_camps", ["scheduled_date"])
     op.create_index("ix_blood_camps_status", "blood_camps", ["status"])
 
-    op.add_column(
-        "blood_donations",
-        sa.Column("camp_id", _UUID, sa.ForeignKey("blood_camps.id"), nullable=True),
-    )
+    # batch_alter_table → plain ALTER on Postgres, copy-and-move on SQLite
+    # (SQLite cannot ALTER-add a column carrying a FOREIGN KEY otherwise).
+    with op.batch_alter_table("blood_donations") as batch:
+        batch.add_column(
+            sa.Column("camp_id", _UUID, sa.ForeignKey("blood_camps.id"), nullable=True)
+        )
     op.create_index("ix_blood_donations_camp_id", "blood_donations", ["camp_id"])
 
 
 def downgrade() -> None:
     op.drop_index("ix_blood_donations_camp_id", table_name="blood_donations")
-    op.drop_column("blood_donations", "camp_id")
+    with op.batch_alter_table("blood_donations") as batch:
+        batch.drop_column("camp_id")
     op.drop_table("blood_camps")
