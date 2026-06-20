@@ -116,7 +116,7 @@ as `acting ?? selfPatientId` and the slot naturally pivots.
 Single file, ~2,000 lines, single source of truth for:
 
 - Every request/response TypeScript interface.
-- Every API function grouped by domain (~39 `xxxApi` blocks). Common ones:
+- Every API function grouped by domain (~40 `xxxApi` blocks). Common ones:
   `portalApi`, `appointmentsApi`, `caregiverApi`, `doctorAiApi`,
   `patientPrescriptionsApi`, `billingApi`, `labReportsApi`,
   `notificationsApi`, `availabilityApi`, `sessionsApi`. Newer surfaces:
@@ -126,8 +126,12 @@ Single file, ~2,000 lines, single source of truth for:
   handovers, MAR, care-plan, I/O, escalations), `bloodBankApi` (Blood Bank
   Phases 0–3b → `/api/blood-bank/*`: donors, donations, screening, requests,
   crossmatch, transfusions, units, metrics, analytics, alerts, CSV exports,
-  camps, public availability, patient `me/{card,requests}`). Per-domain
-  ownership: [`../docs/domains/`](../docs/domains/).
+  camps, public availability, patient `me/{card,requests}`),
+  `inventoryPortalApi` (Inventory Phases 1–6 → `/api/inventory/*`: items,
+  stores, batches, vendors, GRN + GS1 parse, indents, cycle counts,
+  requisitions, POs, returns, reorder suggestions, expiry report, recalls +
+  trace, cold-chain, controlled register, analytics, CSV-export URLs, demand
+  forecasts). Per-domain ownership: [`../docs/domains/`](../docs/domains/).
 - M19.9-P2B OPD booking: `sessionsApi.forDoctor` (OPD sessions +
   Teleconsult days) + `appointmentsApi.bookOpdToken` (token issuance,
   409 on full session). `AppointmentSummary` carries `token_number` /
@@ -437,6 +441,41 @@ HITL gates: units never auto-release — screening release + crossmatch sign-off
 are officer-only; a reactive marker / incompatible crossmatch disables Accept.
 Worklists + screening + request workspace poll at 5 s; inventory 15 s. The
 record-donation form picks the recipient via `frontDeskApi.searchPatients`.
+
+---
+
+## 11.8 Inventory portal — page map (Phases 1–6)
+
+Route group `(admin)/inventory`. Every page wraps `<AdminGuard
+allow={["inventory_manager","store_keeper","procurement_officer","admin"]}
+portal="inventory">`. All calls go through `inventoryPortalApi`; query keys are
+`["inventory", <resource>, ...]` (one `invalidateQueries({ queryKey:
+["inventory"] })` refreshes the portal). i18n under `t.inventory.*`. Money is
+integer **paise** → `formatINR`. General (non-drug) supplies only — drug stock
+stays in the Pharmacy portal.
+
+| Page | Path | Phase |
+|---|---|---|
+| Dashboard (KPIs + at-risk zone)      | `/inventory`                  | P1 |
+| Item master + create                 | `/inventory/items`            | P1 |
+| Vendors + create                     | `/inventory/vendors`          | P2 |
+| Goods receipt (GS1 scan-to-fill GRN) | `/inventory/receive`          | P2 |
+| Indents (raise/approve/issue)        | `/inventory/indents`          | P3 |
+| Cycle counts + detail                | `/inventory/counts` · `/counts/[id]` | P3 |
+| Requisitions (approve → convert)     | `/inventory/requisitions`     | P4 |
+| Purchase orders (+ reorder suggest)  | `/inventory/purchase-orders`  | P4 |
+| Vendor returns                       | `/inventory/returns`          | P4 |
+| Expiry report (tiered)               | `/inventory/expiry`           | P5 |
+| Recalls (raise + batch trace)        | `/inventory/recalls`          | P5 |
+| Cold chain (excursion register)      | `/inventory/cold-chain`       | P5 |
+| Controlled register                  | `/inventory/controlled`       | P5 |
+| Analytics + CSV exports              | `/inventory/analytics`        | P6 |
+| AI demand forecasts (HITL)           | `/inventory/forecasts`        | P6 |
+
+HITL: demand forecasts are suggestions — Accept raises a *draft* requisition,
+nothing auto-orders. Separation of duties on indent / PO / requisition approval
+(approver ≠ raiser → 403). Dashboard summary + alerts poll at 60 s; CSV reports
+download via direct `inventoryPortalApi.{valuation,expiry}CsvUrl` links.
 
 ---
 

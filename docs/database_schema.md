@@ -302,3 +302,34 @@ Endpoints in [`api_reference.md`](./api_reference.md) §2.20; feature detail in
 
 ---
 
+
+### 3.14 Inventory portal (migrations 0054–0059)
+
+Models in `app/models/inventory_portal.py` (one module). All enums are VARCHAR
+(`native_enum=False`); money is integer **paise**. **Batch is the atomic stock
+unit** — on-hand is summed from active `inventory_supply_batches`; no
+denormalised counter. General (non-drug) supplies only; drug stock lives in the
+Pharmacy tables (`inventory_batches` / `drug_master`).
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `inventory_items` | `item_code` (unique), `barcode?` (unique), `name_en`/`name_hi?`, `category` (ItemCategory), `uom`, `pack_size`, `hsn_code?`, `gst_rate`, `reorder_point`/`min_stock`/`max_stock?`/`par_level?`, `abc_class?`, `is_cold_chain`/`is_controlled`/`track_expiry`, `default_cost_paise?`, `status` | SKU master, shared across locations (P1). |
+| `inventory_stores` | `hospital_id FK`, `code` (unique per hospital), `name_en`/`name_hi?`, `store_type` (central/sub_store/ward/department), `parent_store_id?` (self-ref) | Per-hospital store hierarchy (P1). |
+| `inventory_supply_batches` | `item_id FK`, `store_id FK`, `batch_number` (unique per item+store), `mfg_date?`, `expiry_date?`, `quantity_available`/`quantity_reserved`, `cost_price_paise?`/`mrp_paise?`, `status` (SupplyBatchStatus: active/quarantined/expired/recalled/consumed), `vendor_name?` | Atomic stock row; FEFO + recall base (P1). |
+| `inventory_vendors` | `code` (unique), `name_en`/`name_hi?`, `gstin?`, `drug_license_no?`, `gln?`, contact, `lead_time_days?`, `is_active` | Supplier master (P2). |
+| `inventory_goods_receipts` / `_lines` | header: `grn_number` (unique), `hospital_id`/`store_id`/`vendor_id?`/`po_id?` (0057), invoice, `total_value_paise`, `received_by?` · line: `item_id`, `batch_number`, `mfg/expiry`, `quantity`, costs, `supply_batch_id?` | GRN — receiving upserts batches (P2; PO link P4). |
+| `inventory_indents` / `_lines` | header: `indent_number` (unique), `requesting_store_id`/`source_store_id`, `status` (IndentStatus), `priority`, SoD actors · line: `item_id`, `quantity_requested`/`_approved?`/`_issued` | Inter-store requisition → FEFO transfer (P3). |
+| `inventory_stock_counts` / `_lines` | header: `count_number` (unique), `store_id`, `status` · line: `batch_id`, `system_qty`, `counted_qty?`, `variance?`, `reason_code?`, `applied` | Cycle count → variance write-back (P3). |
+| `inventory_purchase_orders` / `_lines` | header: `po_number` (unique), `vendor_id`/`store_id`, `status` (PurchaseOrderStatus), `total_value_paise`, SoD actors · line: `item_id`, `quantity_ordered`/`_received`, `unit_cost_paise?` | PO to a vendor; receiving bumps received qty/status (P4). |
+| `inventory_purchase_requisitions` / `_lines` | header: `requisition_number` (unique), `store_id`, `status` (RequisitionStatus), `po_id?` (on convert) · line: `item_id`, `quantity`, `suggested_vendor_id?` | Intent to procure → convert to PO (P4). |
+| `inventory_vendor_returns` / `_lines` | header: `return_number` (unique), `store_id`/`vendor_id?`, `reason` (VendorReturnReason), `total_value_paise` · line: `item_id`, `batch_id?`, `quantity` | Return to vendor / debit note (FEFO/specific decrement) (P4). |
+| `inventory_recall_notices` | `recall_number` (unique), `hospital_id?` (null = group-wide), `item_id?`, `batch_number`, `recall_class` (I/II/III), `status` (open/closed), `affected_batch_count`/`affected_quantity` | Recall + impact snapshot; quarantines matching batches (P5). |
+| `inventory_cold_chain_excursions` | `hospital_id`/`store_id`, `item_id?`/`batch_id?`, `temperature_c` (Float), `breach_type` (high/low), `duration_minutes?`, `status` (open/released/discarded) | Temperature excursion register; auto-quarantine (P5). |
+| `inventory_demand_forecasts` | `hospital_id`/`item_id`, `window_days`, `total_out`, `avg_daily_use` (Float), `on_hand`, `lead_time_days`, `suggested_order_qty`, `rationale?`, `status` (ForecastStatus: pending/accepted/dismissed), `requisition_id?` | AI reorder suggestion (HITL); accept raises a draft requisition (P6). |
+
+`UserRole` gained `store_keeper`/`procurement_officer` in 0054 (VARCHAR, no
+schema change). Endpoints in [`api_reference.md`](./api_reference.md) §2.21;
+feature detail in [`features_delivered.md`](./features_delivered.md) §1.25;
+design in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §15.
+
+---

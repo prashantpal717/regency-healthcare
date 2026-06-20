@@ -98,7 +98,7 @@ for the full root-cause.
 
 ---
 
-## 4. Routers (36 total, mounted in `main.py`)
+## 4. Routers (37 total, mounted in `main.py`)
 
 | File | Prefix | Purpose |
 |---|---|---|
@@ -142,13 +142,14 @@ for the full root-cause.
 | `loan.py`            | `/api/hr/loans` + `/api/employee/me/loans` | **HR Phase 2** — ESS loan request → HR approve (flat-interest EMI)/disburse (schedule)/repay/close (paise) |
 | `exit_.py`           | `/api/hr/exits` | **HR Phase 2 capstone** (role `hr_manager`/`admin`) — clearance + FnF that **auto-pulls** loans + reimbursements → marks Employee `exited` |
 | `attrition.py`       | `/api/hr/attrition` | **HR Phase 2** (role `hr_manager`/`admin`) — heuristic flight-risk scan + LLM briefing + **AI retention-action HITL** (acknowledge/dismiss) |
+| `inventory_portal.py`| `/api/inventory` | **Inventory portal Phases 1–6** (roles `inventory_manager`/`store_keeper`/`procurement_officer`/`admin`; reads `get_optional_user`, writes `get_current_inventory_staff`) — general (non-drug) supply chain: item master + store hierarchy + batch stock/dashboard (P1); vendors + GRN with GS1 scan-to-fill (P2); indents → FEFO inter-store transfers + cycle counts (P3); requisitions → POs (SoD) → receive-against-PO → vendor returns (P4); tiered expiry report + recall trace/quarantine + cold-chain & controlled registers (P5); analytics + CSV exports + **AI demand-forecast HITL** (P6). See §15 below. |
 
 Full endpoint tables: [`docs/api_reference.md`](../docs/api_reference.md).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
 
 ---
 
-## 5. Services (62 total)
+## 5. Services (69 total)
 
 Counts below cover the flat `app/services/*.py` set plus the
 `app/services/billing/` package. Lab and billing clusters are summarised
@@ -208,6 +209,13 @@ at the end of the table rather than enumerated row-by-row.
 | `blood_request_service.py`  | **Blood Bank** — clinical transfusion loop: ABO/Rh compatibility matrix (red-cell vs plasma vs platelet), reserve, crossmatch entry + officer HITL review, issue (+ `ChargeSource.blood_bank` charge in paise), bedside transfusion state machine, adverse-reaction (haemovigilance) |
 | `blood_analytics_service.py`| **Blood Bank** — read-only analytics (collection-vs-demand, wastage, vein-to-issue TAT, retention, distributions, daily trend), operational alerts (low stock / expiring / recall), public availability, eRaktKosh/NABH CSV exports |
 | `blood_camp_service.py`     | **Blood Bank** — donation-camp CRUD + aggregated stats (donations / distinct donors / units-collected vs target) from `camp_id`-linked donations |
+| `inventory_portal_service.py`     | **Inventory P1** — item master CRUD, store hierarchy, batch-as-atomic-unit on-hand roll-up (single source of truth), stock-status derivation, dashboard KPIs + grouped at-risk alerts, FEFO batch listing |
+| `inventory_procurement_service.py`| **Inventory P2** — vendor master CRUD; goods receipt (GRN) upserting a `SupplyBatch` per line (top-up + re-activate), PO-linked receiving bumps PO status; GS1 (DataMatrix/GS1-128) parse for scan-to-fill |
+| `inventory_movement_service.py`   | **Inventory P3** — shared FEFO transfer engine (batch identity preserved across stores); indent lifecycle raise→approve(SoD)→issue(partial); cycle count open→count→complete (variance write-back) |
+| `inventory_purchasing_service.py` | **Inventory P4** — reorder suggestions (open-PO suppression); PO lifecycle create→approve(SoD)→send→cancel; requisition approve→convert→PO; vendor returns (specific/FEFO decrement) |
+| `inventory_compliance_service.py` | **Inventory P5** — multi-tier expiry report (expired/≤7/≤30/≤90); recall quarantine + batch trace (locations + GRN provenance); cold-chain excursion auto-quarantine + release/discard; controlled-substance register (Sch. H1/X & NDPS ledger) |
+| `inventory_analytics_service.py`  | **Inventory P6** — analytics roll-up (value-by-category, ABC distribution, fast/slow movers from 90-day outflow), daily at-risk digest, CSV exports (valuation, expiry) |
+| `inventory_forecast_service.py`   | **Inventory P6** — statistical demand forecast from recent outflow + LLM briefing (`get_llm_client`, offline-safe); **HITL** — accept raises a draft requisition, never auto-orders |
 
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
@@ -259,8 +267,15 @@ Recent migrations:
 - **0051** `loan` — **HR Phase 2**: `employee_loans`, `loan_repayments` (flat-interest EMI schedule; paise).
 - **0052** `exit` — **HR Phase 2 capstone**: `exit_cases`, `exit_clearance_items` (FnF auto-pulls loans + reimbursements; paise).
 - **0053** `attrition` — **HR Phase 2**: `attrition_risks` (heuristic scan + AI retention action, HITL).
+- **0054** `inventory_portal_tables` — **Inventory P1**: `inventory_items`, `inventory_stores`, `inventory_supply_batches`. New `UserRole` members `store_keeper`/`procurement_officer` (VARCHAR, no schema change).
+- **0055** `inventory_vendors_grn` — **Inventory P2**: `inventory_vendors`, `inventory_goods_receipts`, `inventory_goods_receipt_lines`.
+- **0056** `inventory_indents_counts` — **Inventory P3**: `inventory_indents`, `inventory_indent_lines`, `inventory_stock_counts`, `inventory_stock_count_lines`.
+- **0057** `inventory_purchasing` — **Inventory P4**: `inventory_purchase_orders(_lines)`, `inventory_purchase_requisitions(_lines)`, `inventory_vendor_returns(_lines)` + `inventory_goods_receipts.po_id`.
+- **0058** `inventory_compliance` — **Inventory P5**: `inventory_recall_notices`, `inventory_cold_chain_excursions`.
+- **0059** `inventory_forecasts` — **Inventory P6**: `inventory_demand_forecasts` (AI suggestion, HITL).
 - HR Phase-2 models live in `models/{recruitment,payroll_anomaly,performance,training,onboarding,reimbursement,loan,exit_,attrition}.py`; routers `recruitment` / `hr_copilot` / `performance.{hr,ess}_router` / `training.{hr,ess}_router` / `onboarding` / `reimbursement.{ess,hr}_router` / `loan.{ess,hr}_router` / `exit_` / `attrition`; services `{recruitment,payroll_anomaly,performance,training,onboarding,reimbursement,loan,exit,attrition}_service`. AI summaries route through `app.ai.get_llm_client`. See `docs/features_delivered.md §1.24` + `docs/employee-hr-erp-portal-design.md §8`.
 - Blood Bank models live in `models/blood_bank.py`; router `blood_bank`; services `blood_donor_service` / `blood_inventory_service` / `blood_request_service` / `blood_analytics_service` / `blood_camp_service`. See §13 + `docs/features_delivered.md`.
+- Inventory portal models live in `models/inventory_portal.py` (one module, migrations `0054–0059`); router `inventory_portal`; services `inventory_portal_service` / `inventory_procurement_service` / `inventory_movement_service` / `inventory_purchasing_service` / `inventory_compliance_service` / `inventory_analytics_service` / `inventory_forecast_service`. Non-drug supply chain only — drug stock stays in Pharmacy (`models/inventory.py`). See §15 + `docs/features_delivered.md`.
 - HR Phase-3 (moat) models live in `models/{credentialing,rostering,duty,locum}.py`; routers `credentialing` / `rostering` / `duty` (`oncall_router` + `cme_router`) / `locum`; services `credentialing_service` / `rostering_service` / `oncall_service` / `cme_service` / `locum_service`. See §14 + `docs/employee-hr-erp-portal-design.md` §9.
 - Nurse/IPD models live in `models/ipd.py` + `models/nursing.py`; routers `ipd_admissions` + `nurse_portal`; services `ipd_service` / `nurse_*`. See `docs/features_delivered.md §1.17`.
 - Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`. Lab portal: `lab_portal` router + `lab_*` services — see `docs/lab-pathology-portal-design.md`.
@@ -670,3 +685,59 @@ Locum pay is **integer paise** (`LocumSession.amount_paise = rate × units`, fla
 for a `fixed` engagement). The CME renewal credit target is an **illustrative**
 default (`cme_service.DEFAULT_REQUIRED_CREDITS`) flagged for verification against
 the council's CME policy — same posture as the statutory rates.
+
+---
+
+## 15. Inventory portal (Phases 1–6)
+
+General (non-drug) hospital supply chain — consumables, surgical, equipment,
+reagents, linen, PPE, instruments, implants, stationery. **Drug stock stays
+owned by the Pharmacy portal** (`models/inventory.py` / `models/drug.py`); this
+domain never touches it. One model module (`models/inventory_portal.py`), one
+router (`inventory_portal`), seven services, migrations `0054–0059`.
+
+### 15.1 Module map
+
+| Concern | Service | Tables |
+|---|---|---|
+| P1 item master · stores · stock visibility | `inventory_portal_service` | `inventory_items`, `inventory_stores`, `inventory_supply_batches` |
+| P2 vendors · goods receipt (GRN) · GS1 parse | `inventory_procurement_service` | `inventory_vendors`, `inventory_goods_receipts(_lines)` |
+| P3 indents · FEFO transfers · cycle counts | `inventory_movement_service` | `inventory_indents(_lines)`, `inventory_stock_counts(_lines)` |
+| P4 requisitions · POs · vendor returns | `inventory_purchasing_service` | `inventory_purchase_orders(_lines)`, `inventory_purchase_requisitions(_lines)`, `inventory_vendor_returns(_lines)` |
+| P5 expiry tiers · recall · cold-chain · controlled | `inventory_compliance_service` | `inventory_recall_notices`, `inventory_cold_chain_excursions` |
+| P6 analytics · CSV exports · AI forecast (HITL) | `inventory_analytics_service`, `inventory_forecast_service` | `inventory_demand_forecasts` |
+
+### 15.2 Batch as the atomic unit
+
+`SupplyBatch` (one lot of one item in one store) is the single source of truth
+for stock. An item's on-hand = `SUM(quantity_available)` over its **active**
+batches — there is no denormalised counter to drift. FEFO orders by
+`expiry_date` (NULL/durables last). Transfers (P3) and receiving (P2) **preserve
+`batch_number` across stores**, so recall tracing (P5) follows a lot wherever it
+moved.
+
+### 15.3 Separation of duties + RBAC
+
+Reads use `get_optional_user` (open + audit-aware); mutations require
+`get_current_inventory_staff` (`inventory_manager` / `store_keeper` /
+`procurement_officer` / `admin`). Approvals enforce **approver ≠ raiser** →
+`PermissionError` → 403 on indents (P3), POs and requisitions (P4). Every
+mutation writes an append-only `audit_logs` row.
+
+### 15.4 Compliance & safety (P5)
+
+Tiered expiry report buckets active batches expired/≤7/≤30/≤90 days. A recall
+flips matching batches to `recalled` across stores and the trace answers "where
+did batch X go?" from current locations + GRN provenance. A cold-chain excursion
+auto-quarantines the batch (potency loss is irreversible) until a QA
+release/discard. The controlled register is a read-only Schedule H1/X & NDPS
+movement ledger over `is_controlled` items.
+
+### 15.5 AI demand forecast — HITL (P6)
+
+Quantities are **statistical** (90-day outflow → avg daily use → cover target −
+on-hand); the LLM (`app.ai.get_llm_client`, offline-safe fallback) contributes a
+short procurement briefing only. Each suggestion is a `pending`
+`DemandForecast` row — **never auto-ordered** (root rule #2): accept raises a
+*draft* requisition for review, dismiss discards. CSV report endpoints
+(`/reports/valuation.csv`, `/reports/expiry.csv`) return `text/csv`.
