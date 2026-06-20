@@ -4217,6 +4217,8 @@ export const hi: Translations = {
   inventory: {
     title: "इन्वेंटरी",
     subtitle: "स्टॉक स्तर, समाप्ति ट्रैकिंग और आपूर्ति अनुरोध",
+    loadError: "इन्वेंटरी डेटा लोड नहीं हो सका।",
+    loadErrorHint: "जाँचें कि बैकएंड चल रहा है और माइग्रेशन + सीड लागू हैं",
     nav: {
       dashboard: "डैशबोर्ड",
       items: "आइटम मास्टर",

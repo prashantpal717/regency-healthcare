@@ -26,6 +26,7 @@ import { useI18n } from "@/lib/hooks/useI18n";
 import {
   hospitalsApi,
   inventoryPortalApi,
+  ApiError,
   type InventoryAlertItem,
 } from "@/lib/api";
 import { AdminGuard } from "@/components/layout/AdminGuard";
@@ -175,17 +176,21 @@ function InventoryDashboardInner() {
   const { t } = useI18n();
   const [hospitalId, setHospitalId] = useState<string | undefined>(undefined);
 
-  const { data: summary, isLoading: loadingSummary } = useQuery({
+  const { data: summary, isLoading: loadingSummary, isError: summaryFailed, error: summaryError } = useQuery({
     queryKey: ["inventory", "summary", hospitalId],
     queryFn: () => inventoryPortalApi.summary(hospitalId),
     refetchInterval: REFETCH_MS,
   });
 
-  const { data: alerts, isLoading: loadingAlerts } = useQuery({
+  const { data: alerts, isLoading: loadingAlerts, isError: alertsFailed } = useQuery({
     queryKey: ["inventory", "alerts", hospitalId],
     queryFn: () => inventoryPortalApi.alerts(hospitalId),
     refetchInterval: REFETCH_MS,
   });
+
+  // Surface a failing backend instead of spinning skeletons forever.
+  const failed = summaryFailed || alertsFailed;
+  const errDetail = summaryError instanceof ApiError ? `${summaryError.status}: ${summaryError.message}` : null;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
@@ -242,14 +247,29 @@ function InventoryDashboardInner() {
         </div>
       </div>
 
+      {/* Load failure — don't masquerade a broken backend as "loading". */}
+      {failed && (
+        <Card className="border-red-200 bg-red-50">
+          <CardContent className="flex items-start gap-2 p-4 text-sm text-red-700">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <p className="font-medium">{t.inventory.loadError}</p>
+              <p className="text-xs text-red-600">
+                {t.inventory.loadErrorHint}{errDetail ? ` — ${errDetail}` : ""}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* KPI strip */}
-      {loadingSummary || !summary ? (
+      {!failed && (loadingSummary || !summary) ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {Array.from({ length: 10 }).map((_, i) => (
             <Skeleton key={i} className="h-20 w-full" />
           ))}
         </div>
-      ) : (
+      ) : summary ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           <KpiCard icon={<Boxes className="h-5 w-5" />} label={t.inventory.summary.totalItems} value={summary.total_items} />
           <KpiCard icon={<Package className="h-5 w-5" />} label={t.inventory.summary.activeItems} value={summary.active_items} />
@@ -261,9 +281,10 @@ function InventoryDashboardInner() {
           <KpiCard icon={<CalendarX2 className="h-5 w-5" />} label={t.inventory.summary.expired} value={summary.expired_count} tone={summary.expired_count ? "danger" : "default"} />
           <KpiCard icon={<ShieldAlert className="h-5 w-5" />} label={t.inventory.summary.quarantined} value={summary.quarantined_count} tone={summary.quarantined_count ? "warning" : "default"} />
         </div>
-      )}
+      ) : null}
 
-      {/* At-risk zone */}
+      {/* At-risk zone — hidden on load failure (banner shown above). */}
+      {!failed && (
       <div>
         <div className="mb-2 flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-amber-500" />
@@ -285,6 +306,7 @@ function InventoryDashboardInner() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

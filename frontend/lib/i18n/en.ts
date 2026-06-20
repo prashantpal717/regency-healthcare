@@ -4307,6 +4307,8 @@ export const en = {
   inventory: {
     title: "Inventory",
     subtitle: "Stock levels, expiry tracking, and supply requests",
+    loadError: "Couldn't load inventory data.",
+    loadErrorHint: "Check the backend is running and migrations + seed have been applied",
     nav: {
       dashboard: "Dashboard",
       items: "Item Master",
