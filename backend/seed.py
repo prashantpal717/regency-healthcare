@@ -23,6 +23,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+import sqlalchemy as sa
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -342,128 +343,80 @@ PATIENTS_DATA = [
 ]
 
 
+def _foreign_key_graph(sync_session) -> tuple[list[str], list[tuple[str, str]]]:
+    """Inspect the live schema for table names + FK edges (child, parent).
+
+    Dialect-portable (works on Postgres and SQLite) via SQLAlchemy's
+    reflection API instead of hand-maintaining a table list that silently
+    falls behind every new migration.
+    """
+    inspector = sa.inspect(sync_session.connection())
+    names = inspector.get_table_names()
+    edges: list[tuple[str, str]] = []
+    for t in names:
+        for fk in inspector.get_foreign_keys(t):
+            ref = fk.get("referred_table")
+            if ref and ref in names and ref != t:
+                edges.append((t, ref))
+    return names, edges
+
+
+def _delete_order(names: list[str], edges: list[tuple[str, str]]) -> list[str]:
+    """Topologically sort tables so a child (FK-referencing table) is always
+    deleted before the parent it references — Kahn's algorithm. Any leftover
+    cycle (rare — would need deferred constraints to resolve perfectly) is
+    appended in arbitrary order; a single bad delete is caught and rolled
+    back by the caller without aborting the rest of the wipe.
+    """
+    children_of: dict[str, set[str]] = {t: set() for t in names}
+    for child, parent in edges:
+        children_of[parent].add(child)
+    remaining = set(names)
+    order: list[str] = []
+    while remaining:
+        # A table is safe to delete once none of its remaining children
+        # (tables with an FK pointing at it) still need deleting first.
+        ready = [t for t in remaining if not (children_of[t] & remaining)]
+        if not ready:
+            order.extend(remaining)  # cycle — best-effort fallback
+            break
+        ready.sort()  # deterministic order for readability/debugging
+        order.extend(ready)
+        remaining -= set(ready)
+    return order
+
+
 async def clear_tables(db: AsyncSession, *, preserve_doctors: bool = False) -> None:
-    """Wipe domain tables in reverse-dependency order.
+    """Wipe domain tables in dependency order, derived from the live FK graph.
 
     ``preserve_doctors=True`` (M19.10 preserve mode) keeps the real, CSV-
     imported clinical roster intact: the ``doctors``, ``specialties`` and
     ``hospitals`` tables are skipped, and the ``users`` wipe spares
     ``role='doctor'`` logins. Everything else (patients, appointments,
-    slots, availability, billing, lab, pharmacy, operations, staff logins)
-    is cleared so it can be re-seeded against the preserved roster.
+    slots, availability, billing, lab, pharmacy, operations, HR, staff
+    logins, etc.) is cleared so it can be re-seeded against the preserved
+    roster — including any table added by a future migration, since the
+    delete order is computed from the schema itself rather than a
+    hand-maintained list.
     """
-    # Delete in reverse dependency order. Lifecycle tables (0002 migration)
-    # have to be wiped before patients/users or the FKs fail. Pharmacy MVP
-    # tables (0011) added at the top — they FK into drug_master / hospitals
-    # / prescription_fulfillments / users so they wipe first.
-    tables = [
-        # Blood Bank Phase 2 (0039) — reactions ref transfusions; transfusions +
-        # crossmatches ref requests/units; requests ref patients/billing_accounts.
-        # Wipe these before the Phase 1 blood tables + patients/billing below.
-        "transfusion_reactions", "blood_transfusions", "blood_crossmatches", "blood_requests",
-        # Blood Bank (0038) — units ref donations; screenings ref donations;
-        # donations ref donors/hospitals/users; donors ref patients/hospitals/
-        # users. Wipe children → parents first, ahead of patients/hospitals/users.
-        "blood_units", "blood_donation_screenings", "blood_donations", "blood_donors",
-        # Camps (0040) — donations FK into camps, so camps wipe after donations.
-        "blood_camps",
-        # IPD bed-management (0033) — admissions ref patients/doctors/beds/
-        # encounters/billing_accounts; beds ref wards. Wipe admissions → beds →
-        # wards first so the downstream patient/hospital wipes don't FK-fail.
-        "admissions", "beds", "wards",
-        # Lab portal (0021-0024) — leaves first. lab_reports.lab_order_id refs
-        # lab_orders so the lab_report* rows wipe before lab_orders; test_catalog
-        # refs tariffs and lab_orders refs billing_accounts, so the whole block
-        # wipes ahead of the billing catalogue + patients below. QC + analyzer
-        # rows reference materials/test_catalog/lab_orders, so they wipe first.
-        "histopath_cases",
-        "qc_runs", "qc_materials", "reagent_lots",
-        "analyzer_results",
-        "lab_specimens", "lab_order_items",
-        "lab_report_summaries", "lab_result_items", "lab_reports",
-        "lab_orders", "test_panel_items", "test_catalog", "lab_worklists",
-        # Insurance claims (0020) — ref accounts/payers/patients; wipe first.
-        "claim_events", "insurance_claims",
-        # Billing accrual ledger (0018) — charges ref accounts/invoices/tariffs,
-        # so they wipe first; accounts wipe after payments/invoices (below) but
-        # before the catalogue (payers/rate_plans) they reference.
-        "charges",
-        # Pharmacy MVP leafs (0011) — children of FKs first
-        "pharmacy_tokens",
-        "prescription_substitutions",
-        "purchase_requests",
-        "inventory_batches",
-        "pharmacy_counters",
-        "drug_interactions",
-        "drug_master",
-        # Inventory portal (0054-0056). Phase 3 movement tables ref counts/
-        # indents + batches/items; GRN lines ref receipts + items; receipts
-        # ref vendors/stores/hospitals/users; batches ref items + stores.
-        # Wipe children → parents, ahead of items/stores/hospitals.
-        # Phase 6 forecasts ref items + requisitions; Phase 5 compliance —
-        # recall notices + cold-chain excursions ref items/batches/stores.
-        # Wipe all before those below.
-        "inventory_demand_forecasts",
-        "inventory_cold_chain_excursions",
-        "inventory_recall_notices",
-        "inventory_stock_count_lines",
-        "inventory_stock_counts",
-        "inventory_indent_lines",
-        "inventory_indents",
-        "inventory_goods_receipt_lines",
-        "inventory_goods_receipts",
-        # Phase 4 purchasing — returns/requisitions/POs ref vendors + POs;
-        # goods_receipts (above) ref POs, so POs wipe after receipts.
-        "inventory_vendor_return_lines",
-        "inventory_vendor_returns",
-        "inventory_purchase_requisition_lines",
-        "inventory_purchase_requisitions",
-        "inventory_purchase_order_lines",
-        "inventory_purchase_orders",
-        "inventory_vendors",
-        "inventory_supply_batches",
-        "inventory_items",
-        "inventory_stores",
-        # Patient lifecycle leafs (0002)
-        "notifications",
-        "payments", "invoice_line_items", "invoices",
-        # Billing accounts (0018) — after payments/invoices that reference them;
-        # then the catalogue (0017) + packages (0019) the accounts reference.
-        "billing_accounts",
-        "package_items", "packages",
-        "tariff_rates", "payers", "tariffs", "rate_plans",
-        "refill_requests", "prescription_fulfillments",
-        "prescription_items", "prescriptions",
-        "lab_report_summaries", "lab_result_items", "lab_reports",
-        "diagnoses", "consultation_notes", "encounters",
-        # Original schema (0001)
-        "ai_alerts", "department_loads", "operations_metrics",
-        "soap_notes", "reports", "health_records",
-        # `appointments` FKs into `opd_session` (session_id) + `slots`, so
-        # it must be DELETEd before both. Dual-mode tables (0013) follow.
-        "medications", "appointments",
-        "opd_session",
-        "availability_override", "doctor_availability", "doctor_analytics",
-        "slots",
-        "vitals", "consents", "audit_logs",
-        "grievance_tickets", "patients", "doctors",
-        "specialties", "hospitals", "users",
-    ]
-    # Preserve mode keeps the real clinical roster + reference data they FK to.
+    names, edges = await db.run_sync(_foreign_key_graph)
     keep = {"doctors", "specialties", "hospitals"} if preserve_doctors else set()
-    for t in tables:
-        if t in keep:
+    for t in _delete_order(names, edges):
+        if t in keep or t == "alembic_version":
             continue
-        # IF EXISTS — fresh DB on first run won't have lifecycle tables yet.
+        # Commit (or roll back) after every table individually — a single
+        # FK failure (e.g. an unresolved cycle) must not abort the whole
+        # transaction and silently discard the deletes that already
+        # succeeded earlier in the loop.
         try:
             if preserve_doctors and t == "users":
                 # Spare the real doctors' sign-in accounts; everything else goes.
                 await db.execute(text("DELETE FROM users WHERE role <> 'doctor'"))
             else:
                 await db.execute(text(f"DELETE FROM {t}"))
+            await db.commit()
         except Exception:
-            pass
-    await db.commit()
+            await db.rollback()
     print(
         "✓ Cleared support data (real doctors + hospitals + specialties preserved)"
         if preserve_doctors else "✓ Cleared existing data"
@@ -605,8 +558,19 @@ STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
 
 
 async def seed_staff_accounts(db: AsyncSession) -> None:
-    """Insert shared admin / nurse / pharmacist demo accounts."""
+    """Insert shared admin / nurse / pharmacist demo accounts.
+
+    Defense-in-depth: clear_tables wipes non-doctor ``users`` rows before
+    this runs, but skip existing emails anyway in case a stray FK (e.g. an
+    unresolved dependency cycle) keeps one alive across a re-run.
+    """
+    existing_emails = set(
+        (await db.execute(select(User.email).where(User.email.is_not(None)))).scalars().all()
+    )
+    added = 0
     for role, email, plaintext in STAFF_ACCOUNTS:
+        if email in existing_emails:
+            continue
         user = User(
             mobile=None,
             email=email,
@@ -615,8 +579,9 @@ async def seed_staff_accounts(db: AsyncSession) -> None:
             password_hash=hash_password(plaintext),
         )
         db.add(user)
+        added += 1
     await db.flush()
-    print(f"✓ Seeded {len(STAFF_ACCOUNTS)} shared staff accounts")
+    print(f"✓ Seeded {added} shared staff accounts ({len(STAFF_ACCOUNTS) - added} already existed)")
 
 
 async def seed_hr(
@@ -1253,9 +1218,17 @@ async def seed_doctor_availability_and_analytics(
     session_count = 0
     today = date.today()
 
+    # Defense-in-depth: clear_tables wipes doctor_analytics before this
+    # runs, but skip existing rows anyway so a partial/repeated run never
+    # hits the doctor_id unique constraint.
+    existing_analytics_ids = set(
+        (await db.execute(select(DoctorAnalytics.doctor_id))).scalars().all()
+    )
+
     for doc in doctors:
-        # Cold-start analytics row.
-        db.add(DoctorAnalytics(doctor_id=doc.id))
+        # Cold-start analytics row — skip doctors that already have one.
+        if doc.id not in existing_analytics_ids:
+            db.add(DoctorAnalytics(doctor_id=doc.id))
 
         working_weekdays = sorted(
             _DAY_NAME_TO_WEEKDAY[d_]
