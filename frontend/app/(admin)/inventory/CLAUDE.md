@@ -23,6 +23,10 @@ Backend: `backend/app/routers/inventory_portal.py` ·
 | `/inventory/requisitions`     | `requisitions/page.tsx`     | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 4 — requisitions: raise/approve/convert→PO) |
 | `/inventory/purchase-orders`  | `purchase-orders/page.tsx`  | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 4 — POs: reorder-suggest/create/approve/send; receive via GRN po_id) |
 | `/inventory/returns`          | `returns/page.tsx`          | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 4 — vendor returns / debit notes) |
+| `/inventory/expiry`           | `expiry/page.tsx`           | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 5 — tiered expiry report 90/30/7) |
+| `/inventory/recalls`          | `recalls/page.tsx`          | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 5 — recall + batch trace + quarantine) |
+| `/inventory/cold-chain`       | `cold-chain/page.tsx`       | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 5 — excursion register, auto-quarantine) |
+| `/inventory/controlled`       | `controlled/page.tsx`       | `inventory_manager, store_keeper, procurement_officer, admin` | `routers/inventory_portal.py` | ✅ Live (Phase 5 — controlled-substance register) |
 
 ## Local Invariants
 
@@ -50,5 +54,8 @@ Backend: `backend/app/routers/inventory_portal.py` ·
   (raise→approve→convert) · purchase order (create/approve/send, SoD) ·
   receive-against-PO (GRN ``po_id`` bumps received qty + status) · vendor
   returns (FEFO decrement, debit note).
-- **P5:** expiry/FEFO alerts tiers · recall traceability · controlled/cold-chain.
+- **P5 (done):** tiered expiry report (90/30/7) · recall (quarantine matching
+  batches + trace locations/GRN provenance) · cold-chain excursion register
+  (auto-quarantine, release/discard) · controlled-substance register
+  (Sch. H1/X & NDPS movement ledger).
 - **P6:** analytics/reports · notifications · AI demand-forecast (HITL).

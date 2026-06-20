@@ -19,6 +19,7 @@ import {
   Boxes, IndianRupee, TrendingDown, ArchiveX, Timer, CalendarX2,
   ShieldAlert, Warehouse, AlertTriangle, ChevronRight, Package,
   Truck, PackagePlus, ArrowLeftRight, ClipboardList, FileText, ShoppingCart, Undo2,
+  Snowflake, Lock,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -216,6 +217,18 @@ function InventoryDashboardInner() {
           </Link>
           <Link href="/inventory/returns" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
             <Undo2 className="h-4 w-4" />{t.inventory.nav.returns}
+          </Link>
+          <Link href="/inventory/expiry" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Timer className="h-4 w-4" />{t.inventory.nav.expiry}
+          </Link>
+          <Link href="/inventory/recalls" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <ShieldAlert className="h-4 w-4" />{t.inventory.nav.recalls}
+          </Link>
+          <Link href="/inventory/cold-chain" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Snowflake className="h-4 w-4" />{t.inventory.nav.coldChain}
+          </Link>
+          <Link href="/inventory/controlled" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            <Lock className="h-4 w-4" />{t.inventory.nav.controlled}
           </Link>
           <Link href="/inventory/receive" className="inline-flex h-9 items-center gap-1.5 rounded-md bg-gray-900 px-3 text-sm font-medium text-white hover:bg-gray-800">
             <PackagePlus className="h-4 w-4" />{t.inventory.nav.receive}

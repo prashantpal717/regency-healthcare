@@ -56,6 +56,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Enum as SAEnum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -874,3 +875,137 @@ class VendorReturnLine(Base, TimestampMixin):
     )
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_cost_paise: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+
+# ── Phase 5 — compliance & safety (recall + cold-chain) ───────────────────────
+
+
+class RecallClass(str, enum.Enum):
+    """CDSCO recall classification (severity → completion-time expectation).
+
+    ::
+
+        class_i   — serious health risk / death (24–72h)
+        class_ii  — temporary or reversible harm (≤10 days)
+        class_iii — unlikely to cause harm, e.g. labelling (≤30 days)
+    """
+
+    class_i = "class_i"
+    class_ii = "class_ii"
+    class_iii = "class_iii"
+
+
+class RecallStatus(str, enum.Enum):
+    open = "open"
+    closed = "closed"
+
+
+class ColdChainBreach(str, enum.Enum):
+    """Direction of a cold-chain temperature excursion (vaccines: +2–8°C)."""
+
+    high = "high"   # above the upper bound (too warm)
+    low = "low"     # below the lower bound (frozen)
+
+
+class ExcursionStatus(str, enum.Enum):
+    """Disposition of stock exposed to a cold-chain excursion.
+
+    ``open`` quarantines the batch pending QA; ``released`` returns it to
+    usable stock after review; ``discarded`` writes it off.
+    """
+
+    open = "open"
+    released = "released"
+    discarded = "discarded"
+
+
+class RecallNotice(Base, TimestampMixin):
+    """A recall of a manufacturer batch — quarantines matching stock.
+
+    Raising a recall flips every matching :class:`SupplyBatch` (by item +
+    ``batch_number``) to ``recalled`` across stores and snapshots how many
+    batches / units were affected. The trace endpoint then answers "where
+    did this batch go?" from GRN history + current locations.
+    """
+
+    __tablename__ = "inventory_recall_notices"
+    __table_args__ = (
+        UniqueConstraint("recall_number", name="uq_inventory_recall_notices_number"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    recall_number: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    # Nullable hospital_id → a group-wide recall across all locations.
+    hospital_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=True, index=True
+    )
+    item_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_items.id"), nullable=True, index=True
+    )
+    batch_number: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    recall_class: Mapped[RecallClass] = mapped_column(
+        SAEnum(RecallClass, name="recallclass", native_enum=False),
+        nullable=False,
+        default=RecallClass.class_ii,
+    )
+    status: Mapped[RecallStatus] = mapped_column(
+        SAEnum(RecallStatus, name="recallstatus", native_enum=False),
+        nullable=False,
+        default=RecallStatus.open,
+    )
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Snapshot of impact at recall time.
+    affected_batch_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    affected_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    initiated_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class ColdChainExcursion(Base, TimestampMixin):
+    """A cold-chain temperature excursion event for a store / batch.
+
+    Potency loss from an excursion is irreversible, so a breach quarantines
+    the affected batch (``status = open``) until a manual QA release; the
+    register is the audit trail eVIN-style monitoring would feed.
+    """
+
+    __tablename__ = "inventory_cold_chain_excursions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+    )
+    store_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_stores.id"), nullable=False, index=True
+    )
+    item_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_items.id"), nullable=True
+    )
+    batch_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("inventory_supply_batches.id"), nullable=True, index=True
+    )
+    # Recorded temperature in °C (portable Float per CLAUDE.md).
+    temperature_c: Mapped[float] = mapped_column(Float, nullable=False)
+    breach_type: Mapped[ColdChainBreach] = mapped_column(
+        SAEnum(ColdChainBreach, name="coldchainbreach", native_enum=False), nullable=False
+    )
+    duration_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    status: Mapped[ExcursionStatus] = mapped_column(
+        SAEnum(ExcursionStatus, name="excursionstatus", native_enum=False),
+        nullable=False,
+        default=ExcursionStatus.open,
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    recorded_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
