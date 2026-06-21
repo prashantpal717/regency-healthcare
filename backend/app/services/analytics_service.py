@@ -131,6 +131,8 @@ async def ask(
         "row_count": result.get("row_count"),
         "metrics_used": result.get("metrics_used", []),
         "certified": bool(result.get("certified", False)),
+        "intent": result.get("intent"),
+        "plan": result.get("plan", []),
     }
 
     await _write_audit(

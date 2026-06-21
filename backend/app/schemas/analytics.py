@@ -40,7 +40,10 @@ class AnalyticsAnswer(BaseModel):
     answer: str
     decision: str
     route: str | None = None
+    intent: str | None = None
     blocked_reason: str | None = None
+    # Deep-Agents-style plan (todos) for the cross-domain path; empty on fast path.
+    plan: list[str] = Field(default_factory=list)
     domains: list[str] = Field(default_factory=list)
     generated_sql: dict[str, str] = Field(default_factory=dict)
     tables_touched: list[str] = Field(default_factory=list)
