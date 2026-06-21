@@ -378,6 +378,30 @@ async def get_current_inventory_staff(
     return user
 
 
+async def get_current_analytics_user(
+    user: CurrentUser = Depends(get_current_user),
+) -> CurrentUser:
+    """Ensure the caller may use the AI Analytics (leadership chat) surface.
+
+    Allowed roles: ``leadership_analytics`` (the dedicated, narrow identity the
+    analytics platform is designed around) and ``admin`` (oversight). This gate
+    only controls who can *reach* the chat — it is NOT the data boundary. What
+    data each request can touch is enforced independently by the per-domain
+    credential/allow-list + query validator (build plan §3), so even an admin
+    cannot pull a domain the analytics layer hasn't granted.
+
+    Raises:
+        HTTPException 403: Caller's role is not ``leadership_analytics`` or
+            ``admin``.
+    """
+    if user.role not in ("leadership_analytics", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Leadership analytics access only",
+        )
+    return user
+
+
 async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     """Ensure the caller is an admin or doctor (admin-shared endpoints).
 

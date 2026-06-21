@@ -272,6 +272,7 @@ def _mount_routers(app: FastAPI) -> None:
         attrition,
         blood_bank,
         inventory_portal,
+        analytics,
     )
 
     app.include_router(health.router)
@@ -324,6 +325,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(attrition.hr_router)  # HR programme Phase 2 — Attrition prediction (AI + HITL)
     app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
     app.include_router(inventory_portal.router)  # Inventory portal (Phase 1) — non-drug supply chain
+    app.include_router(analytics.router)  # AI Analytics platform (M1) — leadership chat scaffolding
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.

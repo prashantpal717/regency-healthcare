@@ -94,6 +94,12 @@ class UserRole(str, enum.Enum):
     #                           discards, inventory oversight (the safety gate).
     blood_bank_technician = "blood_bank_technician"
     blood_bank_officer = "blood_bank_officer"
+    # AI Analytics platform (leadership chat). A dedicated, narrow identity:
+    # the analytics agents run under per-domain least-privilege allow-lists,
+    # deliberately NOT reusing the broad `admin` role (Phase 0 finding F-4).
+    # VARCHAR (native_enum=False) → no migration needed for the value itself;
+    # users.role was widened to 32 chars in migration 0060.
+    leadership_analytics = "leadership_analytics"
 
 
 class User(Base, TimestampMixin):
