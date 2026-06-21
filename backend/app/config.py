@@ -113,6 +113,11 @@ class Settings(BaseSettings):
     # in code rather than by convention.
     ANALYTICS_LLM_PROVIDER: str = "openai"        # "openai" (dev) | "bedrock" (prod)
     ANALYTICS_LLM_MODEL: str = ""                  # empty → falls back to OPENAI_MODEL
+    # Explicitly marks the connected database as SYNTHETIC/seeded (not real
+    # PHI/financial/HR). Fail-closed default is False (assume real): the MVP
+    # and CI set this True to permit the OpenAI dev path. A local SQLite DB is
+    # also treated as synthetic by the guard regardless of this flag.
+    ANALYTICS_SYNTHETIC_DATA: bool = False
     # Production in-region target (wired in P1; recorded now so /health can
     # report the intended geography even from the MVP).
     ANALYTICS_BEDROCK_REGION: str = "ap-south-1"

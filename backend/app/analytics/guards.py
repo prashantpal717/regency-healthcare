@@ -25,12 +25,16 @@ from app.config import settings
 
 
 def is_synthetic_database(database_url: str) -> bool:
-    """Return True only for the local synthetic SQLite database.
+    """Return True when the database is known-synthetic.
 
-    The MVP's synthetic/seeded data lives in local SQLite. Any non-SQLite URL
-    (e.g. Postgres) is treated as potentially-real and therefore requires
-    in-region inference. Treating "unknown" as "real" is the safe default.
+    Synthetic if EITHER the URL is local SQLite (the MVP default) OR the
+    operator has explicitly flagged the connected DB as synthetic/seeded via
+    ``ANALYTICS_SYNTHETIC_DATA`` (e.g. CI's seeded Postgres). Any other
+    Postgres URL is treated as potentially-real — treating "unknown" as "real"
+    is the safe, fail-closed default.
     """
+    if settings.ANALYTICS_SYNTHETIC_DATA:
+        return True
     return database_url.strip().lower().startswith("sqlite")
 
 
