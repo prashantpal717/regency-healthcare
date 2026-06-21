@@ -7,7 +7,9 @@ valid, in-scope SELECT), alias matching with specificity, and the
 
 from __future__ import annotations
 
-from app.analytics.domains import OPERATIONS
+import pytest
+
+from app.analytics.domains import OPERATIONS, REGISTRY
 from app.analytics.semantic import get_metric, get_metrics, load_metrics, match_metrics
 from app.analytics.validator import validate_select
 from app.services import analytics_service
@@ -67,3 +69,21 @@ def test_list_metrics_service_surface() -> None:
 def test_load_metrics_cached() -> None:
     # Same cached object across calls (lru_cache).
     assert load_metrics() is load_metrics()
+
+
+@pytest.mark.parametrize(
+    ("domain", "expected"),
+    [
+        ("billing", {"total_invoiced", "total_collected", "outstanding_amount"}),
+        ("hr", {"active_headcount", "headcount_by_department", "pending_leave_requests"}),
+    ],
+)
+def test_billing_and_hr_metrics_load_and_are_in_scope(domain: str, expected: set[str]) -> None:
+    metrics = get_metrics(domain)
+    keys = {m.key for m in metrics}
+    assert expected <= keys
+    cfg = REGISTRY[domain]
+    for metric in metrics:
+        assert metric.status == "certified"
+        vq = validate_select(metric.sql, cfg.tables)  # raises if out of scope
+        assert set(vq.tables) <= set(cfg.tables)

@@ -148,4 +148,4 @@ metrics:
     status: certified
     sql: >-
       SELECT title, description, alert_level FROM ai_alerts
-      WHERE is_active = 1 ORDER BY generated_at DESC
+      WHERE is_active ORDER BY generated_at DESC
