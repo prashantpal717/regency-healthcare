@@ -1,0 +1,56 @@
+# Certified semantic layer — HR & Workforce domain
+#
+# Workforce aggregates only — never individual employee PII (names/contact/PAN/
+# salary are redacted by the output filter regardless). Each metric is reviewed;
+# the loader re-validates the SQL against the HR table allow-list.
+
+domain: hr
+
+metrics:
+  - key: active_headcount
+    label_en: "Active headcount"
+    label_hi: "सक्रिय कर्मचारी संख्या"
+    description: "Number of currently active employees across the network."
+    unit: "employees"
+    grain: [network]
+    tables: [employees]
+    aliases: ["headcount", "active headcount", "staff strength", "total employees", "workforce size", "manpower"]
+    owner: hr_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT COUNT(*) AS active_headcount FROM employees WHERE is_active
+
+  - key: headcount_by_department
+    label_en: "Headcount by department"
+    label_hi: "विभाग अनुसार कर्मचारी संख्या"
+    description: "Active employee count per department, busiest first."
+    unit: "employees"
+    grain: [department]
+    tables: [employees, departments]
+    aliases: ["headcount by department", "staff per department", "employees by department", "department headcount"]
+    owner: hr_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT d.name_en AS department, COUNT(e.id) AS headcount
+      FROM employees e JOIN departments d ON d.id = e.department_id
+      WHERE e.is_active GROUP BY d.name_en ORDER BY headcount DESC
+
+  - key: pending_leave_requests
+    label_en: "Pending leave requests"
+    label_hi: "लंबित अवकाश अनुरोध"
+    description: "Number of leave requests awaiting approval."
+    unit: "requests"
+    grain: [network]
+    tables: [leave_requests]
+    aliases: ["pending leave", "leave requests", "leave pending", "leaves to approve", "awaiting leave approval"]
+    owner: hr_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT COUNT(*) AS pending_leave_requests FROM leave_requests
+      WHERE status = 'pending'

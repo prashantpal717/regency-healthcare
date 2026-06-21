@@ -57,17 +57,24 @@ def guardrail_node(state: AnalyticsState) -> AnalyticsState:
 
 
 def classify_node(state: AnalyticsState) -> AnalyticsState:
-    """Pick the domain(s) for this question.
+    """Pick the single best domain for this question (fast path).
 
-    M2 is fast-path only: keyword-match the registry and take a single domain,
-    defaulting to the first registered domain (Operations). The cross-domain
-    planner (M5) replaces the single-domain cap.
+    Scores each registered domain by how many of its keywords appear in the
+    question and takes the highest; ties break by registry insertion order, and
+    a no-match defaults to the first domain. The cross-domain planner (M5)
+    lifts the single-domain cap.
     """
     q = (state.get("question") or "").lower()
-    picked = [key for key, cfg in REGISTRY.items() if any(kw in q for kw in cfg.keywords)]
-    if not picked:
-        picked = [next(iter(REGISTRY))]
-    return {"domains": picked[:1], "intent": "single_domain"}
+    best_key: str | None = None
+    best_score = 0
+    for key, cfg in REGISTRY.items():
+        score = sum(1 for kw in cfg.keywords if kw in q)
+        if score > best_score:
+            best_score = score
+            best_key = key
+    if best_key is None:
+        best_key = next(iter(REGISTRY))
+    return {"domains": [best_key], "intent": "single_domain"}
 
 
 async def query_node(state: AnalyticsState) -> AnalyticsState:
