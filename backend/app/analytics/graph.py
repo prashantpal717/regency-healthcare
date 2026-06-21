@@ -1,14 +1,16 @@
-"""LangGraph wiring for the analytics platform.
+"""LangGraph wiring for the analytics platform — two-speed orchestrator (M5).
 
-M2 flow (fast path, single domain)::
+::
 
     guardrail ─┬─(blocked)→ respond_blocked → END
-               └─(fast)→ classify → query → synthesize → END
+               └→ classify ─┬─(fast)→ query → synthesize → END
+                            └─(planner)→ plan → query → synthesize → END
 
-M5 expands ``classify`` into two-speed routing (fast single-domain vs. a
-planner that fans out to multiple domain agents and synthesises). The compiled
-graph is cached at module level — building/validating a ``StateGraph`` per
-request is wasteful (mirrors the Aria graph pattern).
+The fast path serves single-domain lookups directly; the planner path runs an
+explicit plan then fans the cross-domain question out to multiple domain agents
+before synthesis (the Deep-Agents-style pattern, kept on the complex path only
+to avoid latency/cost on simple questions). Both converge at ``query`` →
+``synthesize``. The compiled graph is cached at module level.
 """
 
 from __future__ import annotations
@@ -23,28 +25,37 @@ from app.analytics.state import AnalyticsState
 
 
 def _after_guardrail(state: AnalyticsState) -> str:
-    """Route to the refusal node when blocked, else into the query pipeline."""
-    return "blocked" if state.get("route") == "blocked" else "fast"
+    """Refuse blocked requests, else continue to classification."""
+    return "blocked" if state.get("route") == "blocked" else "classify"
+
+
+def _after_classify(state: AnalyticsState) -> str:
+    """Pick the fast (single-domain) or planner (cross-domain) path."""
+    return "planner" if state.get("route") == "planner" else "fast"
 
 
 def _build() -> Any:
-    """Construct and compile the analytics StateGraph (M2)."""
+    """Construct and compile the analytics StateGraph (M5)."""
     g: StateGraph = StateGraph(AnalyticsState)
 
     g.add_node("guardrail", nodes.guardrail_node)
     g.add_node("classify", nodes.classify_node)
+    g.add_node("plan", nodes.plan_node)
     g.add_node("query", nodes.query_node)
     g.add_node("synthesize", nodes.synthesize_node)
     g.add_node("blocked", nodes.respond_blocked_node)
 
     g.set_entry_point("guardrail")
     g.add_conditional_edges(
-        "guardrail", _after_guardrail, {"blocked": "blocked", "fast": "classify"}
+        "guardrail", _after_guardrail, {"blocked": "blocked", "classify": "classify"}
     )
-    g.add_edge("blocked", END)
-    g.add_edge("classify", "query")
+    g.add_conditional_edges(
+        "classify", _after_classify, {"fast": "query", "planner": "plan"}
+    )
+    g.add_edge("plan", "query")
     g.add_edge("query", "synthesize")
     g.add_edge("synthesize", END)
+    g.add_edge("blocked", END)
 
     return g.compile()
 

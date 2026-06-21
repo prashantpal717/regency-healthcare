@@ -34,13 +34,17 @@ class AnalyticsState(TypedDict, total=False):
     route: RouteDecision
     blocked_reason: str | None
     intent: str
+    plan: list[str]                    # planner todos (cross-domain path)
 
     # ── Domain work ──────────────────────────────────────────────────────
     domains: list[str]
     generated_sql: dict[str, str]      # domain → SQL
     tables_touched: list[str]
-    rows: list[dict[str, Any]]         # output-filtered result rows
+    rows: list[dict[str, Any]]         # output-filtered result rows (legacy/single)
     columns: list[str]
+    # Per-domain outputs powering cross-domain synthesis (one entry per domain
+    # that returned rows): {domain, label_en/hi, metric_label_en/hi, rows, columns}.
+    domain_outputs: list[dict[str, Any]]
     errors: dict[str, str]             # domain → validation/execution error
     metrics_used: list[str]            # certified metric keys behind the answer
     certified: bool                    # True when answered from certified metrics
