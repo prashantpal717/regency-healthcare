@@ -29,7 +29,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.analytics.errors import AnalyticsConfigError
 from app.database import get_db
 from app.dependencies import CurrentUser, get_current_analytics_user
-from app.schemas.analytics import AnalyticsAnswer, AnalyticsAsk, AnalyticsHealth
+from app.schemas.analytics import (
+    AnalyticsAnswer,
+    AnalyticsAsk,
+    AnalyticsHealth,
+    MetricDefinition,
+)
 from app.services import analytics_service
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
@@ -46,6 +51,20 @@ async def get_health(
     way to confirm, in a demo, that OpenAI is bound to synthetic data only.
     """
     return AnalyticsHealth.model_validate(analytics_service.health())
+
+
+@router.get("/metrics", response_model=list[MetricDefinition])
+async def list_metrics(
+    domain: str | None = None,
+    user: CurrentUser = Depends(get_current_analytics_user),
+) -> list[MetricDefinition]:
+    """List certified metric definitions (the "how was this calculated?" data).
+
+    Optional ``?domain=`` filter. Each entry carries the reviewed canonical SQL,
+    bilingual labels, grain, tables, and governance metadata — the backend for
+    the UI's metric-definition surface.
+    """
+    return [MetricDefinition.model_validate(m) for m in analytics_service.list_metrics(domain)]
 
 
 @router.post("/ask", response_model=AnalyticsAnswer)

@@ -80,6 +80,9 @@ async def test_service_ask_answers_and_writes_audit(db, hospital) -> None:
     assert out["row_count"] > 0
     assert out["generated_sql"]  # SQL recorded for transparency
     assert "operations_metrics" in out["tables_touched"]
+    # Certified semantic-layer provenance (M3).
+    assert out["certified"] is True
+    assert out["metrics_used"] == ["bed_occupancy"]
 
     count = (await db.execute(select(func.count()).select_from(AnalyticsAudit))).scalar()
     assert count >= 1
@@ -87,6 +90,8 @@ async def test_service_ask_answers_and_writes_audit(db, hospital) -> None:
     assert row is not None
     assert row.decision == "answered"
     assert row.result_hash  # result hashed for the audit trail
+    assert row.certified is True
+    assert row.metrics_used == ["bed_occupancy"]
 
 
 async def test_service_ask_no_data_is_honest(db, hospital) -> None:

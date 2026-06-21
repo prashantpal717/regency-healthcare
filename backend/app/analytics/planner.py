@@ -1,21 +1,26 @@
 """SQL planner — turns a question into ONE grounded, in-scope SELECT.
 
-Two paths, mirroring the rest of the repo's AI layer (live vs. deterministic
-offline demo):
+Planning order (build plan §4 — the no-hallucination contract):
 
-- **Live** (``OPENAI_API_KEY`` set): the LLM generates SQL grounded in the
-  domain's ``schema_context``, constrained to SELECT over the domain's tables,
-  and returns ``NO_QUERY`` when the question can't be answered from them. This
-  is the no-hallucination contract — the validator + execution enforce it.
-- **Demo** (no key): a deterministic keyword→canned-SQL planner so the whole
-  pipeline runs offline (CI, and a no-network demo). Returns ``None`` when no
-  canned query matches (→ honest "no data" rather than a guess).
+1. **Certified metric** (deterministic, works offline): if the question matches
+   a certified metric in the semantic layer, run that metric's reviewed
+   canonical SQL. This is the *trusted* path — the agent never invents a
+   definition for a metric that has a certified one.
+2. **Ad-hoc** (live LLM only): if no certified metric matches and a model is
+   configured, the LLM generates SQL grounded in the domain schema (still
+   gated by the validator). Such answers are flagged ``certified=False``.
+3. **None** → honest "no data" (never a guess).
+
+The certified path needs no LLM, so the whole pipeline runs with no key.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from app.analytics.domains import DomainConfig
 from app.analytics.model_config import build_chat_model
+from app.analytics.semantic import match_metrics
 from app.config import settings
 
 _SYSTEM = """\
@@ -32,8 +37,17 @@ Schema:
 """
 
 
+@dataclass(frozen=True)
+class PlanResult:
+    """Outcome of planning: the SQL to run plus its provenance."""
+
+    sql: str | None
+    metric_keys: list[str] = field(default_factory=list)
+    certified: bool = False
+
+
 def has_llm() -> bool:
-    """True when a live LLM key is configured (else the demo path is used)."""
+    """True when a live LLM key is configured (else only the certified path)."""
     return bool(settings.OPENAI_API_KEY)
 
 
@@ -41,7 +55,6 @@ def _extract_sql(text: str) -> str | None:
     """Strip fences/labels from a model reply; return None for NO_QUERY."""
     cleaned = text.strip()
     if cleaned.startswith("```"):
-        # remove ```sql ... ``` fences
         cleaned = cleaned.strip("`")
         if "\n" in cleaned:
             first, rest = cleaned.split("\n", 1)
@@ -54,7 +67,7 @@ def _extract_sql(text: str) -> str | None:
 
 
 async def _llm_sql(domain: DomainConfig, question: str, error_hint: str | None) -> str | None:
-    """Generate SQL via the configured chat model."""
+    """Generate ad-hoc SQL via the configured chat model."""
     system = _SYSTEM.format(tables=", ".join(sorted(domain.tables)), schema=domain.schema_context)
     user = question
     if error_hint:
@@ -65,90 +78,28 @@ async def _llm_sql(domain: DomainConfig, question: str, error_hint: str | None) 
     return _extract_sql(content)
 
 
-# Canned, in-scope SELECTs for the Operations demo path. Static literals (no
-# interpolation of user input) and re-validated by validate_select before
-# execution. Keyed by the keyword that selects them.
-_OPS_METRIC_SQL = {
-    "icu_occupancy": (
-        "SELECT h.name_en AS branch, h.city AS city, "
-        "m.value_current AS icu_occupancy_pct "
-        "FROM operations_metrics m JOIN hospitals h ON h.id = m.hospital_id "
-        "WHERE m.metric_type = 'icu_occupancy' ORDER BY m.value_current DESC"
-    ),
-    "bed_occupancy": (
-        "SELECT h.name_en AS branch, h.city AS city, "
-        "m.value_current AS bed_occupancy_pct "
-        "FROM operations_metrics m JOIN hospitals h ON h.id = m.hospital_id "
-        "WHERE m.metric_type = 'bed_occupancy' ORDER BY m.value_current DESC"
-    ),
-    "avg_wait_time": (
-        "SELECT h.name_en AS branch, h.city AS city, "
-        "m.value_current AS avg_wait_minutes "
-        "FROM operations_metrics m JOIN hospitals h ON h.id = m.hospital_id "
-        "WHERE m.metric_type = 'avg_wait_time' ORDER BY m.value_current DESC"
-    ),
-    "er_load": (
-        "SELECT h.name_en AS branch, h.city AS city, m.value_current AS er_load_pct "
-        "FROM operations_metrics m JOIN hospitals h ON h.id = m.hospital_id "
-        "WHERE m.metric_type = 'er_load' ORDER BY m.value_current DESC"
-    ),
-}
-
-_OPS_OPD_SQL = (
-    "SELECT SUM(value_current) AS opd_patients_today "
-    "FROM operations_metrics WHERE metric_type = 'opd_today'"
-)
-_OPS_SURGERY_SQL = (
-    "SELECT SUM(value_current) AS surgeries_today "
-    "FROM operations_metrics WHERE metric_type = 'surgery_today'"
-)
-_OPS_DEPT_SQL = (
-    "SELECT department_name, load_percent FROM department_loads "
-    "ORDER BY load_percent DESC LIMIT 5"
-)
-_OPS_ALERT_SQL = (
-    "SELECT title, description, alert_level FROM ai_alerts "
-    "WHERE is_active = 1 ORDER BY generated_at DESC"
-)
-
-
-def _demo_sql(domain: DomainConfig, question: str) -> str | None:
-    """Deterministic offline planner for the Operations domain.
-
-    Maps representative leadership questions to canned, in-scope SELECTs so the
-    pipeline is fully runnable without an LLM. Unmatched questions return None
-    → honest "no data".
-    """
-    if domain.key != "operations":
-        return None
-    q = question.lower()
-
-    if "icu" in q:
-        return _OPS_METRIC_SQL["icu_occupancy"]
-    if "bed" in q or "occupanc" in q:
-        return _OPS_METRIC_SQL["bed_occupancy"]
-    if "opd" in q or "outpatient" in q:
-        return _OPS_OPD_SQL
-    if "surger" in q:
-        return _OPS_SURGERY_SQL
-    if "wait" in q:
-        return _OPS_METRIC_SQL["avg_wait_time"]
-    if "emergency" in q or "er load" in q or "er " in q:
-        return _OPS_METRIC_SQL["er_load"]
-    if "department" in q or "busiest" in q or "load" in q:
-        return _OPS_DEPT_SQL
-    if "alert" in q:
-        return _OPS_ALERT_SQL
-    return None
-
-
-async def generate_sql(
+async def plan(
     domain: DomainConfig, question: str, *, error_hint: str | None = None
-) -> str | None:
-    """Return a candidate SELECT for the question, or None if unanswerable."""
+) -> PlanResult:
+    """Plan a query for the question: certified metric first, then ad-hoc.
+
+    ``error_hint`` is set only on a repair retry, which applies to ad-hoc SQL —
+    the certified path is pre-validated and is not "repaired".
+    """
+    # 1. Certified metric (skip on a repair pass, which targets ad-hoc SQL).
+    if not error_hint:
+        matches = match_metrics(domain.key, question)
+        if matches:
+            metric = matches[0]
+            return PlanResult(sql=metric.sql, metric_keys=[metric.key], certified=True)
+
+    # 2. Ad-hoc, live LLM only.
     if has_llm():
         try:
-            return await _llm_sql(domain, question, error_hint)
-        except Exception:  # noqa: BLE001 — any LLM/transport failure → offline demo
-            return _demo_sql(domain, question)
-    return _demo_sql(domain, question)
+            sql = await _llm_sql(domain, question, error_hint)
+        except Exception:  # noqa: BLE001 — any LLM/transport failure → no data
+            return PlanResult(sql=None)
+        return PlanResult(sql=sql, certified=False)
+
+    # 3. Nothing safe to run.
+    return PlanResult(sql=None)

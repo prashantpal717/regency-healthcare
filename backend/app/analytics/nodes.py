@@ -81,6 +81,8 @@ async def query_node(state: AnalyticsState) -> AnalyticsState:
     errors: dict[str, str] = {}
     rows: list[dict[str, Any]] = []
     columns: list[str] = []
+    metrics_used: list[str] = []
+    certified = False
 
     for domain_key in domains:
         result = await run_domain_agent(domain_key, question, role=role)
@@ -90,9 +92,11 @@ async def query_node(state: AnalyticsState) -> AnalyticsState:
         if result.error:
             errors[domain_key] = result.error
         if result.rows:
-            # M2 is single-domain; the first domain with rows supplies the answer.
+            # M3 is single-domain; the first domain with rows supplies the answer.
             rows = result.rows
             columns = result.columns
+            metrics_used = result.metric_keys
+            certified = result.certified
 
     decision = "answered" if rows else "no_data"
     return {
@@ -101,6 +105,8 @@ async def query_node(state: AnalyticsState) -> AnalyticsState:
         "rows": rows,
         "columns": columns,
         "errors": errors,
+        "metrics_used": metrics_used,
+        "certified": certified,
         "row_count": len(rows),
         "result_hash": result_hash(rows) if rows else None,
         "decision": decision,

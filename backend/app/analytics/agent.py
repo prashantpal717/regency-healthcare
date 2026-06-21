@@ -1,9 +1,10 @@
 """Domain sub-agent — one scoped, read-only analytics agent per domain.
 
-Ties the pieces together for a single domain: plan SQL → validate (security
-allow-list) → execute read-only (with EXPLAIN dry-run) → output-filter. On a
-validation/execution error it does ONE repair attempt (feeding the structured
-error back to the planner — the WrenAI pattern) before giving up with no data.
+Ties the pieces together for a single domain: plan (certified metric or ad-hoc
+SQL) → validate (security allow-list) → execute read-only (EXPLAIN dry-run) →
+output-filter. On a validation/execution error for an *ad-hoc* query it does ONE
+repair attempt (feeding the structured error back to the planner — the WrenAI
+pattern); a certified metric is pre-validated and is not repaired.
 
 The agent is scoped entirely by its :class:`DomainConfig`: the validator only
 permits that domain's tables, so even a mis-generated or adversarial query
@@ -20,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.analytics.domains import REGISTRY
 from app.analytics.execution import run_select
 from app.analytics.output_filter import filter_rows
-from app.analytics.planner import generate_sql, has_llm
+from app.analytics.planner import has_llm, plan
 from app.analytics.validator import SQLValidationError, validate_select
 
 
@@ -33,6 +34,8 @@ class DomainResult:
     tables: list[str] = field(default_factory=list)
     rows: list[dict[str, Any]] = field(default_factory=list)
     columns: list[str] = field(default_factory=list)
+    metric_keys: list[str] = field(default_factory=list)  # certified metrics used
+    certified: bool = False             # True when answered from certified SQL
     error: str | None = None            # validation/execution error, if any
 
 
@@ -45,12 +48,13 @@ async def run_domain_agent(domain_key: str, question: str, *, role: str) -> Doma
     """
     domain = REGISTRY[domain_key]
 
-    sql = await generate_sql(domain, question)
-    if not sql:
+    planned = await plan(domain, question)
+    if not planned.sql:
         return DomainResult(domain=domain_key)  # nothing to ask → no data
 
+    sql = planned.sql
     last_error: str | None = None
-    for attempt in range(2):  # initial try + one error-repair attempt
+    for attempt in range(2):  # initial try + one error-repair attempt (ad-hoc only)
         try:
             validated = validate_select(sql, domain.tables)
             rows, columns = await run_select(validated.sql)
@@ -61,14 +65,16 @@ async def run_domain_agent(domain_key: str, question: str, *, role: str) -> Doma
                 tables=validated.tables,
                 rows=rows,
                 columns=columns,
+                metric_keys=planned.metric_keys,
+                certified=planned.certified,
             )
         except (SQLValidationError, SQLAlchemyError) as exc:
             last_error = str(exc)
-            # Repair only when there's a live model to correct the SQL.
-            if attempt == 0 and has_llm():
-                repaired = await generate_sql(domain, question, error_hint=last_error)
-                if repaired:
-                    sql = repaired
+            # Repair only ad-hoc SQL, and only when a live model can correct it.
+            if attempt == 0 and not planned.certified and has_llm():
+                repaired = await plan(domain, question, error_hint=last_error)
+                if repaired.sql:
+                    sql = repaired.sql
                     continue
             return DomainResult(domain=domain_key, sql=sql, error=last_error)
 
