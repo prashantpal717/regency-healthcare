@@ -32,6 +32,7 @@ from app.dependencies import CurrentUser, get_current_analytics_user
 from app.schemas.analytics import (
     AnalyticsAnswer,
     AnalyticsAsk,
+    AnalyticsAuditEntry,
     AnalyticsHealth,
     MetricDefinition,
 )
@@ -65,6 +66,17 @@ async def list_metrics(
     the UI's metric-definition surface.
     """
     return [MetricDefinition.model_validate(m) for m in analytics_service.list_metrics(domain)]
+
+
+@router.get("/audit", response_model=list[AnalyticsAuditEntry])
+async def get_audit(
+    limit: int = 20,
+    user: CurrentUser = Depends(get_current_analytics_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[AnalyticsAuditEntry]:
+    """Return recent analytics audit rows (newest first) for the audit view."""
+    rows = await analytics_service.recent_audit(db, limit=limit)
+    return [AnalyticsAuditEntry.model_validate(r) for r in rows]
 
 
 @router.post("/ask", response_model=AnalyticsAnswer)

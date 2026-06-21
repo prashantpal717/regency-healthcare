@@ -65,7 +65,9 @@ export type StaffRole =
   // Inventory portal (Phase 1) — general non-drug supply chain.
   | "inventory_manager"
   | "store_keeper"
-  | "procurement_officer";
+  | "procurement_officer"
+  // AI Analytics platform (leadership chat) — dedicated narrow identity.
+  | "leadership_analytics";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;

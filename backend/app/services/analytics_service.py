@@ -17,6 +17,7 @@ import uuid
 from typing import Any
 
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analytics.graph import build_analytics_graph
@@ -77,6 +78,42 @@ def health() -> dict[str, Any]:
         # real-data-safe — the exact predicate the guard enforces.
         "inference_allowed": synthetic or cfg.allowed_for_real_data,
     }
+
+
+async def recent_audit(db: AsyncSession, *, limit: int = 20) -> list[dict[str, Any]]:
+    """Return the most recent analytics audit rows (newest first).
+
+    Powers the demo's audit view: who asked what, the generated SQL, tables
+    touched, row count, result hash, decision, and model — the compliance
+    record made tangible. Read-only.
+    """
+    limit = max(1, min(limit, 200))
+    stmt = select(AnalyticsAudit).order_by(AnalyticsAudit.timestamp.desc()).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": str(r.id),
+            "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+            "role": r.role,
+            "language": r.language,
+            "question": r.question,
+            "route": r.route,
+            "intent": r.intent,
+            "decision": r.decision,
+            "blocked_reason": r.blocked_reason,
+            "domains": r.domains,
+            "generated_sql": r.generated_sql,
+            "tables_touched": r.tables_touched,
+            "row_count": r.row_count,
+            "result_hash": r.result_hash,
+            "metrics_used": r.metrics_used,
+            "certified": r.certified,
+            "provider": r.provider,
+            "model": r.model,
+            "latency_ms": r.latency_ms,
+        }
+        for r in rows
+    ]
 
 
 async def ask(

@@ -21,6 +21,8 @@ const STAFF_ROLES: StaffRole[] = [
   // Inventory portal roles — so they reach the staff-portal hub and see
   // the Inventory card.
   "inventory_manager", "store_keeper", "procurement_officer",
+  // AI Analytics platform — leadership chat.
+  "leadership_analytics",
 ];
 
 interface AdminGuardProps {

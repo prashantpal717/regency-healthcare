@@ -1,4 +1,4 @@
-.PHONY: dev seed seed-keep migrate test lint docs-check clean logs build shell
+.PHONY: dev seed seed-keep migrate test lint docs-check clean logs build shell analytics-mvp
 
 ## Start full stack (first run: builds images)
 dev:
@@ -39,6 +39,19 @@ logs:
 ## Open a shell inside the backend container
 shell:
 	docker compose exec backend bash
+
+## AI Analytics MVP — 100% local, no cloud (SQLite + synthetic data).
+## Migrates the local SQLite DB and seeds synthetic Operations/Billing/HR data
+## plus a leadership login, then prints the two run commands. The chatbot runs
+## offline (deterministic) with no key; set OPENAI_API_KEY in backend/.env for
+## the live LLM path (synthetic data only — the residency guard enforces it).
+analytics-mvp:
+	cd backend && alembic upgrade head && ANALYTICS_SYNTHETIC_DATA=true python -m scripts.seed_analytics_demo
+	@echo ""
+	@echo "▶ Backend : cd backend && ANALYTICS_SYNTHETIC_DATA=true uvicorn app.main:app --reload --port 8000"
+	@echo "▶ Frontend: cd frontend && npm run dev"
+	@echo "▶ Open    : http://localhost:3000/analytics"
+	@echo "▶ Login   : leadership@regencyhealth.co.in  /  demo1234"
 
 ## Build production images
 build:
