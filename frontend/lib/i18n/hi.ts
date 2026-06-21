@@ -896,6 +896,7 @@ export const hi: Translations = {
     demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
     demoEmployee: "employee@regencyhealth.co.in / Employee@4321  ·  hr@regencyhealth.co.in / HrManager@4321",
     demoBloodBank: "bloodbank@regencyhealth.co.in / BloodBank@4321  ·  bloodbank.tech@regencyhealth.co.in / BloodTech@4321",
+    demoAnalytics: "leadership@regencyhealth.co.in / demo1234",
     backToHome: "← होम पर वापस जाएँ",
     backToHub: "स्टाफ पोर्टल",
     sessionExpired: "सत्र समाप्त — कृपया फिर से साइन इन करें।",
@@ -914,6 +915,7 @@ export const hi: Translations = {
       lab: "लैब टेक्निशियन / पैथोलॉजिस्ट / एडमिन भूमिका आवश्यक",
       "blood-bank": "ब्लड बैंक टेक्निशियन / अधिकारी / एडमिन भूमिका आवश्यक",
       employee: "कर्मचारी / एचआर / पेरोल / एडमिन भूमिका आवश्यक",
+      analytics: "लीडरशिप एनालिटिक्स / एडमिन भूमिका आवश्यक",
     },
     portalTitles: {
       operations: "ऑपरेशंस पोर्टल में साइन इन करें",
@@ -927,6 +929,7 @@ export const hi: Translations = {
       lab: "लैब और पैथोलॉजी में साइन इन करें",
       "blood-bank": "ब्लड बैंक में साइन इन करें",
       employee: "कर्मचारी पोर्टल में साइन इन करें",
+      analytics: "लीडरशिप एनालिटिक्स में साइन इन करें",
     },
     portalSubtitles: {
       operations: "वास्तविक समय अस्पताल संचालन और AI अलर्ट।",
@@ -940,6 +943,7 @@ export const hi: Translations = {
       lab: "एक्सेशनिंग, सैंपल सत्यापन, हिस्टोपैथोलॉजी और रीएजेंट।",
       "blood-bank": "दाता, स्क्रीनिंग, इन्वेंटरी, क्रॉसमैच और रक्ताधान।",
       employee: "आपकी प्रोफ़ाइल, उपस्थिति, अवकाश, वेतन पर्ची और लाइसेंस।",
+      analytics: "ऑपरेशन्स, बिलिंग और एचआर में सहज भाषा में पूछें।",
     },
     wrongRole:
       "आपके खाते को इस पोर्टल के लिए अनुमति नहीं है। अलग खाता आज़माएँ।",

@@ -925,6 +925,7 @@ export const en = {
     demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
     demoEmployee: "employee@regencyhealth.co.in / Employee@4321  ·  hr@regencyhealth.co.in / HrManager@4321",
     demoBloodBank: "bloodbank@regencyhealth.co.in / BloodBank@4321  ·  bloodbank.tech@regencyhealth.co.in / BloodTech@4321",
+    demoAnalytics: "leadership@regencyhealth.co.in / demo1234",
     backToHome: "← Back to home",
     backToHub: "Staff Portal",
     sessionExpired: "Session expired — please sign in again.",
@@ -943,6 +944,7 @@ export const en = {
       lab: "Lab Technician / Pathologist / Admin role required",
       "blood-bank": "Blood Bank Technician / Officer / Admin role required",
       employee: "Employee / HR / Payroll / Admin role required",
+      analytics: "Leadership Analytics / Admin role required",
     },
     portalTitles: {
       operations: "Sign in to Operations Portal",
@@ -956,6 +958,7 @@ export const en = {
       lab: "Sign in to Lab & Pathology",
       "blood-bank": "Sign in to Blood Bank",
       employee: "Sign in to Employee Portal",
+      analytics: "Sign in to Leadership Analytics",
     },
     portalSubtitles: {
       operations: "Real-time hospital operations and AI alerts.",
@@ -969,6 +972,7 @@ export const en = {
       lab: "Accessioning, sample validation, histopathology, and reagents.",
       "blood-bank": "Donors, screening, inventory, crossmatch, and transfusions.",
       employee: "Your profile, attendance, leave, payslips, and licences.",
+      analytics: "Ask across Operations, Billing and HR in plain language.",
     },
     wrongRole:
       "Your account doesn't have permission for this portal. Try a different account.",
