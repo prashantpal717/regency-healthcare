@@ -40,6 +40,15 @@ Operations, Billing and HR data. **No real PHI** anywhere.
 *(Live LLM path: add `OPENAI_API_KEY=sk-...` to `backend/.env`. Without it the
 demo still runs end-to-end via the deterministic offline path.)*
 
+> **Troubleshooting — "Refusing to run analytics inference against real
+> (non-synthetic) data":** this is the fail-closed residency guard. It only
+> fires when `APP_ENV != development`. The MVP runs in development by default
+> (`.env.example` ships `APP_ENV=development`), so the chat works on SQLite
+> *or* a local Postgres with no extra config. If you've set
+> `APP_ENV=production`, either set it back to `development` or add
+> `ANALYTICS_SYNTHETIC_DATA=true` for the synthetic-data demo. (Real
+> production data requires an in-region Bedrock provider — that's phase P1.)
+
 ---
 
 ## 2. The rehearsed script (8 questions)

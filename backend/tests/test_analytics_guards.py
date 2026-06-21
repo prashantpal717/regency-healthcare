@@ -1,8 +1,12 @@
 """Unit tests for the fail-closed data-residency guard.
 
-This is the test that backs the pitch's core safety claim: OpenAI can run
-against synthetic SQLite, but is *structurally* refused against real
-(non-synthetic) data — only an in-region provider may touch real data.
+The guard's contract:
+  - development / synthetic data → any known provider is fine (OpenAI dev key).
+  - production against real (non-SQLite) data → only an in-region, allow-listed
+    provider may run; OpenAI is structurally refused.
+
+The test DB env defaults to ``APP_ENV=development`` (conftest), so the
+production-strict cases monkeypatch ``APP_ENV=production``.
 """
 
 from __future__ import annotations
@@ -23,25 +27,45 @@ _BEDROCK = ModelConfig(
 )
 
 
+@pytest.fixture
+def _production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate a production environment (strict residency enforcement)."""
+    monkeypatch.setattr(guards.settings, "APP_ENV", "production", raising=False)
+    monkeypatch.setattr(guards.settings, "ANALYTICS_SYNTHETIC_DATA", False, raising=False)
+
+
 def test_sqlite_is_synthetic() -> None:
     assert guards.is_synthetic_database("sqlite+aiosqlite:///./regency.db") is True
 
 
-def test_postgres_is_not_synthetic() -> None:
+@pytest.mark.usefixtures("_production")
+def test_postgres_in_production_is_not_synthetic() -> None:
     assert guards.is_synthetic_database("postgresql+asyncpg://u:p@h/db") is False
 
 
+def test_postgres_in_development_is_synthetic(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The MVP default: dev mode treats any DB as synthetic so the demo just works.
+    monkeypatch.setattr(guards.settings, "APP_ENV", "development", raising=False)
+    assert guards.is_synthetic_database("postgresql+asyncpg://u:p@h/db") is True
+
+
 def test_openai_allowed_against_synthetic_sqlite() -> None:
-    # MVP path: OpenAI + synthetic data → permitted.
     assert guards.assert_inference_allowed(_OPENAI, "sqlite+aiosqlite:///./regency.db") is _OPENAI
 
 
-def test_openai_blocked_against_real_postgres() -> None:
-    # The core safety guarantee: OpenAI must never touch real data.
+def test_openai_allowed_in_development(monkeypatch: pytest.MonkeyPatch) -> None:
+    # MVP path: OpenAI + Postgres-in-dev is permitted (data is synthetic).
+    monkeypatch.setattr(guards.settings, "APP_ENV", "development", raising=False)
+    assert guards.assert_inference_allowed(_OPENAI, "postgresql+asyncpg://u:p@h/db") is _OPENAI
+
+
+@pytest.mark.usefixtures("_production")
+def test_openai_blocked_against_real_data_in_production() -> None:
+    # The core safety guarantee: in production, OpenAI must never touch real data.
     with pytest.raises(AnalyticsConfigError):
         guards.assert_inference_allowed(_OPENAI, "postgresql+asyncpg://u:p@h/db")
 
 
-def test_bedrock_allowed_against_real_postgres() -> None:
-    # Production path: in-region provider + real data → permitted.
+@pytest.mark.usefixtures("_production")
+def test_bedrock_allowed_against_real_data_in_production() -> None:
     assert guards.assert_inference_allowed(_BEDROCK, "postgresql+asyncpg://u:p@h/db") is _BEDROCK
