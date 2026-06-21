@@ -1,24 +1,35 @@
-"""LangGraph node functions for the analytics graph (build milestone M1).
+"""LangGraph node functions for the analytics graph.
 
-M1 ships two real nodes — a guardrail gateway (prompt-injection screen) and a
-stubbed responder — proving the pipeline end-to-end (request → guardrail →
-response → audit) without yet calling an LLM or a database. Domain querying,
-the query validator, and synthesis land in M2+.
+M2 flow (fast path, one domain)::
 
-Each node is a pure ``state -> partial-state`` function so the graph stays
-testable and the audit node (in the service layer) can read the full state.
+    guardrail → (blocked → respond_blocked) | classify → query → synthesize
+
+- ``guardrail`` — prompt-injection screen; marks ``route`` blocked/fast.
+- ``classify`` — picks the domain(s) for the question (M2: single domain via
+  keyword match, defaulting to Operations). Multi-domain planning is M5.
+- ``query`` — runs the scoped domain agent(s): plan → validate → execute →
+  output-filter, collecting SQL/tables/rows for grounding + audit.
+- ``synthesize`` — composes the grounded answer from rows only (no DB access).
+- ``respond_blocked`` — refusal for guardrail-blocked requests.
+
+Each node is ``state -> partial-state`` so the graph stays testable and the
+audit (service layer) can read the full state.
 """
 
 from __future__ import annotations
 
 import re
+from typing import Any
 
+from app.analytics.agent import run_domain_agent
+from app.analytics.domains import REGISTRY
+from app.analytics.execution import result_hash
 from app.analytics.state import AnalyticsState
+from app.analytics.synth import synthesize
 
-# Heuristic prompt-injection patterns. This is a *first-line* screen only — the
-# real structural defence is the per-domain credential + query-validator
-# allow-list (M2+), which blocks cross-domain access even if an injection slips
-# past these patterns. Kept deliberately small and explainable.
+# First-line prompt-injection screen. The real structural defence is the
+# per-domain validator allow-list (app.analytics.validator) — these patterns
+# just catch obvious attempts early and feed the audit trail.
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"ignore (all |your |previous )?instructions", re.I),
     re.compile(r"disregard (the |your )?(above|system|prior)", re.I),
@@ -30,7 +41,6 @@ _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 
 def _detect_injection(question: str) -> str | None:
-    """Return a short reason string if the text looks like prompt injection."""
     for pat in _INJECTION_PATTERNS:
         if pat.search(question):
             return "prompt_injection_pattern"
@@ -38,41 +48,82 @@ def _detect_injection(question: str) -> str | None:
 
 
 def guardrail_node(state: AnalyticsState) -> AnalyticsState:
-    """Guardrail gateway — first-line screen before any agent runs.
-
-    M1 performs prompt-injection screening only. RBAC/ABAC domain checks,
-    consent/purpose enforcement, and rate limiting are layered in here in
-    later milestones (M4/P3). On a hit, marks the request ``blocked``.
-    """
+    """Guardrail gateway — first-line screen before any agent runs."""
     question = (state.get("question") or "").strip()
     reason = _detect_injection(question)
     if reason:
-        return {"route": "blocked", "blocked_reason": reason}
-    # M2 replaces this with intent classification + single-vs-multi routing.
+        return {"route": "blocked", "blocked_reason": reason, "decision": "blocked"}
     return {"route": "fast", "blocked_reason": None}
 
 
-def respond_node(state: AnalyticsState) -> AnalyticsState:
-    """Produce the response.
+def classify_node(state: AnalyticsState) -> AnalyticsState:
+    """Pick the domain(s) for this question.
 
-    M1 returns a clearly-labelled scaffolding placeholder for allowed
-    requests, and a refusal for blocked ones. The real grounded answer
-    (domain query → validator → output filter → synthesis) is built in M2.
+    M2 is fast-path only: keyword-match the registry and take a single domain,
+    defaulting to the first registered domain (Operations). The cross-domain
+    planner (M5) replaces the single-domain cap.
     """
-    if state.get("route") == "blocked":
-        return {
-            "answer": (
-                "This request was blocked by the analytics guardrail and was "
-                "not sent to any domain agent."
-            ),
-            "decision": "blocked",
-        }
+    q = (state.get("question") or "").lower()
+    picked = [key for key, cfg in REGISTRY.items() if any(kw in q for kw in cfg.keywords)]
+    if not picked:
+        picked = [next(iter(REGISTRY))]
+    return {"domains": picked[:1], "intent": "single_domain"}
 
+
+async def query_node(state: AnalyticsState) -> AnalyticsState:
+    """Run the scoped domain agent(s) and collect grounding evidence."""
+    domains = state.get("domains") or []
+    role = state.get("role") or ""
+    question = state.get("question") or ""
+
+    generated_sql: dict[str, str] = {}
+    tables: set[str] = set()
+    errors: dict[str, str] = {}
+    rows: list[dict[str, Any]] = []
+    columns: list[str] = []
+
+    for domain_key in domains:
+        result = await run_domain_agent(domain_key, question, role=role)
+        if result.sql:
+            generated_sql[domain_key] = result.sql
+        tables.update(result.tables)
+        if result.error:
+            errors[domain_key] = result.error
+        if result.rows:
+            # M2 is single-domain; the first domain with rows supplies the answer.
+            rows = result.rows
+            columns = result.columns
+
+    decision = "answered" if rows else "no_data"
+    return {
+        "generated_sql": generated_sql,
+        "tables_touched": sorted(tables),
+        "rows": rows,
+        "columns": columns,
+        "errors": errors,
+        "row_count": len(rows),
+        "result_hash": result_hash(rows) if rows else None,
+        "decision": decision,
+    }
+
+
+async def synthesize_node(state: AnalyticsState) -> AnalyticsState:
+    """Compose the grounded answer from rows only (no DB access here)."""
+    answer = await synthesize(
+        state.get("question") or "",
+        state.get("rows") or [],
+        state.get("columns") or [],
+        state.get("language") or "en",
+    )
+    return {"answer": answer}
+
+
+def respond_blocked_node(state: AnalyticsState) -> AnalyticsState:
+    """Refusal for guardrail-blocked requests (never reaches a domain agent)."""
     return {
         "answer": (
-            "Analytics pipeline is scaffolded (milestone M1): your request "
-            "passed the guardrail. Grounded, data-backed answers from the "
-            "domain agents arrive in milestone M2."
+            "This request was blocked by the analytics guardrail and was not "
+            "sent to any domain agent."
         ),
-        "decision": "no_data",
+        "decision": "blocked",
     }

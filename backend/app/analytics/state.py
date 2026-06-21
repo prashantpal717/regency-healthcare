@@ -35,11 +35,13 @@ class AnalyticsState(TypedDict, total=False):
     blocked_reason: str | None
     intent: str
 
-    # ── Domain work (M2+) ────────────────────────────────────────────────
+    # ── Domain work ──────────────────────────────────────────────────────
     domains: list[str]
     generated_sql: dict[str, str]      # domain → SQL
     tables_touched: list[str]
-    aggregates: dict[str, Any]         # domain → output-filtered aggregate
+    rows: list[dict[str, Any]]         # output-filtered result rows
+    columns: list[str]
+    errors: dict[str, str]             # domain → validation/execution error
 
     # ── Output ───────────────────────────────────────────────────────────
     answer: str
