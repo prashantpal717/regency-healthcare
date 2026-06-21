@@ -72,6 +72,30 @@ class MetricDefinition(BaseModel):
     status: str
 
 
+class AnalyticsAuditEntry(BaseModel):
+    """One row of the analytics audit trail (the demo's audit view)."""
+
+    id: str
+    timestamp: str | None = None
+    role: str | None = None
+    language: str | None = None
+    question: str
+    route: str | None = None
+    intent: str | None = None
+    decision: str
+    blocked_reason: str | None = None
+    domains: list[str] = Field(default_factory=list)
+    generated_sql: dict[str, str] = Field(default_factory=dict)
+    tables_touched: list[str] = Field(default_factory=list)
+    row_count: int | None = None
+    result_hash: str | None = None
+    metrics_used: list[str] = Field(default_factory=list)
+    certified: bool | None = None
+    provider: str | None = None
+    model: str | None = None
+    latency_ms: int | None = None
+
+
 class AnalyticsHealth(BaseModel):
     """Response for ``GET /api/analytics/health`` — the model-config seam state.
 

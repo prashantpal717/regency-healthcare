@@ -1269,6 +1269,84 @@ export const copilotApi = {
     post<CopilotResponse>("/hr/copilot/ask", body),
 };
 
+// ── AI Analytics platform (leadership chat) — get_current_analytics_user ───────
+
+/** Grounded answer + provenance from `POST /api/analytics/ask`. */
+export interface AnalyticsAnswer {
+  answer: string;
+  decision: "answered" | "blocked" | "no_data";
+  route: string | null;
+  intent: string | null;
+  blocked_reason: string | null;
+  plan: string[];
+  domains: string[];
+  generated_sql: Record<string, string>;
+  tables_touched: string[];
+  row_count: number | null;
+  metrics_used: string[];
+  certified: boolean;
+}
+
+/** A certified metric definition ("how was this calculated?"). */
+export interface MetricDefinition {
+  key: string;
+  domain: string;
+  label_en: string;
+  label_hi: string;
+  description: string;
+  unit: string;
+  grain: string[];
+  tables: string[];
+  sql: string;
+  owner: string;
+  approved_by: string;
+  version: number;
+  status: string;
+}
+
+/** One row of the analytics audit trail. */
+export interface AnalyticsAuditEntry {
+  id: string;
+  timestamp: string | null;
+  role: string | null;
+  language: string | null;
+  question: string;
+  route: string | null;
+  intent: string | null;
+  decision: string;
+  blocked_reason: string | null;
+  domains: string[];
+  generated_sql: Record<string, string>;
+  tables_touched: string[];
+  row_count: number | null;
+  result_hash: string | null;
+  metrics_used: string[];
+  certified: boolean | null;
+  provider: string | null;
+  model: string | null;
+  latency_ms: number | null;
+}
+
+/** Model-config seam + fail-closed guard status. */
+export interface AnalyticsHealth {
+  provider: string;
+  model: string;
+  geography: string;
+  region: string | null;
+  allowed_for_real_data: boolean;
+  synthetic_database: boolean;
+  inference_allowed: boolean;
+}
+
+export const analyticsApi = {
+  health: () => get<AnalyticsHealth>("/analytics/health"),
+  ask: (body: { question: string; language?: string }) =>
+    post<AnalyticsAnswer>("/analytics/ask", body),
+  metrics: (domain?: string) =>
+    get<MetricDefinition[]>(`/analytics/metrics${domain ? `?domain=${domain}` : ""}`),
+  audit: (limit = 20) => get<AnalyticsAuditEntry[]>(`/analytics/audit?limit=${limit}`),
+};
+
 // ── Payroll anomaly detection (payroll_admin / finance / admin) — AI + HITL ────
 //
 // A scan flags suspicious payslips; each finding is reviewed (acknowledge /

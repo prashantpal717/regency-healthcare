@@ -56,16 +56,22 @@ async def run_select(
         if is_sqlite:
             # App-layer read-only enforcement for the MVP. No-op on Postgres,
             # where a per-domain read-only ROLE provides this in production.
+            # query_only is CONNECTION-scoped and this connection returns to the
+            # pool, so it must be reset in `finally` — otherwise a later write
+            # (e.g. the audit insert) on the reused connection fails readonly.
             await conn.exec_driver_sql("PRAGMA query_only=ON")
+        try:
+            # Dry-run: EXPLAIN prepares/plans the statement without returning
+            # data, surfacing bind errors before we execute. The SQL is already
+            # validated (SELECT-only + table allow-list) by validate_select.
+            await conn.exec_driver_sql(f"EXPLAIN {sql}")  # noqa: S608 — sql is validator-vetted
 
-        # Dry-run: EXPLAIN prepares/plans the statement without returning data,
-        # surfacing bind errors before we execute. The SQL is already validated
-        # (SELECT-only + table allow-list) by validate_select.
-        await conn.exec_driver_sql(f"EXPLAIN {sql}")  # noqa: S608 — sql is validator-vetted
-
-        result = await conn.exec_driver_sql(sql)
-        columns = list(result.keys())
-        raw = result.fetchmany(max_rows)
+            result = await conn.exec_driver_sql(sql)
+            columns = list(result.keys())
+            raw = result.fetchmany(max_rows)
+        finally:
+            if is_sqlite:
+                await conn.exec_driver_sql("PRAGMA query_only=OFF")
 
     rows = [
         {col: _to_jsonable(val) for col, val in zip(columns, record, strict=True)}
