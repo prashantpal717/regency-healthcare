@@ -32,6 +32,7 @@ from app.models.record import HealthRecord, RecordType
 from app.models.report import Report, ReportStatus
 from app.models.consent import Consent
 from app.models.audit_log import AuditLog
+from app.models.analytics_audit import AnalyticsAudit
 from app.models.operations_metric import (
     OperationsMetric,
     DepartmentLoad,
@@ -425,6 +426,7 @@ __all__ = [
     "ReportStatus",
     "Consent",
     "AuditLog",
+    "AnalyticsAudit",
     "OperationsMetric",
     "DepartmentLoad",
     "AIAlert",

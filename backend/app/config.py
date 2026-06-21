@@ -103,6 +103,24 @@ class Settings(BaseSettings):
     # Path is resolved relative to the backend project root when not absolute.
     ARIA_KNOWLEDGE_PATH: str = "knowledge_base/regency_knowledge.md"
 
+    # ── AI Analytics platform (leadership chat) ───────────────────────────
+    # Model-config seam for the multi-agent leadership-analytics platform.
+    # The MVP runs on OpenAI against the LOCAL SYNTHETIC SQLite DB only;
+    # production swaps the provider to an in-region Bedrock config (P1). The
+    # guard in app/analytics/guards.py FAILS CLOSED if a provider that is not
+    # in ANALYTICS_REAL_DATA_PROVIDERS is pointed at a non-synthetic (real)
+    # database — this is how Section 2's data-residency principle is enforced
+    # in code rather than by convention.
+    ANALYTICS_LLM_PROVIDER: str = "openai"        # "openai" (dev) | "bedrock" (prod)
+    ANALYTICS_LLM_MODEL: str = ""                  # empty → falls back to OPENAI_MODEL
+    # Production in-region target (wired in P1; recorded now so /health can
+    # report the intended geography even from the MVP).
+    ANALYTICS_BEDROCK_REGION: str = "ap-south-1"
+    # Providers permitted to run against REAL (non-synthetic) data. OpenAI is
+    # deliberately excluded: real PHI/financial/HR data must use in-region
+    # inference. Comma-separated for forward-compatibility.
+    ANALYTICS_REAL_DATA_PROVIDERS: str = "bedrock"
+
     # ── Dual-mode scheduling (M19.9 P2) ───────────────────────────────────
     # Rolling window (number of most-recent completed consultations) the
     # OPD ETA engine averages to predict a token's visit time. Until a
@@ -165,6 +183,22 @@ class Settings(BaseSettings):
     def redis_enabled(self) -> bool:
         """True when a non-empty :attr:`REDIS_URL` is set."""
         return bool(self.REDIS_URL)
+
+    @property
+    def analytics_real_data_providers_list(self) -> list[str]:
+        """Providers allowed to run analytics inference against real data.
+
+        The analytics fail-closed guard treats any provider NOT in this list
+        as dev-only (synthetic data only). Parsed from the comma-separated
+        ``ANALYTICS_REAL_DATA_PROVIDERS`` string.
+        """
+        raw = self.ANALYTICS_REAL_DATA_PROVIDERS.split(",")
+        return [p.strip().lower() for p in raw if p.strip()]
+
+    @property
+    def analytics_model(self) -> str:
+        """Active analytics model id, defaulting to :attr:`OPENAI_MODEL`."""
+        return self.ANALYTICS_LLM_MODEL or self.OPENAI_MODEL
 
 
 @lru_cache
