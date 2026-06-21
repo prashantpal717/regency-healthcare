@@ -45,6 +45,28 @@ class AnalyticsAnswer(BaseModel):
     generated_sql: dict[str, str] = Field(default_factory=dict)
     tables_touched: list[str] = Field(default_factory=list)
     row_count: int | None = None
+    # Certified semantic-layer provenance (M3): which reviewed metric(s) backed
+    # the answer, and whether the answer is certified (vs. ad-hoc/exploratory).
+    metrics_used: list[str] = Field(default_factory=list)
+    certified: bool = False
+
+
+class MetricDefinition(BaseModel):
+    """A certified semantic-layer metric — the "how was this calculated?" payload."""
+
+    key: str
+    domain: str
+    label_en: str
+    label_hi: str
+    description: str
+    unit: str
+    grain: list[str] = Field(default_factory=list)
+    tables: list[str] = Field(default_factory=list)
+    sql: str
+    owner: str
+    approved_by: str
+    version: int
+    status: str
 
 
 class AnalyticsHealth(BaseModel):

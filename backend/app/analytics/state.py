@@ -42,6 +42,8 @@ class AnalyticsState(TypedDict, total=False):
     rows: list[dict[str, Any]]         # output-filtered result rows
     columns: list[str]
     errors: dict[str, str]             # domain → validation/execution error
+    metrics_used: list[str]            # certified metric keys behind the answer
+    certified: bool                    # True when answered from certified metrics
 
     # ── Output ───────────────────────────────────────────────────────────
     answer: str

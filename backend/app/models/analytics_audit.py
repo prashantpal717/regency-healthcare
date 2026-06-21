@@ -22,7 +22,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Integer, String, Text, Uuid, func
+from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -68,6 +68,10 @@ class AnalyticsAudit(Base):
     row_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Hash of the result set — proves what was returned without storing PHI.
     result_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Certified semantic-layer provenance (M3): which reviewed metric(s) backed
+    # the answer, and whether the answer came from certified SQL (vs. ad-hoc).
+    metrics_used: Mapped[list[Any]] = mapped_column(JSON, server_default="[]", nullable=False)
+    certified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     # ── Model provenance ─────────────────────────────────────────────────
     provider: Mapped[str | None] = mapped_column(String(20), nullable=True)

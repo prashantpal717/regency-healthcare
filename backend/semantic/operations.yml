@@ -1,0 +1,151 @@
+# Certified semantic layer — Operations domain
+#
+# These are the REVIEWED, canonical metric definitions for the Operations
+# pilot. Each metric is the single source of truth for what a number means:
+# the analytics agent runs `sql` verbatim (it never invents a definition for a
+# metric that has a certified one), so every answer is grounded and repeatable.
+#
+# Governance (build plan §4): definitions change only via PR review by the
+# domain owner + data governance; only `status: certified` metrics are loadable
+# by the query path. The loader additionally re-validates each `sql` against the
+# Operations table allow-list at load time, so a certified metric is
+# structurally incapable of reaching another domain's data.
+#
+# Invariants enforced by the loader (app/analytics/semantic.py):
+#   - every table in `tables` (and in `sql`) is within the domain allow-list
+#   - `sql` is a single read-only SELECT (passes the query validator)
+
+domain: operations
+
+metrics:
+  - key: bed_occupancy
+    label_en: "Bed occupancy rate"
+    label_hi: "बेड अधिभोग दर"
+    description: "Current bed occupancy percent per branch."
+    unit: "%"
+    grain: [branch]
+    tables: [operations_metrics, hospitals]
+    aliases: ["bed occupancy", "bed occupanc", "beds occupied", "occupancy", "bed utilisation", "bed utilization"]
+    owner: ops_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, h.city AS city, m.value_current AS bed_occupancy_pct
+      FROM operations_metrics m JOIN hospitals h ON h.id = m.hospital_id
+      WHERE m.metric_type = 'bed_occupancy' ORDER BY m.value_current DESC
+
+  - key: icu_occupancy
+    label_en: "ICU occupancy rate"
+    label_hi: "आईसीयू अधिभोग दर"
+    description: "Current ICU bed occupancy percent per branch."
+    unit: "%"
+    grain: [branch]
+    tables: [operations_metrics, hospitals]
+    aliases: ["icu occupancy", "icu", "intensive care", "critical care beds"]
+    owner: ops_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, h.city AS city, m.value_current AS icu_occupancy_pct
+      FROM operations_metrics m JOIN hospitals h ON h.id = m.hospital_id
+      WHERE m.metric_type = 'icu_occupancy' ORDER BY m.value_current DESC
+
+  - key: opd_today
+    label_en: "OPD patients today"
+    label_hi: "आज ओपीडी रोगी"
+    description: "Total outpatient (OPD) patients today across all branches."
+    unit: "patients"
+    grain: [network]
+    tables: [operations_metrics]
+    aliases: ["opd today", "opd patients", "outpatient", "outpatients", "opd footfall", "opd volume"]
+    owner: ops_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT SUM(value_current) AS opd_patients_today
+      FROM operations_metrics WHERE metric_type = 'opd_today'
+
+  - key: surgery_today
+    label_en: "Surgeries today"
+    label_hi: "आज सर्जरी"
+    description: "Total surgical cases today across all branches."
+    unit: "cases"
+    grain: [network]
+    tables: [operations_metrics]
+    aliases: ["surgery", "surgeries", "surgical cases", "operations today", "ot cases"]
+    owner: ops_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT SUM(value_current) AS surgeries_today
+      FROM operations_metrics WHERE metric_type = 'surgery_today'
+
+  - key: avg_wait_time
+    label_en: "Average OPD wait time"
+    label_hi: "औसत ओपीडी प्रतीक्षा समय"
+    description: "Average outpatient waiting time in minutes per branch."
+    unit: "min"
+    grain: [branch]
+    tables: [operations_metrics, hospitals]
+    aliases: ["wait time", "waiting time", "avg wait", "average wait", "opd wait"]
+    owner: ops_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, h.city AS city, m.value_current AS avg_wait_minutes
+      FROM operations_metrics m JOIN hospitals h ON h.id = m.hospital_id
+      WHERE m.metric_type = 'avg_wait_time' ORDER BY m.value_current DESC
+
+  - key: er_load
+    label_en: "Emergency (ER) load"
+    label_hi: "आपातकालीन (ईआर) भार"
+    description: "Emergency room load percent per branch."
+    unit: "%"
+    grain: [branch]
+    tables: [operations_metrics, hospitals]
+    aliases: ["er load", "emergency load", "emergency room", "er occupancy", "casualty load"]
+    owner: ops_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, h.city AS city, m.value_current AS er_load_pct
+      FROM operations_metrics m JOIN hospitals h ON h.id = m.hospital_id
+      WHERE m.metric_type = 'er_load' ORDER BY m.value_current DESC
+
+  - key: department_load
+    label_en: "Busiest departments"
+    label_hi: "सबसे व्यस्त विभाग"
+    description: "Departments ranked by current patient load percent."
+    unit: "%"
+    grain: [department]
+    tables: [department_loads]
+    aliases: ["department load", "busiest department", "department", "busiest", "load by department"]
+    owner: ops_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT department_name, load_percent FROM department_loads
+      ORDER BY load_percent DESC LIMIT 5
+
+  - key: active_alerts
+    label_en: "Active operational alerts"
+    label_hi: "सक्रिय परिचालन अलर्ट"
+    description: "Currently active operational alerts, newest first."
+    unit: "alerts"
+    grain: [network]
+    tables: [ai_alerts]
+    aliases: ["alert", "alerts", "warnings", "active alerts", "operational alerts"]
+    owner: ops_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT title, description, alert_level FROM ai_alerts
+      WHERE is_active = 1 ORDER BY generated_at DESC

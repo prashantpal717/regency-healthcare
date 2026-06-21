@@ -22,10 +22,44 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.analytics.graph import build_analytics_graph
 from app.analytics.guards import assert_inference_allowed, is_synthetic_database
 from app.analytics.model_config import active_model_config
+from app.analytics.semantic import get_metrics
 from app.config import settings
 from app.models.analytics_audit import AnalyticsAudit
 
 log = structlog.get_logger()
+
+
+def list_metrics(domain: str | None = None) -> list[dict[str, Any]]:
+    """Return certified metric definitions — the "how was this calculated?" data.
+
+    Powers the transparency surface: each entry exposes the reviewed canonical
+    SQL, bilingual labels, grain, tables, owner/approver, and version. Optional
+    ``domain`` filter; defaults to all registered domains.
+    """
+    from app.analytics.domains import REGISTRY
+
+    domains = [domain] if domain else list(REGISTRY)
+    out: list[dict[str, Any]] = []
+    for dkey in domains:
+        for metric in get_metrics(dkey):
+            out.append(
+                {
+                    "key": metric.key,
+                    "domain": metric.domain,
+                    "label_en": metric.label_en,
+                    "label_hi": metric.label_hi,
+                    "description": metric.description,
+                    "unit": metric.unit,
+                    "grain": list(metric.grain),
+                    "tables": list(metric.tables),
+                    "sql": metric.sql,
+                    "owner": metric.owner,
+                    "approved_by": metric.approved_by,
+                    "version": metric.version,
+                    "status": metric.status,
+                }
+            )
+    return out
 
 
 def health() -> dict[str, Any]:
@@ -95,6 +129,8 @@ async def ask(
         "generated_sql": result.get("generated_sql", {}),
         "tables_touched": result.get("tables_touched", []),
         "row_count": result.get("row_count"),
+        "metrics_used": result.get("metrics_used", []),
+        "certified": bool(result.get("certified", False)),
     }
 
     await _write_audit(
@@ -148,6 +184,8 @@ async def _write_audit(
             tables_touched=result.get("tables_touched", []),
             row_count=result.get("row_count"),
             result_hash=result.get("result_hash"),
+            metrics_used=result.get("metrics_used", []),
+            certified=bool(result.get("certified", False)),
             provider=cfg_provider,
             model=cfg_model,
             latency_ms=latency_ms,
