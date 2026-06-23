@@ -102,7 +102,7 @@ export const ariaHandlers = [
   http.get("/api/aria/health", async () => {
     return HttpResponse.json({
       status: "ok",
-      model: "gpt-5-nano-mini",
+      model: "gpt-5-nano",
       chunks_loaded: 18,
       openai_enabled: false,
     });

@@ -29,7 +29,7 @@ env. Source of truth: `backend/app/config.py`. Frontend reads
 | `REFRESH_TOKEN_EXPIRE_DAYS`  | No  | `30` | Refresh JWT lifetime |
 | `ANTHROPIC_API_KEY`          | No  | `` | Empty → `DemoClient` for doctor-portal AI flows |
 | `OPENAI_API_KEY`             | No  | `` | Empty → Aria + health-insights fall back to deterministic stubs |
-| `OPENAI_MODEL`               | No  | `gpt-5-nano-mini` | Aria + health-insights model |
+| `OPENAI_MODEL`               | No  | `gpt-5-nano` | Aria + health-insights model |
 | `ARIA_MAX_TOKENS`            | No  | `200` | Per-turn cap |
 | `ARIA_TEMPERATURE`           | No  | `0.3` | Low for factual replies |
 | `ARIA_KNOWLEDGE_PATH`        | No  | `knowledge_base/regency_knowledge.md` | BM25 RAG source |

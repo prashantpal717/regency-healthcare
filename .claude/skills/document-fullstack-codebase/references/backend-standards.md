@@ -318,7 +318,7 @@ async def run_aria_turn(session_id: str, user_message: str) -> AriaResponse:
         ``booking_payload`` when the booking intent is complete.
 
     Model:
-        ``gpt-5-nano-mini`` via ``ChatOpenAI``. When ``OPENAI_API_KEY`` is unset,
+        ``gpt-5-nano`` via ``ChatOpenAI``. When ``OPENAI_API_KEY`` is unset,
         ``DemoClient`` returns deterministic canned Aria responses that match
         the same response shape.
 
