@@ -23,7 +23,13 @@ def test_new_domains_registered() -> None:
 @pytest.mark.parametrize(
     ("domain", "expected"),
     [
-        ("patients", {"total_patients", "gender_split", "age_distribution", "patients_by_branch"}),
+        (
+            "patients",
+            {
+                "total_patients", "gender_split", "age_distribution",
+                "patients_by_branch", "pediatric_patients", "senior_patients",
+            },
+        ),
         ("doctors", {"total_doctors", "doctors_by_specialty", "avg_experience", "avg_rating"}),
         ("inventory", {"total_stock_units", "low_stock_items", "expiring_soon", "stock_value"}),
     ],
