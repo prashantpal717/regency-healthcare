@@ -25,7 +25,7 @@ def test_new_domains_registered() -> None:
     [
         ("patients", {"total_patients", "gender_split", "age_distribution", "patients_by_branch"}),
         ("doctors", {"total_doctors", "doctors_by_specialty", "avg_experience", "avg_rating"}),
-        ("inventory", {"total_stock_units", "low_stock_drugs", "expiring_soon", "stock_value"}),
+        ("inventory", {"total_stock_units", "low_stock_items", "expiring_soon", "stock_value"}),
     ],
 )
 def test_metrics_load_and_are_in_scope(domain: str, expected: set[str]) -> None:
@@ -48,7 +48,7 @@ def test_metrics_load_and_are_in_scope(domain: str, expected: set[str]) -> None:
         ("show me the age distribution of patients", "patients"),
         ("how many doctors do we have by specialty?", "doctors"),
         ("what is the average doctor experience?", "doctors"),
-        ("which drugs are low on stock?", "inventory"),
+        ("which items are low on stock?", "inventory"),
         ("how many batches are expiring soon?", "inventory"),
     ],
 )

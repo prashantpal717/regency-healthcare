@@ -11,7 +11,8 @@ Creates (idempotent — skips if the demo login already exists):
   - Departments + employees (active/inactive) for the HR domain
   - Specialties + doctors (active panel) for the Doctors domain
   - Patients with synthetic demographics (age/gender/branch) for the Patients domain
-  - Drug master + inventory batches (incl. low-stock / near-expiry) for the Inventory domain
+  - Inventory portal items + stores + supply batches (incl. low-stock /
+    near-expiry) for the Inventory domain
   - A ``leadership_analytics`` staff login:
         username: leadership@regencyhealth.co.in   password: demo1234
 
@@ -27,12 +28,22 @@ from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
 from app.models.doctor import Doctor
-from app.models.drug import ControlledSchedule, DrugForm, DrugMaster
 from app.models.employee import Department, Employee, EmployeeStatus, EmploymentType
-from app.models.inventory import BatchStatus, InventoryBatch
+from app.models.hospital import Hospital
+from app.models.inventory_portal import (
+    InventoryItem,
+    ItemCategory,
+    ItemStatus,
+    Store,
+    StoreType,
+    SupplyBatch,
+    SupplyBatchStatus,
+    UnitOfMeasure,
+)
 from app.models.invoice import Invoice, InvoiceStatus
 from app.models.operations_metric import (
     AlertLevel,
@@ -76,25 +87,17 @@ _SPECIALTIES = [
     ("Gynecology", "स्त्री रोग", "gynecology"),
 ]
 
-# (drug_code, name_en, generic, strength, form, therapeutic_class,
-#  mrp_paise, cost_paise, reorder_point)
-_DRUGS = [
-    ("MED-AML5", "Amlodipine 5mg", "Amlodipine", "5mg", DrugForm.tablet,
-     "Antihypertensive", 1200, 700, 400),
-    ("MED-ATR10", "Atorvastatin 10mg", "Atorvastatin", "10mg", DrugForm.tablet,
-     "Statin", 1800, 1100, 400),
-    ("MED-MET500", "Metformin 500mg", "Metformin", "500mg", DrugForm.tablet,
-     "Antidiabetic", 900, 500, 600),
-    ("MED-PCM650", "Paracetamol 650mg", "Paracetamol", "650mg", DrugForm.tablet,
-     "Analgesic", 600, 300, 800),
-    ("MED-AMOX", "Amoxicillin 500mg", "Amoxicillin", "500mg", DrugForm.capsule,
-     "Antibiotic", 2400, 1500, 500),
-    ("MED-PAN40", "Pantoprazole 40mg", "Pantoprazole", "40mg", DrugForm.tablet,
-     "PPI", 1500, 900, 350),
-    ("MED-INSUL", "Insulin Glargine", "Insulin Glargine", "100IU/ml", DrugForm.injection,
-     "Antidiabetic", 28000, 19000, 120),
-    ("MED-SALB", "Salbutamol Inhaler", "Salbutamol", "100mcg", DrugForm.inhaler,
-     "Bronchodilator", 12000, 8000, 150),
+# Inventory PORTAL items (the tables the /inventory portal writes to).
+# (item_code, name_en, category, uom, reorder_point, unit_cost_paise)
+_ITEMS = [
+    ("INV-GLOVE", "Nitrile Gloves (M)", ItemCategory.ppe, UnitOfMeasure.box, 400, 25000),
+    ("INV-SYR5", "Syringe 5ml", ItemCategory.consumable, UnitOfMeasure.piece, 600, 300),
+    ("INV-IVSET", "IV Infusion Set", ItemCategory.consumable, UnitOfMeasure.piece, 300, 1800),
+    ("INV-GAUZE", "Sterile Gauze Pad", ItemCategory.surgical, UnitOfMeasure.pack, 500, 1200),
+    ("INV-MASK", "Surgical Mask 3-ply", ItemCategory.ppe, UnitOfMeasure.box, 350, 18000),
+    ("INV-SUTURE", "Suture 3-0", ItemCategory.surgical, UnitOfMeasure.piece, 200, 4500),
+    ("INV-CANNULA", "IV Cannula 20G", ItemCategory.consumable, UnitOfMeasure.piece, 400, 900),
+    ("INV-REAGENT", "CBC Reagent Kit", ItemCategory.reagent, UnitOfMeasure.vial, 120, 65000),
 ]
 
 # Per-branch synthetic volumes (index aligns with _BRANCHES order).
@@ -108,157 +111,218 @@ _GENDER_CYCLE = [
 ]
 
 
-async def _seed() -> None:
-    async with AsyncSessionLocal() as db:
-        existing = (
-            await db.execute(select(User).where(User.email == DEMO_EMAIL))
+async def _exists(db: AsyncSession, model: type) -> bool:
+    """True if the table already has at least one row."""
+    return (await db.execute(select(model).limit(1))).first() is not None
+
+
+async def _ensure_branches(db: AsyncSession) -> list[Hospital]:
+    """Get-or-create the 3 demo hospitals; return them aligned to ``_BRANCHES``."""
+    hospitals: list[Hospital] = []
+    for row in _BRANCHES:
+        city, name = row[0], row[1]
+        slug = name.lower().replace(" ", "-")
+        hosp = (
+            await db.execute(select(Hospital).where(Hospital.slug == slug))
         ).scalar_one_or_none()
-        if existing is not None:
-            print(f"✓ Demo login already present ({DEMO_EMAIL}) — nothing to do.")
-            return
-
-        from app.models.hospital import Hospital
-
-        # Specialties (shared across branches) — created once.
-        specialties: list[Specialty] = []
-        for name_en, name_hi, slug in _SPECIALTIES:
-            sp = Specialty(name_en=name_en, name_hi=name_hi, slug=slug)
-            db.add(sp)
-            specialties.append(sp)
-
-        # Drug master (shared across branches) — created once.
-        drugs: list[DrugMaster] = []
-        for code, name_en, generic, strength, form, tclass, mrp, _cost, reorder in _DRUGS:
-            dm = DrugMaster(
-                drug_code=code, name_en=name_en, generic_name=generic,
-                strength=strength, form=form, therapeutic_class=tclass,
-                mrp_paise=mrp, reorder_point=reorder,
-                controlled_schedule=ControlledSchedule.none,
-                requires_prescription=True, allow_duplicate=False,
-            )
-            db.add(dm)
-            drugs.append(dm)
-        await db.flush()
-
-        for bi, row in enumerate(_BRANCHES):
-            city, name = row[0], row[1]
-            invoiced, collected, headcount = row[8], row[9], row[10]
+        if hosp is None:
             hosp = Hospital(
-                name_en=name, name_hi=name, slug=name.lower().replace(" ", "-"),
-                city=city, phone="0512-000000", emergency_phone="0512-308111",
+                name_en=name, name_hi=name, slug=slug, city=city,
+                phone="0512-000000", emergency_phone="0512-308111",
                 total_beds=200, icu_beds=20, nabh_accredited=True,
             )
             db.add(hosp)
             await db.flush()
+        hospitals.append(hosp)
+    return hospitals
 
-            # Operations
-            for metric_type, unit, idx in _METRIC_FIELDS:
-                db.add(
-                    OperationsMetric(
-                        hospital_id=hosp.id, metric_type=metric_type,
-                        value_current=Decimal(str(row[idx])), unit=unit,
-                        trend_direction=TrendDirection.stable, trend_value=Decimal("0"),
-                        alert_level=AlertLevel.ok,
-                    )
-                )
-            for i, dept in enumerate(_DEPARTMENTS):
-                db.add(
-                    DepartmentLoad(
-                        hospital_id=hosp.id, department_name=dept, load_percent=90 - i * 7
-                    )
-                )
 
-            # Billing
+async def _ensure_ops_billing_hr(db: AsyncSession, hospitals: list[Hospital]) -> None:
+    """Seed Operations + Billing + HR once (skipped if metrics already exist)."""
+    if await _exists(db, OperationsMetric):
+        return
+    for hosp, row in zip(hospitals, _BRANCHES, strict=True):
+        city = row[0]
+        invoiced, collected, headcount = row[8], row[9], row[10]
+        for metric_type, unit, idx in _METRIC_FIELDS:
             db.add(
-                Invoice(
-                    patient_id=uuid4(), hospital_id=hosp.id, status=InvoiceStatus.partial,
-                    total=invoiced, amount_paid=collected, invoice_date=date.today(),
+                OperationsMetric(
+                    hospital_id=hosp.id, metric_type=metric_type,
+                    value_current=Decimal(str(row[idx])), unit=unit,
+                    trend_direction=TrendDirection.stable, trend_value=Decimal("0"),
+                    alert_level=AlertLevel.ok,
+                )
+            )
+        for i, dept in enumerate(_DEPARTMENTS):
+            db.add(
+                DepartmentLoad(
+                    hospital_id=hosp.id, department_name=dept, load_percent=90 - i * 7
+                )
+            )
+        db.add(
+            Invoice(
+                patient_id=uuid4(), hospital_id=hosp.id, status=InvoiceStatus.partial,
+                total=invoiced, amount_paid=collected, invoice_date=date.today(),
+            )
+        )
+        dept_rows = []
+        for dname in _DEPARTMENTS[:3]:
+            d = Department(hospital_id=hosp.id, name_en=dname)
+            db.add(d)
+            dept_rows.append(d)
+        await db.flush()
+        for i in range(headcount):
+            db.add(
+                Employee(
+                    hospital_id=hosp.id, department_id=dept_rows[i % len(dept_rows)].id,
+                    employee_code=f"{city[:3].upper()}-EMP-{i:03d}",
+                    full_name=f"{city} Staff {i}",
+                    employment_type=EmploymentType.full_time,
+                    status=EmployeeStatus.active, is_active=(i != 0),
                 )
             )
 
-            # HR — departments + employees (one inactive per branch)
-            dept_rows = []
-            for dname in _DEPARTMENTS[:3]:
-                d = Department(hospital_id=hosp.id, name_en=dname)
-                db.add(d)
-                dept_rows.append(d)
-            await db.flush()
-            for i in range(headcount):
-                db.add(
-                    Employee(
-                        hospital_id=hosp.id,
-                        department_id=dept_rows[i % len(dept_rows)].id,
-                        employee_code=f"{city[:3].upper()}-EMP-{i:03d}",
-                        full_name=f"{city} Staff {i}",
-                        employment_type=EmploymentType.full_time,
-                        status=EmployeeStatus.active,
-                        is_active=(i != 0),  # first is inactive, to make headcount realistic
-                    )
-                )
 
-            # ── Doctors — spread across specialties (one inactive per branch) ──
-            for i in range(_DOCTOR_COUNT[bi]):
-                sp = specialties[i % len(specialties)]
-                db.add(
-                    Doctor(
-                        specialty_id=sp.id, hospital_id=hosp.id,
-                        full_name=f"Dr. {city} Consultant {i + 1}",
-                        qualification="MBBS, MD",
-                        experience_years=4 + (i * 3) % 24,
-                        rating=Decimal(str(round(4.0 + (i % 10) * 0.1, 1))),
-                        total_reviews=20 + i * 7,
-                        available_days=["Mon", "Wed", "Fri"],
-                        languages=["English", "Hindi"],
-                        is_active=(i != 0),  # first inactive → realistic active panel
-                    )
-                )
+async def _ensure_specialties(db: AsyncSession) -> list[Specialty]:
+    """Get-or-create the demo specialties (reuse existing rows when present)."""
+    out: list[Specialty] = []
+    for name_en, name_hi, slug in _SPECIALTIES:
+        sp = (
+            await db.execute(select(Specialty).where(Specialty.slug == slug))
+        ).scalar_one_or_none()
+        if sp is None:
+            sp = Specialty(name_en=name_en, name_hi=name_hi, slug=slug)
+            db.add(sp)
+        out.append(sp)
+    await db.flush()
+    return out
 
-            # ── Patients — aggregate demographics (synthetic, no real PHI) ──
-            for j in range(_PATIENT_COUNT[bi]):
-                age = _AGE_CYCLE[(j + bi) % len(_AGE_CYCLE)]
-                dob = date.today() - timedelta(days=age * 365 + (j % 300))
-                created = datetime.now(UTC) - timedelta(days=(j * 4) % 210)
-                db.add(
-                    Patient(
-                        full_name=f"{city} Patient {j + 1}",
-                        date_of_birth=dob,
-                        gender=_GENDER_CYCLE[(j + bi) % len(_GENDER_CYCLE)],
-                        city=city,
-                        created_at=created,
-                    )
-                )
 
-            # ── Inventory — batches per drug (some low-stock / near-expiry) ──
-            for k, (_code, _n, _g, _s, _f, _t, _mrp, cost, _reorder) in enumerate(_DRUGS):
-                drug = drugs[k]
-                # Drug 0 is deliberately below its reorder point (low-stock demo);
-                # drug 1 has a near-expiry batch (expiry alert demo).
-                qty = 30 if k == 0 else 200 + (k * 40) + bi * 25
-                days_to_expiry = 45 if k == 1 else 240 + k * 30
-                db.add(
-                    InventoryBatch(
-                        drug_id=drug.id, hospital_id=hosp.id,
-                        batch_number=f"{city[:3].upper()}-B{k:02d}",
-                        expiry_date=date.today() + timedelta(days=days_to_expiry),
-                        quantity_available=qty,
-                        cost_price_paise=cost,
-                        mrp_paise=_mrp,
-                        status=BatchStatus.active,
-                        received_at=datetime.now(UTC),
-                    )
+async def _ensure_doctors(
+    db: AsyncSession, hospitals: list[Hospital], specialties: list[Specialty]
+) -> None:
+    """Seed the doctor panel once (skipped if any doctor already exists)."""
+    if await _exists(db, Doctor):
+        return
+    for bi, hosp in enumerate(hospitals):
+        city = _BRANCHES[bi][0]
+        for i in range(_DOCTOR_COUNT[bi]):
+            sp = specialties[i % len(specialties)]
+            db.add(
+                Doctor(
+                    specialty_id=sp.id, hospital_id=hosp.id,
+                    full_name=f"Dr. {city} Consultant {i + 1}",
+                    qualification="MBBS, MD",
+                    experience_years=4 + (i * 3) % 24,
+                    rating=Decimal(str(round(4.0 + (i % 10) * 0.1, 1))),
+                    total_reviews=20 + i * 7,
+                    available_days=["Mon", "Wed", "Fri"],
+                    languages=["English", "Hindi"],
+                    is_active=(i != 0),
                 )
+            )
 
+
+async def _ensure_patients(db: AsyncSession, hospitals: list[Hospital]) -> None:
+    """Seed synthetic patient demographics once (skipped if patients exist)."""
+    if await _exists(db, Patient):
+        return
+    for bi, _hosp in enumerate(hospitals):
+        city = _BRANCHES[bi][0]
+        for j in range(_PATIENT_COUNT[bi]):
+            age = _AGE_CYCLE[(j + bi) % len(_AGE_CYCLE)]
+            dob = date.today() - timedelta(days=age * 365 + (j % 300))
+            created = datetime.now(UTC) - timedelta(days=(j * 4) % 210)
+            db.add(
+                Patient(
+                    full_name=f"{city} Patient {j + 1}",
+                    date_of_birth=dob,
+                    gender=_GENDER_CYCLE[(j + bi) % len(_GENDER_CYCLE)],
+                    city=city, created_at=created,
+                )
+            )
+
+
+async def _ensure_inventory(db: AsyncSession, hospitals: list[Hospital]) -> None:
+    """Seed Inventory PORTAL items + stores + supply batches once.
+
+    Writes the same tables the /inventory portal uses (inventory_items /
+    inventory_stores / inventory_supply_batches), so the chatbot's Inventory
+    answers reflect live portal stock. Skipped if items already exist.
+    """
+    if await _exists(db, InventoryItem):
+        return
+    # Item master (shared across branches).
+    items: list[InventoryItem] = []
+    for code, name_en, category, uom, reorder, _cost in _ITEMS:
+        item = InventoryItem(
+            item_code=code, name_en=name_en, category=category, uom=uom,
+            reorder_point=reorder, status=ItemStatus.active,
+        )
+        db.add(item)
+        items.append(item)
+    await db.flush()
+
+    for bi, hosp in enumerate(hospitals):
+        city = _BRANCHES[bi][0]
+        store = Store(
+            hospital_id=hosp.id, code=f"{city[:3].upper()}-CENTRAL",
+            name_en=f"{city} Central Store", store_type=StoreType.central,
+        )
+        db.add(store)
+        await db.flush()
+        for k, (_code, _n, _cat, _u, _reorder, cost) in enumerate(_ITEMS):
+            # Item 0 is deliberately below reorder (low-stock demo); item 1 has
+            # a near-expiry batch (expiry alert demo).
+            qty = 50 if k == 0 else 200 + (k * 40) + bi * 25
+            days_to_expiry = 45 if k == 1 else 240 + k * 30
+            db.add(
+                SupplyBatch(
+                    item_id=items[k].id, store_id=store.id,
+                    batch_number=f"{city[:3].upper()}-SB{k:02d}",
+                    expiry_date=date.today() + timedelta(days=days_to_expiry),
+                    quantity_available=qty, cost_price_paise=cost,
+                    status=SupplyBatchStatus.active,
+                    received_at=datetime.now(UTC),
+                )
+            )
+
+
+async def _ensure_login(db: AsyncSession) -> None:
+    """Create the leadership_analytics demo login if absent."""
+    existing = (
+        await db.execute(select(User).where(User.email == DEMO_EMAIL))
+    ).scalar_one_or_none()
+    if existing is None:
         db.add(
             User(
                 email=DEMO_EMAIL, role=UserRole.leadership_analytics,
                 is_active=True, password_hash=hash_password(DEMO_PASSWORD),
             )
         )
+
+
+async def _seed() -> None:
+    """Idempotent, per-domain back-filling seed.
+
+    Re-runnable: each domain is seeded only if its table is empty, so running
+    this on an existing demo DB *back-fills* the Patients / Doctors / Inventory
+    domains (the earlier version early-exited on the demo login and never added
+    them). Every chatbot answer is then a live query against these real tables.
+    """
+    async with AsyncSessionLocal() as db:
+        hospitals = await _ensure_branches(db)
+        await _ensure_ops_billing_hr(db, hospitals)
+        specialties = await _ensure_specialties(db)
+        await _ensure_doctors(db, hospitals, specialties)
+        await _ensure_patients(db, hospitals)
+        await _ensure_inventory(db, hospitals)
+        await _ensure_login(db)
         await db.commit()
 
     print(
-        "✓ Seeded synthetic Operations + Billing + HR + Patients + Doctors + "
-        "Inventory data across 3 branches."
+        "✓ Seeded/verified synthetic Operations + Billing + HR + Patients + "
+        "Doctors + Inventory data across 3 branches (idempotent back-fill)."
     )
     print(f"✓ Leadership login → username: {DEMO_EMAIL}  password: {DEMO_PASSWORD}")
 
