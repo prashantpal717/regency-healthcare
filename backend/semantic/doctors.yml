@@ -1,0 +1,94 @@
+# Certified semantic layer — Doctors domain (clinical workforce / panel)
+#
+# Doctor profiles are part of the public provider directory, so doctor-level
+# aggregates may surface specialty/branch/experience. The medical registration
+# number and linked user id are redacted by the output filter as defence in depth.
+#
+# Governance: definitions change only via PR review; the loader re-validates each
+# `sql` against the Doctors table allow-list.
+
+domain: doctors
+
+metrics:
+  - key: total_doctors
+    label_en: "Active doctors on panel"
+    label_hi: "पैनल पर सक्रिय चिकित्सक"
+    description: "Count of active doctors across all branches."
+    unit: "doctors"
+    grain: [all]
+    tables: [doctors]
+    aliases: ["total doctors", "how many doctors", "number of doctors", "doctor count", "active doctors", "doctors on panel", "doctor panel"]
+    owner: medical_director
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT COUNT(*) AS total_doctors FROM doctors WHERE is_active = 1
+
+  - key: doctors_by_specialty
+    label_en: "Doctors by specialty"
+    label_hi: "विशेषज्ञता अनुसार चिकित्सक"
+    description: "Active doctor count grouped by specialty."
+    unit: "doctors"
+    grain: [specialty]
+    tables: [doctors, specialties]
+    aliases: ["doctors by specialty", "doctors per specialty", "specialty distribution", "doctor distribution", "doctors in each specialty", "specialty wise doctors", "doctor specialties", "specialist distribution"]
+    owner: medical_director
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT s.name_en AS specialty, COUNT(*) AS doctors
+      FROM doctors d JOIN specialties s ON s.id = d.specialty_id
+      WHERE d.is_active = 1
+      GROUP BY s.name_en ORDER BY doctors DESC
+
+  - key: doctors_by_branch
+    label_en: "Doctors by branch"
+    label_hi: "शाखावार चिकित्सक"
+    description: "Active doctor count per branch."
+    unit: "doctors"
+    grain: [branch]
+    tables: [doctors, hospitals]
+    aliases: ["doctors by branch", "doctors per branch", "doctors by hospital", "branch wise doctors", "doctors across branches"]
+    owner: medical_director
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, COUNT(*) AS doctors
+      FROM doctors d JOIN hospitals h ON h.id = d.hospital_id
+      WHERE d.is_active = 1
+      GROUP BY h.name_en ORDER BY doctors DESC
+
+  - key: avg_experience
+    label_en: "Average doctor experience"
+    label_hi: "औसत चिकित्सक अनुभव"
+    description: "Average years of experience across active doctors."
+    unit: "years"
+    grain: [all]
+    tables: [doctors]
+    aliases: ["average experience", "avg experience", "doctor experience", "mean experience", "experience of doctors", "average years of experience"]
+    owner: medical_director
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT ROUND(AVG(experience_years), 1) AS avg_experience_years
+      FROM doctors WHERE is_active = 1
+
+  - key: avg_rating
+    label_en: "Average doctor rating"
+    label_hi: "औसत चिकित्सक रेटिंग"
+    description: "Average patient rating across active doctors (0-5)."
+    unit: "rating"
+    grain: [all]
+    tables: [doctors]
+    aliases: ["average rating", "doctor rating", "avg rating", "mean rating", "ratings", "average doctor rating"]
+    owner: medical_director
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT ROUND(AVG(rating), 2) AS avg_rating
+      FROM doctors WHERE is_active = 1

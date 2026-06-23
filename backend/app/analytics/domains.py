@@ -167,9 +167,115 @@ HR = DomainConfig(
 )
 
 
+# ── Patients (clinical demographics — AGGREGATE-ONLY, DPDP-safe) ──────────────
+_PATIENTS_SCHEMA = """\
+Tables (SQLite dialect). Use ONLY these tables. Patient analytics are
+AGGREGATE-ONLY for leadership — never select or surface an individual patient's
+name, ABHA id, address, phone or date of birth. Always GROUP/COUNT/AVG.
+
+patients(id, full_name, date_of_birth, gender, blood_group, city, created_at)
+  - gender in 'male','female','other'. city is the branch city
+    (Kanpur/Lucknow/Gorakhpur). Derive AGE from date_of_birth with
+    CAST((julianday('now') - julianday(date_of_birth)) / 365.25 AS INTEGER) and
+    return AGE BANDS, never the raw date_of_birth. created_at is registration time.
+hospitals(id, name_en, city)
+  - Join patients.city = hospitals.city for a per-branch breakdown.
+appointments(patient_id, hospital_id, doctor_id, status, appointment_date)
+  - Use only for COUNT-style visit/footfall volume; never join out to names.
+"""
+
+PATIENTS = DomainConfig(
+    key="patients",
+    label_en="Patients",
+    label_hi="मरीज़",
+    tables=frozenset({"patients", "hospitals", "appointments"}),
+    schema_context=_PATIENTS_SCHEMA,
+    keywords=(
+        "patient", "patients", "demographic", "demographics", "age group",
+        "age distribution", "age band", "gender split", "gender distribution",
+        "admission", "admitted", "inpatient", "footfall", "registration",
+        "registrations", "new patients", "patient volume", "patient base",
+    ),
+    sensitive_columns=frozenset(
+        {
+            "full_name", "date_of_birth", "abha_id", "blood_group",
+            "address_line1", "address_line2", "landmark", "pincode",
+            "emergency_contact", "user_id", "ai_summary",
+        }
+    ),
+)
+
+
+# ── Doctors (clinical workforce / panel) ──────────────────────────────────────
+_DOCTORS_SCHEMA = """\
+Tables (SQLite dialect). Use ONLY these tables. Doctor profiles are part of the
+public provider directory, so the doctor name may be surfaced; never surface a
+doctor's medical registration number or linked user account id.
+
+doctors(id, full_name, specialty_id, hospital_id, qualification,
+    experience_years, rating, total_reviews, is_active)
+  - is_active = 1 for a doctor on the active panel. rating is 0–5.
+specialties(id, name_en, name_hi)
+  - Join doctors.specialty_id = specialties.id for a per-specialty breakdown.
+hospitals(id, name_en, city)
+  - Join doctors.hospital_id = hospitals.id for a per-branch breakdown.
+doctor_availability(doctor_id, weekday, is_available)
+"""
+
+DOCTORS = DomainConfig(
+    key="doctors",
+    label_en="Doctors",
+    label_hi="चिकित्सक",
+    tables=frozenset({"doctors", "specialties", "hospitals", "doctor_availability"}),
+    schema_context=_DOCTORS_SCHEMA,
+    keywords=(
+        "doctor", "doctors", "physician", "physicians", "specialist",
+        "specialists", "consultant", "consultants", "clinician", "specialty",
+        "specialities", "specialties", "doctor panel", "doctor experience",
+        "doctor rating", "doctor availability",
+    ),
+    sensitive_columns=frozenset({"registration_number", "user_id"}),
+)
+
+
+# ── Inventory & Pharmacy stock ────────────────────────────────────────────────
+_INVENTORY_SCHEMA = """\
+Tables (SQLite dialect). Use ONLY these tables. Operational stock aggregates.
+
+inventory_batches(id, drug_id, hospital_id, batch_number, expiry_date,
+    quantity_available, quantity_reserved, cost_price_paise, mrp_paise, status)
+  - quantity_available is on-hand units. status in 'active','expired',
+    'recalled','consumed'. *_paise are integer paise (₹ = paise / 100).
+  - Expiry: compare expiry_date to date('now','+90 day') for near-expiry stock.
+drug_master(id, name_en, generic_name, therapeutic_class, reorder_point)
+  - Join inventory_batches.drug_id = drug_master.id. A drug is "low stock" when
+    its total quantity_available is below reorder_point.
+hospitals(id, name_en, city)
+  - Join inventory_batches.hospital_id = hospitals.id for a per-branch breakdown.
+"""
+
+INVENTORY = DomainConfig(
+    key="inventory",
+    label_en="Inventory",
+    label_hi="इन्वेंटरी",
+    tables=frozenset({"inventory_batches", "drug_master", "hospitals"}),
+    schema_context=_INVENTORY_SCHEMA,
+    keywords=(
+        "inventory", "stock", "stock level", "drug stock", "medicine stock",
+        "expiry", "expiring", "expire", "near expiry", "reorder", "low stock",
+        "out of stock", "batch", "batches", "pharmacy stock", "consumable",
+        "supplies", "sku", "stock value",
+    ),
+    sensitive_columns=frozenset(),  # operational, non-PII
+)
+
+
 #: Active domain registry. Insertion order is the tie-break for classification.
 REGISTRY: dict[str, DomainConfig] = {
     OPERATIONS.key: OPERATIONS,
     BILLING.key: BILLING,
     HR.key: HR,
+    PATIENTS.key: PATIENTS,
+    DOCTORS.key: DOCTORS,
+    INVENTORY.key: INVENTORY,
 }
