@@ -67,6 +67,17 @@ metrics:
         END AS band
         FROM patients WHERE date_of_birth IS NOT NULL
       ) GROUP BY band ORDER BY age_band
+    sql_postgres: >-
+      SELECT band AS age_band, COUNT(*) AS patients FROM (
+        SELECT CASE
+          WHEN date_part('year', age(date_of_birth)) < 18 THEN '0-17'
+          WHEN date_part('year', age(date_of_birth)) < 35 THEN '18-34'
+          WHEN date_part('year', age(date_of_birth)) < 50 THEN '35-49'
+          WHEN date_part('year', age(date_of_birth)) < 65 THEN '50-64'
+          ELSE '65+'
+        END AS band
+        FROM patients WHERE date_of_birth IS NOT NULL
+      ) AS sub GROUP BY band ORDER BY age_band
 
   - key: patients_by_branch
     label_en: "Patients by branch"
@@ -101,6 +112,10 @@ metrics:
       SELECT COUNT(*) AS pediatric_patients FROM patients
       WHERE date_of_birth IS NOT NULL
         AND (julianday('now') - julianday(date_of_birth)) / 365.25 < 18
+    sql_postgres: >-
+      SELECT COUNT(*) AS pediatric_patients FROM patients
+      WHERE date_of_birth IS NOT NULL
+        AND date_of_birth > CURRENT_DATE - INTERVAL '18 years'
 
   - key: senior_patients
     label_en: "Senior patients (60 and over)"
@@ -118,6 +133,10 @@ metrics:
       SELECT COUNT(*) AS senior_patients FROM patients
       WHERE date_of_birth IS NOT NULL
         AND (julianday('now') - julianday(date_of_birth)) / 365.25 >= 60
+    sql_postgres: >-
+      SELECT COUNT(*) AS senior_patients FROM patients
+      WHERE date_of_birth IS NOT NULL
+        AND date_of_birth <= CURRENT_DATE - INTERVAL '60 years'
 
   - key: new_patients_30d
     label_en: "New patient registrations (30 days)"
@@ -134,3 +153,6 @@ metrics:
     sql: >-
       SELECT COUNT(*) AS new_patients_30d FROM patients
       WHERE created_at >= date('now', '-30 day')
+    sql_postgres: >-
+      SELECT COUNT(*) AS new_patients_30d FROM patients
+      WHERE created_at >= CURRENT_DATE - INTERVAL '30 days'

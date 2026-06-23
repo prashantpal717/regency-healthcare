@@ -23,7 +23,7 @@ metrics:
     version: 1
     status: certified
     sql: >-
-      SELECT COUNT(*) AS total_doctors FROM doctors WHERE is_active = 1
+      SELECT COUNT(*) AS total_doctors FROM doctors WHERE is_active
 
   - key: doctors_by_specialty
     label_en: "Doctors by specialty"
@@ -40,7 +40,7 @@ metrics:
     sql: >-
       SELECT s.name_en AS specialty, COUNT(*) AS doctors
       FROM doctors d JOIN specialties s ON s.id = d.specialty_id
-      WHERE d.is_active = 1
+      WHERE d.is_active
       GROUP BY s.name_en ORDER BY doctors DESC
 
   - key: doctors_by_branch
@@ -58,7 +58,7 @@ metrics:
     sql: >-
       SELECT h.name_en AS branch, COUNT(*) AS doctors
       FROM doctors d JOIN hospitals h ON h.id = d.hospital_id
-      WHERE d.is_active = 1
+      WHERE d.is_active
       GROUP BY h.name_en ORDER BY doctors DESC
 
   - key: avg_experience
@@ -75,7 +75,7 @@ metrics:
     status: certified
     sql: >-
       SELECT ROUND(AVG(experience_years), 1) AS avg_experience_years
-      FROM doctors WHERE is_active = 1
+      FROM doctors WHERE is_active
 
   - key: avg_rating
     label_en: "Average doctor rating"
@@ -91,4 +91,4 @@ metrics:
     status: certified
     sql: >-
       SELECT ROUND(AVG(rating), 2) AS avg_rating
-      FROM doctors WHERE is_active = 1
+      FROM doctors WHERE is_active

@@ -65,6 +65,10 @@ metrics:
       SELECT COUNT(*) AS expiring_batches FROM inventory_supply_batches
       WHERE quantity_available > 0 AND expiry_date IS NOT NULL
         AND expiry_date <= date('now', '+90 day')
+    sql_postgres: >-
+      SELECT COUNT(*) AS expiring_batches FROM inventory_supply_batches
+      WHERE quantity_available > 0 AND expiry_date IS NOT NULL
+        AND expiry_date <= CURRENT_DATE + INTERVAL '90 days'
 
   - key: stock_value
     label_en: "Stock value on hand"

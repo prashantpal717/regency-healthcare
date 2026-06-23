@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.analytics.domains import REGISTRY
-from app.analytics.execution import run_select
+from app.analytics.execution import current_sqlglot_dialect, run_select
 from app.analytics.output_filter import filter_rows
 from app.analytics.planner import has_llm, plan
 from app.analytics.validator import SQLValidationError, validate_select
@@ -53,10 +53,11 @@ async def run_domain_agent(domain_key: str, question: str, *, role: str) -> Doma
         return DomainResult(domain=domain_key)  # nothing to ask → no data
 
     sql = planned.sql
+    dialect = current_sqlglot_dialect()
     last_error: str | None = None
     for attempt in range(2):  # initial try + one error-repair attempt (ad-hoc only)
         try:
-            validated = validate_select(sql, domain.tables)
+            validated = validate_select(sql, domain.tables, dialect=dialect)
             rows, columns = await run_select(validated.sql)
             rows = filter_rows(rows, role=role, domain=domain_key)
             return DomainResult(

@@ -26,7 +26,6 @@ import asyncio
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
 
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -154,9 +153,17 @@ async def _ensure_branches(db: AsyncSession) -> list[Hospital]:
 
 
 async def _ensure_ops_billing_hr(db: AsyncSession, hospitals: list[Hospital]) -> None:
-    """Seed Operations + Billing + HR once (skipped if metrics already exist)."""
+    """Seed Operations + Billing + HR once (skipped if metrics already exist).
+
+    Runs AFTER patients are seeded so the demo invoice references a real patient
+    (invoices.patient_id is NOT NULL with an FK — Postgres enforces it, SQLite
+    does not, which is why this previously failed only on Postgres).
+    """
     if await _exists(db, OperationsMetric):
         return
+    # A real patient to satisfy the invoice FK (billing metrics only SUM amounts;
+    # which patient is irrelevant). None only if the DB has zero patients.
+    pat_id = (await db.execute(select(Patient.id).limit(1))).scalar()
     for hosp, row in zip(hospitals, _BRANCHES, strict=True):
         city = row[0]
         invoiced, collected, headcount = row[8], row[9], row[10]
@@ -175,12 +182,13 @@ async def _ensure_ops_billing_hr(db: AsyncSession, hospitals: list[Hospital]) ->
                     hospital_id=hosp.id, department_name=dept, load_percent=90 - i * 7
                 )
             )
-        db.add(
-            Invoice(
-                patient_id=uuid4(), hospital_id=hosp.id, status=InvoiceStatus.partial,
-                total=invoiced, amount_paid=collected, invoice_date=date.today(),
+        if pat_id is not None:
+            db.add(
+                Invoice(
+                    patient_id=pat_id, hospital_id=hosp.id, status=InvoiceStatus.partial,
+                    total=invoiced, amount_paid=collected, invoice_date=date.today(),
+                )
             )
-        )
         dept_rows = []
         for dname in _DEPARTMENTS[:3]:
             d = Department(hospital_id=hosp.id, name_en=dname)
@@ -328,11 +336,11 @@ async def _seed() -> None:
     """
     async with AsyncSessionLocal() as db:
         hospitals = await _ensure_branches(db)
-        await _ensure_ops_billing_hr(db, hospitals)
         specialties = await _ensure_specialties(db)
+        await _ensure_patients(db, hospitals)        # before billing (invoice FK)
         await _ensure_doctors(db, hospitals, specialties)
-        await _ensure_patients(db, hospitals)
         await _ensure_inventory(db, hospitals)
+        await _ensure_ops_billing_hr(db, hospitals)
         await _ensure_login(db)
         await db.commit()
 

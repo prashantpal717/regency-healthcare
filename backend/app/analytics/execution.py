@@ -24,6 +24,16 @@ from app.analytics.validator import DEFAULT_MAX_ROWS
 from app.database import engine
 
 
+def current_sqlglot_dialect() -> str:
+    """Map the live engine to a sqlglot/validator dialect name.
+
+    Certified metric SQL ships with a portable/SQLite form plus an optional
+    Postgres form; the planner and validator use this to pick + parse the right
+    one so the same metric runs on SQLite (dev/tests) and Postgres (prod).
+    """
+    return "postgres" if engine.dialect.name in ("postgresql", "postgres") else "sqlite"
+
+
 def _to_jsonable(value: Any) -> Any:
     """Coerce a DB value into a JSON-serialisable primitive."""
     if isinstance(value, Decimal):
