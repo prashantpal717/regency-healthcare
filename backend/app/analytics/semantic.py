@@ -54,6 +54,17 @@ class Metric:
     approved_by: str
     version: int
     status: str
+    #: Optional Postgres-dialect form of ``sql``. When set, it is used on a
+    #: Postgres engine; ``sql`` is the portable/SQLite form used everywhere else.
+    #: This keeps a metric runnable on both dev (SQLite) and prod (Postgres)
+    #: without dialect-specific functions (julianday/date('now')) breaking it.
+    sql_postgres: str = ""
+
+    def sql_for(self, dialect: str) -> str:
+        """Return the SQL form for the given sqlglot dialect name."""
+        if dialect == "postgres" and self.sql_postgres:
+            return self.sql_postgres
+        return self.sql
 
 
 def _coerce_metric(domain: str, raw: dict[str, Any]) -> Metric:
@@ -72,6 +83,7 @@ def _coerce_metric(domain: str, raw: dict[str, Any]) -> Metric:
         approved_by=str(raw.get("approved_by", "")),
         version=int(raw.get("version", 1)),
         status=str(raw.get("status", "draft")),
+        sql_postgres=" ".join(str(raw.get("sql_postgres", "")).split()),
     )
 
 
@@ -105,10 +117,14 @@ def load_metrics() -> dict[str, dict[str, Metric]]:
             metric = _coerce_metric(domain, raw)
             if metric.status != "certified":
                 continue
-            # Integrity: the canonical SQL must be a SELECT within the domain's
-            # allow-list. This makes a certified metric structurally in-scope.
+            # Integrity: every shipped form (portable + optional Postgres) must
+            # be a SELECT within the domain's allow-list, parsed in its own
+            # dialect. This keeps a certified metric structurally in-scope on
+            # whichever engine actually runs it.
             try:
-                validate_select(metric.sql, domain_cfg.tables)
+                validate_select(metric.sql, domain_cfg.tables, dialect="sqlite")
+                if metric.sql_postgres:
+                    validate_select(metric.sql_postgres, domain_cfg.tables, dialect="postgres")
             except SQLValidationError as exc:
                 log.warning(
                     "semantic_metric_invalid", domain=domain, metric=metric.key, error=str(exc)

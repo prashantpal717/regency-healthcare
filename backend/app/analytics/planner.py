@@ -91,7 +91,12 @@ async def plan(
         matches = match_metrics(domain.key, question)
         if matches:
             metric = matches[0]
-            return PlanResult(sql=metric.sql, metric_keys=[metric.key], certified=True)
+            # Pick the SQL form matching the live engine (SQLite vs Postgres) so
+            # date/age functions don't break on prod Postgres.
+            from app.analytics.execution import current_sqlglot_dialect
+
+            sql = metric.sql_for(current_sqlglot_dialect())
+            return PlanResult(sql=sql, metric_keys=[metric.key], certified=True)
 
     # 2. Ad-hoc, live LLM only.
     if has_llm():

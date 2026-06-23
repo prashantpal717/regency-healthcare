@@ -71,6 +71,24 @@ def test_existing_domains_still_route_unchanged() -> None:
     ]
 
 
+def test_metrics_are_dialect_portable() -> None:
+    # Every metric must run on Postgres (prod) too: its Postgres form must be a
+    # valid, in-scope SELECT with no SQLite-only functions, and the boolean
+    # filters must not use `= 1` (Postgres rejects boolean = integer).
+    from app.analytics.semantic import get_metrics
+
+    for dom in ("patients", "doctors", "inventory"):
+        cfg = REGISTRY[dom]
+        for metric in get_metrics(dom):
+            pg = metric.sql_for("postgres")
+            low = pg.lower().replace(" ", "")
+            assert "julianday" not in low, f"{dom}/{metric.key} leaks julianday"
+            assert "date('now'" not in low, f"{dom}/{metric.key} leaks date('now')"
+            assert "is_active=1" not in low, f"{dom}/{metric.key} uses boolean = 1"
+            vq = validate_select(pg, cfg.tables, dialect="postgres")
+            assert set(vq.tables) <= set(cfg.tables)
+
+
 def test_patients_domain_redacts_pii() -> None:
     # DPDP: the Patients domain must mask direct identifiers on the ad-hoc path.
     for col in ("full_name", "date_of_birth", "abha_id"):
