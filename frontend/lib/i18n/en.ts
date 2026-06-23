@@ -4887,6 +4887,26 @@ export const en = {
       ratioUnit: "patients / doctor",
       noRecords: "No records match your filters.",
     },
+    chat: {
+      assistantName: "Regency AI",
+      tagline: "Grounded across 6 live systems · no hallucinations",
+      scopeTitle: "Connected data sources",
+      newBadge: "New",
+      suggestTitle: "Try asking",
+      online: "Live",
+      domains: {
+        operations: "Operations",
+        billing: "Billing",
+        hr: "HR",
+        patients: "Patients",
+        doctors: "Doctors",
+        inventory: "Inventory",
+      },
+      qAge: "What is the patient age distribution?",
+      qSpecialty: "How many doctors do we have per specialty?",
+      qLowStock: "Which drugs are low on stock?",
+      qExpiry: "How many batches are expiring soon?",
+    },
   },
 } as const;
 
