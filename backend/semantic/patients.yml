@@ -85,6 +85,40 @@ metrics:
       FROM patients p JOIN hospitals h ON h.city = p.city
       GROUP BY h.name_en ORDER BY patients DESC
 
+  - key: pediatric_patients
+    label_en: "Paediatric patients (under 18)"
+    label_hi: "बाल रोगी (18 वर्ष से कम)"
+    description: "Count of patients younger than 18 (derived from date of birth)."
+    unit: "patients"
+    grain: [all]
+    tables: [patients]
+    aliases: ["age less than 18", "less than 18", "under 18", "below 18", "younger than 18", "patients under 18", "pediatric", "paediatric", "children", "child patients", "minors", "kids"]
+    owner: clinical_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT COUNT(*) AS pediatric_patients FROM patients
+      WHERE date_of_birth IS NOT NULL
+        AND (julianday('now') - julianday(date_of_birth)) / 365.25 < 18
+
+  - key: senior_patients
+    label_en: "Senior patients (60 and over)"
+    label_hi: "वरिष्ठ रोगी (60 वर्ष और अधिक)"
+    description: "Count of patients aged 60 or older (derived from date of birth)."
+    unit: "patients"
+    grain: [all]
+    tables: [patients]
+    aliases: ["over 60", "above 60", "60 plus", "60 or older", "older than 60", "patients over 60", "senior", "seniors", "senior citizens", "elderly", "geriatric"]
+    owner: clinical_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT COUNT(*) AS senior_patients FROM patients
+      WHERE date_of_birth IS NOT NULL
+        AND (julianday('now') - julianday(date_of_birth)) / 365.25 >= 60
+
   - key: new_patients_30d
     label_en: "New patient registrations (30 days)"
     label_hi: "नए मरीज़ पंजीकरण (30 दिन)"

@@ -25,9 +25,10 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import AsyncSessionLocal
@@ -116,15 +117,30 @@ async def _exists(db: AsyncSession, model: type) -> bool:
     return (await db.execute(select(model).limit(1))).first() is not None
 
 
+async def _has_rows(db: AsyncSession, stmt: Select[Any]) -> bool:
+    """True if the (marker) query matches at least one row.
+
+    Used to detect whether *our* demo rows are already present, so the seed
+    back-fills demo data even when the table already holds unrelated rows
+    (e.g. a handful of real patients) — but never duplicates on re-run.
+    """
+    return (await db.execute(stmt.limit(1))).first() is not None
+
+
 async def _ensure_branches(db: AsyncSession) -> list[Hospital]:
-    """Get-or-create the 3 demo hospitals; return them aligned to ``_BRANCHES``."""
+    """Get-or-reuse a hospital per branch city; return them aligned to ``_BRANCHES``.
+
+    Matching by *city* (not slug) reuses an existing branch when the DB already
+    has one, so demo doctors/patients/inventory attach to the real hospital and
+    the per-branch joins stay 1:1 (no duplicate-city double counting).
+    """
     hospitals: list[Hospital] = []
     for row in _BRANCHES:
         city, name = row[0], row[1]
         slug = name.lower().replace(" ", "-")
         hosp = (
-            await db.execute(select(Hospital).where(Hospital.slug == slug))
-        ).scalar_one_or_none()
+            await db.execute(select(Hospital).where(Hospital.city == city))
+        ).scalars().first()
         if hosp is None:
             hosp = Hospital(
                 name_en=name, name_hi=name, slug=slug, city=city,
@@ -201,8 +217,8 @@ async def _ensure_specialties(db: AsyncSession) -> list[Specialty]:
 async def _ensure_doctors(
     db: AsyncSession, hospitals: list[Hospital], specialties: list[Specialty]
 ) -> None:
-    """Seed the doctor panel once (skipped if any doctor already exists)."""
-    if await _exists(db, Doctor):
+    """Seed the demo doctor panel once (skipped if our demo doctors exist)."""
+    if await _has_rows(db, select(Doctor).where(Doctor.full_name.like("Dr. % Consultant %"))):
         return
     for bi, hosp in enumerate(hospitals):
         city = _BRANCHES[bi][0]
@@ -224,8 +240,8 @@ async def _ensure_doctors(
 
 
 async def _ensure_patients(db: AsyncSession, hospitals: list[Hospital]) -> None:
-    """Seed synthetic patient demographics once (skipped if patients exist)."""
-    if await _exists(db, Patient):
+    """Seed synthetic patient demographics once (skipped if our demo patients exist)."""
+    if await _has_rows(db, select(Patient).where(Patient.full_name.like("% Patient %"))):
         return
     for bi, _hosp in enumerate(hospitals):
         city = _BRANCHES[bi][0]
@@ -248,9 +264,9 @@ async def _ensure_inventory(db: AsyncSession, hospitals: list[Hospital]) -> None
 
     Writes the same tables the /inventory portal uses (inventory_items /
     inventory_stores / inventory_supply_batches), so the chatbot's Inventory
-    answers reflect live portal stock. Skipped if items already exist.
+    answers reflect live portal stock. Skipped if our demo items already exist.
     """
-    if await _exists(db, InventoryItem):
+    if await _has_rows(db, select(InventoryItem).where(InventoryItem.item_code.like("INV-%"))):
         return
     # Item master (shared across branches).
     items: list[InventoryItem] = []
