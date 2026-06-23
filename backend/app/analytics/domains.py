@@ -238,33 +238,40 @@ DOCTORS = DomainConfig(
 )
 
 
-# ── Inventory & Pharmacy stock ────────────────────────────────────────────────
+# ── Inventory (the /inventory PORTAL stock — items + supply batches) ───────────
 _INVENTORY_SCHEMA = """\
-Tables (SQLite dialect). Use ONLY these tables. Operational stock aggregates.
+Tables (SQLite dialect). Use ONLY these tables. Operational stock aggregates
+from the Inventory portal. Money is in paise (₹ = paise / 100).
 
-inventory_batches(id, drug_id, hospital_id, batch_number, expiry_date,
+inventory_items(id, item_code, name_en, category, uom, reorder_point,
+    default_cost_paise, status)
+  - The item master. category in 'consumable','surgical','equipment','reagent',
+    'linen','ppe','instrument','implant','stationery','other'. An item is
+    "low stock" when its total available quantity is below reorder_point.
+inventory_supply_batches(id, item_id, store_id, batch_number, expiry_date,
     quantity_available, quantity_reserved, cost_price_paise, mrp_paise, status)
-  - quantity_available is on-hand units. status in 'active','expired',
-    'recalled','consumed'. *_paise are integer paise (₹ = paise / 100).
-  - Expiry: compare expiry_date to date('now','+90 day') for near-expiry stock.
-drug_master(id, name_en, generic_name, therapeutic_class, reorder_point)
-  - Join inventory_batches.drug_id = drug_master.id. A drug is "low stock" when
-    its total quantity_available is below reorder_point.
+  - quantity_available is on-hand units. status in 'active','quarantined',
+    'expired','recalled','consumed'. Expiry: compare expiry_date to
+    date('now','+90 day') for near-expiry stock. Join item_id = inventory_items.id.
+inventory_stores(id, hospital_id, code, name_en, store_type)
+  - Join inventory_supply_batches.store_id = inventory_stores.id, then
+    inventory_stores.hospital_id = hospitals.id for a per-branch breakdown.
 hospitals(id, name_en, city)
-  - Join inventory_batches.hospital_id = hospitals.id for a per-branch breakdown.
 """
 
 INVENTORY = DomainConfig(
     key="inventory",
     label_en="Inventory",
     label_hi="इन्वेंटरी",
-    tables=frozenset({"inventory_batches", "drug_master", "hospitals"}),
+    tables=frozenset(
+        {"inventory_items", "inventory_supply_batches", "inventory_stores", "hospitals"}
+    ),
     schema_context=_INVENTORY_SCHEMA,
     keywords=(
-        "inventory", "stock", "stock level", "drug stock", "medicine stock",
-        "expiry", "expiring", "expire", "near expiry", "reorder", "low stock",
-        "out of stock", "batch", "batches", "pharmacy stock", "consumable",
-        "supplies", "sku", "stock value",
+        "inventory", "stock", "stock level", "item", "items", "expiry",
+        "expiring", "expire", "near expiry", "reorder", "low stock",
+        "out of stock", "batch", "batches", "consumable", "supplies",
+        "supply", "sku", "stock value", "store",
     ),
     sensitive_columns=frozenset(),  # operational, non-PII
 )

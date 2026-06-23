@@ -4904,7 +4904,7 @@ export const en = {
       },
       qAge: "What is the patient age distribution?",
       qSpecialty: "How many doctors do we have per specialty?",
-      qLowStock: "Which drugs are low on stock?",
+      qLowStock: "Which items are low on stock?",
       qExpiry: "How many batches are expiring soon?",
     },
   },
