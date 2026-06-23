@@ -95,7 +95,7 @@ Format: symptom | exact file or tool to open.
 ### AI endpoint entry — LangGraph / OpenAI
 
 ```markdown
-| `POST /api/chat/aria` | Aria booking chatbot | `AriaChatGraph` | gpt-4o-mini + BM25 RAG |
+| `POST /api/chat/aria` | Aria booking chatbot | `AriaChatGraph` | gpt-5-nano-mini + BM25 RAG |
 ```
 
 ### Env var entry

@@ -335,7 +335,7 @@ complexity**. Runs 100% locally; only paid resource is the OpenAI key.
 | Concern | Choice | New? |
 |---|---|---|
 | API / graph runtime | **FastAPI + LangGraph** (new router `app/routers/analytics.py`, graph under `app/analytics/`) | Reuses existing deps |
-| LLM | **OpenAI** via existing `langchain-openai`; model-config layer set to provider=`openai` (e.g. `gpt-4o-mini` for routing/SQL, `gpt-4o` for synthesis) | Reuses existing key |
+| LLM | **OpenAI** via existing `langchain-openai`; model-config layer set to provider=`openai` (e.g. `gpt-5-nano-mini` for routing/SQL, `gpt-5-nano` for synthesis) | Reuses existing key |
 | Database | **SQLite**, seeded via existing `seed*.py` (synthetic data only) | Reuses existing |
 | Per-domain isolation | App-layer: read-only connections + validator allow-list (§3.1) | New code (no infra) |
 | SQL validation | **`sqlglot`** — pure-Python, local, AST parse + dialect-aware (SQLite/Postgres) + table extraction | **New local dep (free)** |

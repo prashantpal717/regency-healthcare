@@ -296,7 +296,7 @@ Schema: actor_id · actor_role · method · path · status_code · request_id ·
 
 ## OpenAI / LangChain / LangGraph integration (`app/ai/`)
 
-The Aria chatbot and patient health-insights pipeline use OpenAI `gpt-4o-mini`
+The Aria chatbot and patient health-insights pipeline use OpenAI `gpt-5-nano-mini`
 via LangChain + LangGraph with BM25 (vectorless) RAG. These are **not** HITL
 flows — document them differently from the Anthropic HITL doctor endpoints.
 
@@ -318,7 +318,7 @@ async def run_aria_turn(session_id: str, user_message: str) -> AriaResponse:
         ``booking_payload`` when the booking intent is complete.
 
     Model:
-        ``gpt-4o-mini`` via ``ChatOpenAI``. When ``OPENAI_API_KEY`` is unset,
+        ``gpt-5-nano-mini`` via ``ChatOpenAI``. When ``OPENAI_API_KEY`` is unset,
         ``DemoClient`` returns deterministic canned Aria responses that match
         the same response shape.
 
