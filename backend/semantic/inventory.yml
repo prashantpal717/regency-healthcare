@@ -1,0 +1,97 @@
+# Certified semantic layer — Inventory & Pharmacy stock domain
+#
+# Operational stock aggregates (non-PII). Money is in paise; metrics that report
+# value divide by 100 to return ₹. Expiry windows use SQLite date() arithmetic.
+#
+# Governance: definitions change only via PR review; the loader re-validates each
+# `sql` against the Inventory table allow-list.
+
+domain: inventory
+
+metrics:
+  - key: total_stock_units
+    label_en: "Total stock on hand"
+    label_hi: "कुल उपलब्ध स्टॉक"
+    description: "Sum of available units across all active batches."
+    unit: "units"
+    grain: [all]
+    tables: [inventory_batches]
+    aliases: ["total stock", "stock units", "stock on hand", "inventory units", "total inventory", "units in stock", "stock level"]
+    owner: inventory_manager
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT SUM(quantity_available) AS total_stock_units
+      FROM inventory_batches WHERE quantity_available > 0
+
+  - key: low_stock_drugs
+    label_en: "Low-stock drugs (below reorder point)"
+    label_hi: "कम स्टॉक वाली दवाएँ (पुनःक्रम स्तर से नीचे)"
+    description: "Drugs whose total available quantity is below their reorder point."
+    unit: "units"
+    grain: [drug]
+    tables: [inventory_batches, drug_master]
+    aliases: ["low on stock", "drugs low on stock", "which drugs are low", "low stock", "low stock items", "low stock drugs", "below reorder", "reorder", "items to reorder", "running low", "stock alerts", "out of stock"]
+    owner: inventory_manager
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT dm.name_en AS drug, SUM(b.quantity_available) AS quantity,
+             dm.reorder_point AS reorder_point
+      FROM inventory_batches b JOIN drug_master dm ON dm.id = b.drug_id
+      GROUP BY dm.name_en, dm.reorder_point
+      HAVING SUM(b.quantity_available) < dm.reorder_point
+      ORDER BY quantity ASC
+
+  - key: expiring_soon
+    label_en: "Batches expiring within 90 days"
+    label_hi: "90 दिनों में समाप्त होने वाले बैच"
+    description: "Count of in-stock batches expiring within 90 days."
+    unit: "batches"
+    grain: [all]
+    tables: [inventory_batches]
+    aliases: ["expiring soon", "near expiry", "expiring batches", "expiry", "batches expiring", "soon to expire", "expiring stock", "expire"]
+    owner: inventory_manager
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT COUNT(*) AS expiring_batches FROM inventory_batches
+      WHERE quantity_available > 0 AND expiry_date <= date('now', '+90 day')
+
+  - key: stock_value
+    label_en: "Stock value on hand"
+    label_hi: "उपलब्ध स्टॉक मूल्य"
+    description: "Total value of on-hand stock at cost price, in ₹."
+    unit: "₹"
+    grain: [all]
+    tables: [inventory_batches]
+    aliases: ["total stock value", "value of stock on hand", "stock value", "inventory value", "value of stock", "inventory worth", "stock worth", "value of inventory"]
+    owner: inventory_manager
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT ROUND(SUM(quantity_available * COALESCE(cost_price_paise, 0)) / 100.0, 2)
+             AS stock_value_inr
+      FROM inventory_batches WHERE quantity_available > 0
+
+  - key: stock_by_branch
+    label_en: "Stock by branch"
+    label_hi: "शाखावार स्टॉक"
+    description: "Available stock units per branch."
+    unit: "units"
+    grain: [branch]
+    tables: [inventory_batches, hospitals]
+    aliases: ["stock by branch", "inventory by branch", "stock per branch", "branch wise stock", "stock across branches"]
+    owner: inventory_manager
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, SUM(b.quantity_available) AS units
+      FROM inventory_batches b JOIN hospitals h ON h.id = b.hospital_id
+      WHERE b.quantity_available > 0
+      GROUP BY h.name_en ORDER BY units DESC

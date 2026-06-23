@@ -1,0 +1,102 @@
+# Certified semantic layer — Patients domain (clinical demographics)
+#
+# AGGREGATE-ONLY by design (DPDP Act 2023 + clinical confidentiality): every
+# metric COUNTs/AVGs/GROUPs and aliases its output columns to non-PII names.
+# No metric selects a patient name, date of birth, ABHA id or address — age is
+# only ever returned as a BAND derived from date_of_birth, never the raw date.
+#
+# Governance: definitions change only via PR review by the domain owner + data
+# governance; the loader re-validates each `sql` against the Patients table
+# allow-list, so a certified metric is structurally in-scope.
+
+domain: patients
+
+metrics:
+  - key: total_patients
+    label_en: "Total registered patients"
+    label_hi: "कुल पंजीकृत मरीज़"
+    description: "Count of all registered patients across branches."
+    unit: "patients"
+    grain: [all]
+    tables: [patients]
+    aliases: ["total patients", "patient count", "how many patients", "number of patients", "patient base", "registered patients", "patient volume"]
+    owner: clinical_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT COUNT(*) AS total_patients FROM patients
+
+  - key: gender_split
+    label_en: "Patient gender split"
+    label_hi: "मरीज़ लिंग विभाजन"
+    description: "Patient count grouped by gender."
+    unit: "patients"
+    grain: [gender]
+    tables: [patients]
+    aliases: ["gender split", "gender distribution", "gender breakdown", "patients by gender", "male female", "gender ratio"]
+    owner: clinical_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT gender AS gender, COUNT(*) AS patients
+      FROM patients WHERE gender IS NOT NULL
+      GROUP BY gender ORDER BY patients DESC
+
+  - key: age_distribution
+    label_en: "Patient age distribution"
+    label_hi: "मरीज़ आयु वितरण"
+    description: "Patient count by clinical age band (derived from date of birth; raw DOB is never returned)."
+    unit: "patients"
+    grain: [age_band]
+    tables: [patients]
+    aliases: ["age distribution", "age group", "age groups", "age band", "patients by age", "age profile", "demographic", "demographics"]
+    owner: clinical_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT band AS age_band, COUNT(*) AS patients FROM (
+        SELECT CASE
+          WHEN (julianday('now') - julianday(date_of_birth)) / 365.25 < 18 THEN '0-17'
+          WHEN (julianday('now') - julianday(date_of_birth)) / 365.25 < 35 THEN '18-34'
+          WHEN (julianday('now') - julianday(date_of_birth)) / 365.25 < 50 THEN '35-49'
+          WHEN (julianday('now') - julianday(date_of_birth)) / 365.25 < 65 THEN '50-64'
+          ELSE '65+'
+        END AS band
+        FROM patients WHERE date_of_birth IS NOT NULL
+      ) GROUP BY band ORDER BY age_band
+
+  - key: patients_by_branch
+    label_en: "Patients by branch"
+    label_hi: "शाखावार मरीज़"
+    description: "Patient count per branch (patient city joined to hospital city)."
+    unit: "patients"
+    grain: [branch]
+    tables: [patients, hospitals]
+    aliases: ["patients by branch", "patients per branch", "patients by city", "branch wise patients", "patient distribution by branch", "patients across branches"]
+    owner: clinical_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, COUNT(*) AS patients
+      FROM patients p JOIN hospitals h ON h.city = p.city
+      GROUP BY h.name_en ORDER BY patients DESC
+
+  - key: new_patients_30d
+    label_en: "New patient registrations (30 days)"
+    label_hi: "नए मरीज़ पंजीकरण (30 दिन)"
+    description: "Patients registered in the last 30 days."
+    unit: "patients"
+    grain: [all]
+    tables: [patients]
+    aliases: ["new patients", "new registrations", "recent registrations", "patients registered", "new patient registrations", "recent patients"]
+    owner: clinical_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT COUNT(*) AS new_patients_30d FROM patients
+      WHERE created_at >= date('now', '-30 day')
