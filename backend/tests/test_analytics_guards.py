@@ -18,7 +18,7 @@ from app.analytics.errors import AnalyticsConfigError
 from app.analytics.model_config import GEO_EXTERNAL, GEO_IN_REGION, ModelConfig
 
 _OPENAI = ModelConfig(
-    provider="openai", model="gpt-4o-mini", geography=GEO_EXTERNAL,
+    provider="openai", model="gpt-5-nano", geography=GEO_EXTERNAL,
     region=None, allowed_for_real_data=False,
 )
 _BEDROCK = ModelConfig(

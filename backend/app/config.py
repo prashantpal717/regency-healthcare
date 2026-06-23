@@ -97,7 +97,7 @@ class Settings(BaseSettings):
     # When OPENAI_API_KEY is empty the chatbot returns deterministic
     # helpline-fallback responses so the platform stays usable in dev.
     OPENAI_API_KEY: str = ""
-    OPENAI_MODEL: str = "gpt-4o-mini"
+    OPENAI_MODEL: str = "gpt-5-nano"
     ARIA_MAX_TOKENS: int = 200
     ARIA_TEMPERATURE: float = 0.3
     # Path is resolved relative to the backend project root when not absolute.

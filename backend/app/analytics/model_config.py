@@ -47,7 +47,7 @@ class ModelConfig:
 
     Attributes:
         provider: One of :data:`KNOWN_PROVIDERS`.
-        model: Provider-specific model id (e.g. ``gpt-4o-mini``).
+        model: Provider-specific model id (e.g. ``gpt-5-nano``).
         geography: One of :data:`GEO_EXTERNAL` / :data:`GEO_IN_REGION` /
             :data:`GEO_CROSS_REGION`.
         region: AWS region for in-region providers, else ``None``.

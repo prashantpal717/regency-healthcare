@@ -170,7 +170,7 @@ def _looks_hinglish(text: str) -> bool:
 def classify_intent_node(state: AriaConversationState) -> dict:
     """Classify the last user message into one of ``INTENT_LABELS``.
 
-    Uses ``gpt-4o-mini`` with ``max_tokens=5`` so the call costs <100 tokens.
+    Uses ``gpt-5-nano`` with ``max_tokens=5`` so the call costs <100 tokens.
     Also scans the message for PII so the consent gate can fire on the same
     turn that the user volunteers their phone number.
     """
