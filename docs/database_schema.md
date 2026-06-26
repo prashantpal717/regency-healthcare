@@ -333,3 +333,19 @@ feature detail in [`features_delivered.md`](./features_delivered.md) §1.25;
 design in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §15.
 
 ---
+
+### 3.15 Aria-Voice Command Centre (migration 0063)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `voice_calls` | `call_sid` (unique), `stream_sid`, `caller_msisdn_masked`, `caller_hash` (salted SHA-256), `direction`, `language`, `status`, `outcome`, `department`/`hospital`, `turn_count`, `escalated`, `escalation_reason`, `consent_captured`/`_policy_version`/`_at`, `started_at`/`ended_at`/`duration_seconds` | One row per inbound call. **No raw caller number** stored (DPDP) — masked form + salted hash only. |
+| `voice_call_turns` | `call_id` (FK), `seq`, `role` (caller/agent/grounding/system), `text`, `language`, `stt_confidence?`, `llm_ttft_ms?`, `tts_ttfb_ms?`, `grounding_source?` | Transcript + per-turn latency (latency fields null until per-turn capture is wired). |
+| `voice_call_analytics` | `call_id` (FK, unique), `intent`, `intent_confidence`, `sentiment`, `sentiment_score`, `resolution`, `entities` (JSON), `flags` (JSON), `summary`, `unresolved_query?`, `provider`, `model_used`, `processing_status` (pending→processing→done/failed), `processed_at` | One post-call intelligence row; seeded `pending` at call-end, filled by the pipeline. |
+| `voice_agent_health` | `ts`, `sarvam_{stt_latency,llm_ttft,tts_ttfb}_ms`, `sarvam_error_rate`/`status`, `exotel_webhook_ok`, `active_calls`, `uptime_seconds`, `rss_mb`, `tunnel_url`, `source` | Append-only health time-series. |
+
+`UserRole` gained `command_centre` in 0063 (VARCHAR, no schema change).
+Endpoints in [`api_reference.md`](./api_reference.md) §2.22; feature detail in
+[`features_delivered.md`](./features_delivered.md) §1.26; design in
+[`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §16.
+
+---

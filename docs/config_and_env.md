@@ -46,6 +46,14 @@ env. Source of truth: `backend/app/config.py`. Frontend reads
 | `LOG_LEVEL`                  | No  | `INFO` | `DEBUG` / `INFO` / `WARNING` … |
 | `CORS_ORIGINS`               | No  | `http://localhost:3000` | Comma-separated |
 | `EMERGENCY_PHONE`            | No  | `9228052805` (per `.env.example`); code default `0512-308111` | Surfaced to Aria + emergency banners |
+| `VOICE_INGEST_SECRET`        | **Yes** to log calls | `` (empty) | Shared secret the Aria-Voice sidecar presents on `/api/voice/*` ingest (`X-Voice-Ingest-Secret`, hmac, **fails closed** → 503 when empty). Must match the sidecar's value. |
+| `VOICE_CALLER_HASH_SALT`     | No  | `regency_voice_dev_salt_change_me` | Salt for the one-way SHA-256 of caller numbers (repeat-caller detection without storing the MSISDN — DPDP). |
+| `VOICE_CONSENT_POLICY_VERSION`| No | `voice-v1-2026-06` | Policy version stamped on a call when the caller consents. |
+| `VOICE_ANALYTICS_ENABLED`    | No  | `true` | Master switch for the post-call analytics sweeper. |
+| `VOICE_ANALYTICS_MODEL`      | No  | `` (empty) | Empty → rule-based analysis only. Set a local **Ollama** tag (e.g. `qwen2.5:3b`) to upgrade — on-device only (DPDP), never OpenAI. |
+| `OLLAMA_BASE_URL`            | No  | `http://localhost:11434` | Local Ollama server for post-call analysis. |
+| `VOICE_ANALYTICS_TIMEOUT_SECONDS` | No | `20.0` | Hard cap on the local-model call (background work). |
+| `VOICE_ANALYTICS_INTERVAL_SECONDS`| No | `20` | Pending-row sweeper cadence (seconds). |
 
 ### 4.2 Frontend (build-time)
 

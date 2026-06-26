@@ -27,6 +27,7 @@ This inventory lists the status, folder structure, and release state of all plat
 | Super-admin portal            | ⬜ Planned | — |
 | Vendor / Supplier portal      | ⬜ Planned | — |
 | Blood Bank portal             | ✅ Live (Phases 0–3b) | `frontend/app/(blood-bank)/blood-bank/` — dashboard · donors `+[donorId]` · donations `+[donationId]` · screening · requests `+[requestId]` · camps · inventory · analytics. Public widget `(public)/blood-availability`; patient card `(portal)/portal/blood`. Backend: `routers/blood_bank.py` (`/api/blood-bank/*`); services `blood_donor_service` · `blood_inventory_service` · `blood_request_service` · `blood_analytics_service` · `blood_camp_service`; migrations `0038–0040` |
+| AI Voice Command Centre       | ✅ Live (Phases 1–3) | `frontend/app/(command-centre)/command-centre/` — Live Calls · Call History · Overview · Agent Health (dark-mode, `command_centre`/`admin`). Voice agent: Pipecat sidecar `voice/` (Exotel + Sarvam, port 8001). Backend: `routers/voice.py` (`/api/voice/*`); services `voice_service` · `voice_analytics_service`; job `voice_analytics_drain`; migration `0063`. Design `backend/ARCHITECTURE.md §16` |
 | Analytics / BI Dashboard      | ⬜ Planned | — |
 | CSSD portal                   | ⬜ Planned | — |
 | Referral Management           | ⬜ Planned | — |

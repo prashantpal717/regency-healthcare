@@ -523,3 +523,31 @@ Error mapping is the standard `ValueError → 400`, `PermissionError → 403`,
 `LookupError → 404`. Full behaviour: `backend/ARCHITECTURE.md §15`.
 
 ---
+
+### 2.22 Aria-Voice Command Centre (`routers/voice.py`, prefix `/api/voice`)
+
+Two families. **Internal ingest** — shared secret `X-Voice-Ingest-Secret`
+(not a JWT), idempotent on `call_sid`, used by the voicebot sidecar:
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/calls/start` | Register a call (masks + hashes the caller number server-side; raw never stored) |
+| POST | `/calls/{call_sid}/turn` | Append a transcript turn (+ optional latency / grounding metrics) |
+| POST | `/calls/{call_sid}/end` | Close the call, derive duration, seed a `pending` analytics row |
+| POST | `/health/heartbeat` | Agent-health snapshot |
+
+**Dashboard reads** — role `command_centre`/`admin`:
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/calls` | Paginated history (filters: `status`/`outcome`/`language`/`department`/`since`/`until`) |
+| GET | `/calls/{id}` | Drill-down: transcript turns + post-call analytics + consent |
+| GET | `/analytics/overview?window_days=` | KPIs + volume/peak/language/intent/sentiment series |
+| GET | `/health` | Latest agent-health snapshot + derived alerts |
+| GET | `/live` | Snapshot of currently-active calls |
+| GET | `/live/stream?token=<jwt>` | SSE of live call events (JWT in query — the stream carries transcript text) |
+
+Ingest fails closed (503) when `VOICE_INGEST_SECRET` is unset, 401 on mismatch.
+Full behaviour: `backend/ARCHITECTURE.md §16`.
+
+---

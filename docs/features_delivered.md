@@ -296,3 +296,26 @@ endpoints in `docs/api_reference.md §2.21`.
 - **Status** — Phases 1–6 complete. Deferred (not scheduled): barcode/label printing, offline PWA scanning, real notification-channel dispatch (SMS/WhatsApp) via the platform notification layer, ABDM/UDI hooks.
 
 ---
+
+### 1.26 Aria-Voice telephony agent + Command Centre (Phases 1–3)
+The standalone Sarvam/Exotel voice support agent ("**Aria-Voice**"), integrated
+into the monorepo as a **Pipecat sidecar** (`voice/`, port 8001) with full call
+persistence, a **Command Centre** ops dashboard, and an offline-first
+**post-call analytics** pipeline. Sovereign by design — the voice path is
+Sarvam-only (no foreign inference in the loop, DPDP); the OpenAI Aria-Chat is
+never used for caller speech (only its plain-DB `booking/search` for live doctor
+data). Deep design `backend/ARCHITECTURE.md §16` + `frontend/ARCHITECTURE.md
+§11.9`; tables `docs/database_schema.md §3.15`; endpoints `docs/api_reference.md
+§2.22`. Live-call test runbook: `voice/README.md`.
+
+| Phase | What shipped | Key files |
+|---|---|---|
+| **P1** | Sidecar reports call lifecycle + transcript + health to the portal; 4 tables (`voice_calls`/`_turns`/`_analytics`/`_agent_health`); `/api/voice` ingest (shared-secret, idempotent on `call_sid`) + role-gated reads + SSE live stream; new role `command_centre`; **DPDP** caller masking + salted hash + consent. | migration `0063`, `models/voice_call.py`, `routers/voice.py`, `services/voice_service.py`, `voice/{server,bot,knowledge,portal_client}.py` |
+| **P2** | Dark-mode Command Centre `(command-centre)/command-centre`: Live Call Monitor (SSE), Call History + drill-down, Analytics Overview (real KPIs + charts), Agent Health. Bilingual (en+hi). | `(command-centre)/command-centre/page.tsx`, `components/voice/*`, `voiceApi` + `lib/hooks/useVoice.ts` |
+| **P3** | Post-call analytics: intent · sentiment · entities · resolution · flags · summary. Rule-based (always) + optional on-device **Ollama** (`VOICE_ANALYTICS_MODEL`); immediate on call-end + periodic sweeper; idempotent; reconciles call outcome. | `services/voice_analytics_service.py`, `ai/ollama_client.py`, `tasks/voice_analytics_drain.py` |
+
+- **Sovereignty & DPDP** — voice loop Sarvam-only; analytics on-device (rules/Ollama), never OpenAI; no raw caller number stored (masked + salted hash); consent captured with policy version; auto-persisted telemetry (no HITL — never writes a patient record).
+- **Tests** — `backend/tests/test_voice.py` (7) + `backend/tests/test_voice_analytics.py` (5).
+- **Status** — Phases 1–3 complete. Follow-ups (not gaps): per-turn Sarvam latency capture into `voice_call_turns`/health, `staff-portal` nav card, pull an Ollama model for higher-quality analysis, live-call validation on-device. Human-transfer (Exotel Passthru) deferred — escalation = flag + callback.
+
+---
