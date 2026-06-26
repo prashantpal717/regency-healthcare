@@ -24,15 +24,26 @@ from typing import Any, Optional
 import aiohttp
 from loguru import logger
 
-PORTAL_BASE_URL = os.getenv("PORTAL_BASE_URL", "http://localhost:8000").rstrip("/")
-INGEST_SECRET = os.getenv("VOICE_INGEST_SECRET", "")
 # Kept short on purpose: reporting is observability, never on the critical path.
 _TIMEOUT_SECS = 2.0
 
 
+# Resolved per call, not at import: ``server.py`` imports this module before
+# ``bot.py`` runs ``load_dotenv()``, so reading these at import time would
+# capture them before ``voice/.env`` is loaded — silently disabling call
+# logging. Reading on each call is order-independent and negligibly cheap (this
+# is the observability path, never the latency-critical audio loop).
+def _portal_base_url() -> str:
+    return os.getenv("PORTAL_BASE_URL", "http://localhost:8000").rstrip("/")
+
+
+def _ingest_secret() -> str:
+    return os.getenv("VOICE_INGEST_SECRET", "")
+
+
 def _enabled() -> bool:
     """Reporting is only attempted when a shared secret is configured."""
-    if not INGEST_SECRET:
+    if not _ingest_secret():
         logger.warning(
             "VOICE_INGEST_SECRET unset — call logging to the portal is disabled"
         )
@@ -45,8 +56,8 @@ async def _post(path: str, payload: dict[str, Any]) -> Optional[dict]:
     on success, else ``None``."""
     if not _enabled():
         return None
-    url = f"{PORTAL_BASE_URL}{path}"
-    headers = {"X-Voice-Ingest-Secret": INGEST_SECRET}
+    url = f"{_portal_base_url()}{path}"
+    headers = {"X-Voice-Ingest-Secret": _ingest_secret()}
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post(
