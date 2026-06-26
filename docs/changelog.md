@@ -3,6 +3,31 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Aria-Voice telephony + Command Centre — Phases 1–3 (Jun 26 2026)
+
+The standalone Sarvam/Exotel voice agent integrated as a Pipecat sidecar
+(`voice/`) with call persistence, a Command Centre dashboard, and an
+offline-first post-call analytics pipeline. Sovereign (voice path Sarvam-only;
+analytics on-device, never OpenAI — DPDP). Design `backend/ARCHITECTURE.md §16`
++ `frontend/ARCHITECTURE.md §11.9`; schema `docs/database_schema.md §3.15`;
+API `docs/api_reference.md §2.22`; features `docs/features_delivered.md §1.26`.
+
+- **P1 (0063)** — voicebot → portal integration: sidecar reports lifecycle +
+  transcript + health; `voice_calls`/`_turns`/`_analytics`/`_agent_health`;
+  `/api/voice` ingest (shared-secret, idempotent on `call_sid`) + role-gated
+  reads + SSE; new role `command_centre`; DPDP caller masking + salted hash +
+  consent. PR #86.
+- **P2** — Command Centre dashboard `(command-centre)/command-centre`: Live
+  Call Monitor (SSE), Call History + drill-down, Analytics Overview, Agent
+  Health. `voiceApi` + `useVoice` hooks; bilingual en/hi. PR #87.
+- **P3** — post-call analytics: intent/sentiment/entities/resolution/flags +
+  summary; rule-based + optional on-device Ollama; immediate on call-end +
+  `voice_analytics_drain` sweeper; idempotent. PR #88.
+- 12 e2e tests (`backend/tests/test_voice{,_analytics}.py`); full en/hi i18n
+  parity; Sarvam-only voice path; auto-persisted analytics (no HITL — telemetry,
+  not a patient mutation). Follow-ups: per-turn latency capture, staff-portal
+  nav card, live-call validation (`voice/README.md`).
+
 ### Inventory portal — Phases 1–6 (Jun 18–20 2026)
 
 General (non-drug) supply chain; drug stock stays in Pharmacy. One model

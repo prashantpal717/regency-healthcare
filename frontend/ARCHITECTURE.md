@@ -167,6 +167,13 @@ Single file, ~2,000 lines, single source of truth for:
   `/api/employee/me/*`. AI-drafted fields (appraisal summary, retention action,
   résumé parse) carry an `ai_*_status` (`pending → accepted/rejected`) the UI
   gates on. Money is paise → `formatINR(p, 2)`.
+- **Aria-Voice Command Centre**: `voiceApi` (`/api/voice/*` → `overview`,
+  `calls`, `call`, `liveSnapshot`, `health`, `liveStreamUrl`) + types
+  (`VoiceCallSummary` / `VoiceCallDetail` / `VoiceAnalyticsOverview` /
+  `VoiceHealth` / `VoiceLiveEvent`). Read-only dashboard surfaces; the live
+  monitor uses native `EventSource(voiceApi.liveStreamUrl(token))` (JWT in
+  `?token=`). Hooks in `lib/hooks/useVoice.ts` (`["voice", …]` keys, 15–20 s
+  poll). See §11.9.
 
 ### `request<T>()` + `requestWithMeta<T>()`
 
@@ -227,6 +234,7 @@ components/
 │                   ValidationFindings (6-check pipeline UI), SubstitutionPanel (F7),
 │                   EmergencyOrderModal (F5 patient + multi-drug picker)
 ├── doctors/        Public doctor cards (DoctorCard, DoctorFilters) + OpdBookingPanel (M19.9-P2B OPD token picker + arrival window)
+├── voice/          Command Centre — LiveCallMonitor, CallHistory, CallDetailDialog, AnalyticsOverview, AgentHealth, pills, format
 └── specialty/      Specialty grid pieces
 ```
 
@@ -476,6 +484,30 @@ HITL: demand forecasts are suggestions — Accept raises a *draft* requisition,
 nothing auto-orders. Separation of duties on indent / PO / requisition approval
 (approver ≠ raiser → 403). Dashboard summary + alerts poll at 60 s; CSV reports
 download via direct `inventoryPortalApi.{valuation,expiry}CsvUrl` links.
+
+---
+
+## 11.9 Aria-Voice Command Centre — page map (Phases 2–3)
+
+Route group `(command-centre)` (dark-mode shell via the Tailwind `dark` class)
+→ single tabbed page `/command-centre`, wrapped `<AdminGuard
+allow={["command_centre","admin"]} portal="command-centre">`. All calls go
+through `voiceApi`; hooks in `lib/hooks/useVoice.ts` (`["voice", …]` keys,
+15–20 s poll). i18n under `t.commandCentre.*` (en + hi parity). **Real data
+only — no mocks.** Reuses `StatCard`, the hand-built SVG charts, `DataTable`,
+`Dialog`, `Select` from the analytics suite.
+
+| Tab | What | Data |
+|---|---|---|
+| Overview     | KPIs (total · resolution rate · AHT · active) + volume area chart, language donut, peak-hours histogram, intent/sentiment panels | `voiceApi.overview(windowDays)` |
+| Live Calls   | Active-call cards + live transcript built turn-by-turn | SSE `EventSource(voiceApi.liveStreamUrl(token))` + `liveSnapshot` |
+| Call History | Server-filtered table (status/outcome/language) + per-call drill-down dialog (transcript + analytics + consent) | `voiceApi.calls` / `voiceApi.call(id)` |
+| Agent Health | Sarvam/Exotel/local telemetry + derived alerts | `voiceApi.health` |
+
+Intent/sentiment panels + the drill-down's analytics section populate once the
+Phase-3 pipeline marks a call `done`. Discoverability: reachable at
+`/command-centre` (a `staff-portal` hub card is a tracked follow-up). Backend
+design: `backend/ARCHITECTURE.md §16`.
 
 ---
 
