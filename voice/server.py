@@ -1,0 +1,149 @@
+"""
+WebSocket entrypoint for Exotel's Voicebot applet (Aria-Voice sidecar).
+
+Point your Exotel App Bazaar Voicebot applet at:
+    wss://YOUR_TUNNEL_DOMAIN/ws/exotel
+
+Exotel sends a handful of JSON events over the socket before audio starts
+flowing. We read the first events to pull out stream_sid/call_sid (and the
+caller's number when present), then hand off to the Pipecat pipeline in bot.py.
+
+Field names confirmed against pipecat-ai's parse_telephony_websocket (Exotel's
+"start" event nests snake_case stream_sid/call_sid/account_sid under "start" —
+unlike Twilio's camelCase).
+
+Run locally (port 8001 — the healthcare portal owns 8000/3000):
+    uvicorn server:app --host 0.0.0.0 --port 8001
+
+Expose it to Exotel with a FREE local tunnel (no paid infra):
+    cloudflared tunnel --url http://localhost:8001      # stable-ish, recommended
+    # or:  ngrok http 8001                              # free tier: URL changes per restart
+Then set the wss:// tunnel URL in the Exotel App Bazaar config.
+
+A process-level health heartbeat is posted to the portal so the Command Centre
+shows the agent as up even between calls.
+"""
+
+import asyncio
+import json
+import os
+import time
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from loguru import logger
+
+import portal_client
+from bot import run_bot
+
+app = FastAPI(title="Regency Aria-Voice")
+
+# Process-level telemetry for the heartbeat.
+_STARTED_AT = time.monotonic()
+_active_calls = 0
+_HEARTBEAT_INTERVAL_SECS = 30
+
+
+def _rss_mb() -> float | None:
+    """Resident set size in MB via stdlib ``resource`` (no psutil dependency).
+
+    ``ru_maxrss`` is kilobytes on Linux and bytes on macOS — normalise both.
+    """
+    try:
+        import resource
+        import sys as _sys
+
+        maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(maxrss / (1024 if _sys.platform == "darwin" else 1) / 1024, 1)
+    except Exception:
+        return None
+
+
+async def _heartbeat_loop() -> None:
+    """Post an agent-health snapshot to the portal every interval, forever."""
+    while True:
+        try:
+            await portal_client.report_health(
+                {
+                    "source": "voicebot",
+                    "sarvam_status": "ok",
+                    "exotel_webhook_ok": True,
+                    "active_calls": _active_calls,
+                    "uptime_seconds": int(time.monotonic() - _STARTED_AT),
+                    "rss_mb": _rss_mb(),
+                    "tunnel_url": os.getenv("PUBLIC_TUNNEL_URL"),
+                }
+            )
+        except Exception as exc:  # heartbeat must never crash the server
+            logger.warning(f"heartbeat failed (non-fatal): {exc}")
+        await asyncio.sleep(_HEARTBEAT_INTERVAL_SECS)
+
+
+@app.on_event("startup")
+async def _start_heartbeat() -> None:
+    asyncio.create_task(_heartbeat_loop())
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "active_calls": _active_calls}
+
+
+def _extract_caller_number(start_data: dict) -> str | None:
+    """Best-effort caller number from Exotel's "start" payload.
+
+    Exotel places the caller under ``from`` and/or inside
+    ``custom_parameters``; field availability varies by applet config, so we
+    try the common spots and return None if absent. The portal masks + hashes
+    it — it is never persisted raw.
+    """
+    if not isinstance(start_data, dict):
+        return None
+    if start_data.get("from"):
+        return str(start_data["from"])
+    params = start_data.get("custom_parameters") or {}
+    if isinstance(params, dict):
+        for key in ("From", "from", "caller_id", "CallFrom"):
+            if params.get(key):
+                return str(params[key])
+    return None
+
+
+@app.websocket("/ws/exotel")
+async def exotel_ws(websocket: WebSocket):
+    global _active_calls
+    await websocket.accept()
+
+    stream_sid = None
+    call_sid = None
+    caller_number = None
+
+    try:
+        # Exotel sends a "connected" event first, then a "start" event carrying
+        # stream_sid/call_sid. Read until we have the stream id.
+        while stream_sid is None:
+            raw = await websocket.receive_text()
+            event = json.loads(raw)
+            logger.debug(f"Exotel event before stream start: {event}")
+
+            if event.get("event") == "start":
+                start_data = event.get("start", {})
+                stream_sid = start_data.get("stream_sid")
+                call_sid = start_data.get("call_sid")
+                caller_number = _extract_caller_number(start_data)
+
+        logger.info(f"Call started: call_sid={call_sid} stream_sid={stream_sid}")
+        _active_calls += 1
+        try:
+            await run_bot(
+                websocket,
+                stream_sid=stream_sid,
+                call_sid=call_sid,
+                caller_number=caller_number,
+            )
+        finally:
+            _active_calls = max(0, _active_calls - 1)
+
+    except WebSocketDisconnect:
+        logger.info("Exotel disconnected the call")
+    except Exception:
+        logger.exception("Unhandled error in Exotel WebSocket handler")

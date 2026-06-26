@@ -100,6 +100,11 @@ class UserRole(str, enum.Enum):
     # VARCHAR (native_enum=False) → no migration needed for the value itself;
     # users.role was widened to 32 chars in migration 0060.
     leadership_analytics = "leadership_analytics"
+    # Command Centre — monitors the Aria-Voice telephony agent (live calls,
+    # history, post-call analytics, agent health). A deliberately narrow ops
+    # identity, not reusing broad `admin`. VARCHAR (native_enum=False) → no
+    # migration needed ("command_centre" fits the 32-char role column).
+    command_centre = "command_centre"
 
 
 class User(Base, TimestampMixin):

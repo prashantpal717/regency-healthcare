@@ -83,6 +83,30 @@ services:
       - /app/.next
     command: npm run dev
 
+  # Aria-Voice telephony sidecar (Pipecat + Sarvam + Exotel). Opt-in: it pulls
+  # heavy audio/ML deps, so it is NOT part of the default `make dev` stack.
+  # Start it with `make voice` (or `docker compose --profile voice up`).
+  # Reports calls to the backend over the internal /api/voice/* API; reads the
+  # portal's single-source KB mounted read-only at /portal_kb.
+  voice:
+    profiles: ["voice"]
+    build:
+      context: ./voice
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    env_file: .env
+    environment:
+      PORTAL_BASE_URL: http://backend:8000
+      ARIA_BOOKING_SEARCH_URL: http://backend:8000/api/aria/booking/search
+      REGENCY_KNOWLEDGE_PATH: /portal_kb/regency_knowledge.md
+    depends_on:
+      - backend
+    volumes:
+      - ./voice:/app
+      - ./backend/knowledge_base:/portal_kb:ro
+
 volumes:
   pgdata:
   meilidata:

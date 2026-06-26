@@ -1,0 +1,441 @@
+"""
+Fast, local-only grounding for Aria's responses: knowledge-base lookup plus
+doctor search, both designed to finish in low milliseconds so they fit
+inside the existing single LLM turn rather than adding a second round-trip
+(e.g. LLM function-calling would double our already-too-high latency).
+
+Knowledge base: reads regency_knowledge.md from this same directory by
+default (a local copy of the same content the regency-healthcare platform's
+own Aria chat uses, backend/app/aria/retriever.py) -- so this project has no
+filesystem dependency on that other repo for KB facts specifically.
+REGENCY_KNOWLEDGE_PATH can still point elsewhere if needed. The
+trigger-phrase matching step is ported from that file's logic; its BM25
+fallback is replaced here with simple term-overlap scoring since the corpus
+is the same ~20-33 hand-curated chunks (BM25 is overkill at that scale, and
+this avoids adding a new dependency).
+
+Doctor search: the specialty/city keyword extraction is ported verbatim
+from backend/app/aria/doctor_lookup.py (extract_search_terms) since it's
+pure Python with no DB dependency. The actual doctor data still comes live
+from that platform's own POST /api/aria/booking/search endpoint (a plain
+DB query, no LLM involved) rather than duplicating its database models
+and connection here.
+"""
+
+import os
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+import aiohttp
+from loguru import logger
+
+# Single source of truth: the portal's own KB file, one directory up in the
+# same monorepo (``backend/knowledge_base/regency_knowledge.md``). The earlier
+# standalone repo kept a local copy that could silently drift; now both the web
+# Aria-Chat and the phone Aria-Voice read the exact same 33 chunks.
+# ``REGENCY_KNOWLEDGE_PATH`` still overrides for ad-hoc testing.
+KNOWLEDGE_PATH = os.getenv(
+    "REGENCY_KNOWLEDGE_PATH",
+    str(Path(__file__).parents[1] / "backend" / "knowledge_base" / "regency_knowledge.md"),
+)
+BOOKING_SEARCH_URL = os.getenv(
+    "ARIA_BOOKING_SEARCH_URL",
+    "http://localhost:8000/api/aria/booking/search",
+)
+MAX_TOTAL_CONTEXT_CHARS = 2200  # combined cap across all returned chunks
+MAX_CHUNKS_RETURNED = 3
+HTTP_TIMEOUT_SECS = 1.5  # never let a slow/dead sibling service stall a turn
+
+_CHUNK_RE = re.compile(
+    r"---\s*\n"
+    r"CHUNK_ID:\s*(?P<chunk_id>[^\n]+)\n"
+    r"INTENT:\s*(?P<intent>[^\n]+)\n"
+    r"KEYWORDS:\s*(?P<keywords>[^\n]+)\n"
+    r"TRIGGERS:\s*(?P<triggers>[^\n]+)\n"
+    r"LANG_ALIASES:\s*(?P<lang_aliases>[^\n]+)\n"
+    r"---\s*\n"
+    r"(?P<body>.*?)(?=\n---\s*\nCHUNK_ID:|\Z)",
+    re.DOTALL,
+)
+
+
+# Common Hindi/English connectives, excluded from term-overlap scoring.
+# Found via a live call: "चाहिए" (need/want) alone was enough to tie an
+# unrelated cardiologist question to the Emergency chunk's "मदद चाहिए"
+# alias, since plain set-intersection (no IDF weighting, unlike real BM25)
+# treats a generic word that appears in nearly every chunk the same as a
+# specific one. Doesn't affect trigger-phrase matching or doctor-search
+# keyword extraction -- both use separate fields/logic.
+STOPWORDS = frozenset(
+    {
+        "में", "है", "के", "का", "की", "को", "से", "हैं", "जो", "थी", "था",
+        "हो", "पर", "भी", "ही", "यह", "वह", "और", "या", "नहीं", "तो", "कि",
+        "लिए", "साथ", "तक", "चाहिए", "हूँ", "हूं",
+        "the", "a", "an", "is", "are", "to", "of", "in", "for", "and", "or",
+        "that", "this", "please", "hello", "hi", "help", "want", "need",
+        "with", "i", "you", "me", "my", "your",
+    }
+)
+
+
+class _Chunk:
+    __slots__ = ("chunk_id", "triggers", "body", "terms")
+
+    def __init__(self, chunk_id: str, triggers: list[str], keywords: str, lang_aliases: str, body: str):
+        self.chunk_id = chunk_id
+        self.triggers = triggers
+        self.body = body
+        # Include keywords + Hindi/Hinglish aliases in the scored text, same
+        # as upstream retriever.py, so a Hindi-only query can still match an
+        # English-bodied chunk without a translation step.
+        self.terms = set((body + " " + keywords + " " + lang_aliases).lower().split()) - STOPWORDS
+
+
+def _parse_triggers(raw: str) -> list[str]:
+    return [p.strip().strip('"').strip("'").lower() for p in raw.split(",") if p.strip()]
+
+
+@lru_cache(maxsize=1)
+def _load_chunks() -> list[_Chunk]:
+    path = Path(KNOWLEDGE_PATH)
+    if not path.is_file():
+        logger.warning(f"Knowledge base not found at {path} -- KB grounding disabled")
+        return []
+    raw = path.read_text(encoding="utf-8")
+    chunks = [
+        _Chunk(
+            chunk_id=m.group("chunk_id").strip(),
+            triggers=_parse_triggers(m.group("triggers")),
+            keywords=m.group("keywords"),
+            lang_aliases=m.group("lang_aliases"),
+            body=m.group("body").strip(),
+        )
+        for m in _CHUNK_RE.finditer(raw)
+    ]
+    logger.info(f"Loaded {len(chunks)} knowledge chunks from {path}")
+    return chunks
+
+
+def _join_chunks(chunks: list[_Chunk]) -> str:
+    """Combines chunk bodies up to a total char budget, not a per-chunk one
+    -- a single caller question often genuinely needs more than one chunk
+    (e.g. "tell me about Kanpur" spans 5 separate Kanpur facility chunks),
+    and returning only ever the single best match was silently dropping
+    real KB content. The cap is on the total, not unbounded, since every
+    extra char here is an extra token the LLM call has to process, and
+    that's directly in tension with the separate latency work."""
+    parts, total = [], 0
+    for chunk in chunks:
+        remaining = MAX_TOTAL_CONTEXT_CHARS - total
+        if remaining <= 0:
+            break
+        piece = chunk.body[:remaining]
+        parts.append(piece)
+        total += len(piece)
+    return "\n\n---\n\n".join(parts)
+
+
+def retrieve_knowledge(query: str, skip_fuzzy: bool = False) -> Optional[str]:
+    """Sub-millisecond lookup: all trigger-phrase matches, or else the
+    top-scoring term-overlap matches (plural, see _join_chunks). ``skip_fuzzy``
+    lets a caller that already has a more precise signal (e.g. a confirmed
+    doctor-search intent, see get_grounding) skip the fuzzy step -- a real
+    call showed it matching an unrelated chunk just because both happened to
+    mention "Kanpur", with no actual topical overlap (term-overlap has no
+    IDF weighting, unlike real BM25, so a single shared entity word can
+    outweigh the rest of the query)."""
+    chunks = _load_chunks()
+    if not chunks:
+        return None
+
+    query_lower = query.lower().strip()
+    trigger_hits = [c for c in chunks if any(trig in query_lower for trig in c.triggers)]
+    if trigger_hits:
+        return _join_chunks(trigger_hits)
+
+    if skip_fuzzy:
+        return None
+
+    query_terms = set(query_lower.split())
+    if not query_terms:
+        return None
+    scored = [(len(query_terms & c.terms), c) for c in chunks]
+    scored = [(score, c) for score, c in scored if score >= 2]
+    if not scored:
+        return None
+    scored.sort(key=lambda sc: sc[0], reverse=True)
+    return _join_chunks([c for _, c in scored[:MAX_CHUNKS_RETURNED]])
+
+
+# ---------------------------------------------------------------------------
+# Doctor search -- specialty/city keyword tables ported verbatim from
+# regency-healthcare/backend/app/aria/doctor_lookup.py (pure Python there,
+# no DB dependency, so safe to copy rather than import across repos/venvs).
+# ---------------------------------------------------------------------------
+
+SPECIALTY_KEYWORDS: dict[str, str] = {
+    "cardio": "cardiology", "heart": "cardiology", "chest pain": "cardiology",
+    "angioplasty": "cardiology", "bypass": "cardiology", "pacemaker": "cardiology",
+    "neurology": "neurology", "neuro": "neurology", "stroke": "neurology",
+    "epilepsy": "neurology", "headache": "neurology", "migraine": "neurology",
+    "neurosurg": "neurosurgery", "brain surgery": "neurosurgery",
+    "ortho": "orthopedics", "bone": "orthopedics", "joint": "orthopedics",
+    "knee": "orthopedics", "hip": "orthopedics", "fracture": "orthopedics",
+    "back pain": "orthopedics", "spine": "orthopedics",
+    "gastro": "gastroenterology", "stomach": "gastroenterology",
+    "liver": "gastroenterology", "acidity": "gastroenterology",
+    "lung": "pulmonology", "asthma": "pulmonology", "breath": "pulmonology",
+    "pulmo": "pulmonology", "cough": "pulmonology",
+    "diabet": "endocrinology", "thyroid": "endocrinology",
+    "hormone": "endocrinology", "endocrin": "endocrinology",
+    "kidney": "nephrology", "dialysis": "nephrology", "renal": "nephrology",
+    "nephro": "nephrology",
+    "urolog": "urology", "prostate": "urology", "bladder": "urology",
+    "stone": "urology",
+    "cancer": "oncology", "oncolog": "oncology", "tumor": "oncology",
+    "tumour": "oncology", "chemo": "oncology",
+    "gyne": "gynecology", "pregnan": "gynecology", "delivery": "gynecology",
+    "obstet": "gynecology", "menstr": "gynecology", "ivf": "gynecology",
+    "fertility": "gynecology",
+    "pediatr": "pediatrics", "paediatr": "pediatrics", "child": "pediatrics",
+    "baby": "pediatrics", "newborn": "pediatrics", "kid": "pediatrics",
+    "skin": "dermatology", "derma": "dermatology", "acne": "dermatology",
+    "rash": "dermatology", "eczema": "dermatology",
+    "ent": "ent", "ear": "ent", "nose": "ent", "throat": "ent",
+    "sinus": "ent", "hearing": "ent",
+    "eye": "ophthalmology", "ophthal": "ophthalmology", "vision": "ophthalmology",
+    "cataract": "ophthalmology", "retina": "ophthalmology",
+    "tooth": "dentistry", "dental": "dentistry", "dentist": "dentistry",
+    "arthrit": "rheumatology", "rheuma": "rheumatology", "joint pain": "rheumatology",
+    "plastic surg": "plastic-surgery", "cosmetic": "plastic-surgery",
+    "reconstruct": "plastic-surgery",
+    "general phys": "general-medicine", "general medic": "general-medicine",
+    "fever": "general-medicine", "physician": "general-medicine",
+    "emergency": "emergency", "trauma": "emergency", "casualty": "emergency",
+}
+
+SPECIALTY_KEYWORDS_HI: dict[str, str] = {
+    "हृदय रोग": "cardiology", "हृदय": "cardiology",
+    "दिल का दौरा": "cardiology", "दिल": "cardiology",
+    "हार्ट": "cardiology", "कार्डियो": "cardiology",
+    "सीने में दर्द": "cardiology",
+    "तंत्रिका": "neurology", "मस्तिष्क": "neurology",
+    "दिमाग": "neurology", "नस": "neurology",
+    "सिरदर्द": "neurology", "माइग्रेन": "neurology",
+    "मिर्गी": "neurology", "स्ट्रोक": "neurology",
+    "न्यूरो सर्जरी": "neurosurgery", "ब्रेन सर्जरी": "neurosurgery",
+    "हड्डी रोग": "orthopedics", "हड्डी": "orthopedics",
+    "जोड़ों का दर्द": "orthopedics", "जोड़": "orthopedics",
+    "घुटना": "orthopedics", "कूल्हा": "orthopedics",
+    "कमर दर्द": "orthopedics", "पीठ दर्द": "orthopedics",
+    "फ्रैक्चर": "orthopedics", "रीढ़": "orthopedics",
+    "ऑर्थो": "orthopedics", "आर्थो": "orthopedics",
+    "पेट रोग": "gastroenterology", "पेट": "gastroenterology",
+    "लिवर": "gastroenterology", "जिगर": "gastroenterology",
+    "गैस्ट्रो": "gastroenterology", "एसिडिटी": "gastroenterology",
+    "फेफड़े": "pulmonology", "फेफड़ा": "pulmonology",
+    "दमा": "pulmonology", "अस्थमा": "pulmonology",
+    "सांस": "pulmonology", "श्वास": "pulmonology",
+    "खांसी": "pulmonology", "खाँसी": "pulmonology",
+    "मधुमेह": "endocrinology", "डायबिटीज": "endocrinology",
+    "शुगर": "endocrinology", "थायरॉइड": "endocrinology",
+    "थायराइड": "endocrinology", "हार्मोन": "endocrinology",
+    "किडनी रोग": "nephrology", "किडनी": "nephrology",
+    "गुर्दे": "nephrology", "गुर्दा": "nephrology",
+    "डायलिसिस": "nephrology", "नेफ्रो": "nephrology",
+    "मूत्र रोग": "urology", "मूत्र": "urology",
+    "पथरी": "urology", "प्रोस्टेट": "urology",
+    "यूरोलॉजी": "urology",
+    "कैंसर": "oncology", "ट्यूमर": "oncology",
+    "ऑन्कोलॉजी": "oncology", "कीमोथेरेपी": "oncology",
+    "कीमो": "oncology",
+    "स्त्री रोग": "gynecology", "स्त्री": "gynecology",
+    "महिला रोग": "gynecology", "महिला": "gynecology",
+    "स्त्री विशेषज्ञ": "gynecology",
+    "गायनेकोलॉजी": "gynecology", "गायनी": "gynecology",
+    "ज़नाना": "gynecology", "जनाना": "gynecology",
+    "गर्भावस्था": "gynecology", "गर्भ": "gynecology",
+    "प्रसूति": "gynecology", "प्रसव": "gynecology",
+    "आईवीएफ": "gynecology", "बांझपन": "gynecology",
+    "बाल रोग": "pediatrics", "बच्चे": "pediatrics",
+    "बच्चा": "pediatrics", "बच्चों": "pediatrics",
+    "शिशु": "pediatrics", "नवजात": "pediatrics",
+    "बाल विशेषज्ञ": "pediatrics",
+    "त्वचा रोग": "dermatology", "त्वचा": "dermatology",
+    "चर्म रोग": "dermatology", "स्किन": "dermatology",
+    "डर्मा": "dermatology", "मुहांसे": "dermatology",
+    "कान नाक गला": "ent", "ईएनटी": "ent",
+    "कान": "ent", "नाक": "ent", "गला": "ent",
+    "नेत्र रोग": "ophthalmology", "नेत्र": "ophthalmology",
+    "आँख": "ophthalmology", "आंख": "ophthalmology",
+    "मोतियाबिंद": "ophthalmology", "रेटिना": "ophthalmology",
+    "दंत रोग": "dentistry", "दंत": "dentistry",
+    "दांत": "dentistry", "दाँत": "dentistry",
+    "डेंटिस्ट": "dentistry",
+    "गठिया": "rheumatology", "अर्थराइटिस": "rheumatology",
+    "रूमेटोलॉजी": "rheumatology",
+    "प्लास्टिक सर्जरी": "plastic-surgery", "कॉस्मेटिक": "plastic-surgery",
+    "सामान्य चिकित्सक": "general-medicine", "फिजिशियन": "general-medicine",
+    "फिजीशियन": "general-medicine", "जनरल फिजिशियन": "general-medicine",
+    "बुखार": "general-medicine",
+    "आपातकालीन": "emergency", "इमरजेंसी": "emergency",
+    "आपात": "emergency",
+}
+
+CITY_KEYWORDS: dict[str, str] = {
+    "kanpur": "Kanpur", "कानपुर": "Kanpur",
+    "lucknow": "Lucknow", "लखनऊ": "Lucknow",
+    "gorakhpur": "Gorakhpur", "गोरखपुर": "Gorakhpur",
+}
+
+# Genuinely doctor/clinical-visit specific -- not reliable on their own
+# unless paired with a specialty (see extract_search_terms below).
+DOCTOR_SPECIFIC_KEYWORDS: tuple = (
+    "doctor", "specialist", "consultant", "physician", "expert",
+    "appointment", "consult",
+    "डॉक्टर", "विशेषज्ञ", "अपॉइंटमेंट", "ओपीडी", "कंसल्ट",
+)
+
+# Generic search/listing verbs -- could just as easily describe a facility
+# or hospital-list question as a doctor search, so on their own (city, no
+# specialty) they're not a reliable signal. A real call asked "Regency के
+# कौन कौन से अस्पताल Kanpur में उपलब्ध हैं" (which Regency hospitals are in
+# Kanpur) and "कौन" + city alone misfired as a doctor search, which then
+# suppressed KB lookup entirely (see retrieve_knowledge's skip_fuzzy) and
+# silently dropped the real facility-list answer that was sitting right
+# there in the knowledge base.
+DOCTOR_GENERIC_KEYWORDS: tuple = DOCTOR_SPECIFIC_KEYWORDS + (
+    "best", "find", "show", "list", "recommend", "available", "who",
+    "book", "need", "want", "looking", "search", "any", "near", "top",
+    "बेस्ट", "दिखाओ", "बताओ", "बुक", "चाहिए", "ढूंढ", "खोज", "मदद",
+    "सहायता", "मिलना", "सूची", "उपलब्ध", "कौन",
+)
+
+DOCTOR_SUFFIX_HINTS: tuple = ("ologist", "iatrist", "ician", "surgeon")
+
+
+def _first_match(text_lower: str, table: dict[str, str]) -> Optional[str]:
+    for kw in sorted(table.keys(), key=len, reverse=True):
+        if len(kw) <= 3:
+            padded = f" {text_lower} "
+            if any(f"{lhs}{kw}{rhs}" in padded for lhs in " (,.!?\n" for rhs in " (,.!?\n"):
+                return table[kw]
+        elif kw in text_lower:
+            return table[kw]
+    return None
+
+
+def extract_search_terms(message: str) -> Optional[dict]:
+    """Detect doctor-search intent. Returns {"specialty"?, "city"?} or None."""
+    if not message or not message.strip():
+        return None
+    t = message.lower()
+
+    specialty = _first_match(t, SPECIALTY_KEYWORDS) or _first_match(message, SPECIALTY_KEYWORDS_HI)
+    city = _first_match(t, CITY_KEYWORDS) or _first_match(message, CITY_KEYWORDS)
+    has_profession_suffix = any(sfx in t for sfx in DOCTOR_SUFFIX_HINTS)
+
+    if specialty:
+        # Mentioning a specialty (cardiology, neurology, ...) is already a
+        # specific, reliable signal -- a generic verb alongside it is fine.
+        has_generic_verb = any(kw in t for kw in DOCTOR_GENERIC_KEYWORDS) or any(
+            kw in message for kw in DOCTOR_GENERIC_KEYWORDS
+        )
+        if has_generic_verb or has_profession_suffix:
+            out = {"specialty": specialty}
+            if city:
+                out["city"] = city
+            return out
+        return None
+
+    if city:
+        # No specialty -- city alone + a generic verb ("कौन", "available",
+        # "best", ...) isn't reliable, since the same words fit a plain
+        # facility/hospital question just as well. Require something that
+        # specifically implies a doctor/clinical visit instead.
+        has_specific_verb = any(kw in t for kw in DOCTOR_SPECIFIC_KEYWORDS) or any(
+            kw in message for kw in DOCTOR_SPECIFIC_KEYWORDS
+        )
+        if has_specific_verb or has_profession_suffix:
+            return {"city": city}
+        return None
+
+    return None
+
+
+async def search_doctors(specialty: Optional[str], city: Optional[str]) -> Optional[str]:
+    """Calls the regency-healthcare platform's own doctor-search endpoint
+    (a plain DB query, no LLM) and formats results for prompt injection."""
+    payload = {"specialty": specialty, "city": city}
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                BOOKING_SEARCH_URL,
+                json=payload,
+                timeout=aiohttp.ClientTimeout(total=HTTP_TIMEOUT_SECS),
+            ) as resp:
+                if resp.status != 200:
+                    logger.warning(f"Doctor search returned HTTP {resp.status}")
+                    return None
+                data = await resp.json()
+    except Exception as e:
+        logger.warning(f"Doctor search failed (sibling service down?): {e}")
+        return None
+
+    doctors = data.get("doctors", [])
+    if not doctors:
+        return None
+    lines = [
+        f"- {d['full_name']} ({d['specialty']}, {d['hospital']}, {d['city']}), "
+        f"fee ₹{d['consultation_fee']}, rating {d['rating']}"
+        for d in doctors[:4]
+    ]
+    return "Available doctors matching the request:\n" + "\n".join(lines)
+
+
+async def get_grounding_detailed(user_text: str) -> tuple[Optional[str], str]:
+    """Like :func:`get_grounding` but also returns *which* sources contributed.
+
+    Returns ``(grounding_text_or_None, source)`` where ``source`` is one of
+    ``"kb"``, ``"doctor_search"``, ``"both"``, ``"none"``. The label is logged
+    against each caller turn so the Command Centre can show why the agent
+    answered as it did (KB fact vs. live doctor lookup)."""
+    parts = []
+    used_kb = False
+    used_doctor = False
+
+    search_terms = extract_search_terms(user_text)
+
+    kb_hit = retrieve_knowledge(user_text, skip_fuzzy=bool(search_terms))
+    if kb_hit:
+        parts.append(kb_hit)
+        used_kb = True
+
+    if search_terms:
+        doctor_hit = await search_doctors(
+            specialty=search_terms.get("specialty"), city=search_terms.get("city")
+        )
+        if doctor_hit:
+            parts.append(doctor_hit)
+            used_doctor = True
+
+    if used_kb and used_doctor:
+        source = "both"
+    elif used_kb:
+        source = "kb"
+    elif used_doctor:
+        source = "doctor_search"
+    else:
+        source = "none"
+
+    return ("\n\n---\n\n".join(parts) if parts else None), source
+
+
+async def get_grounding(user_text: str) -> Optional[str]:
+    """Single entry point bot.py calls before each LLM turn. Combines the
+    sub-millisecond KB lookup with, only when the message looks like a
+    doctor search, a live doctor-availability check (~25-150ms localhost)."""
+    grounding, _ = await get_grounding_detailed(user_text)
+    return grounding
