@@ -67,7 +67,10 @@ export type StaffRole =
   | "store_keeper"
   | "procurement_officer"
   // AI Analytics platform (leadership chat) — dedicated narrow identity.
-  | "leadership_analytics";
+  | "leadership_analytics"
+  // Aria-Voice Command Centre — monitors AI-handled calls (live + history +
+  // analytics + agent health). Narrow ops identity, not broad admin.
+  | "command_centre";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;

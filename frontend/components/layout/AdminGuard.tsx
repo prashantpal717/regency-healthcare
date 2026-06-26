@@ -23,6 +23,8 @@ const STAFF_ROLES: StaffRole[] = [
   "inventory_manager", "store_keeper", "procurement_officer",
   // AI Analytics platform — leadership chat.
   "leadership_analytics",
+  // Aria-Voice Command Centre — voice-ops monitoring dashboard.
+  "command_centre",
 ];
 
 interface AdminGuardProps {
