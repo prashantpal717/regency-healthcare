@@ -126,6 +126,7 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     from app.tasks.metrics_jitter import start_scheduler, stop_scheduler
     from app.tasks.opd_materialiser import register_opd_materialiser
     from app.tasks.queue_keepalive import register_queue_keepalive
+    from app.tasks.voice_analytics_drain import register_voice_analytics
 
     scheduler = start_scheduler()  # noqa: F841 — kept in scope for lifetime
     # M19.9 P2B — keep the OPD-session booking horizon rolling forward.
@@ -136,6 +137,8 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     register_leave_accrual(scheduler)
     # HR P3.S5 — daily scan: licence expiry, credentialing re-verify, CME shortfall.
     register_hr_alerts(scheduler)
+    # Aria-Voice Phase 3 — post-call analytics sweeper (offline-first safety net).
+    register_voice_analytics(scheduler)
 
     # ── Aria knowledge base warm-up ───────────────────────────────────────
     # Parse the markdown chunks once at startup so the first user request

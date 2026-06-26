@@ -173,6 +173,20 @@ class Settings(BaseSettings):
     # recording/processing (mirrors the patient-consent policy_version field).
     VOICE_CONSENT_POLICY_VERSION: str = "voice-v1-2026-06"
 
+    # ── Aria-Voice post-call analytics (Phase 3) ─────────────────────────
+    # Offline-first pipeline. With VOICE_ANALYTICS_MODEL empty it runs the
+    # deterministic rule-based analyser only (zero setup). Set it to a local
+    # Ollama tag (e.g. "qwen2.5:3b") to upgrade quality — on-device only, so
+    # caller transcripts never leave the machine (DPDP). OpenAI is never used
+    # here, unlike Aria-Chat / leadership analytics.
+    VOICE_ANALYTICS_ENABLED: bool = True
+    VOICE_ANALYTICS_MODEL: str = ""                 # empty → rule-based only
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    VOICE_ANALYTICS_TIMEOUT_SECONDS: float = 20.0   # local-model hard cap
+    # How often the sweeper drains pending analytics rows (the safety net
+    # behind immediate post-call analysis).
+    VOICE_ANALYTICS_INTERVAL_SECONDS: int = 20
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""
