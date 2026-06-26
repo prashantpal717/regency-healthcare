@@ -1,0 +1,14 @@
+# Aria-Voice sidecar — Pipecat + Sarvam + Exotel voice agent.
+#
+# >=1.4.0 required: bot.py uses PipelineWorker/WorkerRunner and
+# SarvamSTTService's keepalive_timeout, neither present in 0.0.108.
+# <2.0.0 caps it since pipecat-ai ships breaking changes fast.
+pipecat-ai[sarvam,websocket,silero]>=1.4.0,<2.0.0
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-dotenv>=1.0
+loguru>=0.7
+# Explicit: knowledge.py (doctor search) and portal_client.py (call logging)
+# both use aiohttp. It was previously only present transitively via pipecat —
+# pin it directly so the sidecar's HTTP calls never depend on a transitive.
+aiohttp>=3.9

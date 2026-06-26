@@ -160,6 +160,19 @@ class Settings(BaseSettings):
     # line 92-2805-2805 which is documented in the knowledge base.
     EMERGENCY_PHONE: str = "0512-308111"
 
+    # ── Aria-Voice telephony agent (Command Centre) ──────────────────────
+    # Shared secret the voicebot sidecar presents on the internal call-ingest
+    # endpoints (X-Voice-Ingest-Secret header). Both processes read it from the
+    # same .env. Empty in dev fails those endpoints closed (503) rather than
+    # leaving them open — set a real value to enable call logging.
+    VOICE_INGEST_SECRET: str = ""
+    # Salt for the one-way SHA-256 of caller numbers (repeat-caller detection
+    # without storing the raw MSISDN). DPDP Act 2023 data-minimisation.
+    VOICE_CALLER_HASH_SALT: str = "regency_voice_dev_salt_change_me"
+    # Consent policy version stamped on a call when the caller consents to
+    # recording/processing (mirrors the patient-consent policy_version field).
+    VOICE_CONSENT_POLICY_VERSION: str = "voice-v1-2026-06"
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""

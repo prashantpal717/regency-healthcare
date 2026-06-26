@@ -33,6 +33,21 @@ from app.models.report import Report, ReportStatus
 from app.models.consent import Consent
 from app.models.audit_log import AuditLog
 from app.models.analytics_audit import AnalyticsAudit
+# Aria-Voice telephony agent — call logs, transcripts, post-call analytics,
+# and agent-health snapshots powering the Command Centre dashboard.
+from app.models.voice_call import (
+    VoiceCall,
+    VoiceCallTurn,
+    VoiceCallAnalytics,
+    VoiceAgentHealth,
+    VoiceCallStatus,
+    VoiceCallOutcome,
+    VoiceTurnRole,
+    VoiceGroundingSource,
+    VoiceSentiment,
+    VoiceResolution,
+    VoiceAnalyticsStatus,
+)
 from app.models.operations_metric import (
     OperationsMetric,
     DepartmentLoad,
@@ -427,6 +442,18 @@ __all__ = [
     "Consent",
     "AuditLog",
     "AnalyticsAudit",
+    # Aria-Voice telephony agent (Command Centre)
+    "VoiceCall",
+    "VoiceCallTurn",
+    "VoiceCallAnalytics",
+    "VoiceAgentHealth",
+    "VoiceCallStatus",
+    "VoiceCallOutcome",
+    "VoiceTurnRole",
+    "VoiceGroundingSource",
+    "VoiceSentiment",
+    "VoiceResolution",
+    "VoiceAnalyticsStatus",
     "OperationsMetric",
     "DepartmentLoad",
     "AIAlert",

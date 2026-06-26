@@ -1,9 +1,21 @@
-.PHONY: dev seed seed-keep migrate test lint docs-check clean logs build shell analytics-mvp
+.PHONY: dev seed seed-keep migrate test lint docs-check clean logs build shell analytics-mvp voice voice-local
 
 ## Start full stack (first run: builds images)
 dev:
 	@cp -n .env.example .env 2>/dev/null || true
 	docker compose up --build
+
+## Start the full stack WITH the Aria-Voice telephony sidecar (port 8001).
+## Pulls heavy Pipecat/Sarvam deps — kept out of the default `dev` target.
+## Set SARVAM_API_KEY + VOICE_INGEST_SECRET in .env first. Expose :8001 to
+## Exotel with a free tunnel (see voice/README.md), e.g. `cloudflared tunnel --url http://localhost:8001`.
+voice:
+	@cp -n .env.example .env 2>/dev/null || true
+	docker compose --profile voice up --build
+
+## Run just the Aria-Voice sidecar locally (no Docker) against a running portal.
+voice-local:
+	cd voice && uvicorn server:app --host 0.0.0.0 --port 8001 --reload
 
 ## Run seed script (idempotent — safe to re-run). Refuses if real
 ## (CSV-imported) doctors exist, to protect them. Use seed-keep instead.
