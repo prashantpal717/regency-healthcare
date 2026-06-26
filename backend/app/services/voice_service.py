@@ -288,9 +288,13 @@ async def record_call_end(db: AsyncSession, call_sid: str, payload: Any) -> Voic
             "duration_seconds": call.duration_seconds,
         },
     )
-    # TODO(prashant): Phase 3 — enqueue the offline-first post-call analytics
-    # job here (Ollama/MLX primary, rule-based fallback). The pending row above
-    # is the queue entry the worker will pick up.
+    # Phase 3 — kick off immediate, fire-and-forget post-call analysis for a
+    # near-real-time dashboard update. Runs in its own session; the periodic
+    # sweeper (tasks/voice_analytics_drain) is the safety net if this misses.
+    # Local import avoids a circular import at module load.
+    from app.services import voice_analytics_service
+
+    voice_analytics_service.schedule_analysis(call.id)
     return call
 
 
