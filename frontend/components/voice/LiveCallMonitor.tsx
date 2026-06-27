@@ -133,12 +133,12 @@ export function LiveCallMonitor() {
         <div className="flex items-center gap-2 text-sm">
           <span className="relative flex h-2.5 w-2.5">
             {conn === "connected" && (
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
             )}
             <span
               className={cn(
                 "relative inline-flex h-2.5 w-2.5 rounded-full",
-                conn === "connected" ? "bg-emerald-400" : conn === "connecting" ? "bg-amber-400" : "bg-red-400",
+                conn === "connected" ? "bg-emerald-500" : conn === "connecting" ? "bg-amber-500" : "bg-red-500",
               )}
             />
           </span>
@@ -199,7 +199,7 @@ export function LiveCallMonitor() {
               <MessageSquare className="h-4 w-4 text-primary" />
               <h3 className="text-sm font-semibold">{c.live.transcript}</h3>
               {selectedCall && (
-                <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-400">
+                <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
                   {c.live.liveNow}
                 </span>

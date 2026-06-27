@@ -28,11 +28,11 @@ function Pill({ label, className, dot }: { label: string; className: string; dot
 }
 
 const STATUS_CLASS: Record<string, string> = {
-  active: "bg-blue-500/15 text-blue-400",
-  completed: "bg-emerald-500/15 text-emerald-400",
-  dropped: "bg-amber-500/15 text-amber-400",
-  failed: "bg-red-500/15 text-red-400",
-  escalated: "bg-violet-500/15 text-violet-400",
+  active: "bg-blue-100 text-blue-700",
+  completed: "bg-emerald-100 text-emerald-700",
+  dropped: "bg-amber-100 text-amber-700",
+  failed: "bg-red-100 text-red-700",
+  escalated: "bg-violet-100 text-violet-700",
 };
 
 export function StatusPill({ status }: { status: string }) {
@@ -48,10 +48,10 @@ export function StatusPill({ status }: { status: string }) {
 }
 
 const OUTCOME_CLASS: Record<string, string> = {
-  resolved: "bg-emerald-500/15 text-emerald-400",
-  escalated: "bg-violet-500/15 text-violet-400",
-  dropped: "bg-amber-500/15 text-amber-400",
-  failed: "bg-red-500/15 text-red-400",
+  resolved: "bg-emerald-100 text-emerald-700",
+  escalated: "bg-violet-100 text-violet-700",
+  dropped: "bg-amber-100 text-amber-700",
+  failed: "bg-red-100 text-red-700",
   unknown: "bg-muted text-muted-foreground",
 };
 
@@ -68,9 +68,9 @@ export function OutcomePill({ outcome }: { outcome: string | null }) {
 }
 
 const SENTIMENT_CLASS: Record<string, string> = {
-  positive: "bg-emerald-500/15 text-emerald-400",
-  neutral: "bg-sky-500/15 text-sky-400",
-  negative: "bg-red-500/15 text-red-400",
+  positive: "bg-emerald-100 text-emerald-700",
+  neutral: "bg-sky-100 text-sky-700",
+  negative: "bg-red-100 text-red-700",
 };
 
 export function SentimentPill({ sentiment }: { sentiment: string | null }) {
@@ -89,9 +89,9 @@ export function SentimentPill({ sentiment }: { sentiment: string | null }) {
 export function GroundingTag({ source }: { source: string | null }) {
   if (!source || source === "none") return null;
   const map: Record<string, string> = {
-    kb: "bg-indigo-500/15 text-indigo-300",
-    doctor_search: "bg-teal-500/15 text-teal-300",
-    both: "bg-fuchsia-500/15 text-fuchsia-300",
+    kb: "bg-indigo-100 text-indigo-700",
+    doctor_search: "bg-teal-100 text-teal-700",
+    both: "bg-fuchsia-100 text-fuchsia-700",
   };
   return (
     <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-medium", map[source] ?? "bg-muted text-muted-foreground")}>
