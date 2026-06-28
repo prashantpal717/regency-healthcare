@@ -4,8 +4,10 @@ Tracks in-app and SMS notifications for appointment reminders, lab report
 releases, prescription status changes, billing alerts, and caregiver
 invitations.
 
-SMS dispatch in Phase 1 uses a local stub (logs to file).  Phase 2
-integrates a real SMS gateway and WhatsApp Business API.
+SMS dispatch uses a local stub (logs to file). WhatsApp dispatch (Aria-on-
+WhatsApp programme) integrates the Meta Cloud API directly — see
+``app/services/whatsapp_service.py`` and ``app/models/whatsapp_message.py``
+for the outbound send + delivery-status tracking that backs this channel.
 
 Notification status lifecycle::
 
@@ -61,6 +63,7 @@ class NotificationEventType(str, enum.Enum):
 class NotificationChannel(str, enum.Enum):
     in_app = "in_app"
     sms = "sms"
+    whatsapp = "whatsapp"
 
 
 class NotificationStatus(str, enum.Enum):

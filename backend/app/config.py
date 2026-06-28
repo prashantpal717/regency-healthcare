@@ -187,6 +187,25 @@ class Settings(BaseSettings):
     # behind immediate post-call analysis).
     VOICE_ANALYTICS_INTERVAL_SECONDS: int = 20
 
+    # ── Aria-on-WhatsApp (Phase 1 — webhook foundation) ───────────────────
+    # Direct Meta WhatsApp Cloud API integration (no BSP). The webhook
+    # receiver verifies every inbound POST with X-Hub-Signature-256, an
+    # HMAC-SHA256 of the raw body keyed by WHATSAPP_APP_SECRET — empty
+    # fails the endpoint closed (503), mirroring VOICE_INGEST_SECRET.
+    WHATSAPP_APP_SECRET: str = ""
+    # System User permanent access token for the Graph API (send + media).
+    WHATSAPP_ACCESS_TOKEN: str = ""
+    # The business phone number's Graph API numeric ID (not the MSISDN).
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_BUSINESS_ACCOUNT_ID: str = ""
+    # Arbitrary string Meta echoes back on the GET verification handshake;
+    # must match the value entered in the Meta App dashboard webhook config.
+    WHATSAPP_WEBHOOK_VERIFY_TOKEN: str = ""
+    WHATSAPP_API_VERSION: str = "v21.0"
+    # How long an inbound Meta message_id is remembered for webhook-retry
+    # dedupe (Meta retries undelivered-200 webhooks for up to a day).
+    WHATSAPP_DEDUPE_TTL_SECONDS: int = 86400
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""
@@ -215,6 +234,18 @@ class Settings(BaseSettings):
     def redis_enabled(self) -> bool:
         """True when a non-empty :attr:`REDIS_URL` is set."""
         return bool(self.REDIS_URL)
+
+    @property
+    def whatsapp_configured(self) -> bool:
+        """True once the Cloud API send-path has everything it needs.
+
+        Webhook *receipt* only needs ``WHATSAPP_APP_SECRET`` (checked
+        directly by the signature dependency); this gate is for *outbound*
+        sends, which additionally need a token and a sender phone number id.
+        """
+        return bool(
+            self.WHATSAPP_ACCESS_TOKEN and self.WHATSAPP_PHONE_NUMBER_ID
+        )
 
     @property
     def analytics_real_data_providers_list(self) -> list[str]:

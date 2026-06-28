@@ -1,0 +1,97 @@
+"""Aria-on-WhatsApp Meta Cloud API webhook (Phase 1 — webhook foundation).
+
+One endpoint family under ``/api/whatsapp``: the Meta webhook itself. There
+is no outbound HTTP endpoint here — ``whatsapp_service.send_text()`` /
+``send_template()`` are called directly by other server-side code (the
+Phase 3 no-show scheduler, the Phase 4 Aria channel adapter), never exposed
+over HTTP, the same internal-only shape ``notification_service`` sends use.
+
+- ``GET /webhook`` — Meta's one-time subscription-verification handshake.
+  Echoes ``hub.challenge`` back as plain text (Meta does not expect JSON).
+- ``POST /webhook`` — the event ingress. Gated by
+  :func:`app.dependencies.require_whatsapp_signature` (HMAC over the raw
+  body), not a user JWT — Meta has no user session. Always acks 200 once
+  the signature checks out: Meta disables a webhook subscription after
+  repeated non-2xx responses, so one bad sub-event must never fail the
+  whole delivery for the rest
+  (https://developers.facebook.com/docs/graph-api/webhooks/getting-started).
+
+Transport only: validates input, delegates to
+:mod:`app.services.whatsapp_service`.
+"""
+
+from __future__ import annotations
+
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import PlainTextResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import require_whatsapp_signature
+from app.redis_client import get_redis
+from app.schemas.whatsapp import WhatsAppWebhookPayload
+from app.services import whatsapp_service
+
+router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
+log = structlog.get_logger()
+
+
+@router.get("/webhook")
+async def verify_webhook(
+    hub_mode: str = Query("", alias="hub.mode"),
+    hub_verify_token: str = Query("", alias="hub.verify_token"),
+    hub_challenge: str = Query("", alias="hub.challenge"),
+) -> PlainTextResponse:
+    """Meta's subscription-verification handshake. Echoes back the challenge.
+
+    Raises:
+        HTTP 403: mode/token mismatch, or no verify token configured.
+    """
+    try:
+        challenge = whatsapp_service.verify_subscription(
+            hub_mode, hub_verify_token, hub_challenge
+        )
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+    return PlainTextResponse(challenge)
+
+
+@router.post("/webhook", dependencies=[Depends(require_whatsapp_signature)])
+async def receive_webhook(
+    payload: WhatsAppWebhookPayload,
+    db: AsyncSession = Depends(get_db),
+    redis=Depends(get_redis),
+) -> dict[str, str]:
+    """Ingest one Meta webhook delivery: inbound messages + delivery statuses.
+
+    Dedupe happens before any DB write (:func:`whatsapp_service.claim_message_id`)
+    since Meta redelivers a whole payload when a prior delivery didn't get a
+    fast 2xx. A status event is keyed on ``id:status`` (not just ``id``) —
+    the same message legitimately gets several distinct status events
+    (sent, delivered, read) sharing one Meta message id.
+
+    Per-event failures are logged and skipped, never raised, so the rest of
+    the payload still processes and Meta still gets its 200.
+    """
+    for entry in payload.entry:
+        for change in entry.changes:
+            value = change.value
+            for message in value.messages:
+                if not await whatsapp_service.claim_message_id(redis, message.id):
+                    continue
+                try:
+                    await whatsapp_service.record_inbound(db, message)
+                except Exception:
+                    await db.rollback()
+                    log.exception("whatsapp_inbound_processing_failed")
+            for status_update in value.statuses:
+                dedupe_key = f"status:{status_update.id}:{status_update.status}"
+                if not await whatsapp_service.claim_message_id(redis, dedupe_key):
+                    continue
+                try:
+                    await whatsapp_service.record_status_update(db, status_update)
+                except Exception:
+                    await db.rollback()
+                    log.exception("whatsapp_status_processing_failed")
+    return {"status": "ok"}
