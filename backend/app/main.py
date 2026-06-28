@@ -277,6 +277,7 @@ def _mount_routers(app: FastAPI) -> None:
         inventory_portal,
         analytics,
         voice,
+        whatsapp,
     )
 
     app.include_router(health.router)
@@ -331,6 +332,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(inventory_portal.router)  # Inventory portal (Phase 1) — non-drug supply chain
     app.include_router(analytics.router)  # AI Analytics platform (M1) — leadership chat scaffolding
     app.include_router(voice.router)  # Aria-Voice Command Centre — call logs/transcripts/analytics/health
+    app.include_router(whatsapp.router)  # Aria-on-WhatsApp Phase 1 — Meta Cloud API webhook foundation
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.
