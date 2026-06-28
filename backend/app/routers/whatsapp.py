@@ -1,4 +1,4 @@
-"""Aria-on-WhatsApp Meta Cloud API webhook (Phase 1 — webhook foundation).
+"""Aria-on-WhatsApp Meta Cloud API webhook (Phase 1 + Phase 2).
 
 One endpoint family under ``/api/whatsapp``: the Meta webhook itself. There
 is no outbound HTTP endpoint here — ``whatsapp_service.send_text()`` /
@@ -15,9 +15,16 @@ over HTTP, the same internal-only shape ``notification_service`` sends use.
   repeated non-2xx responses, so one bad sub-event must never fail the
   whole delivery for the rest
   (https://developers.facebook.com/docs/graph-api/webhooks/getting-started).
+  Every inbound message is first logged as a pure transport row
+  (:func:`whatsapp_service.record_inbound`), then handed to
+  :func:`whatsapp_identity_service.handle_inbound_identity` (Phase 2) for
+  ``wa_id`` → ``Patient`` resolution, opt-in capture, and STOP handling —
+  kept as two calls rather than one so a transport-log failure can never
+  hide a successfully-logged message from identity resolution, or vice versa.
 
 Transport only: validates input, delegates to
-:mod:`app.services.whatsapp_service`.
+:mod:`app.services.whatsapp_service` and
+:mod:`app.services.whatsapp_identity_service`.
 """
 
 from __future__ import annotations
@@ -31,7 +38,7 @@ from app.database import get_db
 from app.dependencies import require_whatsapp_signature
 from app.redis_client import get_redis
 from app.schemas.whatsapp import WhatsAppWebhookPayload
-from app.services import whatsapp_service
+from app.services import whatsapp_identity_service, whatsapp_service
 
 router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
 log = structlog.get_logger()
@@ -82,6 +89,7 @@ async def receive_webhook(
                     continue
                 try:
                     await whatsapp_service.record_inbound(db, message)
+                    await whatsapp_identity_service.handle_inbound_identity(db, redis, message)
                 except Exception:
                     await db.rollback()
                     log.exception("whatsapp_inbound_processing_failed")

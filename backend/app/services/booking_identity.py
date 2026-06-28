@@ -46,8 +46,15 @@ def _compute_age(dob: date_cls | None) -> int | None:
     return max(0, today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day)))
 
 
-async def _roster(phone: str, db: AsyncSession) -> list[dict]:
-    """Patients registered under a phone (oldest first), for the dropdown."""
+async def roster(phone: str, db: AsyncSession) -> list[dict]:
+    """Patients registered under a phone (oldest first), for the dropdown.
+
+    Public (not ``_``-prefixed): also called by
+    ``app.services.whatsapp_identity_service`` (Aria-on-WhatsApp Phase 2) to
+    resolve a ``wa_id`` to the same patient roster the booking flow uses —
+    the only family/dependent mechanism WhatsApp identity linking reuses
+    (the separate ``CaregiverRelationship`` system is not in scope there).
+    """
     user = (
         await db.execute(select(User).where(User.mobile == phone.strip()))
     ).scalar_one_or_none()
@@ -76,10 +83,10 @@ async def verify_and_roster(phone: str, otp: str, redis, db: AsyncSession) -> di
     if not ok:
         raise ValueError("Invalid or expired code. Please resend and try again.")
     await redis.setex(_verify_key(phone), settings.BOOKING_VERIFY_TTL, "1")
-    roster = await _roster(phone, db)
+    patients = await roster(phone, db)
     log.info("booking_phone_verified", phone=phone[-4:].rjust(len(phone), "*"),
-             patients=len(roster))
-    return {"verified": True, "patients": roster}
+             patients=len(patients))
+    return {"verified": True, "patients": patients}
 
 
 async def is_phone_verified(phone: str, redis) -> bool:
