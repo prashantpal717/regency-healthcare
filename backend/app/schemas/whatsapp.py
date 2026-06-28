@@ -29,8 +29,19 @@ class WhatsAppTextBody(_Permissive):
 
 
 class WhatsAppButtonReply(_Permissive):
+    """Reused, deliberately loose, across three different Meta payload shapes.
+
+    ``id``/``title`` populate for an ad-hoc Interactive Reply/List Button tap
+    (``message.interactive.button_reply`` / ``.list_reply``). ``text``
+    populates instead for a Quick-Reply-button tap on an approved Template
+    message (``message.button``) — the shape Phase 3's no-show check uses,
+    since template buttons (unlike ad-hoc Interactive messages) work outside
+    Meta's 24h customer-service session window.
+    """
+
     id: str = ""
     title: str = ""
+    text: str = ""
 
 
 class WhatsAppInteractive(_Permissive):
@@ -59,8 +70,11 @@ class WhatsAppInboundMessage(_Permissive):
         """
         if self.text is not None and self.text.body:
             return self.text.body
-        if self.button is not None and self.button.title:
-            return self.button.title
+        if self.button is not None:
+            if self.button.text:
+                return self.button.text
+            if self.button.title:
+                return self.button.title
         if self.interactive is not None:
             reply = self.interactive.button_reply or self.interactive.list_reply
             if reply is not None and reply.title:

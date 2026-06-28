@@ -216,6 +216,23 @@ class Settings(BaseSettings):
     # doesn't get re-prompted on every subsequent inbound message.
     WHATSAPP_DISAMBIG_PROMPT_TTL_SECONDS: int = 3600
 
+    # ── Aria-on-WhatsApp (Phase 3 — no-show prevention, the core ask) ────
+    # Pre-approved Utility template (created in Meta Business Manager —
+    # Phase 0, external setup) carrying two static Quick Reply buttons
+    # ("Yes / हाँ", "No / नहीं") and a body with two text placeholders
+    # ({{1}}=doctor name, {{2}}=appointment time). Quick Reply buttons on a
+    # Template work outside the 24h session window, unlike an ad-hoc
+    # Interactive message — required for a cold T-2h push.
+    WHATSAPP_NOSHOW_TEMPLATE_NAME: str = "noshow_check_v1"
+    WHATSAPP_NOSHOW_TEMPLATE_LANGUAGE: str = "en"
+    # How far ahead of the appointment each step of the reminder cycle is
+    # allowed to fire. The 15-minute scheduler tick catches each threshold
+    # on its first pass at-or-inside the window, so these are upper bounds
+    # (and self-healing after a delayed tick), not exact-minute alarms.
+    WHATSAPP_NOSHOW_SEND_LEAD_MINUTES: int = 120
+    WHATSAPP_NOSHOW_NUDGE_LEAD_MINUTES: int = 30
+    WHATSAPP_NOSHOW_ESCALATE_LEAD_MINUTES: int = 15
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""
