@@ -57,6 +57,9 @@ class NotificationEventType(str, enum.Enum):
     cme_shortfall = "cme_shortfall"
     leave_decided = "leave_decided"
     payslip_ready = "payslip_ready"
+    # Aria-on-WhatsApp Phase 3 — no-show prevention engine. VARCHAR enum →
+    # no migration needed to add members.
+    whatsapp_noshow_escalated = "whatsapp_noshow_escalated"
     general = "general"
 
 

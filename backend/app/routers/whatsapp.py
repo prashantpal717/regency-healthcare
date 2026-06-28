@@ -1,4 +1,4 @@
-"""Aria-on-WhatsApp Meta Cloud API webhook (Phase 1 + Phase 2).
+"""Aria-on-WhatsApp Meta Cloud API webhook (Phase 1 + Phase 2 + Phase 3).
 
 One endpoint family under ``/api/whatsapp``: the Meta webhook itself. There
 is no outbound HTTP endpoint here — ``whatsapp_service.send_text()`` /
@@ -18,13 +18,17 @@ over HTTP, the same internal-only shape ``notification_service`` sends use.
   Every inbound message is first logged as a pure transport row
   (:func:`whatsapp_service.record_inbound`), then handed to
   :func:`whatsapp_identity_service.handle_inbound_identity` (Phase 2) for
-  ``wa_id`` → ``Patient`` resolution, opt-in capture, and STOP handling —
-  kept as two calls rather than one so a transport-log failure can never
-  hide a successfully-logged message from identity resolution, or vice versa.
+  ``wa_id`` → ``Patient`` resolution, opt-in capture, and STOP handling,
+  then to :func:`whatsapp_noshow_service.handle_inbound_reply` (Phase 3)
+  to resolve a confirm/decline/nudge reply against any pending no-show
+  check for that ``wa_id`` — kept as separate calls rather than one so a
+  failure in any single stage can never hide a successfully-logged
+  message from the next stage.
 
 Transport only: validates input, delegates to
-:mod:`app.services.whatsapp_service` and
-:mod:`app.services.whatsapp_identity_service`.
+:mod:`app.services.whatsapp_service`,
+:mod:`app.services.whatsapp_identity_service`, and
+:mod:`app.services.whatsapp_noshow_service`.
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ from app.database import get_db
 from app.dependencies import require_whatsapp_signature
 from app.redis_client import get_redis
 from app.schemas.whatsapp import WhatsAppWebhookPayload
-from app.services import whatsapp_identity_service, whatsapp_service
+from app.services import whatsapp_identity_service, whatsapp_noshow_service, whatsapp_service
 
 router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
 log = structlog.get_logger()
@@ -90,6 +94,7 @@ async def receive_webhook(
                 try:
                     await whatsapp_service.record_inbound(db, message)
                     await whatsapp_identity_service.handle_inbound_identity(db, redis, message)
+                    await whatsapp_noshow_service.handle_inbound_reply(db, message)
                 except Exception:
                     await db.rollback()
                     log.exception("whatsapp_inbound_processing_failed")
