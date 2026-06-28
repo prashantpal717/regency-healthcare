@@ -33,8 +33,15 @@ from loguru import logger
 
 import knowledge
 import portal_client
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import Frame, LLMContextFrame, TTSSpeakFrame
+from pipecat.turns.user_turn_strategies import (
+    TurnAnalyzerUserTurnStopStrategy,
+    UserTurnStrategies,
+    default_user_turn_start_strategies,
+)
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -251,9 +258,33 @@ async def run_bot(
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     context = LLMContext(messages)
+
+    # ── Turn-end latency fix ────────────────────────────────────────────────
+    # Pipecat's default user-turn STOP strategy is the smart-turn ML model
+    # (LocalSmartTurnAnalyzerV3) with stop_secs=3.0. On Hindi/Hinglish speech
+    # that model almost always returns INCOMPLETE, so every turn fell back to
+    # the full 3-second silence ceiling BEFORE the LLM was even called — logged
+    # on the live call as "End of Turn complete due to stop_secs. Silence in ms:
+    # 3000.0". Capping that ceiling at 0.6s makes Aria start answering ~2.4s
+    # sooner per turn (and cuts the dead-air that triggers restart-cascades).
+    # Turn START detection (VAD) is unchanged, so the agent still yields the
+    # moment the caller starts speaking.
+    fast_turn_strategies = UserTurnStrategies(
+        start=default_user_turn_start_strategies(),
+        stop=[
+            TurnAnalyzerUserTurnStopStrategy(
+                turn_analyzer=LocalSmartTurnAnalyzerV3(
+                    params=SmartTurnParams(stop_secs=0.6)
+                )
+            )
+        ],
+    )
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
-        user_params=LLMUserAggregatorParams(vad_analyzer=SileroVADAnalyzer()),
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(),
+            user_turn_strategies=fast_turn_strategies,
+        ),
     )
 
     pipeline = Pipeline(
