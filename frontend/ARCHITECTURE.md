@@ -489,7 +489,8 @@ download via direct `inventoryPortalApi.{valuation,expiry}CsvUrl` links.
 
 ## 11.9 Aria-Voice Command Centre — page map (Phases 2–3)
 
-Route group `(command-centre)` (dark-mode shell via the Tailwind `dark` class)
+Route group `(command-centre)` (light theme, aligned with the other staff
+portals — shared `PortalLogoBar` chrome, identical to `(admin)/layout.tsx`)
 → single tabbed page `/command-centre`, wrapped `<AdminGuard
 allow={["command_centre","admin"]} portal="command-centre">`. All calls go
 through `voiceApi`; hooks in `lib/hooks/useVoice.ts` (`["voice", …]` keys,

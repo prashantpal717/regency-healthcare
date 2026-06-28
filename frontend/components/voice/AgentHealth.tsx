@@ -19,9 +19,9 @@ import { useVoiceHealth } from "@/lib/hooks/useVoice";
 import { fmtAgo, fmtMs, fmtPct, fmtUptime } from "./format";
 
 const STATUS_STYLE: Record<string, { ring: string; text: string; dot: string }> = {
-  ok: { ring: "border-emerald-500/40 bg-emerald-500/10", text: "text-emerald-400", dot: "bg-emerald-400" },
-  degraded: { ring: "border-amber-500/40 bg-amber-500/10", text: "text-amber-400", dot: "bg-amber-400" },
-  down: { ring: "border-red-500/40 bg-red-500/10", text: "text-red-400", dot: "bg-red-400" },
+  ok: { ring: "border-emerald-200 bg-emerald-50", text: "text-emerald-700", dot: "bg-emerald-500" },
+  degraded: { ring: "border-amber-200 bg-amber-50", text: "text-amber-700", dot: "bg-amber-500" },
+  down: { ring: "border-red-200 bg-red-50", text: "text-red-700", dot: "bg-red-500" },
   unknown: { ring: "border-border bg-muted/30", text: "text-muted-foreground", dot: "bg-muted-foreground" },
 };
 
@@ -95,7 +95,7 @@ export function AgentHealth() {
             label={c.health.exotel}
             value={
               h.exotel_webhook_ok == null ? "—" : (
-                <span className={cn("inline-flex items-center gap-1.5", h.exotel_webhook_ok ? "text-emerald-400" : "text-red-400")}>
+                <span className={cn("inline-flex items-center gap-1.5", h.exotel_webhook_ok ? "text-emerald-600" : "text-red-600")}>
                   {h.exotel_webhook_ok ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}
                   {h.exotel_webhook_ok ? c.health.exotelOk : c.health.exotelFail}
                 </span>
@@ -120,7 +120,7 @@ export function AgentHealth() {
       <Card>
         <CardContent className="p-5">
           <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-            <AlertTriangle className="h-4 w-4 text-amber-400" /> {c.health.alerts}
+            <AlertTriangle className="h-4 w-4 text-amber-500" /> {c.health.alerts}
           </h3>
           {!data || data.alerts.length === 0 ? (
             <p className="text-sm text-muted-foreground">{c.health.noAlerts}</p>
@@ -131,7 +131,7 @@ export function AgentHealth() {
                   key={i}
                   className={cn(
                     "flex items-start gap-2 rounded-lg border px-3 py-2 text-sm",
-                    a.level === "critical" ? "border-red-500/40 bg-red-500/10 text-red-300" : "border-amber-500/40 bg-amber-500/10 text-amber-300",
+                    a.level === "critical" ? "border-red-200 bg-red-50 text-red-700" : "border-amber-200 bg-amber-50 text-amber-700",
                   )}
                 >
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

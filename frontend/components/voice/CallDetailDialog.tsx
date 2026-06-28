@@ -72,7 +72,7 @@ export function CallDetailDialog({
                   {Array.isArray(analytics!.flags) && analytics!.flags.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {analytics!.flags.map((f, i) => (
-                        <span key={i} className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-400">
+                        <span key={i} className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
                           {String(f)}
                         </span>
                       ))}
@@ -128,7 +128,7 @@ export function CallDetailDialog({
               <Field
                 label={c.detail.consent}
                 value={
-                  <span className={cn("inline-flex items-center gap-1", call.consent_captured ? "text-emerald-400" : "text-amber-400")}>
+                  <span className={cn("inline-flex items-center gap-1", call.consent_captured ? "text-emerald-600" : "text-amber-600")}>
                     {call.consent_captured ? <ShieldCheck className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
                     {call.consent_captured ? c.detail.consentYes : c.detail.consentNo}
                   </span>
