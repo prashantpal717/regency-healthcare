@@ -389,3 +389,57 @@ async def send_template(
         payload=payload,
     )
     return await _dispatch(db, msg, payload)
+
+
+async def send_interactive_list(
+    db: AsyncSession,
+    to: str,
+    *,
+    body_text: str,
+    button_text: str,
+    rows: list[dict[str, Any]],
+    section_title: Optional[str] = None,
+) -> WhatsAppMessage:
+    """Send a Meta Interactive List message (one tap picks one row).
+
+    ``rows`` is Meta's raw row shape (``id``/``title``/optional
+    ``description``) — the caller owns the row ids and their meaning; this
+    function only transports them, the same shape-agnostic contract
+    ``send_template``'s ``components`` has. Phase 2's "who is this for?"
+    identity-disambiguation prompt is the first caller.
+
+    Like :func:`send_text`, only works inside Meta's 24h customer-service
+    session window — every current caller sends this in direct reply to an
+    inbound message, so the window is always open at call time.
+
+    Raises:
+        RuntimeError: outbound send isn't configured.
+        httpx.HTTPStatusError: Meta rejected the request.
+    """
+    payload: dict[str, Any] = {
+        "messaging_product": "whatsapp",
+        "to": to,
+        "type": "interactive",
+        "interactive": {
+            "type": "list",
+            "body": {"text": body_text},
+            "action": {
+                "button": button_text,
+                "sections": [
+                    {
+                        **({"title": section_title} if section_title else {}),
+                        "rows": rows,
+                    }
+                ],
+            },
+        },
+    }
+    msg = await _record_outbound(
+        db,
+        to=to,
+        message_type=WhatsAppMessageType.interactive.value,
+        body_text=body_text,
+        template_name=None,
+        payload=payload,
+    )
+    return await _dispatch(db, msg, payload)

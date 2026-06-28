@@ -409,13 +409,14 @@ from app.models.blood_bank import (
     CampStatus,
 )
 # Aria-on-WhatsApp programme — Phase 1: webhook foundation message log.
-# No patient FK yet; Phase 2 adds whatsapp_links for identity matching.
 from app.models.whatsapp_message import (
     WhatsAppMessage,
     WhatsAppDirection,
     WhatsAppMessageType,
     WhatsAppMessageStatus,
 )
+# Aria-on-WhatsApp programme — Phase 2: wa_id ⇄ Patient identity links.
+from app.models.whatsapp_link import WhatsAppLink, WhatsAppLinkMethod
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -758,5 +759,8 @@ __all__ = [
     "WhatsAppDirection",
     "WhatsAppMessageType",
     "WhatsAppMessageStatus",
+    # Aria-on-WhatsApp programme Phase 2 — identity links
+    "WhatsAppLink",
+    "WhatsAppLinkMethod",
     *_DUAL_MODE_SCHEDULING,
 ]

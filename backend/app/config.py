@@ -206,6 +206,16 @@ class Settings(BaseSettings):
     # dedupe (Meta retries undelivered-200 webhooks for up to a day).
     WHATSAPP_DEDUPE_TTL_SECONDS: int = 86400
 
+    # ── Aria-on-WhatsApp (Phase 2 — identity linking + opt-in consent) ───
+    # Policy-version tag stamped on every Consent(purpose="whatsapp_optin")
+    # row, mirroring VOICE_CONSENT_POLICY_VERSION / DPDP_POLICY_VERSION.
+    # Bump whenever the opt-in copy materially changes.
+    WHATSAPP_OPTIN_POLICY_VERSION: str = "whatsapp-optin-v1-2026-06"
+    # How long a "who is this for?" disambiguation prompt is remembered as
+    # already-sent for a given wa_id, so a family number with no reply yet
+    # doesn't get re-prompted on every subsequent inbound message.
+    WHATSAPP_DISAMBIG_PROMPT_TTL_SECONDS: int = 3600
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""
