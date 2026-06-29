@@ -443,3 +443,54 @@ async def send_interactive_list(
         payload=payload,
     )
     return await _dispatch(db, msg, payload)
+
+
+async def send_interactive_buttons(
+    db: AsyncSession,
+    to: str,
+    *,
+    body_text: str,
+    buttons: list[dict[str, str]],
+) -> WhatsAppMessage:
+    """Send a Meta Interactive Reply Buttons message (one tap per option).
+
+    ``buttons`` is Meta's raw button shape — each item is ``{"id": ...,
+    "title": ...}`` (``title`` capped at Meta's 20-char limit by the
+    caller), at most 3 entries (Meta's hard limit on this message type).
+    The caller owns the button ids and their meaning; this function only
+    transports them, the same shape-agnostic contract :func:`send_template`'s
+    ``components`` and :func:`send_interactive_list`'s ``rows`` have. The
+    Phase 4 Aria formatting node is the first caller (yes/no-style structured
+    choices that don't need a full list picker).
+
+    Like :func:`send_text`, only works inside Meta's 24h customer-service
+    session window — callers must confirm the window is open before sending.
+
+    Raises:
+        RuntimeError: outbound send isn't configured.
+        httpx.HTTPStatusError: Meta rejected the request.
+    """
+    payload: dict[str, Any] = {
+        "messaging_product": "whatsapp",
+        "to": to,
+        "type": "interactive",
+        "interactive": {
+            "type": "button",
+            "body": {"text": body_text},
+            "action": {
+                "buttons": [
+                    {"type": "reply", "reply": {"id": b["id"], "title": b["title"]}}
+                    for b in buttons
+                ]
+            },
+        },
+    }
+    msg = await _record_outbound(
+        db,
+        to=to,
+        message_type=WhatsAppMessageType.interactive.value,
+        body_text=body_text,
+        template_name=None,
+        payload=payload,
+    )
+    return await _dispatch(db, msg, payload)

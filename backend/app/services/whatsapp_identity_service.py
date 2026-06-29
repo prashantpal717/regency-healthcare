@@ -377,17 +377,24 @@ async def _handle_disambiguation_reply(db: AsyncSession, wa_id: str, row_id: str
     )
 
 
-async def _handle_auto_link_or_prompt(db: AsyncSession, redis: Any, wa_id: str) -> None:
+async def _handle_auto_link_or_prompt(db: AsyncSession, redis: Any, wa_id: str) -> bool:
+    """Returns ``True`` only when a disambiguation prompt was just sent.
+
+    A freshly-sent prompt is this turn's whole reply, so the router must not
+    also hand the same inbound message to Phase 4's Aria adapter. The silent
+    auto-link and "no roster" cases return ``False`` — nothing was sent to
+    the patient, so Aria should still get a turn at this message.
+    """
     already_linked = (
         await db.execute(select(WhatsAppLink).where(WhatsAppLink.wa_id == wa_id))
     ).scalars().first()
     if already_linked is not None:
-        return  # already resolved (auto-link or a prior disambiguation)
+        return False  # already resolved (auto-link or a prior disambiguation)
 
     phone = _to_mobile_format(wa_id)
     patients = await booking_identity.roster(phone, db)
     if not patients:
-        return  # no registered User under this number — nothing to link yet
+        return False  # no registered User under this number — nothing to link yet
 
     if len(patients) == 1:
         patient_id = uuid.UUID(patients[0]["id"])
@@ -396,14 +403,15 @@ async def _handle_auto_link_or_prompt(db: AsyncSession, redis: Any, wa_id: str) 
         )
         await _capture_optin_consent(db, patient_id)
         await db.commit()
-        return
+        return False  # silent — no reply sent, Aria should still answer
 
     # More than one patient under this number — never guess; ask, at most
     # once per WHATSAPP_DISAMBIG_PROMPT_TTL_SECONDS.
     if await _disambig_already_prompted(redis, wa_id):
-        return
+        return False  # already asked recently — let Aria answer this turn instead
     await _send_disambiguation_prompt(db, wa_id, patients)
     await _mark_disambig_prompted(redis, wa_id)
+    return True
 
 
 # ── Top-level dispatcher (called by the webhook router) ────────────────────
@@ -411,7 +419,7 @@ async def _handle_auto_link_or_prompt(db: AsyncSession, redis: Any, wa_id: str) 
 
 async def handle_inbound_identity(
     db: AsyncSession, redis: Any, message: WhatsAppInboundMessage
-) -> None:
+) -> bool:
     """Resolve identity for one inbound message: opt-out, disambiguation, or auto-link.
 
     Called by the webhook router immediately after
@@ -432,17 +440,25 @@ async def handle_inbound_identity(
     Never raises — the router already wraps each message in its own
     try/except/rollback, the same offline-first contract
     ``record_inbound`` follows.
+
+    Returns:
+        ``True`` when this call already sent the patient a substantive reply
+        (an opt-out ack, a disambiguation-resolved ack, or a freshly-sent
+        disambiguation prompt) — the router must not also route the message
+        to Phase 4's Aria adapter this turn. ``False`` otherwise (silent
+        auto-link, no roster match, or a rate-limited repeat prompt), so
+        Aria still gets a turn at the message.
     """
     wa_id = message.from_
     text = message.extract_text()
 
     if _is_stop_keyword(text):
         await _handle_optout(db, wa_id)
-        return
+        return True
 
     list_reply = message.interactive.list_reply if message.interactive else None
     if list_reply is not None and list_reply.id.startswith(_DISAMBIG_ROW_PREFIX):
         await _handle_disambiguation_reply(db, wa_id, list_reply.id)
-        return
+        return True
 
-    await _handle_auto_link_or_prompt(db, redis, wa_id)
+    return await _handle_auto_link_or_prompt(db, redis, wa_id)

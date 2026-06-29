@@ -176,7 +176,8 @@ async def test_auto_link_single_patient(client, db: AsyncSession) -> None:
     assert "whatsapp.identity.linked" in actions
     assert "whatsapp.optin.granted" in actions
 
-    # Silent on auto-link — Phase 4 owns the first real Aria reply.
+    # Silent on auto-link itself — Phase 4's Aria adapter answers the
+    # underlying "Hi" instead, so exactly one reply still goes out.
     outbound = (
         await db.execute(
             select(WhatsAppMessage).where(
@@ -184,7 +185,8 @@ async def test_auto_link_single_patient(client, db: AsyncSession) -> None:
             )
         )
     ).scalars().all()
-    assert outbound == []
+    assert len(outbound) == 1
+    assert outbound[0].message_type == "text"
 
 
 async def test_unregistered_phone_creates_no_link(client, db: AsyncSession) -> None:
@@ -273,7 +275,11 @@ async def test_disambiguation_prompt_not_resent_within_ttl(client, db: AsyncSess
             )
         )
     ).scalars().all()
-    assert len(outbound) == 1
+    # Exactly one disambiguation prompt (not resent within the TTL) — the
+    # second turn falls through to Phase 4's Aria adapter instead, which
+    # answers in plain text rather than leaving the patient with silence.
+    prompts = [m for m in outbound if m.message_type == "interactive"]
+    assert len(prompts) == 1
 
 
 async def test_disambiguation_reply_creates_link(client, db: AsyncSession) -> None:
@@ -358,10 +364,14 @@ async def test_stop_keyword_withdraws_consent(client, db: AsyncSession) -> None:
     acks = (
         await db.execute(
             select(WhatsAppMessage).where(
-                WhatsAppMessage.wa_id == wa_id, WhatsAppMessage.direction == "outbound"
+                WhatsAppMessage.wa_id == wa_id,
+                WhatsAppMessage.direction == "outbound",
+                WhatsAppMessage.body_text == whatsapp_identity_service._OPTOUT_ACK_TEXT,
             )
         )
     ).scalars().all()
+    # Phase 4's Aria adapter answers the earlier "Hi" too, but the STOP
+    # keyword itself must always get exactly the one canned opt-out ack.
     assert len(acks) == 1
     # Must never promise a re-opt-in path that doesn't exist yet.
     assert "START" not in acks[0].body_text

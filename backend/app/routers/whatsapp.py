@@ -1,4 +1,4 @@
-"""Aria-on-WhatsApp Meta Cloud API webhook (Phase 1 + Phase 2 + Phase 3).
+"""Aria-on-WhatsApp Meta Cloud API webhook (Phase 1 + Phase 2 + Phase 3 + Phase 4).
 
 One endpoint family under ``/api/whatsapp``: the Meta webhook itself. There
 is no outbound HTTP endpoint here — ``whatsapp_service.send_text()`` /
@@ -16,19 +16,24 @@ over HTTP, the same internal-only shape ``notification_service`` sends use.
   whole delivery for the rest
   (https://developers.facebook.com/docs/graph-api/webhooks/getting-started).
   Every inbound message is first logged as a pure transport row
-  (:func:`whatsapp_service.record_inbound`), then handed to
+  (:func:`whatsapp_service.record_inbound`), then handed down a claim
+  chain — each stage returns ``True`` when it already gave the contact a
+  substantive reply, short-circuiting the rest:
   :func:`whatsapp_identity_service.handle_inbound_identity` (Phase 2) for
   ``wa_id`` → ``Patient`` resolution, opt-in capture, and STOP handling,
-  then to :func:`whatsapp_noshow_service.handle_inbound_reply` (Phase 3)
-  to resolve a confirm/decline/nudge reply against any pending no-show
-  check for that ``wa_id`` — kept as separate calls rather than one so a
-  failure in any single stage can never hide a successfully-logged
-  message from the next stage.
+  then :func:`whatsapp_noshow_service.handle_inbound_reply` (Phase 3) to
+  resolve a confirm/decline/nudge reply against any pending no-show check,
+  and finally — only if neither claimed the message —
+  :func:`whatsapp_aria_service.handle_inbound_chat` (Phase 4) answers it as
+  a free-form FAQ through the shared Aria graph. Kept as separate calls
+  rather than one so a failure in any single stage can never hide a
+  successfully-logged message from the next stage.
 
 Transport only: validates input, delegates to
 :mod:`app.services.whatsapp_service`,
-:mod:`app.services.whatsapp_identity_service`, and
-:mod:`app.services.whatsapp_noshow_service`.
+:mod:`app.services.whatsapp_identity_service`,
+:mod:`app.services.whatsapp_noshow_service`, and
+:mod:`app.services.whatsapp_aria_service`.
 """
 
 from __future__ import annotations
@@ -42,7 +47,12 @@ from app.database import get_db
 from app.dependencies import require_whatsapp_signature
 from app.redis_client import get_redis
 from app.schemas.whatsapp import WhatsAppWebhookPayload
-from app.services import whatsapp_identity_service, whatsapp_noshow_service, whatsapp_service
+from app.services import (
+    whatsapp_aria_service,
+    whatsapp_identity_service,
+    whatsapp_noshow_service,
+    whatsapp_service,
+)
 
 router = APIRouter(prefix="/api/whatsapp", tags=["whatsapp"])
 log = structlog.get_logger()
@@ -93,8 +103,13 @@ async def receive_webhook(
                     continue
                 try:
                     await whatsapp_service.record_inbound(db, message)
-                    await whatsapp_identity_service.handle_inbound_identity(db, redis, message)
-                    await whatsapp_noshow_service.handle_inbound_reply(db, message)
+                    claimed = await whatsapp_identity_service.handle_inbound_identity(
+                        db, redis, message
+                    )
+                    noshow_claimed = await whatsapp_noshow_service.handle_inbound_reply(db, message)
+                    claimed = claimed or noshow_claimed
+                    if not claimed:
+                        await whatsapp_aria_service.handle_inbound_chat(db, redis, message)
                 except Exception:
                     await db.rollback()
                     log.exception("whatsapp_inbound_processing_failed")

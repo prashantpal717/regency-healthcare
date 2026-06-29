@@ -60,6 +60,10 @@ class NotificationEventType(str, enum.Enum):
     # Aria-on-WhatsApp Phase 3 — no-show prevention engine. VARCHAR enum →
     # no migration needed to add members.
     whatsapp_noshow_escalated = "whatsapp_noshow_escalated"
+    # Aria-on-WhatsApp Phase 4 — conversational adapter hands off to Front
+    # Desk when the graph sets requires_handoff (emergency / off-scope /
+    # consent-declined), the same escalation contract as web Aria.
+    whatsapp_aria_handoff = "whatsapp_aria_handoff"
     general = "general"
 
 

@@ -233,6 +233,26 @@ class Settings(BaseSettings):
     WHATSAPP_NOSHOW_NUDGE_LEAD_MINUTES: int = 30
     WHATSAPP_NOSHOW_ESCALATE_LEAD_MINUTES: int = 15
 
+    # ── Aria-on-WhatsApp (Phase 4 — conversational adapter) ──────────────
+    # Meta's customer-service window: free-form replies are only allowed
+    # for this long after the patient's most recent inbound message;
+    # outside it the adapter must fall back to a template-only send.
+    WHATSAPP_ARIA_SESSION_WINDOW_HOURS: int = 24
+    # TTL for the per-wa_id conversation-turns cache (new Redis key
+    # namespace, same Redis the rest of WhatsApp already uses — not new
+    # infrastructure). Deliberately shorter than the 24h service window:
+    # a reply that arrives after a long gap should start fresh context
+    # rather than resurface a stale conversation, which also bounds how
+    # long raw message text sits in Redis for DPDP retention purposes.
+    WHATSAPP_ARIA_SESSION_TTL_SECONDS: int = 21600  # 6h
+    # Mirrors aria_service._build_initial_state's hardcoded 8-turn slice
+    # and AriaHistoryTurn's schema cap — kept identical across channels.
+    WHATSAPP_ARIA_MAX_HISTORY_TURNS: int = 8
+    # Hard cap on a single outbound bubble's length. Aria's own
+    # ARIA_MAX_TOKENS already bounds typical generation size; this is a
+    # defensive ceiling against a pathological response, not the normal case.
+    WHATSAPP_ARIA_MAX_REPLY_CHARS: int = 1000
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""
