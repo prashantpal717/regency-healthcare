@@ -253,6 +253,28 @@ class Settings(BaseSettings):
     # defensive ceiling against a pathological response, not the normal case.
     WHATSAPP_ARIA_MAX_REPLY_CHARS: int = 1000
 
+    # ── Aria-on-WhatsApp (Phase 5 — remaining outbound use cases) ────────
+    # Absolute base URL the authenticated patient portal is served from.
+    # Used to turn an in-app relative ``action_url`` (e.g.
+    # "/portal/lab-reports/{id}") into a tappable https link inside an
+    # approved WhatsApp template. NO clinical content (test names, values,
+    # diagnoses, specialties) ever goes in a WhatsApp body — only this deep
+    # link, which inherits the portal's existing authentication (the single
+    # highest-leverage DPDP control, per the blueprint). Empty leaves the
+    # link relative (degraded, non-tappable) — set per environment, the same
+    # fail-soft posture the other WHATSAPP_* credentials use when unset.
+    WHATSAPP_PATIENT_PORTAL_BASE_URL: str = ""
+    # Pre-approved Utility templates (created in Meta Business Manager —
+    # Phase 0, external setup). Each carries a body whose only patient-data
+    # placeholder is the secure deep link; report-ready intentionally has no
+    # test-name/value placeholder at all, and appointment-confirmation
+    # carries booking logistics (doctor / time / hospital) but never a
+    # specialty or diagnosis.
+    WHATSAPP_REPORT_READY_TEMPLATE_NAME: str = "report_ready_v1"
+    WHATSAPP_REPORT_READY_TEMPLATE_LANGUAGE: str = "en"
+    WHATSAPP_APPT_CONFIRMED_TEMPLATE_NAME: str = "appointment_confirmed_v1"
+    WHATSAPP_APPT_CONFIRMED_TEMPLATE_LANGUAGE: str = "en"
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""

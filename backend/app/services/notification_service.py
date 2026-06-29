@@ -181,4 +181,21 @@ async def create_notification(
     await db.commit()
     await db.refresh(notif)
     log.info("notification_created", user_id=str(user_id), event_type=event_type)
+
+    # Aria-on-WhatsApp Phase 5 — mirror eligible *patient* notifications onto
+    # the WhatsApp channel as a pre-approved Utility template. Registry-gated
+    # (only mapped event types send; critical_lab_value never does) and fully
+    # best-effort: ``dispatch_for_event`` never raises, so a WhatsApp problem
+    # can't break the in-app notification that already committed above.
+    # Lazy import keeps the notification layer free of any hard WhatsApp
+    # dependency (and avoids an import cycle).
+    from app.services import whatsapp_outbound_service
+
+    await whatsapp_outbound_service.dispatch_for_event(
+        db,
+        user_id=user_id,
+        event_type=event_type,
+        action_url=action_url,
+        metadata=metadata,
+    )
     return notif
