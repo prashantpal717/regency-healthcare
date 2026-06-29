@@ -636,7 +636,7 @@ async def _decline_check(
         )
 
 
-async def handle_inbound_reply(db: AsyncSession, message: WhatsAppInboundMessage) -> None:
+async def handle_inbound_reply(db: AsyncSession, message: WhatsAppInboundMessage) -> bool:
     """Route one inbound message to a pending no-show check, if it is one.
 
     Called by the webhook router for every inbound message, the same
@@ -648,6 +648,15 @@ async def handle_inbound_reply(db: AsyncSession, message: WhatsAppInboundMessage
     (:data:`_NON_TERMINAL_STATUSES`) — see the model docstring for why a
     reply arriving even after escalation still resolves the check rather
     than being ignored.
+
+    Returns:
+        ``True`` when this reply was consumed by the no-show flow — a
+        confirm/decline decision was recorded, or the reply matched more
+        than one pending check and is deliberately left ambiguous — so the
+        router must not also route it to Phase 4's Aria adapter. ``False``
+        when there was no pending check at all, or exactly one pending check
+        whose reply didn't match an exact confirm/decline phrase: Aria still
+        gets a turn rather than leaving the patient with silence.
     """
     wa_id = message.from_
     pending = (
@@ -659,20 +668,22 @@ async def handle_inbound_reply(db: AsyncSession, message: WhatsAppInboundMessage
         )
     ).scalars().all()
     if not pending:
-        return  # not a no-show reply — Phase 4's Aria adapter may still want it
+        return False  # not a no-show reply — Phase 4's Aria adapter may still want it
 
     if len(pending) > 1:
         # More than one appointment awaiting a decision under this number.
         # Never guess which one a bare "yes"/"no" refers to — leave both
         # open; each still resolves independently via its own scheduled
         # escalation. Not in the implementation plan's effort budget to
-        # build a disambiguation UX for this edge case.
+        # build a disambiguation UX for this edge case. Still claimed (not
+        # handed to Aria) — the reply is domain-matched to a no-show
+        # context, just one this flow can't resolve on its own.
         log.warning(
             "whatsapp_noshow_reply_ambiguous_target",
             wa_id_suffix=_redact(wa_id),
             pending_count=len(pending),
         )
-        return
+        return True
 
     check = pending[0]
     now = _now()
@@ -687,13 +698,17 @@ async def handle_inbound_reply(db: AsyncSession, message: WhatsAppInboundMessage
 
     if decision == "confirm":
         await _confirm_check(db, check, now, source)
+        return True
     elif decision == "decline":
         await _decline_check(db, check, now, source)
+        return True
     else:
         # Ambiguous — deliberately not escalated immediately here. The
         # scheduled T-15m escalate step (run_reminder_sweep) is the single
         # guaranteed backstop; an early ambiguous reply just leaves the
-        # check exactly as it was.
+        # check exactly as it was. Returning False lets Aria attempt a
+        # contextual reply instead of leaving the patient with silence.
         log.info(
             "whatsapp_noshow_reply_ambiguous", appointment_id=str(check.appointment_id)
         )
+        return False
