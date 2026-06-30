@@ -3374,6 +3374,7 @@ export interface BillingDashboardData {
   transaction_count: number;
   open_accounts: number;
   outstanding_paise: number;
+  trend: { date: string; net_paise: number }[];
 }
 
 export interface DayCloseData {
