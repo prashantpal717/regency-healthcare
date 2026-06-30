@@ -81,6 +81,17 @@ log = structlog.get_logger()
 # read here (never mutated) to honour an explicit STOP.
 _OPTIN_PURPOSE = "whatsapp_optin"
 
+# Event keys for the Phase 5 sweep-driven use cases (billing/refill/pharmacy).
+# Unlike report-ready / appointment-confirmation these are NOT
+# ``NotificationEventType`` members: they never create an in-app Notification
+# row — the sweep (``whatsapp_outbound_sweep_service``) calls
+# :func:`send_use_case` directly so the change stays purely on the WhatsApp
+# channel. They are still registry keys, so the same build/opt-out/audit path
+# is reused.
+EVENT_BILLING_REMINDER = "billing_reminder"
+EVENT_REFILL_REMINDER = "refill_reminder"
+EVENT_PHARMACY_READY = "pharmacy_ready"
+
 # A builder turns one notification's (action_url, metadata) into a Meta
 # template send spec: (template_name, language, components). Returning
 # ``None`` skips the send for that event.
@@ -234,12 +245,63 @@ def _build_appointment_confirmed(
     )
 
 
-# Registry — the single source of truth for which notification events fan out
-# to WhatsApp. ``critical_lab_value`` is intentionally absent (see module
-# docstring). Adding a new outbound use case is adding one entry here.
+def _build_billing_reminder(
+    action_url: Optional[str], metadata: Optional[dict[str, Any]]
+) -> Optional[_TemplateSpec]:
+    """Billing reminder: outstanding amount + secure pay deep link.
+
+    The amount is a billing figure, not clinical data; the body carries no
+    line-item detail, only the total balance and the link to the portal pay
+    screen (no inline Razorpay link — the deep link inherits portal auth).
+    """
+    md = metadata or {}
+    return (
+        settings.WHATSAPP_BILLING_TEMPLATE_NAME,
+        settings.WHATSAPP_BILLING_TEMPLATE_LANGUAGE,
+        [
+            {
+                "type": "body",
+                "parameters": [
+                    {"type": "text", "text": md.get("amount_label") or "your account"},
+                    {"type": "text", "text": _absolute_url(action_url)},
+                ],
+            }
+        ],
+    )
+
+
+def _build_refill_reminder(
+    action_url: Optional[str], metadata: Optional[dict[str, Any]]
+) -> Optional[_TemplateSpec]:
+    """Refill reminder: deep link ONLY — drug names are sensitive, never in body."""
+    return (
+        settings.WHATSAPP_REFILL_TEMPLATE_NAME,
+        settings.WHATSAPP_REFILL_TEMPLATE_LANGUAGE,
+        [{"type": "body", "parameters": [{"type": "text", "text": _absolute_url(action_url)}]}],
+    )
+
+
+def _build_pharmacy_ready(
+    action_url: Optional[str], metadata: Optional[dict[str, Any]]
+) -> Optional[_TemplateSpec]:
+    """Pharmacy-ready: deep link ONLY — no drug names / quantities in the body."""
+    return (
+        settings.WHATSAPP_PHARMACY_READY_TEMPLATE_NAME,
+        settings.WHATSAPP_PHARMACY_READY_TEMPLATE_LANGUAGE,
+        [{"type": "body", "parameters": [{"type": "text", "text": _absolute_url(action_url)}]}],
+    )
+
+
+# Registry — the single source of truth for which events fan out to WhatsApp.
+# ``critical_lab_value`` is intentionally absent (see module docstring). Adding
+# a new outbound use case is adding one entry here. The first two are driven by
+# the notification layer (create_notification); the last three by the sweep.
 _EVENT_BUILDERS: dict[str, _Builder] = {
     NotificationEventType.lab_report_released.value: _build_report_ready,
     NotificationEventType.appointment_confirmed.value: _build_appointment_confirmed,
+    EVENT_BILLING_REMINDER: _build_billing_reminder,
+    EVENT_REFILL_REMINDER: _build_refill_reminder,
+    EVENT_PHARMACY_READY: _build_pharmacy_ready,
 }
 
 
@@ -251,36 +313,31 @@ def is_whatsapp_event(event_type: str) -> bool:
 # ── Public entry point ───────────────────────────────────────────────────────
 
 
-async def dispatch_for_event(
+async def send_use_case(
     db: AsyncSession,
     *,
-    user_id: uuid.UUID,
+    patient: Patient,
     event_type: str,
     action_url: Optional[str] = None,
     metadata: Optional[dict[str, Any]] = None,
 ) -> Optional[WhatsAppMessage]:
-    """Mirror one notification to WhatsApp if it is an eligible patient event.
+    """Send one registry-mapped use-case template to a known patient.
 
-    Called by ``notification_service.create_notification`` after the in-app
-    row commits. Never raises (best-effort — see the module docstring); a
-    failure leaves the already-committed in-app notification untouched.
+    The shared core for both entry points — the notification-driven
+    :func:`dispatch_for_event` and the sweep-driven
+    ``whatsapp_outbound_sweep_service`` (which already holds the ``Patient``).
+    Never raises (best-effort — see the module docstring).
 
     Returns the outbound :class:`WhatsAppMessage` on a successful send, or
-    ``None`` for every no-send path: an unmapped event type, a notification
-    whose target user is not a patient, a patient with no contactable WhatsApp
-    number, an explicit opt-out on file, or any send failure.
+    ``None`` for every no-send path: an unmapped event type, a patient with no
+    contactable WhatsApp number, an explicit opt-out on file, or any send
+    failure.
     """
     builder = _EVENT_BUILDERS.get(event_type)
     if builder is None:
-        return None  # not a WhatsApp-mirrored event — the common case, zero cost
+        return None
 
     try:
-        patient = (
-            await db.execute(select(Patient).where(Patient.user_id == user_id))
-        ).scalars().first()
-        if patient is None:
-            return None  # notification target isn't a patient (e.g. a doctor/staff user)
-
         wa_id = await resolve_wa_id(db, patient)
         if wa_id is None:
             return None  # no contactable WhatsApp number on file
@@ -322,3 +379,32 @@ async def dispatch_for_event(
             "whatsapp_outbound_dispatch_failed", event_type=event_type, error=str(exc)
         )
         return None
+
+
+async def dispatch_for_event(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    event_type: str,
+    action_url: Optional[str] = None,
+    metadata: Optional[dict[str, Any]] = None,
+) -> Optional[WhatsAppMessage]:
+    """Mirror one notification to WhatsApp if it is an eligible patient event.
+
+    Called by ``notification_service.create_notification`` after the in-app
+    row commits. Resolves the patient from the notification's ``user_id`` and
+    delegates to :func:`send_use_case`. Registry-gated up front so a
+    non-mirrored event (the common case) costs nothing. Never raises.
+    """
+    if event_type not in _EVENT_BUILDERS:
+        return None  # not a WhatsApp-mirrored event — the common case, zero cost
+
+    patient = (
+        await db.execute(select(Patient).where(Patient.user_id == user_id))
+    ).scalars().first()
+    if patient is None:
+        return None  # notification target isn't a patient (e.g. a doctor/staff user)
+
+    return await send_use_case(
+        db, patient=patient, event_type=event_type, action_url=action_url, metadata=metadata
+    )

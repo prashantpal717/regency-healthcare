@@ -275,6 +275,28 @@ class Settings(BaseSettings):
     WHATSAPP_APPT_CONFIRMED_TEMPLATE_NAME: str = "appointment_confirmed_v1"
     WHATSAPP_APPT_CONFIRMED_TEMPLATE_LANGUAGE: str = "en"
 
+    # ── Aria-on-WhatsApp (Phase 5 — sweep-driven outbound use cases) ─────
+    # Pre-approved Utility templates for the three scheduler-driven reminders.
+    # Billing carries the outstanding amount + a portal pay deep link; refill
+    # and pharmacy-ready carry ONLY a deep link (drug names are sensitive and
+    # never go in a WhatsApp body).
+    WHATSAPP_BILLING_TEMPLATE_NAME: str = "billing_reminder_v1"
+    WHATSAPP_BILLING_TEMPLATE_LANGUAGE: str = "en"
+    WHATSAPP_REFILL_TEMPLATE_NAME: str = "refill_reminder_v1"
+    WHATSAPP_REFILL_TEMPLATE_LANGUAGE: str = "en"
+    WHATSAPP_PHARMACY_READY_TEMPLATE_NAME: str = "pharmacy_ready_v1"
+    WHATSAPP_PHARMACY_READY_TEMPLATE_LANGUAGE: str = "en"
+    # How often the outbound sweep runs (a single AsyncIOScheduler job that
+    # scans for newly-eligible invoices / refills / ready orders).
+    WHATSAPP_OUTBOUND_SWEEP_INTERVAL_MINUTES: int = 30
+    # Backfill guards — only remind on entities that became eligible *recently*,
+    # so enabling the feature never blasts every historical past-due invoice /
+    # stale refill flag / old ready order on the first sweep. The per-entity
+    # idempotency row (whatsapp_outbound_dispatches) then guarantees one send.
+    WHATSAPP_BILLING_REMINDER_LOOKBACK_DAYS: int = 14
+    WHATSAPP_REFILL_REMINDER_LOOKBACK_DAYS: int = 7
+    WHATSAPP_PHARMACY_READY_LOOKBACK_HOURS: int = 24
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""
