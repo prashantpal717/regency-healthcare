@@ -297,6 +297,16 @@ class Settings(BaseSettings):
     WHATSAPP_REFILL_REMINDER_LOOKBACK_DAYS: int = 7
     WHATSAPP_PHARMACY_READY_LOOKBACK_HOURS: int = 24
 
+    # ── Aria-on-WhatsApp (Phase 6 — compliance hardening) ────────────────
+    # DPDP data-retention: a WhatsApp message log row holds the contact's
+    # number and any free text the patient sent (potentially personal data).
+    # The daily retention job hard-deletes rows older than this; the minimised
+    # ``audit_logs`` trail (a redacted wa_id suffix + message type only, never
+    # the body) is the durable compliance record that survives the purge.
+    WHATSAPP_MESSAGE_RETENTION_DAYS: int = 90
+    # How often the retention purge job runs.
+    WHATSAPP_RETENTION_SWEEP_INTERVAL_HOURS: int = 24
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""

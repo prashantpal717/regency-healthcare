@@ -129,6 +129,7 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     from app.tasks.voice_analytics_drain import register_voice_analytics
     from app.tasks.whatsapp_outbound import register_whatsapp_outbound
     from app.tasks.whatsapp_reminders import register_whatsapp_reminders
+    from app.tasks.whatsapp_retention import register_whatsapp_retention
 
     scheduler = start_scheduler()  # noqa: F841 — kept in scope for lifetime
     # M19.9 P2B — keep the OPD-session booking horizon rolling forward.
@@ -145,6 +146,8 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     register_whatsapp_reminders(scheduler)
     # Aria-on-WhatsApp Phase 5 — billing / refill / pharmacy-ready reminder sweep.
     register_whatsapp_outbound(scheduler)
+    # Aria-on-WhatsApp Phase 6 — daily DPDP retention purge of WhatsApp message logs.
+    register_whatsapp_retention(scheduler)
 
     # ── Aria knowledge base warm-up ───────────────────────────────────────
     # Parse the markdown chunks once at startup so the first user request
