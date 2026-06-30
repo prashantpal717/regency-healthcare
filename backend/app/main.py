@@ -127,6 +127,7 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     from app.tasks.opd_materialiser import register_opd_materialiser
     from app.tasks.queue_keepalive import register_queue_keepalive
     from app.tasks.voice_analytics_drain import register_voice_analytics
+    from app.tasks.whatsapp_dispatch import register_whatsapp_dispatch
     from app.tasks.whatsapp_outbound import register_whatsapp_outbound
     from app.tasks.whatsapp_reminders import register_whatsapp_reminders
     from app.tasks.whatsapp_retention import register_whatsapp_retention
@@ -148,6 +149,8 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     register_whatsapp_outbound(scheduler)
     # Aria-on-WhatsApp Phase 6 — daily DPDP retention purge of WhatsApp message logs.
     register_whatsapp_retention(scheduler)
+    # Aria-on-WhatsApp Phase 6 — background outbound dispatch worker (drains the send queue).
+    register_whatsapp_dispatch(scheduler)
 
     # ── Aria knowledge base warm-up ───────────────────────────────────────
     # Parse the markdown chunks once at startup so the first user request

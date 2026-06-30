@@ -8,15 +8,22 @@ service having to learn anything about WhatsApp.
 
 Design — the notification layer gains a WhatsApp channel, nothing else
 ---------------------------------------------------------------------
-:func:`dispatch_for_event` is the single entry point, called by
-``notification_service.create_notification`` for every notification it
-commits. It is **registry-gated**: only event types present in
+This module owns the **send** half: the registry of which events fan out, the
+per-use-case template builders, and :func:`send_use_case`, which actually
+talks to Meta. It is **registry-gated**: only event types present in
 :data:`_EVENT_BUILDERS` ever produce a WhatsApp send; everything else
 (payslips, leave decisions, and — deliberately — ``critical_lab_value``)
 is an immediate no-op. This is how the existing trigger sites
 (``lab_result_service`` / ``lab_histopath_service`` already emit
 ``lab_report_released``; ``appointment_service`` emits
 ``appointment_confirmed``) light up WhatsApp with no change of their own.
+
+The **enqueue/worker** half lives in ``whatsapp_dispatch_service``:
+``notification_service.create_notification`` enqueues an outbound-queue row
+(instant, DB-only — no Meta call on the request path), and a background worker
+later calls :func:`send_use_case` with retries. The sweep-driven use cases
+(``whatsapp_outbound_sweep_service``) already run on a scheduler, so they call
+:func:`send_use_case` directly.
 
 Why ``critical_lab_value`` is *not* in the registry
 ---------------------------------------------------
@@ -33,21 +40,17 @@ into the authenticated portal (built by :func:`_absolute_url`). Report-ready
 sends *no* test name or value; appointment-confirmation sends booking
 logistics (doctor / time / hospital) but never a specialty or diagnosis.
 
-Best-effort, never raises
--------------------------
-:func:`dispatch_for_event` swallows every error — a WhatsApp problem (Meta
-down, unapproved template, unconfigured credentials) must never break the
-in-app notification that already committed, nor the user request that
-triggered it. The send itself is logged durably by ``whatsapp_service``
-either way.
-
-Latency note (flagged for Phase 6): the Meta Graph send is awaited inline in
-whatever request called ``create_notification`` (a lab-staff release, a
-patient booking). The call is best-effort and typically fast, but a slow
-Meta response adds latency to that request up to ``whatsapp_service``'s send
-timeout. Moving outbound sends to a background dispatcher is the right
-Phase 6 hardening (it already owns rate-limit / retry / status
-reconciliation) — called out rather than silently shipped inline forever.
+Best-effort by default, opt-in retries
+--------------------------------------
+:func:`send_use_case` defaults to best-effort (``raise_on_error=False``): a
+WhatsApp problem (Meta down, unapproved template, unconfigured credentials)
+returns ``None`` rather than raising, so a direct caller (the sweeps) is never
+broken by a send failure. The queue worker passes ``raise_on_error=True`` so a
+*transient* failure propagates and the row is retried with backoff — a
+terminal skip (no number / opted out / unmapped event) still returns ``None``
+and is never retried. The send is logged durably by ``whatsapp_service`` either
+way. Because ``create_notification`` now enqueues rather than sends, no Meta
+call sits on the triggering request's latency path.
 
 DPDP: like every other WhatsApp module, raw ``wa_id`` values are redacted to
 a last-4-digits suffix before they reach a log line, and the send writes an
@@ -320,18 +323,23 @@ async def send_use_case(
     event_type: str,
     action_url: Optional[str] = None,
     metadata: Optional[dict[str, Any]] = None,
+    raise_on_error: bool = False,
 ) -> Optional[WhatsAppMessage]:
     """Send one registry-mapped use-case template to a known patient.
 
-    The shared core for both entry points — the notification-driven
-    :func:`dispatch_for_event` and the sweep-driven
+    The shared sender for both entry points — the queue worker
+    (``whatsapp_dispatch_service.process_queue``) and the sweep-driven
     ``whatsapp_outbound_sweep_service`` (which already holds the ``Patient``).
-    Never raises (best-effort — see the module docstring).
 
     Returns the outbound :class:`WhatsAppMessage` on a successful send, or
-    ``None`` for every no-send path: an unmapped event type, a patient with no
-    contactable WhatsApp number, an explicit opt-out on file, or any send
-    failure.
+    ``None`` for every terminal no-send path: an unmapped event type, a patient
+    with no contactable WhatsApp number, or an explicit opt-out on file.
+
+    ``raise_on_error`` controls failure handling: the default (``False``) keeps
+    this best-effort — a send failure returns ``None`` and never breaks the
+    direct caller. The queue worker passes ``True`` so a *transient* failure
+    re-raises and the queued row is retried; a terminal skip still returns
+    ``None`` regardless.
     """
     builder = _EVENT_BUILDERS.get(event_type)
     if builder is None:
@@ -374,37 +382,10 @@ async def send_use_case(
             wa_id_suffix=_redact(wa_id),
         )
         return msg
-    except Exception as exc:  # noqa: BLE001 — best-effort; never break the caller
+    except Exception as exc:  # noqa: BLE001 — best-effort unless the worker opts in
         log.warning(
             "whatsapp_outbound_dispatch_failed", event_type=event_type, error=str(exc)
         )
+        if raise_on_error:
+            raise
         return None
-
-
-async def dispatch_for_event(
-    db: AsyncSession,
-    *,
-    user_id: uuid.UUID,
-    event_type: str,
-    action_url: Optional[str] = None,
-    metadata: Optional[dict[str, Any]] = None,
-) -> Optional[WhatsAppMessage]:
-    """Mirror one notification to WhatsApp if it is an eligible patient event.
-
-    Called by ``notification_service.create_notification`` after the in-app
-    row commits. Resolves the patient from the notification's ``user_id`` and
-    delegates to :func:`send_use_case`. Registry-gated up front so a
-    non-mirrored event (the common case) costs nothing. Never raises.
-    """
-    if event_type not in _EVENT_BUILDERS:
-        return None  # not a WhatsApp-mirrored event — the common case, zero cost
-
-    patient = (
-        await db.execute(select(Patient).where(Patient.user_id == user_id))
-    ).scalars().first()
-    if patient is None:
-        return None  # notification target isn't a patient (e.g. a doctor/staff user)
-
-    return await send_use_case(
-        db, patient=patient, event_type=event_type, action_url=action_url, metadata=metadata
-    )
