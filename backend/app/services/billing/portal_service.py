@@ -451,6 +451,23 @@ async def dashboard(
         )
     ).scalar_one()
 
+    # 7-day net-collection trend (oldest → newest) for the dashboard sparkline.
+    # Day-bounded sums keep it portable across SQLite/Postgres.
+    from datetime import timedelta
+    trend: list[dict[str, Any]] = []
+    for delta in range(6, -1, -1):
+        day = on - timedelta(days=delta)
+        d_start, d_end = _day_bounds(day)
+        t_stmt = select(func.coalesce(func.sum(Payment.amount), 0)).where(
+            Payment.paid_at >= d_start, Payment.paid_at <= d_end
+        )
+        if hospital_id is not None:
+            t_stmt = t_stmt.join(
+                BillingAccount, Payment.account_id == BillingAccount.id
+            ).where(BillingAccount.hospital_id == hospital_id)
+        day_total = (await db.execute(t_stmt)).scalar_one()
+        trend.append({"date": day.isoformat(), "net_paise": int(day_total)})
+
     return {
         "date": on.isoformat(),
         "collected_paise": collected,
@@ -460,6 +477,7 @@ async def dashboard(
         "transaction_count": txn_count,
         "open_accounts": int(open_count),
         "outstanding_paise": int(charges_open) - int(paid_open) - int(advance_open),
+        "trend": trend,
     }
 
 

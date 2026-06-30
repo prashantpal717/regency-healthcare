@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { ArrowLeft, Loader2, Check } from "lucide-react";
+import { ArrowLeft, Loader2, Check, ShieldCheck } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useToast } from "@/lib/hooks/useToast";
@@ -17,14 +17,14 @@ import { billingClaimsApi, ApiError, type ClaimTransitionInput } from "@/lib/api
 import { formatINR } from "@/lib/utils/format";
 import { AdminGuard } from "@/components/layout/AdminGuard";
 import { BillingNav } from "@/components/billing/BillingNav";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { SectionCard, StatusPill, BarMeter } from "@/components/billing/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { statusTone } from "@/lib/billing/claimStatus";
+import { claimTone } from "@/lib/billing/claimStatus";
 
 const BILLING_ROLES = ["admin", "finance", "billing_exec", "cashier"] as const;
 const STEPS = ["eligibility", "preauth", "submitted", "approved", "settled"] as const;
@@ -61,7 +61,8 @@ function Inner() {
     return (
       <div className="max-w-3xl mx-auto px-4 py-6 space-y-4">
         <BillingNav />
-        <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">…</CardContent></Card>
+        <Skeleton className="h-24 rounded-2xl" />
+        <Skeleton className="h-40 rounded-2xl" />
       </div>
     );
   }
@@ -69,6 +70,7 @@ function Inner() {
   const statusLabel = (cl.status as Record<string, string>)[data.status] ?? data.status;
   const stepIdx = STEPS.indexOf(data.status as (typeof STEPS)[number]);
   const terminal = data.status === "settled" || data.status === "denied";
+  const denied = data.status === "denied";
 
   // Which actions are offered for the current status.
   const offered: Action[] = [];
@@ -87,65 +89,89 @@ function Inner() {
   return (
     <div className="max-w-3xl mx-auto px-4 py-6 space-y-5">
       <BillingNav />
-      <div className="flex items-center justify-between gap-2">
-        <Link href="/billing/claims" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-4 w-4" aria-hidden /> {cl.back}
-        </Link>
-        <Badge variant={statusTone(data.status)}>{statusLabel}</Badge>
-      </div>
+      <Link href="/billing/claims" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" aria-hidden /> {cl.back}
+      </Link>
 
       {/* Header */}
-      <Card>
-        <CardContent className="p-4">
-          <p className="text-lg font-bold">{data.patient_name ?? "—"}</p>
-          <p className="text-xs text-muted-foreground font-mono">{data.claim_number}</p>
-          <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-            <span>{cl.fields.payer}: {data.payer_name}</span>
-            {data.policy_no && <span>{cl.fields.policy}: {data.policy_no}</span>}
-            {data.member_id && <span>{cl.fields.member}: {data.member_id}</span>}
-            {data.preauth_no && <span>{cl.fields.preauthNo}: {data.preauth_no}</span>}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Stepper */}
-      <div className="flex items-center gap-1">
-        {STEPS.map((s, i) => {
-          const done = stepIdx >= i && data.status !== "denied";
-          return (
-            <div key={s} className="flex-1 flex items-center gap-1">
-              <div className="flex flex-col items-center flex-1">
-                <span className={"h-6 w-6 rounded-full flex items-center justify-center text-xs " + (done ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground")}>
-                  {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : i + 1}
-                </span>
-                <span className="text-[10px] text-muted-foreground mt-1 text-center">{(cl.status as Record<string, string>)[s]}</span>
-              </div>
-              {i < STEPS.length - 1 && <div className={"h-0.5 flex-1 " + (stepIdx > i ? "bg-emerald-600" : "bg-muted")} />}
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <div className="flex items-start gap-3">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-teal-100 to-emerald-100 text-teal-700 dark:from-teal-900/40 dark:to-emerald-900/40 dark:text-teal-300">
+            <ShieldCheck className="h-6 w-6" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-lg font-bold truncate">{data.patient_name ?? "—"}</p>
+              <StatusPill tone={claimTone(data.status)}>{statusLabel}</StatusPill>
             </div>
-          );
-        })}
+            <p className="text-xs text-muted-foreground font-mono">{data.claim_number}</p>
+            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>{cl.fields.payer}: <span className="font-medium text-foreground/80">{data.payer_name}</span></span>
+              {data.policy_no && <span>{cl.fields.policy}: {data.policy_no}</span>}
+              {data.member_id && <span>{cl.fields.member}: {data.member_id}</span>}
+              {data.preauth_no && <span>{cl.fields.preauthNo}: {data.preauth_no}</span>}
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Amounts */}
-      <Card>
-        <CardContent className="p-4">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-3">{cl.amounts}</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
-            <Amt label={cl.fields.claimed} value={formatINR(data.claimed_paise)} />
-            <Amt label={cl.fields.approved} value={formatINR(data.approved_paise)} />
-            <Amt label={cl.fields.disallowed} value={formatINR(data.disallowed_paise)} />
-            <Amt label={cl.fields.copay} value={formatINR(data.copay_paise)} />
-            <Amt label={cl.fields.settled} value={formatINR(data.settled_paise)} strong />
+      {/* Stepper */}
+      <div className="rounded-2xl border border-border bg-card px-4 py-4 shadow-sm">
+        <div className="flex items-center">
+          {STEPS.map((s, i) => {
+            const done = stepIdx >= i && !denied;
+            const isCurrent = stepIdx === i && !denied;
+            return (
+              <div key={s} className="flex flex-1 items-center last:flex-none">
+                <div className="flex flex-col items-center gap-1.5">
+                  <span className={
+                    "grid h-8 w-8 place-items-center rounded-full text-xs font-semibold transition-colors " +
+                    (done
+                      ? "bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-500/30"
+                      : isCurrent ? "bg-emerald-500/15 text-emerald-700 ring-2 ring-emerald-500/40"
+                      : "bg-muted text-muted-foreground")
+                  }>
+                    {done ? <Check className="h-4 w-4" aria-hidden /> : i + 1}
+                  </span>
+                  <span className={"text-[10px] text-center " + (done || isCurrent ? "font-medium text-foreground" : "text-muted-foreground")}>
+                    {(cl.status as Record<string, string>)[s]}
+                  </span>
+                </div>
+                {i < STEPS.length - 1 && (
+                  <div className={"mx-1 mb-5 h-0.5 flex-1 rounded-full " + (stepIdx > i && !denied ? "bg-gradient-to-r from-emerald-500 to-teal-500" : "bg-muted")} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {denied && <p className="mt-3 text-center text-xs font-medium text-rose-600">{cl.status.denied}</p>}
+      </div>
+
+      {/* Amounts + settlement progress */}
+      <SectionCard title={cl.amounts}>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <AmtCard label={cl.fields.claimed} value={formatINR(data.claimed_paise)} />
+          <AmtCard label={cl.fields.approved} value={formatINR(data.approved_paise)} tone="teal" />
+          <AmtCard label={cl.fields.disallowed} value={formatINR(data.disallowed_paise)} tone="rose" />
+          <AmtCard label={cl.fields.copay} value={formatINR(data.copay_paise)} tone="amber" />
+          <AmtCard label={cl.fields.settled} value={formatINR(data.settled_paise)} tone="emerald" strong />
+        </div>
+        {data.claimed_paise > 0 && (
+          <div className="mt-4">
+            <BarMeter value={data.settled_paise} max={data.claimed_paise} tone="emerald"
+              label={`${cl.fields.settled} / ${cl.fields.claimed}`}
+              right={`${formatINR(data.settled_paise)} · ${formatINR(data.claimed_paise)}`} />
           </div>
-        </CardContent>
-      </Card>
+        )}
+      </SectionCard>
 
       {/* Actions */}
       {offered.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {offered.map((a) => (
-            <Button key={a} size="sm" variant={a === "deny" ? "outline" : "default"}
-              className={a === "deny" ? "text-red-600 border-red-200" : ""}
+            <Button key={a} size="sm"
+              variant={a === "deny" ? "outline" : "default"}
+              className={a === "deny" ? "text-rose-600 border-rose-200 hover:bg-rose-50" : "bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-sm shadow-emerald-500/20"}
               onClick={() => setAction(a)}>
               {actionLabel[a]}
             </Button>
@@ -153,21 +179,24 @@ function Inner() {
         </div>
       )}
 
-      {/* History */}
-      <div>
-        <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">{cl.history}</h2>
-        <Card><CardContent className="p-4 space-y-2">
-          {(data.events ?? []).map((e) => (
-            <div key={e.id} className="flex items-start gap-2 text-sm">
-              <Badge variant={statusTone(e.status)} className="shrink-0">{(cl.status as Record<string, string>)[e.status] ?? e.status}</Badge>
-              <div className="min-w-0">
-                {e.note && <p className="truncate">{e.note}</p>}
-                <p className="text-xs text-muted-foreground">{new Date(e.at).toLocaleString("en-IN")}</p>
+      {/* History timeline */}
+      <SectionCard title={cl.history}>
+        <ol className="relative space-y-3 pl-1">
+          {(data.events ?? []).map((e, i, arr) => (
+            <li key={e.id} className="relative flex gap-3 pl-4">
+              <span className="absolute left-0 top-1.5 h-2 w-2 -translate-x-1/2 rounded-full" style={{ backgroundColor: { emerald: "#059669", teal: "#0d9488", sky: "#0284c7", amber: "#d97706", rose: "#e11d48", violet: "#7c3aed", slate: "#94a3b8" }[claimTone(e.status)] }} />
+              {i < arr.length - 1 && <span className="absolute left-0 top-3 h-full w-px -translate-x-1/2 bg-border" aria-hidden />}
+              <div className="min-w-0 flex-1 pb-1">
+                <div className="flex items-center gap-2">
+                  <StatusPill tone={claimTone(e.status)}>{(cl.status as Record<string, string>)[e.status] ?? e.status}</StatusPill>
+                  <span className="text-xs text-muted-foreground">{new Date(e.at).toLocaleString("en-IN")}</span>
+                </div>
+                {e.note && <p className="mt-0.5 text-sm">{e.note}</p>}
               </div>
-            </div>
+            </li>
           ))}
-        </CardContent></Card>
-      </div>
+        </ol>
+      </SectionCard>
 
       {action && (
         <ActionDialog id={id} action={action} defaultApproved={data.approved_paise} onClose={() => setAction(null)} />
@@ -176,11 +205,12 @@ function Inner() {
   );
 }
 
-function Amt({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function AmtCard({ label, value, tone, strong }: { label: string; value: string; tone?: "teal" | "rose" | "amber" | "emerald"; strong?: boolean }) {
+  const text = tone === "emerald" ? "text-emerald-600" : tone === "teal" ? "text-teal-600" : tone === "rose" ? "text-rose-600" : tone === "amber" ? "text-amber-600" : "";
   return (
-    <div>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={"tabular-nums " + (strong ? "font-bold" : "font-medium")}>{value}</p>
+    <div className="rounded-xl border border-border/70 bg-muted/30 p-2.5">
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className={"tabular-nums mt-0.5 " + (strong ? "text-base font-bold " : "font-semibold ") + text}>{value}</p>
     </div>
   );
 }
