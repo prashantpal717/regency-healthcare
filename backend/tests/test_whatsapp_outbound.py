@@ -35,9 +35,11 @@ from app.models.whatsapp_message import (
     WhatsAppMessage,
     WhatsAppMessageType,
 )
+from app.models.whatsapp_outbound_queue import WhatsAppOutboundQueue
 from app.services import (
     appointment_service,
     notification_service,
+    whatsapp_dispatch_service,
     whatsapp_outbound_service,
     whatsapp_service,
 )
@@ -177,10 +179,10 @@ async def test_has_opted_out_false_without_withdrawal(db: AsyncSession) -> None:
     assert await whatsapp_outbound_service.has_opted_out(db, patient.id) is False
 
 
-# ── dispatch_for_event ───────────────────────────────────────────────────────
+# ── send_use_case (the registry-gated sender) ───────────────────────────────
 
 
-async def test_dispatch_report_ready_sends_deep_link_only(
+async def test_send_use_case_report_ready_deep_link_only(
     db: AsyncSession, sent_payloads: list[dict]
 ) -> None:
     patient = await _make_patient(
@@ -189,9 +191,9 @@ async def test_dispatch_report_ready_sends_deep_link_only(
     report_id = uuid.uuid4()
     panel_name = "Complete Blood Count"  # must NOT leak into the WhatsApp body
 
-    msg = await whatsapp_outbound_service.dispatch_for_event(
+    msg = await whatsapp_outbound_service.send_use_case(
         db,
-        user_id=patient.user_id,
+        patient=patient,
         event_type="lab_report_released",
         action_url=f"/portal/lab-reports/{report_id}",
         metadata={"lab_report_id": str(report_id), "panel_name": panel_name},
@@ -208,15 +210,15 @@ async def test_dispatch_report_ready_sends_deep_link_only(
     assert panel_name not in json.dumps(payload)
 
 
-async def test_dispatch_skips_critical_lab_value(
+async def test_send_use_case_skips_critical_lab_value(
     db: AsyncSession, sent_payloads: list[dict]
 ) -> None:
     patient = await _make_patient(
         db, mobile="9812350011", full_name="Critical Pat", wa_id="919812350011"
     )
-    msg = await whatsapp_outbound_service.dispatch_for_event(
+    msg = await whatsapp_outbound_service.send_use_case(
         db,
-        user_id=patient.user_id,
+        patient=patient,
         event_type="critical_lab_value",
         action_url="/portal/lab-reports/x",
     )
@@ -224,7 +226,7 @@ async def test_dispatch_skips_critical_lab_value(
     assert sent_payloads == []
 
 
-async def test_dispatch_skips_opted_out_patient(
+async def test_send_use_case_skips_opted_out_patient(
     db: AsyncSession, sent_payloads: list[dict]
 ) -> None:
     patient = await _make_patient(
@@ -242,9 +244,9 @@ async def test_dispatch_skips_opted_out_patient(
     )
     await db.flush()
 
-    msg = await whatsapp_outbound_service.dispatch_for_event(
+    msg = await whatsapp_outbound_service.send_use_case(
         db,
-        user_id=patient.user_id,
+        patient=patient,
         event_type="lab_report_released",
         action_url="/portal/lab-reports/x",
     )
@@ -252,23 +254,14 @@ async def test_dispatch_skips_opted_out_patient(
     assert sent_payloads == []
 
 
-async def test_dispatch_noop_when_target_is_not_a_patient(
-    db: AsyncSession, sent_payloads: list[dict]
-) -> None:
-    msg = await whatsapp_outbound_service.dispatch_for_event(
-        db,
-        user_id=uuid.uuid4(),  # no Patient has this user_id
-        event_type="lab_report_released",
-        action_url="/portal/lab-reports/x",
-    )
-    assert msg is None
-    assert sent_payloads == []
+# ── End-to-end: create_notification enqueues, the worker sends ───────────────
 
 
-# ── End-to-end through the notification layer ────────────────────────────────
+async def _queued(db: AsyncSession) -> list[WhatsAppOutboundQueue]:
+    return list((await db.execute(select(WhatsAppOutboundQueue))).scalars().all())
 
 
-async def test_create_notification_fans_out_report_ready(
+async def test_create_notification_enqueues_then_worker_sends_report_ready(
     db: AsyncSession, sent_payloads: list[dict]
 ) -> None:
     patient = await _make_patient(
@@ -285,13 +278,24 @@ async def test_create_notification_fans_out_report_ready(
         metadata={"lab_report_id": str(report_id)},
     )
 
+    # create_notification enqueues (DB-only) — no Meta call on the request path.
+    queued = await _queued(db)
+    assert len(queued) == 1
+    assert queued[0].event_type == "lab_report_released"
+    assert queued[0].status == "pending"
+    assert sent_payloads == []
+
+    # The background worker drains the queue and sends.
+    counts = await whatsapp_dispatch_service.process_queue(db)
+    assert counts["sent"] == 1
     templates = await _outbound_templates(db)
     assert len(templates) == 1
     assert templates[0].template_name == "report_ready_v1"
     assert templates[0].wa_id == "919812350020"
+    assert (await _queued(db))[0].status == "sent"
 
 
-async def test_book_appointment_sends_confirmation(
+async def test_book_appointment_enqueues_then_worker_sends_confirmation(
     db: AsyncSession, sent_payloads: list[dict], doctor, hospital, slot
 ) -> None:
     patient = await _make_patient(
@@ -308,6 +312,13 @@ async def test_book_appointment_sends_confirmation(
     )
     assert result["status"] == "confirmed"
 
+    queued = await _queued(db)
+    assert len(queued) == 1
+    assert queued[0].event_type == "appointment_confirmed"
+    assert sent_payloads == []  # booking did not block on a Meta send
+
+    counts = await whatsapp_dispatch_service.process_queue(db)
+    assert counts["sent"] == 1
     templates = await _outbound_templates(db)
     assert len(templates) == 1
     assert templates[0].template_name == "appointment_confirmed_v1"
@@ -320,7 +331,7 @@ async def test_book_appointment_sends_confirmation(
     assert params[-1].startswith(f"{_PORTAL_BASE}/portal/appointments/")
 
 
-async def test_book_walk_in_does_not_send_confirmation(
+async def test_book_walk_in_does_not_enqueue_confirmation(
     db: AsyncSession, sent_payloads: list[dict], doctor, hospital, slot
 ) -> None:
     """Walk-ins are at reception already — a templated confirmation would be spam."""
@@ -336,4 +347,5 @@ async def test_book_walk_in_does_not_send_confirmation(
         db=db,
         is_walk_in=True,
     )
+    assert await _queued(db) == []
     assert await _outbound_templates(db) == []

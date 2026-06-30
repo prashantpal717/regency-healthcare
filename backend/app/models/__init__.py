@@ -421,6 +421,8 @@ from app.models.whatsapp_link import WhatsAppLink, WhatsAppLinkMethod
 from app.models.whatsapp_noshow_check import WhatsAppNoShowCheck, WhatsAppNoShowStatus
 # Aria-on-WhatsApp programme — Phase 5: sweep-driven outbound reminder ledger.
 from app.models.whatsapp_outbound_dispatch import WhatsAppOutboundDispatch
+# Aria-on-WhatsApp programme — Phase 6: background outbound send queue.
+from app.models.whatsapp_outbound_queue import WhatsAppOutboundQueue
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -770,5 +772,6 @@ __all__ = [
     "WhatsAppNoShowCheck",
     "WhatsAppNoShowStatus",
     "WhatsAppOutboundDispatch",
+    "WhatsAppOutboundQueue",
     *_DUAL_MODE_SCHEDULING,
 ]

@@ -297,6 +297,27 @@ class Settings(BaseSettings):
     WHATSAPP_REFILL_REMINDER_LOOKBACK_DAYS: int = 7
     WHATSAPP_PHARMACY_READY_LOOKBACK_HOURS: int = 24
 
+    # ── Aria-on-WhatsApp (Phase 6 — compliance hardening) ────────────────
+    # DPDP data-retention: a WhatsApp message log row holds the contact's
+    # number and any free text the patient sent (potentially personal data).
+    # The daily retention job hard-deletes rows older than this; the minimised
+    # ``audit_logs`` trail (a redacted wa_id suffix + message type only, never
+    # the body) is the durable compliance record that survives the purge.
+    WHATSAPP_MESSAGE_RETENTION_DAYS: int = 90
+    # How often the retention purge job runs.
+    WHATSAPP_RETENTION_SWEEP_INTERVAL_HOURS: int = 24
+
+    # ── Aria-on-WhatsApp (Phase 6 — background dispatcher) ───────────────
+    # Notification-driven sends are enqueued (DB-only) and drained by a worker
+    # so no Meta HTTP call sits on the triggering request's latency path.
+    WHATSAPP_DISPATCH_INTERVAL_SECONDS: int = 30
+    # Max rows a single worker tick drains (also bounds per-tick Meta volume).
+    WHATSAPP_DISPATCH_BATCH_LIMIT: int = 50
+    # Transient-failure retries before a queued send is marked ``dead``.
+    WHATSAPP_DISPATCH_MAX_ATTEMPTS: int = 5
+    # Exponential-backoff base: retry N waits base · 2^(N-1) seconds.
+    WHATSAPP_DISPATCH_BACKOFF_BASE_SECONDS: int = 60
+
     @model_validator(mode="after")
     def _validate_secrets(self) -> Settings:
         """Reject weak JWT secrets at startup rather than at first sign-in."""
