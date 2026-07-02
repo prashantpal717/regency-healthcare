@@ -55,7 +55,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 ## Local Invariants
 
 1. **Guard Wrap:** All pages must wrap inside `<AdminGuard allow={[...]}>` with appropriate roles.
-2. **Logo Bar:** `PortalLogoBar` is the layout chrome. Never render a duplicate navigation header or Sign Out button.
+2. **Shell chrome:** `(admin)/layout.tsx` resolves the active sub-portal from the pathname and renders the unified `StaffShell` (sidebar + topbar driven by `lib/staff/registry.ts`; `/staff-portal` + `/staff/profile` get topbar-only hub chrome; `/pharmacy/counter-display` renders bare). Never render a duplicate navigation header or Sign Out button — nav changes go in the registry, not in pages.
 3. **i18n Namespace:** Place strings inside `t.<portal>.*` namespace in both English and Hindi.
 4. **Polling Intervals:** Lane queue/patient track = 5s; TV counter-display = 3s; operations/audit = 30s.
 

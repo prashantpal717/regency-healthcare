@@ -20,7 +20,8 @@ and MSW standards.
 
 Live ESS pages: `/employee/{profile,attendance,leave,payslips,credentials}`.
 Still **disabled** in the shell (`ready: false`): `/licenses`, `/roster` —
-flip `ready: true` in `employee/layout.tsx` when they land. ESS reads for
+flip `ready: true` on the employee entry in `lib/staff/registry.ts` when
+they land. ESS reads for
 on-call / locum exist on `employeeApi` (`myOnCall` / `myLocum`) but have no
 dedicated page yet.
 
@@ -29,9 +30,11 @@ dedicated page yet.
 1. **Guard wrap:** the shell (`employee/layout.tsx`) wraps everything in
    `<EmployeeGuard>`. HR-admin-only pages must additionally gate with
    `<HRGuard>`; payroll pages with `<PayrollGuard>`.
-2. **Shell, not duplicate chrome:** the shell renders the sidebar + header
-   (`StaffUserMenu`, accent `blue`). Never add a second header or a
-   standalone Sign Out button (see `docs/portal-design-system.md` §5).
+2. **Shell, not duplicate chrome:** `employee/layout.tsx` renders the unified
+   `<StaffShell portalId="employee">` (accent `blue`, nav from
+   `lib/staff/registry.ts`, ESS bell in the topbar slot). Never add a second
+   header or a standalone Sign Out button (see
+   `docs/portal-design-system.md` §5).
 3. **i18n namespace:** all strings live under `t.employee.*` in BOTH
    `lib/i18n/en.ts` and `hi.ts` (parity enforced by TS).
 4. **HITL + DPDP:** any AI-assisted mutation (resume parsing, attrition,
@@ -53,5 +56,6 @@ dedicated page yet.
 ## When to update
 
 Adding a new ESS page → table above + flip its nav item to `ready: true`
-in `employee/layout.tsx`. Adding a whole new module → update
+on the employee entry in `lib/staff/registry.ts`. Adding a whole new
+module → update
 `docs/portals.md` + `frontend/ARCHITECTURE.md` (when requested).

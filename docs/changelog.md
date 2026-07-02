@@ -3,6 +3,15 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Staff portals redesign — unified StaffShell (Jul 02 2026)
+
+- ✅ One config-driven shell for every staff portal — dark grouped-nav rail (accent glow, active-page bar, collapse-to-icons) + glass topbar (breadcrumb · global search · live clock · language toggle · context/bell slots · profile dropdown) + full-nav mobile drawer — `frontend/components/staff/shell/*`, driven by the new portal registry `frontend/lib/staff/registry.ts` (accents, icons, roles, nav trees — single source for sidebar, breadcrumbs, drawer, palette, hub)
+- ✅ Ctrl/⌘+K command palette — role-filtered one-action jump to any page in any permitted portal — `components/staff/shell/CommandPalette.tsx`
+- ✅ Path-aware `(admin)` chrome: Pharmacy / Billing / HR / Inventory gain persistent grouped sidebars; `/pharmacy/counter-display` now renders chrome-free (TV board) — `app/(admin)/layout.tsx`
+- ✅ Staff hub redesigned as registry-driven mission control (time-aware greeting, palette search entry, domain-grouped role-aware tiles, locked-portal strip; new Aria Command Centre + AI Analytics tiles) — `app/(admin)/staff-portal/page.tsx`
+- ✅ Staff page kit for incremental adoption — `StaffPageHeader` / `StatCard` / severity-tiered `StatusPill` / `EmptyState` — `components/staff/kit.tsx`
+- ✅ New `staffShell` i18n namespace + 2 hub cards (en+hi parity); `StaffUserMenu` gains amber/orange/indigo/pink/sky accents; superseded chrome removed (`PortalLogoBar`, `DoctorSidebar`, `DoctorHeader`) — guards and role lists unchanged (presentation-only)
+
 ### Aria-Voice telephony + Command Centre — Phases 1–3 (Jun 26 2026)
 
 The standalone Sarvam/Exotel voice agent integrated as a Pipecat sidecar
