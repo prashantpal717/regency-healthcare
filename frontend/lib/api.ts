@@ -2211,6 +2211,190 @@ export const sessionsApi = {
   streamUrl: (sessionId: string) => `${BASE}/sessions/${sessionId}/stream`,
 };
 
+// ── Aria-Voice Command Centre ───────────────────────────────────────────────
+//
+// Read side of the telephony agent: call history, per-call drill-down,
+// analytics overview, agent health, and the live SSE stream. All endpoints are
+// role-gated server-side to `command_centre` / `admin` (see backend
+// app/routers/voice.py). Shapes mirror app/schemas/voice.py.
+
+/** One transcript turn of a call. `role` ∈ caller | agent | grounding | system. */
+export interface VoiceTurn {
+  seq: number;
+  role: string;
+  text: string;
+  language: string | null;
+  stt_confidence: number | null;
+  llm_ttft_ms: number | null;
+  tts_ttfb_ms: number | null;
+  grounding_source: string | null; // kb | doctor_search | both | none
+  at: string;
+}
+
+/** Post-call intelligence row (filled by the Phase-3 pipeline). */
+export interface VoiceCallAnalytics {
+  intent: string | null;
+  intent_confidence: number | null;
+  sentiment: string | null; // positive | neutral | negative
+  sentiment_score: number | null;
+  resolution: string | null;
+  entities: Record<string, unknown>;
+  flags: unknown[];
+  summary: string | null;
+  unresolved_query: string | null;
+  provider: string | null;
+  model_used: string | null;
+  processing_status: string; // pending | processing | done | failed
+  processed_at: string | null;
+}
+
+/** Call-history row. `id` enables reuse with the generic `DataTable`. */
+export interface VoiceCallSummary {
+  id: string;
+  call_sid: string;
+  caller_msisdn_masked: string | null; // DPDP: masked, never the raw number
+  language: string | null;
+  status: string; // active | completed | dropped | failed | escalated
+  outcome: string | null;
+  department: string | null;
+  hospital: string | null;
+  turn_count: number;
+  escalated: boolean;
+  started_at: string;
+  ended_at: string | null;
+  duration_seconds: number | null;
+}
+
+/** Per-call drill-down: summary + transcript + analytics + consent. */
+export interface VoiceCallDetail extends VoiceCallSummary {
+  consent_captured: boolean;
+  consent_policy_version: string | null;
+  escalation_reason: string | null;
+  turns: VoiceTurn[];
+  analytics: VoiceCallAnalytics | null;
+}
+
+export interface VoiceCallList {
+  items: VoiceCallSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+/** Generic {label, value} chart point. */
+export interface VoiceLabeledCount {
+  label: string;
+  value: number;
+}
+
+export interface VoiceKpis {
+  total_calls: number;
+  resolved: number;
+  escalated: number;
+  dropped: number;
+  resolution_rate: number;
+  escalation_rate: number;
+  avg_handle_time_seconds: number;
+  active_calls: number;
+}
+
+export interface VoiceAnalyticsOverview {
+  window_days: number;
+  kpis: VoiceKpis;
+  today: VoiceKpis;
+  volume_by_day: VoiceLabeledCount[];
+  peak_hours: VoiceLabeledCount[];
+  language_distribution: VoiceLabeledCount[];
+  top_intents: VoiceLabeledCount[];
+  sentiment_distribution: VoiceLabeledCount[];
+}
+
+export interface VoiceHealthAlert {
+  level: string; // warning | critical
+  metric: string;
+  message: string;
+}
+
+export interface VoiceAgentHealthSnapshot {
+  ts: string | null;
+  sarvam_llm_ttft_ms: number | null;
+  sarvam_stt_latency_ms: number | null;
+  sarvam_tts_ttfb_ms: number | null;
+  sarvam_error_rate: number | null;
+  sarvam_status: string | null;
+  exotel_webhook_ok: boolean | null;
+  active_calls: number | null;
+  uptime_seconds: number | null;
+  rss_mb: number | null;
+  tunnel_url: string | null;
+}
+
+export interface VoiceHealth {
+  status: string; // ok | degraded | down | unknown
+  latest: VoiceAgentHealthSnapshot | null;
+  alerts: VoiceHealthAlert[];
+}
+
+/** Live SSE event shapes published on the `voice:live` broker channel. */
+export type VoiceLiveEvent =
+  | { type: "call_started"; call: Partial<VoiceCallSummary> & { id: string; call_sid: string } }
+  | {
+      type: "turn";
+      call_sid: string;
+      turn: {
+        seq: number;
+        role: string;
+        text: string;
+        language: string | null;
+        grounding_source: string | null;
+        llm_ttft_ms: number | null;
+        at: string | null;
+      };
+    }
+  | { type: "call_ended"; call_sid: string; status: string; outcome: string | null; duration_seconds: number | null };
+
+export interface VoiceCallFilters {
+  page?: number;
+  pageSize?: number;
+  status?: string;
+  outcome?: string;
+  language?: string;
+  department?: string;
+}
+
+export const voiceApi = {
+  /** Analytics overview (KPIs + chart series) over a rolling window. */
+  overview: (windowDays = 7) =>
+    get<VoiceAnalyticsOverview>(`/voice/analytics/overview?window_days=${windowDays}`),
+
+  /** Paginated, filtered call history (newest first). */
+  calls: (f: VoiceCallFilters = {}) => {
+    const qs = new URLSearchParams();
+    qs.set("page", String(f.page ?? 1));
+    qs.set("page_size", String(f.pageSize ?? 25));
+    if (f.status) qs.set("status", f.status);
+    if (f.outcome) qs.set("outcome", f.outcome);
+    if (f.language) qs.set("language", f.language);
+    if (f.department) qs.set("department", f.department);
+    return get<VoiceCallList>(`/voice/calls?${qs.toString()}`);
+  },
+
+  /** Per-call drill-down (transcript + analytics). */
+  call: (id: string) => get<VoiceCallDetail>(`/voice/calls/${id}`),
+
+  /** Snapshot of currently-active calls (Live Monitor's initial paint). */
+  liveSnapshot: () => get<VoiceCallSummary[]>(`/voice/live`),
+
+  /** Latest agent-health snapshot + derived alerts. */
+  health: () => get<VoiceHealth>(`/voice/health`),
+
+  /** Absolute URL for the live SSE stream. EventSource can't send headers, so
+   *  the JWT is passed as a query param and validated server-side (the stream
+   *  carries transcript text, so it is role-gated unlike the OPD queue stream). */
+  liveStreamUrl: (token: string) =>
+    `${BASE}/voice/live/stream?token=${encodeURIComponent(token)}`,
+};
+
 // ── Patient portal ────────────────────────────────────────────────────────────
 //
 // The backend speaks `full_name` / `date_of_birth` / `ai_health_score`; the
@@ -5357,6 +5541,7 @@ export interface BillingDashboardData {
   transaction_count: number;
   open_accounts: number;
   outstanding_paise: number;
+  trend: { date: string; net_paise: number }[];
 }
 
 export interface DayCloseData {

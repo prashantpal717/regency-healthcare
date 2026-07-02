@@ -418,7 +418,7 @@ open question for leadership (see Section 9).
 `max_overflow=20`, `pool_pre_ping=True`); SQLite uses
 `check_same_thread=False`.
 
-**AI providers.** OpenAI (`OPENAI_API_KEY`, `gpt-4o-mini`) for Aria + health
+**AI providers.** OpenAI (`OPENAI_API_KEY`, `gpt-5-nano`) for Aria + health
 insights via `langchain-openai`/`langgraph`; Anthropic
 (`ANTHROPIC_API_KEY`) for doctor-portal HITL via `app/ai/anthropic_client.py`.
 Both fall back to a deterministic `DemoClient` when keys are absent. The

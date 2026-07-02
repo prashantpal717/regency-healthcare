@@ -126,6 +126,11 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     from app.tasks.metrics_jitter import start_scheduler, stop_scheduler
     from app.tasks.opd_materialiser import register_opd_materialiser
     from app.tasks.queue_keepalive import register_queue_keepalive
+    from app.tasks.voice_analytics_drain import register_voice_analytics
+    from app.tasks.whatsapp_dispatch import register_whatsapp_dispatch
+    from app.tasks.whatsapp_outbound import register_whatsapp_outbound
+    from app.tasks.whatsapp_reminders import register_whatsapp_reminders
+    from app.tasks.whatsapp_retention import register_whatsapp_retention
 
     scheduler = start_scheduler()  # noqa: F841 — kept in scope for lifetime
     # M19.9 P2B — keep the OPD-session booking horizon rolling forward.
@@ -136,6 +141,16 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     register_leave_accrual(scheduler)
     # HR P3.S5 — daily scan: licence expiry, credentialing re-verify, CME shortfall.
     register_hr_alerts(scheduler)
+    # Aria-Voice Phase 3 — post-call analytics sweeper (offline-first safety net).
+    register_voice_analytics(scheduler)
+    # Aria-on-WhatsApp Phase 3 — T-2h/T-30m/T-15m no-show reminder sweep.
+    register_whatsapp_reminders(scheduler)
+    # Aria-on-WhatsApp Phase 5 — billing / refill / pharmacy-ready reminder sweep.
+    register_whatsapp_outbound(scheduler)
+    # Aria-on-WhatsApp Phase 6 — daily DPDP retention purge of WhatsApp message logs.
+    register_whatsapp_retention(scheduler)
+    # Aria-on-WhatsApp Phase 6 — background outbound dispatch worker (drains the send queue).
+    register_whatsapp_dispatch(scheduler)
 
     # ── Aria knowledge base warm-up ───────────────────────────────────────
     # Parse the markdown chunks once at startup so the first user request
@@ -273,6 +288,8 @@ def _mount_routers(app: FastAPI) -> None:
         blood_bank,
         inventory_portal,
         analytics,
+        voice,
+        whatsapp,
     )
 
     app.include_router(health.router)
@@ -326,6 +343,8 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(blood_bank.router)  # Blood Bank portal (Phase 1) — donors/inventory
     app.include_router(inventory_portal.router)  # Inventory portal (Phase 1) — non-drug supply chain
     app.include_router(analytics.router)  # AI Analytics platform (M1) — leadership chat scaffolding
+    app.include_router(voice.router)  # Aria-Voice Command Centre — call logs/transcripts/analytics/health
+    app.include_router(whatsapp.router)  # Aria-on-WhatsApp Phase 1 — Meta Cloud API webhook foundation
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.

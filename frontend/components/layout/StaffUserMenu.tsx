@@ -1,13 +1,12 @@
 "use client";
 
 /**
- * StaffUserMenu — the shared "name chip → dropdown" for bespoke staff
- * portal shells (Doctor, Front Desk, Lab & Pathology).
+ * StaffUserMenu — the shared "name chip → dropdown" for staff portals.
  *
- * This is the single source of truth for the consolidated profile menu on
- * staff portals that don't use `PortalLogoBar` (which has its own equivalent
- * for the `(admin)` group). It mirrors the patient portal's
- * `PatientUserMenu` exactly so every portal feels like one product:
+ * The single source of truth for the consolidated profile menu; the unified
+ * `StaffShell` topbar renders it on every staff surface with the portal's
+ * registry accent. It mirrors the patient portal's `PatientUserMenu`
+ * exactly so every portal feels like one product:
  *
  *   chip (avatar + name + role + chevron)
  *     └─ dropdown: identity header · Portal home · My Profile · Logout
@@ -48,8 +47,12 @@ const STAFF_ROLE_LABELS: Record<string, string> = {
   payroll_admin: "Payroll Admin",
 };
 
-/** Accent → literal Tailwind classes (kept literal so they survive purging). */
-type Accent = "emerald" | "violet" | "teal" | "cyan" | "blue" | "rose";
+/** Accent → literal Tailwind classes (kept literal so they survive purging).
+ *  Covers every `StaffAccent` in `lib/staff/registry.ts` — the unified
+ *  StaffShell passes the portal's registry accent straight through. */
+type Accent =
+  | "emerald" | "violet" | "teal" | "cyan" | "blue" | "rose"
+  | "amber" | "orange" | "indigo" | "pink" | "sky";
 const ACCENT: Record<Accent, { chip: string; ring: string; avatar: string; icon: string }> = {
   emerald: { chip: "bg-emerald-500/5 border-emerald-500/15 hover:bg-emerald-500/10", ring: "focus-visible:ring-emerald-500/40", avatar: "bg-emerald-500/15", icon: "text-emerald-600" },
   violet:  { chip: "bg-violet-500/5 border-violet-500/15 hover:bg-violet-500/10",   ring: "focus-visible:ring-violet-500/40",  avatar: "bg-violet-500/15",  icon: "text-violet-600" },
@@ -58,6 +61,11 @@ const ACCENT: Record<Accent, { chip: string; ring: string; avatar: string; icon:
   blue:    { chip: "bg-blue-500/5 border-blue-500/15 hover:bg-blue-500/10",         ring: "focus-visible:ring-blue-500/40",    avatar: "bg-blue-500/15",    icon: "text-blue-600" },
   // Blood Bank portal accent — the universal blood-red cue.
   rose:    { chip: "bg-rose-500/5 border-rose-500/15 hover:bg-rose-500/10",         ring: "focus-visible:ring-rose-500/40",    avatar: "bg-rose-500/15",    icon: "text-rose-600" },
+  amber:   { chip: "bg-amber-500/5 border-amber-500/15 hover:bg-amber-500/10",      ring: "focus-visible:ring-amber-500/40",   avatar: "bg-amber-500/15",   icon: "text-amber-600" },
+  orange:  { chip: "bg-orange-500/5 border-orange-500/15 hover:bg-orange-500/10",   ring: "focus-visible:ring-orange-500/40",  avatar: "bg-orange-500/15",  icon: "text-orange-600" },
+  indigo:  { chip: "bg-indigo-500/5 border-indigo-500/15 hover:bg-indigo-500/10",   ring: "focus-visible:ring-indigo-500/40",  avatar: "bg-indigo-500/15",  icon: "text-indigo-600" },
+  pink:    { chip: "bg-pink-500/5 border-pink-500/15 hover:bg-pink-500/10",         ring: "focus-visible:ring-pink-500/40",    avatar: "bg-pink-500/15",    icon: "text-pink-600" },
+  sky:     { chip: "bg-sky-500/5 border-sky-500/15 hover:bg-sky-500/10",            ring: "focus-visible:ring-sky-500/40",     avatar: "bg-sky-500/15",     icon: "text-sky-600" },
 };
 
 interface StaffUserMenuProps {

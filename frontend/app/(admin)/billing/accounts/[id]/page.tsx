@@ -11,7 +11,7 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Wallet, Plus, FileText, Percent, Loader2, Printer, PiggyBank, Boxes, LogOut, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Wallet, Plus, FileText, Percent, Loader2, Printer, PiggyBank, Boxes, LogOut, ShieldCheck, Receipt } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -24,10 +24,10 @@ import {
 import { formatINR } from "@/lib/utils/format";
 import { AdminGuard } from "@/components/layout/AdminGuard";
 import { BillingNav } from "@/components/billing/BillingNav";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { SectionCard, StatusPill, BarMeter } from "@/components/billing/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -75,124 +75,147 @@ function Inner() {
     return (
       <div className="max-w-3xl mx-auto px-4 py-6 space-y-4">
         <BillingNav />
-        <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">…</CardContent></Card>
+        <Skeleton className="h-24 rounded-2xl" />
+        <Skeleton className="h-44 rounded-2xl" />
       </div>
     );
   }
 
   const s = data.summary;
+  const owed = s.balance_paise > 0;
+  const credit = s.balance_paise < 0;
+  const isOpen = data.status === "open";
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-6 space-y-5">
       <BillingNav />
 
-      <div className="flex items-center justify-between gap-2">
-        <Link href="/billing/accounts" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="h-4 w-4" aria-hidden /> {d.back}
-        </Link>
-        <div className="flex items-center gap-2">
-          {data.account_type === "ipd" && <Badge className="bg-violet-600">{d.ipd}</Badge>}
-          <Badge variant={data.status === "open" ? "secondary" : "outline"} className="capitalize">{data.status}</Badge>
+      <Link href="/billing/accounts" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" aria-hidden /> {d.back}
+      </Link>
+
+      {/* Patient header */}
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <div className="flex items-start gap-3">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-100 to-teal-100 text-base font-bold text-emerald-700 dark:from-emerald-900/40 dark:to-teal-900/40 dark:text-emerald-300">
+            {initials(data.patient_name)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-lg font-bold truncate">{data.patient_name ?? "—"}</p>
+              {data.account_type === "ipd" && <StatusPill tone="violet">{d.ipd}</StatusPill>}
+              <StatusPill tone={isOpen ? "teal" : "slate"}><span className="capitalize">{data.status}</span></StatusPill>
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">{data.account_number}</p>
+            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>{d.payer}: <span className="font-medium text-foreground/80">{data.payer_name ?? d.selfPay}</span></span>
+              {data.hospital_name && <span>{d.hospital}: {data.hospital_name}</span>}
+              {data.admitted_at && <span>{d.admitted}: {new Date(data.admitted_at).toLocaleDateString("en-IN")}</span>}
+              {data.discharged_at && <span>{d.discharged}: {new Date(data.discharged_at).toLocaleDateString("en-IN")}</span>}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Header */}
-      <Card>
-        <CardContent className="p-4">
-          <p className="text-lg font-bold">{data.patient_name ?? "—"}</p>
-          <p className="text-xs text-muted-foreground font-mono">{data.account_number}</p>
-          <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-            <span>{d.payer}: {data.payer_name ?? d.selfPay}</span>
-            {data.hospital_name && <span>{d.hospital}: {data.hospital_name}</span>}
-            {data.admitted_at && <span>{d.admitted}: {new Date(data.admitted_at).toLocaleDateString("en-IN")}</span>}
-            {data.discharged_at && <span>{d.discharged}: {new Date(data.discharged_at).toLocaleDateString("en-IN")}</span>}
+      {/* Balance hero + action toolbar */}
+      <div className="overflow-hidden rounded-2xl border border-emerald-100/70 bg-gradient-to-br from-emerald-50/60 via-card to-card shadow-sm dark:border-emerald-900/30 dark:from-emerald-950/20">
+        <div className="p-5">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {credit ? "Credit balance" : d.summary.balance}
+              </p>
+              <p className={"mt-1 text-3xl font-bold tabular-nums " + (owed ? "text-rose-600" : "text-emerald-600")}>
+                {formatINR(Math.abs(s.balance_paise))}
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-x-5 text-right">
+              <MiniStat label={d.summary.charges} value={formatINR(s.charges_paise)} />
+              <MiniStat label={d.summary.tax} value={formatINR(s.tax_paise)} />
+              <MiniStat label={d.summary.paid} value={formatINR(s.paid_paise)} accent />
+            </div>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Summary + actions */}
-      <Card>
-        <CardContent className="p-4 space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-            <Sum label={d.summary.charges} value={formatINR(s.charges_paise)} />
-            <Sum label={d.summary.tax} value={formatINR(s.tax_paise)} />
-            <Sum label={d.summary.paid} value={formatINR(s.paid_paise)} />
-            <Sum label={d.summary.balance} value={formatINR(s.balance_paise)} strong tone={s.balance_paise > 0 ? "red" : "emerald"} />
+          <div className="mt-4">
+            <BarMeter
+              value={s.paid_paise}
+              max={Math.max(s.total_paise, s.paid_paise, 1)}
+              tone="emerald"
+              label={`${d.summary.paid} / ${d.summary.total}`}
+              right={`${formatINR(s.paid_paise)} · ${formatINR(s.total_paise)}`}
+            />
           </div>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Button size="sm" onClick={() => setModal("collect")} disabled={data.status !== "open"}>
-              <Wallet className="h-4 w-4 mr-1.5" aria-hidden />{d.collect}
+        </div>
+        <div className="flex flex-wrap gap-2 border-t border-emerald-100/60 bg-card/40 px-4 py-3 dark:border-emerald-900/20">
+          <Button size="sm" className="bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-sm shadow-emerald-500/20" onClick={() => setModal("collect")} disabled={!isOpen}>
+            <Wallet className="h-4 w-4 mr-1.5" aria-hidden />{d.collect}
+          </Button>
+          {data.account_type === "ipd" && (
+            <Button size="sm" variant="outline" onClick={() => setModal("advance")} disabled={!isOpen}>
+              <PiggyBank className="h-4 w-4 mr-1.5" aria-hidden />{d.advance}
             </Button>
-            {data.account_type === "ipd" && (
-              <Button size="sm" variant="outline" onClick={() => setModal("advance")} disabled={data.status !== "open"}>
-                <PiggyBank className="h-4 w-4 mr-1.5" aria-hidden />{d.advance}
-              </Button>
-            )}
-            <Button size="sm" variant="outline" onClick={() => setModal("charge")} disabled={data.status !== "open"}>
-              <Plus className="h-4 w-4 mr-1.5" aria-hidden />{d.addCharge}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setModal("package")} disabled={data.status !== "open"}>
-              <Boxes className="h-4 w-4 mr-1.5" aria-hidden />{d.applyPackage}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setModal("discount")} disabled={data.status !== "open"}>
-              <Percent className="h-4 w-4 mr-1.5" aria-hidden />{d.discount}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setModal("claim")}>
-              <ShieldCheck className="h-4 w-4 mr-1.5" aria-hidden />{t.billingPortal.claims.raise}
-            </Button>
-            <InvoiceButton id={id} />
-            {data.account_type === "ipd" && data.status === "open" && (
-              <DischargeButton id={id} onDone={() => qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] })} />
-            )}
-          </div>
-        </CardContent>
-      </Card>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setModal("charge")} disabled={!isOpen}>
+            <Plus className="h-4 w-4 mr-1.5" aria-hidden />{d.addCharge}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setModal("package")} disabled={!isOpen}>
+            <Boxes className="h-4 w-4 mr-1.5" aria-hidden />{d.applyPackage}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setModal("discount")} disabled={!isOpen}>
+            <Percent className="h-4 w-4 mr-1.5" aria-hidden />{d.discount}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setModal("claim")}>
+            <ShieldCheck className="h-4 w-4 mr-1.5" aria-hidden />{t.billingPortal.claims.raise}
+          </Button>
+          <InvoiceButton id={id} />
+          {data.account_type === "ipd" && isOpen && (
+            <DischargeButton id={id} onDone={() => qc.invalidateQueries({ queryKey: ["billing-portal", "account", id] })} />
+          )}
+        </div>
+      </div>
 
       {/* Charges */}
-      <Section title={d.charges}>
+      <SectionCard title={d.charges} icon={Receipt} right={<span className="text-xs text-muted-foreground tabular-nums">{data.charges.length}</span>} bodyClassName="p-0">
         {data.charges.length === 0 ? (
-          <Empty>{d.noCharges}</Empty>
+          <p className="px-4 py-7 text-center text-sm text-muted-foreground">{d.noCharges}</p>
         ) : (
-          <table className="w-full text-sm">
-            <tbody className="divide-y">
-              {data.charges.map((c) => (
-                <tr key={c.id}>
-                  <td className="py-2">
-                    <p className="font-medium">{c.description}</p>
-                    <p className="text-xs text-muted-foreground capitalize">
-                      {c.category} · {c.quantity}× · {c.invoiced ? d.invoiced : d.pending}
-                    </p>
-                  </td>
-                  <td className="py-2 text-right tabular-nums font-medium">{formatINR(c.total_paise)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul className="divide-y divide-border/70">
+            {data.charges.map((c) => (
+              <li key={c.id} className="flex items-center gap-3 px-4 py-2.5">
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: catColor(c.category) }} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium truncate">{c.description}</p>
+                  <p className="text-xs text-muted-foreground capitalize">
+                    {c.category} · {c.quantity}× · {c.invoiced ? d.invoiced : d.pending}
+                  </p>
+                </div>
+                <span className={"shrink-0 font-semibold tabular-nums " + (c.total_paise < 0 ? "text-emerald-600" : "")}>{formatINR(c.total_paise)}</span>
+              </li>
+            ))}
+          </ul>
         )}
-      </Section>
+      </SectionCard>
 
       {/* Payments */}
-      <Section title={d.payments}>
+      <SectionCard title={d.payments} icon={Wallet} right={<span className="text-xs text-muted-foreground tabular-nums">{data.payments.length}</span>} bodyClassName="p-0">
         {data.payments.length === 0 ? (
-          <Empty>{d.noPayments}</Empty>
+          <p className="px-4 py-7 text-center text-sm text-muted-foreground">{d.noPayments}</p>
         ) : (
-          <table className="w-full text-sm">
-            <tbody className="divide-y">
-              {data.payments.map((p) => (
-                <tr key={p.id}>
-                  <td className="py-2">
-                    <p className="font-medium capitalize">{p.method}</p>
-                    {p.receipt_no && <p className="text-xs text-muted-foreground">{d.cols.receipt}: {p.receipt_no}</p>}
-                  </td>
-                  <td className={"py-2 text-right tabular-nums font-medium " + (p.amount_paise < 0 ? "text-amber-600" : "")}>
-                    {formatINR(p.amount_paise)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul className="divide-y divide-border/70">
+            {data.payments.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-4 py-2.5">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-emerald-600">
+                  <Wallet className="h-4 w-4" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium capitalize">{p.method}</p>
+                  {p.receipt_no && <p className="text-xs text-muted-foreground">{d.cols.receipt}: {p.receipt_no}</p>}
+                </div>
+                <span className={"shrink-0 font-semibold tabular-nums " + (p.amount_paise < 0 ? "text-amber-600" : "text-emerald-600")}>{formatINR(p.amount_paise)}</span>
+              </li>
+            ))}
+          </ul>
         )}
-      </Section>
+      </SectionCard>
 
       {modal === "collect" && <CollectDialog id={id} balance={s.balance_paise} onDone={(r) => { setModal(null); setReceipt(r); }} onClose={() => setModal(null)} />}
       {modal === "charge" && <AddChargeDialog id={id} onClose={() => setModal(null)} />}
@@ -205,27 +228,26 @@ function Inner() {
   );
 }
 
-function Sum({ label, value, strong, tone }: { label: string; value: string; strong?: boolean; tone?: "red" | "emerald" }) {
-  return (
-    <div>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={"tabular-nums " + (strong ? "text-base font-bold " : "font-medium ") + (tone === "red" ? "text-red-600" : tone === "emerald" ? "text-emerald-600" : "")}>
-        {value}
-      </p>
-    </div>
-  );
+function initials(name: string | null): string {
+  if (!name) return "—";
+  return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+const CAT_COLOR: Record<string, string> = {
+  consultation: "#0284c7", procedure: "#d97706", lab: "#7c3aed",
+  pharmacy: "#059669", room: "#0d9488", other: "#64748b",
+};
+function catColor(c: string): string {
+  return CAT_COLOR[c] ?? "#64748b";
+}
+
+function MiniStat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
     <div>
-      <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">{title}</h2>
-      <Card><CardContent className="p-4">{children}</CardContent></Card>
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className={"text-sm font-semibold tabular-nums " + (accent ? "text-emerald-600" : "")}>{value}</p>
     </div>
   );
-}
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm text-muted-foreground text-center py-2">{children}</p>;
 }
 
 function InvoiceButton({ id }: { id: string }) {

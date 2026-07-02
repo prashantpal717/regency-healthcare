@@ -1,30 +1,23 @@
 "use client";
 
-import { PageTransition } from "@/components/layout/PageTransition";
-import { DoctorSidebar } from "./DoctorSidebar";
-import { DoctorHeader } from "./DoctorHeader";
-
 /**
  * Layout chrome for the entire (doctor) route group.
  *
- * Self-contained — does NOT render the public site Navbar. The doctor portal
- * has its own sidebar (brand + nav) and header (breadcrumb + user chip +
- * sign-out), so the patient-facing top bar would be redundant and confusing
- * for clinical users.
+ * Now a thin delegate to the unified `StaffShell` (emerald accent, nav tree
+ * from `lib/staff/registry.ts`) so the doctor portal shares one chrome —
+ * rail, topbar, command palette, mobile drawer — with every staff surface.
+ *
+ * The doctor-specific piece that survives is the real-time
+ * `NotificationBell` (Phase 5, 30 s polling), slotted into the topbar.
+ * Route guarding stays in `app/(doctor)/layout.tsx` via `DoctorGuard`.
  */
+import { StaffShell } from "@/components/staff/shell/StaffShell";
+import { NotificationBell } from "./NotificationBell";
+
 export function DoctorShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen flex w-full max-w-[100rem] mx-auto">
-      <DoctorSidebar />
-      <div className="flex-1 flex flex-col min-w-0">
-        <DoctorHeader />
-        <main
-          id="main-content"
-          className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8"
-        >
-          <PageTransition>{children}</PageTransition>
-        </main>
-      </div>
-    </div>
+    <StaffShell portalId="doctor" bell={<NotificationBell />}>
+      {children}
+    </StaffShell>
   );
 }

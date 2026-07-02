@@ -1,8 +1,10 @@
 # Regency Healthcare — Portal Design System & Benchmark
 
 **Status:** Canonical. Every staff/patient portal (existing and future) must
-follow this. The **Patient Portal** (`app/(portal)`) is the reference
-implementation — when in doubt, open it and copy the pattern.
+follow this. **Staff portals** all render the unified
+`components/staff/shell/StaffShell.tsx` (staff-portals redesign, Jul 2026) —
+a new staff surface is a registry entry, not a new shell. The **Patient
+Portal** (`app/(portal)`) remains the reference for patient-facing chrome.
 
 > **Golden rule:** Colour/accent is the *only* thing a portal may change.
 > Structure, chrome, the profile dropdown, spacing, typography, animation,
@@ -15,82 +17,88 @@ implementation — when in doubt, open it and copy the pattern.
 
 | Concern | Canonical source |
 |---|---|
-| Shell (sidebar + header + main) | `components/patient/shell/PatientShell.tsx` · `DoctorShell.tsx` |
-| **Profile dropdown (chip → menu)** | `components/patient/PatientUserMenu.tsx` (patient) · `components/layout/StaffUserMenu.tsx` (doctor/front-desk/lab) · `components/layout/PortalLogoBar.tsx` (admin group) |
-| **Page entrance animation** | `components/layout/PageTransition.tsx` (wraps every shell's `<main>`) |
-| Sidebar | `components/patient/shell/PatientSidebar.tsx` · `DoctorSidebar.tsx` |
-| Header (breadcrumb + actions) | `components/patient/shell/PatientHeader.tsx` |
-| Notification bell | `PatientHeader.tsx` → `PatientNotificationBell` |
-| Page header (eyebrow/title) | `components/frontdesk/PageHeader.tsx` |
+| Staff shell (rail + topbar + drawer + palette) | `components/staff/shell/StaffShell.tsx` |
+| **Portal registry (accent · icon · roles · nav trees)** | `lib/staff/registry.ts` — sidebar, breadcrumbs, drawer, palette, and the hub all render from it |
+| Patient shell | `components/patient/shell/PatientShell.tsx` |
+| **Profile dropdown (chip → menu)** | `components/patient/PatientUserMenu.tsx` (patient) · `components/layout/StaffUserMenu.tsx` (all staff, rendered by `StaffTopbar`) |
+| **Page entrance animation** | `components/layout/PageTransition.tsx` (wrapped by `StaffShell`'s `<main>`) |
+| Staff sidebar / topbar / drawer / palette | `components/staff/shell/StaffSidebar.tsx` · `StaffTopbar.tsx` · `StaffMobileDrawer.tsx` · `CommandPalette.tsx` |
+| Notification bell | portal-specific, slotted via `StaffShell`'s `bell` prop (doctor `NotificationBell`, ESS `EmployeeNotificationBell`) |
+| Page header / KPI / status / empty primitives | `components/staff/kit.tsx` (`StaffPageHeader`, `StatCard`, `StatusPill`, `EmptyState`) · legacy `components/frontdesk/PageHeader.tsx` |
 | Sign-out behaviour | `lib/hooks/useSignOut.ts` |
-| Route guard | `components/layout/AdminGuard.tsx` |
+| Route guard | `components/layout/AdminGuard.tsx` (+ per-portal guards) — always wraps *outside* the shell |
 
 ---
 
-## 2. Shell layout (every authenticated portal)
+## 2. Shell layout (every authenticated staff portal)
 
 ```tsx
-<Guard>                                            {/* AdminGuard / role guard */}
-  <div className="min-h-screen flex w-full max-w-[100rem] mx-auto">
-    <PortalSidebar />                              {/* w-64, hidden lg:flex */}
-    <div className="flex-1 flex flex-col min-w-0">
-      <PortalHeader />                             {/* sticky top-0 z-30 */}
-      <PortalMobileNav />                          {/* lg:hidden */}
-      <main id="main-content" className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {children}
-      </main>
-    </div>
-  </div>
+<Guard>                                   {/* role guard — outside the shell */}
+  <StaffShell
+    portalId="lab"                        {/* registry entry drives everything */}
+    bell={<NotificationBell />}           {/* optional topbar bell slot */}
+    contextSlot={<HospitalSelector />}    {/* optional scope picker slot */}
+  >
+    {children}
+  </StaffShell>
 </Guard>
 ```
 
+`StaffShell` renders: dark rail (≥ lg) · glass topbar · mobile drawer (< lg)
+· Ctrl/⌘+K command palette · `<main id="main-content">` with a centred
+`max-w-[90rem]` content column, `px-4 sm:px-6 lg:px-8 py-6 sm:py-8` padding,
+and `PageTransition`. Portals whose registry nav is empty (the `hub`
+pseudo-portal) get topbar-only chrome.
+
 Non-negotiables:
-- **Centred** with `max-w-[100rem] mx-auto` — never full-bleed.
-- Main padding is **exactly** `px-4 sm:px-6 lg:px-8 py-6 sm:py-8`.
 - The public site `Navbar` is **never** rendered inside an authenticated portal.
-- Add `print:hidden` to sidebar + header so printed invoices/reports are clean.
+- Rail + topbar carry `print:hidden` so printed invoices/reports are clean.
+- Nav changes go in `lib/staff/registry.ts` — never fork the shell per portal.
 
 ---
 
-## 3. Sidebar
+## 3. Sidebar (the dark rail)
 
-```
-w-64 shrink-0 hidden lg:flex flex-col border-r bg-background h-screen sticky top-0 print:hidden
-```
+`StaffSidebar` — deep-slate rail (`.dark`-scoped `bg-slate-950`) with a soft
+per-portal accent glow behind the brand block:
 
-- **Brand chip** (top, `p-4 border-b`): `<LogoMark size="sm" />` + `<LogoText />`
-  + a portal eyebrow (`text-[9px] font-semibold tracking-wider uppercase text-{accent}-600`).
-- **Nav items**: `flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium`.
-  - Active: `bg-{accent}-500/10 text-{accent}-700` + a trailing
-    `<ChevronRight className="h-3.5 w-3.5 text-{accent}-600" />`.
-  - Idle: `text-muted-foreground hover:bg-accent hover:text-accent-foreground`.
-  - Active match is prefix-based (`pathname === href || pathname.startsWith(href + "/")`);
-    pass `exact: true` for index routes that must not stay highlighted on children.
-- **Footer** (`p-3 border-t`): a single muted "← Staff Portal" / hub link.
+- **Brand block** (`p-4 border-b border-white/10`): `<LogoMark size="sm" />`
+  + `<LogoText />` + the portal name as an accent eyebrow
+  (`text-[9px] tracking-[0.18em] uppercase` in the registry accent).
+- **Grouped nav**: uppercase `text-slate-500` section labels; items are
+  `rounded-lg px-3 py-2 text-[13px] font-medium`.
+  - Active: accent tint (`ACCENTS[accent].railActive`) + a 4px accent bar on
+    the item's left edge (`railIndicator`).
+  - Idle: `text-slate-400 hover:text-slate-100 hover:bg-white/5`.
+  - Active match is prefix-based; set `exact: true` in the registry for index
+    routes that must not stay highlighted on children.
+  - `ready: false` renders the item disabled with a lock ("coming soon").
+- **Footer** (`border-t border-white/10`): "All portals" hub link + the
+  collapse toggle (icon-only rail, persisted to localStorage).
   **No Sign Out in the sidebar** — it lives in the profile dropdown (§5).
 
-Below `lg`, the sidebar is hidden and replaced by a mobile nav (drawer or a
-horizontal pill strip) triggered from a hamburger in the header.
+Below `lg` the rail is hidden; the hamburger opens `StaffMobileDrawer`,
+which renders the identical grouped nav as a left slide-over.
 
 ---
 
-## 4. Header
+## 4. Topbar
 
-```
-sticky top-0 z-30 flex items-center justify-between gap-3 border-b
-bg-background/90 backdrop-blur px-4 sm:px-6 py-3 print:hidden
-```
+`StaffTopbar` — `sticky top-0 z-30 border-b bg-background/80 backdrop-blur-md
+print:hidden`, `h-14`. Fixed order, learned once:
 
-- **Left:** mobile hamburger (`<lg` only) + **breadcrumb**
-  (`Portal name › Section`). Last crumb `font-semibold text-foreground`,
-  ancestors `text-muted-foreground`, separated by `ChevronRight h-3.5`.
-- **Right actions, in this order:**
-  1. Context switcher / scope picker if the portal has one
-     (patient = "Manage someone" `ProfileSwitcher`; front desk = hospital pill).
-  2. **Notification bell** (if the portal has notifications).
-  3. **Profile dropdown** (§5) — always last, far right.
-- **There is no standalone "Sign Out" button in the header.** It was removed
-  from the patient portal on purpose; every portal follows suit.
+1. **Left:** mobile hamburger (`<lg`) + **breadcrumb** (`Portal › Page`,
+   resolved from the registry — longest matching nav href wins). Hub-chrome
+   portals show the brand lock-up instead.
+2. **Global search button** — visible entry into the command palette
+   (also Ctrl/⌘+K). Never remove it; it is the primary path for
+   non-technical staff.
+3. **Live clock** (≥ xl) · **`LanguageToggle`** (every staff portal).
+4. Optional **context slot** (front desk hospital pill) · **bell slot**.
+5. **Profile dropdown** (§5) — always last, far right.
+
+**There is no standalone "Sign Out" button in the header.** It was removed
+from the patient portal on purpose; every portal follows suit.
 
 ---
 
@@ -134,10 +142,10 @@ Structure:
 - Closes on **outside click**, **Escape**, and **route change**.
 - Logout goes through `useSignOut(defaultRedirect)` — never a raw
   `clearAuth()` or `window.location`. Pass the portal's login as the redirect
-  (e.g. `/staff-login?portal=lab`).
-- Staff portals can reuse `PortalLogoBar`'s menu wholesale; bespoke shells
-  (doctor/front-desk/lab) should render an equivalent `*UserMenu` that mirrors
-  this exactly.
+  (e.g. `/staff-login?portal=lab`) — on staff portals this comes from the
+  registry's `loginRedirect`.
+- `StaffTopbar` renders `StaffUserMenu` with the portal's registry accent on
+  every staff surface — portals never mount their own copy.
 
 ---
 
@@ -207,19 +215,28 @@ Respect `motion-safe:` for anything that loops (e.g. `animate-ping`).
 
 ## 10. Colour / accent policy
 
-Structure is shared; **accent is per-portal**. Use the accent token in: sidebar
-eyebrow + active state, profile-chip tint, page-header eyebrow, primary KPI gradient.
+Structure is shared; **accent is per-portal** and lives in one place: the
+portal's entry in `lib/staff/registry.ts` (`ACCENTS` map — literal Tailwind
+classes for the rail active state, glow, eyebrow, tile chips, and light-canvas
+tints). The same accent key feeds `StaffUserMenu`'s chip.
 
-| Portal | Accent | Route | Profile dropdown? |
-|---|---|---|---|
-| Patient | `blue` | `/portal` | ✅ benchmark (`PatientUserMenu`) |
-| Doctor | `emerald` | `/doctor` | ✅ via `StaffUserMenu` |
-| Operations / Admin | `blue` | `/operations` | ✅ via `PortalLogoBar` |
-| Pharmacy | `amber` | `/pharmacy` | ✅ via `PortalLogoBar` |
-| Nurse | `pink` | `/nurse` | ✅ via `PortalLogoBar` |
-| Billing & Payments | `emerald` | `/billing/dashboard` | ✅ via `PortalLogoBar` |
-| Front Desk | `violet` | `/frontdesk` | ✅ via `StaffUserMenu` |
-| Lab & Pathology | `teal` | `/lab` | ✅ via `StaffUserMenu` |
+| Portal | Accent | Route |
+|---|---|---|
+| Patient | `blue` | `/portal` (own chrome — `PatientUserMenu`) |
+| Doctor | `emerald` | `/doctor` |
+| Front Desk | `violet` | `/frontdesk` |
+| Lab & Pathology | `teal` | `/lab` |
+| Blood Bank | `rose` | `/blood-bank` |
+| Employee (ESS) | `blue` | `/employee` |
+| Pharmacy | `amber` | `/pharmacy` |
+| Billing & Payments | `emerald` | `/billing/dashboard` |
+| HR & Workforce | `indigo` | `/hr` |
+| Inventory | `orange` | `/inventory` |
+| Operations | `blue` | `/operations` |
+| Nurse | `pink` | `/nurse` |
+| Grievance | `rose` | `/admin/grievances` |
+| AI Analytics | `sky` | `/analytics` |
+| Command Centre | `cyan` | `/command-centre` |
 
 ---
 
@@ -234,41 +251,51 @@ eyebrow + active state, profile-chip tint, page-header eyebrow, primary KPI grad
 
 ## 12. New-portal compliance checklist
 
-Before a portal ships, confirm:
+Adding a staff portal is a **registry entry**, not a new shell. Before it
+ships, confirm:
 
-- [ ] Centred shell (`max-w-[100rem] mx-auto`), sidebar + sticky header + `main` padding match §2.
-- [ ] Sidebar: brand chip, accent active state + `ChevronRight`, hub link footer, **no Sign Out**.
-- [ ] Header: breadcrumb left; right = [context picker?] → [bell?] → **profile dropdown** last.
-- [ ] **Profile dropdown** matches §5 exactly: chip (avatar + name + secondary + chevron) →
-      dropdown (identity header + Portal home + My Profile + **Logout via `useSignOut`**).
-- [ ] **No standalone Sign Out** anywhere in header or sidebar.
-- [ ] Page headers via shared `PageHeader` (§6).
-- [ ] KPI cards per §7; gradient highlight for the hero metric.
-- [ ] Animations per §8; Skeleton loading + specific empty states (§9).
-- [ ] Mobile: sidebar `hidden lg:flex`, hamburger + mobile nav present.
-- [ ] Route guard wraps the shell; login redirect uses `?portal=<slug>`.
-- [ ] i18n parity (en + hi).
+- [ ] Registry entry in `lib/staff/registry.ts`: id, accent, icon, `homeHref`,
+      `loginRedirect` (`?portal=<slug>` where a branded login exists), roles
+      (mirrors the guard), grouped nav (`exact` on index routes, `ready: false`
+      for unshipped modules), hub group + tile order.
+- [ ] Layout = guard wrapping `<StaffShell portalId="…">`; bell/context via
+      the shell's slots — never a second header, sidebar, or Sign Out button.
+- [ ] `(admin)`-group sub-portals: add the route prefix to `SECTION_PORTALS`
+      in `app/(admin)/layout.tsx`.
+- [ ] Page headers / KPI cards / status pills / empty states via
+      `components/staff/kit.tsx` (§6–§9 stay the spec for their look).
+- [ ] i18n parity (en + hi) — nav labels resolve from the dictionary; the hub
+      tile reuses `t.staffPortal.cards.<key>`.
 - [ ] Only the accent colour differs from this spec.
 
 ---
 
 ## 13. Compliance status
 
-All portals now comply with §5 (profile dropdown) and §8 (page entrance).
+Since the staff-portals redesign (Jul 2026) every staff surface renders the
+unified `StaffShell` — profile dropdown (§5), page entrance (§8), search /
+command palette, mobile drawer, and language toggle come with it for free:
 
-| Portal | Profile dropdown | Page entrance |
-|---|---|---|
-| Patient | ✅ `PatientUserMenu` | ✅ per-section `animate-in` (benchmark) |
-| Doctor | ✅ `StaffUserMenu` | ✅ `PageTransition` (DoctorShell) |
-| Front Desk | ✅ `StaffUserMenu` | ✅ `PageTransition` (shell layout) |
-| Lab & Pathology | ✅ `StaffUserMenu` | ✅ `PageTransition` (shell layout) |
-| Operations / Pharmacy / Nurse / Grievance / Billing / Staff-portal | ✅ `PortalLogoBar` | ✅ `PageTransition` (`(admin)/layout.tsx`) |
+| Portal(s) | Chrome |
+|---|---|
+| Patient | ✅ own `PatientShell` + `PatientUserMenu` (patient benchmark) |
+| Doctor | ✅ `StaffShell` via `DoctorShell` delegate (keeps `NotificationBell`) |
+| Employee (ESS) | ✅ `StaffShell` (keeps `EmployeeNotificationBell`) |
+| Front Desk | ✅ `StaffShell` (hospital picker in the context slot) |
+| Lab / Blood Bank / Command Centre | ✅ `StaffShell` from their layouts |
+| Pharmacy / Billing / HR / Inventory / Operations / Nurse / Grievance / Analytics | ✅ path-aware `StaffShell` in `(admin)/layout.tsx` |
+| Staff hub + `/staff/profile` | ✅ topbar-only `hub` chrome |
+| Pharmacy counter display | ✅ deliberately bare (TV board) |
 
-History: Doctor / Front Desk / Lab previously shipped a standalone "Sign Out"
-button + plain chip — consolidated into `StaffUserMenu` (M19.11). Page-entrance
-animation was added platform-wide via `PageTransition` at the same time.
+History: portals previously shipped five hand-cloned shells + the
+`PortalLogoBar` top bar (all removed in the redesign); before that, Doctor /
+Front Desk / Lab had standalone "Sign Out" buttons — consolidated into
+`StaffUserMenu` (M19.11), and `PageTransition` was added platform-wide at the
+same time.
 
 ---
 
-*Owner: frontend. Keep this file in sync with `PatientUserMenu.tsx` — if the
-benchmark changes, update here and roll the change across all portals.*
+*Owner: frontend. Staff chrome changes go through `StaffShell` +
+`lib/staff/registry.ts`; keep the patient side in sync with
+`PatientUserMenu.tsx`. If the benchmark changes, update here and roll the
+change across all portals.*

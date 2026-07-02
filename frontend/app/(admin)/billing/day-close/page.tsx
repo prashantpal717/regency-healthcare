@@ -1,23 +1,25 @@
 "use client";
 
 /**
- * Day Close — /billing/day-close (Epic E4)
- * Cashier collections grouped by payment method for a chosen date.
+ * Day Close — /billing/day-close
+ * Healthcare-warm cashier reconciliation: collections by method for a date.
  */
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { CalendarCheck, IndianRupee, Receipt } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
 import { billingPortalApi } from "@/lib/api";
 import { formatINR } from "@/lib/utils/format";
 import { AdminGuard } from "@/components/layout/AdminGuard";
 import { BillingNav } from "@/components/billing/BillingNav";
-import { Card, CardContent } from "@/components/ui/card";
+import { BillingHero, SectionCard, StatCard, BarMeter, type Tone } from "@/components/billing/kit";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const BILLING_ROLES = ["admin", "finance", "billing_exec", "cashier"] as const;
+const METHOD_TONE: Record<string, Tone> = { cash: "emerald", card: "sky", upi: "violet", insurance: "amber" };
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
@@ -45,58 +47,55 @@ function Inner() {
   const methodLabel: Record<string, string> = {
     cash: cm.methodCash, card: cm.methodCard, upi: cm.methodUpi, insurance: cm.methodInsurance,
   };
+  const maxLine = Math.max(...(data?.lines ?? []).map((l) => l.amount_paise), 1);
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-6 space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{dc.title}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{dc.subtitle}</p>
-      </div>
+      <BillingHero
+        icon={CalendarCheck}
+        title={dc.title}
+        subtitle={dc.subtitle}
+        actions={
+          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44 rounded-xl bg-white/80 dark:bg-white/5" />
+        }
+      />
       <BillingNav />
 
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">{dc.date}:</span>
-        <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />
-      </div>
-
       {isLoading || !data ? (
-        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-44 rounded-2xl" />
       ) : (
-        <Card>
-          <CardContent className="p-0">
-            <table className="w-full text-sm">
-              <thead className="bg-muted text-muted-foreground">
-                <tr>
-                  <th className="text-left font-medium px-4 py-2.5">{dc.method}</th>
-                  <th className="text-right font-medium px-4 py-2.5">{dc.count}</th>
-                  <th className="text-right font-medium px-4 py-2.5">{dc.amount}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {data.lines.length === 0 ? (
-                  <tr><td colSpan={3} className="px-4 py-8 text-center text-muted-foreground">{dc.empty}</td></tr>
-                ) : (
-                  data.lines.map((l) => (
-                    <tr key={l.method}>
-                      <td className="px-4 py-2.5 capitalize font-medium">{methodLabel[l.method] ?? l.method}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">{l.count}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums font-medium">{formatINR(l.amount_paise)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-              {data.lines.length > 0 && (
-                <tfoot className="border-t-2">
-                  <tr className="font-bold">
-                    <td className="px-4 py-2.5">{dc.total}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{data.transaction_count}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{formatINR(data.total_paise)}</td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </CardContent>
-        </Card>
+        <>
+          <div className="grid grid-cols-2 gap-4">
+            <StatCard icon={IndianRupee} label={dc.total} value={formatINR(data.total_paise)} tone="emerald" emphasis />
+            <StatCard icon={Receipt} label={dc.count} value={String(data.transaction_count)} tone="teal" />
+          </div>
+
+          <SectionCard title={dc.title} icon={CalendarCheck}>
+            {data.lines.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">{dc.empty}</p>
+            ) : (
+              <div className="space-y-4">
+                {data.lines.map((l) => (
+                  <div key={l.method}>
+                    <BarMeter
+                      value={l.amount_paise}
+                      max={maxLine}
+                      tone={METHOD_TONE[l.method] ?? "slate"}
+                      label={
+                        <span className="capitalize">{methodLabel[l.method] ?? l.method} · <span className="text-muted-foreground">{l.count} {dc.count.toLowerCase()}</span></span>
+                      }
+                      right={formatINR(l.amount_paise)}
+                    />
+                  </div>
+                ))}
+                <div className="flex items-center justify-between border-t pt-3 text-sm font-bold">
+                  <span>{dc.total}</span>
+                  <span className="tabular-nums">{formatINR(data.total_paise)}</span>
+                </div>
+              </div>
+            )}
+          </SectionCard>
+        </>
       )}
     </div>
   );

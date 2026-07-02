@@ -4,8 +4,10 @@ Tracks in-app and SMS notifications for appointment reminders, lab report
 releases, prescription status changes, billing alerts, and caregiver
 invitations.
 
-SMS dispatch in Phase 1 uses a local stub (logs to file).  Phase 2
-integrates a real SMS gateway and WhatsApp Business API.
+SMS dispatch uses a local stub (logs to file). WhatsApp dispatch (Aria-on-
+WhatsApp programme) integrates the Meta Cloud API directly — see
+``app/services/whatsapp_service.py`` and ``app/models/whatsapp_message.py``
+for the outbound send + delivery-status tracking that backs this channel.
 
 Notification status lifecycle::
 
@@ -55,12 +57,20 @@ class NotificationEventType(str, enum.Enum):
     cme_shortfall = "cme_shortfall"
     leave_decided = "leave_decided"
     payslip_ready = "payslip_ready"
+    # Aria-on-WhatsApp Phase 3 — no-show prevention engine. VARCHAR enum →
+    # no migration needed to add members.
+    whatsapp_noshow_escalated = "whatsapp_noshow_escalated"
+    # Aria-on-WhatsApp Phase 4 — conversational adapter hands off to Front
+    # Desk when the graph sets requires_handoff (emergency / off-scope /
+    # consent-declined), the same escalation contract as web Aria.
+    whatsapp_aria_handoff = "whatsapp_aria_handoff"
     general = "general"
 
 
 class NotificationChannel(str, enum.Enum):
     in_app = "in_app"
     sms = "sms"
+    whatsapp = "whatsapp"
 
 
 class NotificationStatus(str, enum.Enum):

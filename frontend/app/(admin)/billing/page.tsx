@@ -30,6 +30,9 @@ import {
 } from "@/lib/api";
 import { formatINR } from "@/lib/utils/format";
 import { AdminGuard } from "@/components/layout/AdminGuard";
+import { BillingNav } from "@/components/billing/BillingNav";
+import { BillingHero } from "@/components/billing/kit";
+import { Settings2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -103,22 +106,20 @@ function BillingConfigInner() {
   ];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{bc.title}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{bc.subtitle}</p>
-      </div>
+    <div className="max-w-5xl mx-auto px-4 py-6 space-y-5">
+      <BillingHero icon={Settings2} title={bc.title} subtitle={bc.subtitle} />
+      <BillingNav />
 
-      <div className="inline-flex rounded-lg border bg-muted/40 p-1">
+      <div className="inline-flex rounded-xl border border-border bg-card p-1 shadow-sm">
         {TABS.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             type="button"
             onClick={() => setTab(key)}
             className={
-              "px-3 py-1.5 rounded-md text-sm font-medium transition-colors inline-flex items-center gap-1.5 " +
+              "px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all inline-flex items-center gap-1.5 " +
               (tab === key
-                ? "bg-background shadow-sm text-foreground"
+                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                 : "text-muted-foreground hover:text-foreground")
             }
             aria-pressed={tab === key}

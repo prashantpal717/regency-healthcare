@@ -89,7 +89,7 @@ won't re-read `env_file`.
 - **AI**
   - Doctor portal SOAP, drug interactions, discharge summaries — Anthropic Claude (`claude-sonnet-4-20250514`) with deterministic `DemoClient` fallback when `ANTHROPIC_API_KEY` is unset.
   - Patient health-score + summary — LangGraph pipeline (gather → score → summarise) backed by OpenAI.
-  - Aria chatbot — LangGraph + OpenAI `gpt-4o-mini` with BM25 RAG over `backend/knowledge_base/regency_knowledge.md`.
+  - Aria chatbot — LangGraph + OpenAI `gpt-5-nano` with BM25 RAG over `backend/knowledge_base/regency_knowledge.md`.
 - **Auth** — JWT (HS256). Patient flow: mobile + password → OTP. Staff flow: username + password. Caregiver "acting-for" context is carried per-request as an `X-Acting-For: <patient_uuid>` header and validated server-side against an active relationship.
 - **i18n** — Hindi + English. Toggle persists in `localStorage`. Every user-facing string is mirrored in both `lib/i18n/en.ts` and `lib/i18n/hi.ts`.
 - **Compliance** — DPDP Act 2023 + IT Act 2000. Address + 3 consent flags captured at registration (with policy version + timestamp); caregiver relationships require explicit OTP consent from the dependent's phone; every mutation goes through `AuditMiddleware` or an explicit `audit_log()` call.

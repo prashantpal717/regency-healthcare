@@ -122,8 +122,16 @@ async def plan(
     if not error_hint:
         matches = match_metrics(domain.key, question)[:_MAX_METRICS]
         if matches:
+            # Pick the SQL form matching the live engine (SQLite vs Postgres) so
+            # date/age functions don't break on prod Postgres.
+            from app.analytics.execution import current_sqlglot_dialect
+
+            dialect = current_sqlglot_dialect()
             return PlanResult(
-                items=[PlanItem(sql=m.sql, metric_key=m.key, certified=True) for m in matches]
+                items=[
+                    PlanItem(sql=m.sql_for(dialect), metric_key=m.key, certified=True)
+                    for m in matches
+                ]
             )
 
     # 2. Ad-hoc, live LLM only.

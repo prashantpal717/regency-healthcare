@@ -14,6 +14,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
+import structlog
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,8 +22,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.appointment import Appointment, AppointmentStatus, AppointmentType
 from app.models.doctor import Doctor
 from app.models.hospital import Hospital
+from app.models.notification import NotificationEventType
+from app.models.patient import Patient
 from app.models.slot import Slot
 from app.models.specialty import Specialty
+
+log = structlog.get_logger()
 
 
 async def get_available_slots(
@@ -120,7 +125,68 @@ async def book_appointment(
 
     result = _appt_to_dict(row, slot)
     result["overlap_warning"] = guard["overlap_warning"]
+
+    # Aria-on-WhatsApp Phase 5 — confirm the booking to the patient (in-app +
+    # WhatsApp). Best-effort: a notification failure must never fail a booking
+    # that has already committed above.
+    try:
+        await _notify_appointment_confirmed(appt, row.Doctor, row.Hospital, db)
+    except Exception:  # noqa: BLE001 — booking success must not depend on this
+        log.warning("appointment_confirm_notify_failed", appointment_id=str(appt.id))
+
     return result
+
+
+async def _notify_appointment_confirmed(
+    appt: Appointment, doctor: Doctor, hospital: Hospital, db: AsyncSession
+) -> None:
+    """Emit a booking-confirmation notification (in-app + WhatsApp fan-out).
+
+    The in-app notification is mirrored to the patient's WhatsApp as a
+    pre-approved Utility template by ``notification_service`` (Aria-on-
+    WhatsApp Phase 5). Skipped for walk-ins (the patient is already at
+    reception) and emergencies (never the moment for a templated nicety) —
+    the same "no spammy or poorly-timed messages" guard the no-show flow
+    applies. Carries no clinical specifics: doctor name, time, and hospital
+    only, plus a deep link into the authenticated portal.
+    """
+    if appt.is_walk_in or appt.type == AppointmentType.emergency:
+        return
+
+    patient = await db.get(Patient, appt.patient_id)
+    if patient is None or patient.user_id is None:
+        return  # caregiver dependent with no User of their own — nobody to notify
+
+    when_label = (
+        f"{appt.appointment_date:%d %b %Y} at {appt.appointment_time:%I:%M %p}"
+    )
+
+    # Lazy import: notification_service has no static dependency on this
+    # service, and this keeps the booking module import-light.
+    from app.services import notification_service
+
+    await notification_service.create_notification(
+        user_id=patient.user_id,
+        event_type=NotificationEventType.appointment_confirmed.value,
+        title_en="Appointment confirmed",
+        title_hi="नियुक्ति की पुष्टि",
+        message_en=(
+            f"Your appointment with Dr. {doctor.full_name} on {when_label} "
+            f"at {hospital.name_en} is confirmed."
+        ),
+        message_hi=(
+            f"Dr. {doctor.full_name} के साथ {when_label} को {hospital.name_en} में "
+            f"आपकी नियुक्ति की पुष्टि हो गई है।"
+        ),
+        db=db,
+        action_url=f"/portal/appointments/{appt.id}",
+        metadata={
+            "appointment_id": str(appt.id),
+            "doctor_name": doctor.full_name,
+            "when_label": when_label,
+            "hospital_name": hospital.name_en,
+        },
+    )
 
 
 async def get_appointment(appointment_id: UUID, db: AsyncSession) -> dict[str, Any] | None:

@@ -31,14 +31,30 @@ groups were built this way (M19.10 / L1–L3) and are now live.
 
 ## 2. Shell components
 
-Each authenticated portal has its own chrome (no shared header
-between patient / doctor / admin). The shells:
+The patient portal keeps its own chrome; **every staff portal shares one
+config-driven shell** (staff-portals redesign, Jul 2026):
 
 | Shell | File | Owns |
 |---|---|---|
 | `PatientShell`  | `components/patient/shell/PatientShell.tsx` | Sidebar + `PatientHeader` + `ManagingBanner` + mobile drawer + portal-route prefetch on mount |
-| `DoctorShell`   | `components/doctor/shell/DoctorShell.tsx`   | Sidebar + `DoctorHeader` + `NotificationBell` + scrollable main |
-| `AdminGuard` + `PortalLogoBar` | `components/layout/`, `components/guards/AdminGuard.tsx` | `PortalLogoBar` is the sticky top bar shared by every `(admin)/*` page — Regency logo on the left, `LanguageToggle` + `StaffUserMenu` (name+role chip → dropdown with Edit Profile + Sign Out) on the right. Per-page `AdminGuard` does role gating. The legacy in-page `PortalHeader` (back-link + duplicate chip) was retired in M16 — file kept in the codebase but no longer imported. |
+| `StaffShell` | `components/staff/shell/StaffShell.tsx` | Unified staff chrome: dark navigation rail (`StaffSidebar` — grouped nav, accent glow, collapse-to-icons persisted to localStorage), glass topbar (`StaffTopbar` — breadcrumb · global search button · live clock · `LanguageToggle` · context/bell slots · `StaffUserMenu`), full-nav mobile drawer (`StaffMobileDrawer`), and the Ctrl/⌘+K `CommandPalette`. Everything portal-specific (accent, icon, grouped nav tree, roles, home route, login redirect) comes from **`lib/staff/registry.ts`** — the single source of truth the sidebar, breadcrumbs, drawer, palette, and the `/staff-portal` hub all render from. |
+| `DoctorShell`   | `components/doctor/shell/DoctorShell.tsx`   | Thin delegate → `<StaffShell portalId="doctor">` with the doctor `NotificationBell` in the topbar bell slot. |
+
+Route-group wiring: `(doctor)` via `DoctorShell`; `(employee)` (ESS bell),
+`(frontdesk)` (hospital picker in the topbar context slot), `(lab)`,
+`(blood-bank)`, and `(command-centre)` render `StaffShell` directly from
+their layouts. The `(admin)` group layout is **path-aware**: it resolves the
+active sub-portal from the pathname (pharmacy / billing / hr / inventory /
+operations / nurse / grievance / analytics) and falls back to topbar-only
+`hub` chrome for `/staff-portal` + `/staff/profile`;
+`/pharmacy/counter-display` renders bare (waiting-area TV board). Route
+guards are unchanged and always sit outside the shell. Shared page
+primitives for staff pages live in `components/staff/kit.tsx`
+(`StaffPageHeader`, `StatCard`, `StatusPill`, `EmptyState`).
+
+Retired by the redesign: `PortalLogoBar`, `DoctorSidebar`, `DoctorHeader`
+(deleted). The legacy in-page `PortalHeader` (retired M16) remains in the
+tree but unimported.
 
 ### `ManagingBanner` (caregiver-only)
 
@@ -167,6 +183,13 @@ Single file, ~2,000 lines, single source of truth for:
   `/api/employee/me/*`. AI-drafted fields (appraisal summary, retention action,
   résumé parse) carry an `ai_*_status` (`pending → accepted/rejected`) the UI
   gates on. Money is paise → `formatINR(p, 2)`.
+- **Aria-Voice Command Centre**: `voiceApi` (`/api/voice/*` → `overview`,
+  `calls`, `call`, `liveSnapshot`, `health`, `liveStreamUrl`) + types
+  (`VoiceCallSummary` / `VoiceCallDetail` / `VoiceAnalyticsOverview` /
+  `VoiceHealth` / `VoiceLiveEvent`). Read-only dashboard surfaces; the live
+  monitor uses native `EventSource(voiceApi.liveStreamUrl(token))` (JWT in
+  `?token=`). Hooks in `lib/hooks/useVoice.ts` (`["voice", …]` keys, 15–20 s
+  poll). See §11.9.
 
 ### `request<T>()` + `requestWithMeta<T>()`
 
@@ -221,12 +244,16 @@ components/
 ├── ui/             shadcn/ui primitives (Button, Card, Dialog, Toast, Sheet, …)
 ├── doctor/         Doctor-portal specifics — shell/, queue/, canvas/, notes/, prescription/, ai/, ipd/, schedule/
 ├── patient/        Patient-portal chrome — shell/, PortalEmptyState, PortalPageHero, VitalsTrendChart
+├── staff/          Unified staff chrome — shell/ (StaffShell, StaffSidebar, StaffTopbar,
+│                   StaffMobileDrawer, CommandPalette) + kit.tsx (StaffPageHeader, StatCard,
+│                   StatusPill, EmptyState); the portal registry lives in lib/staff/registry.ts
 ├── caregiver/      ProfileSwitcher dropdown
 ├── aria/           AriaChat, AriaIcon, AriaBubble, AriaVoiceButton, ConsentDialog, LanguageSelector, BookingFlow + hooks
 ├── pharmacy/       LaneQueueBoard (3-lane priority board + WebAudio emergency beep),
 │                   ValidationFindings (6-check pipeline UI), SubstitutionPanel (F7),
 │                   EmergencyOrderModal (F5 patient + multi-drug picker)
 ├── doctors/        Public doctor cards (DoctorCard, DoctorFilters) + OpdBookingPanel (M19.9-P2B OPD token picker + arrival window)
+├── voice/          Command Centre — LiveCallMonitor, CallHistory, CallDetailDialog, AnalyticsOverview, AgentHealth, pills, format
 └── specialty/      Specialty grid pieces
 ```
 
@@ -476,6 +503,31 @@ HITL: demand forecasts are suggestions — Accept raises a *draft* requisition,
 nothing auto-orders. Separation of duties on indent / PO / requisition approval
 (approver ≠ raiser → 403). Dashboard summary + alerts poll at 60 s; CSV reports
 download via direct `inventoryPortalApi.{valuation,expiry}CsvUrl` links.
+
+---
+
+## 11.9 Aria-Voice Command Centre — page map (Phases 2–3)
+
+Route group `(command-centre)` (light theme, aligned with the other staff
+portals — shared `PortalLogoBar` chrome, identical to `(admin)/layout.tsx`)
+→ single tabbed page `/command-centre`, wrapped `<AdminGuard
+allow={["command_centre","admin"]} portal="command-centre">`. All calls go
+through `voiceApi`; hooks in `lib/hooks/useVoice.ts` (`["voice", …]` keys,
+15–20 s poll). i18n under `t.commandCentre.*` (en + hi parity). **Real data
+only — no mocks.** Reuses `StatCard`, the hand-built SVG charts, `DataTable`,
+`Dialog`, `Select` from the analytics suite.
+
+| Tab | What | Data |
+|---|---|---|
+| Overview     | KPIs (total · resolution rate · AHT · active) + volume area chart, language donut, peak-hours histogram, intent/sentiment panels | `voiceApi.overview(windowDays)` |
+| Live Calls   | Active-call cards + live transcript built turn-by-turn | SSE `EventSource(voiceApi.liveStreamUrl(token))` + `liveSnapshot` |
+| Call History | Server-filtered table (status/outcome/language) + per-call drill-down dialog (transcript + analytics + consent) | `voiceApi.calls` / `voiceApi.call(id)` |
+| Agent Health | Sarvam/Exotel/local telemetry + derived alerts | `voiceApi.health` |
+
+Intent/sentiment panels + the drill-down's analytics section populate once the
+Phase-3 pipeline marks a call `done`. Discoverability: reachable at
+`/command-centre` (a `staff-portal` hub card is a tracked follow-up). Backend
+design: `backend/ARCHITECTURE.md §16`.
 
 ---
 

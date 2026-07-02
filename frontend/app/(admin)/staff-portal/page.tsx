@@ -1,203 +1,197 @@
 "use client";
 
-import Link from "next/link";
-import { ArrowRight, BarChart3, Pill, MessageSquareWarning, Lock, ClipboardList, HeartPulse, MonitorCheck, IndianRupee, Microscope, Users, Briefcase, Droplet, Boxes } from "lucide-react";
+/**
+ * Staff hub — `/staff-portal`, the landing surface after unified staff login.
+ *
+ * Registry-driven mission control: tiles render from `lib/staff/registry.ts`
+ * (the same source as every sidebar and the command palette, so hub and
+ * chrome can never disagree). Layout:
+ *   1. Time-aware greeting + the signed-in first name.
+ *   2. A prominent search bar that opens the shell's command palette —
+ *      one action to reach any page in any permitted portal.
+ *   3. Portal tiles grouped by domain (Clinical / Operations / Business /
+ *      Workforce), showing only what the role can open.
+ *   4. A subdued "More portals" strip for locked tiles, so staff still
+ *      discover what exists and who to ask for access.
+ *
+ * Access: any staff role (`AdminGuard portal="hub"`); per-portal locking
+ * mirrors the registry `roles` lists. UX-level only — backend enforces.
+ */
 
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { ArrowRight, Lock, Search } from "lucide-react";
+
+import { AdminGuard } from "@/components/layout/AdminGuard";
+import { OPEN_PALETTE_EVENT } from "@/components/staff/shell/StaffShell";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
-import type { StaffRole } from "@/lib/store";
-import { Card, CardContent } from "@/components/ui/card";
-import { AdminGuard } from "@/components/layout/AdminGuard";
 import { cn } from "@/lib/utils";
+import {
+  ACCENTS, HUB_GROUPS, HUB_PORTAL_ORDER, STAFF_PORTALS, portalAllowed,
+  type StaffPortalDef,
+} from "@/lib/staff/registry";
 
-interface PortalCardConfig {
-  href: string;
-  key: "doctor" | "operations" | "pharmacy" | "grievance" | "nurse" | "frontdesk" | "billing" | "lab" | "bloodBank" | "employee" | "hr" | "inventory";
-  icon: typeof BarChart3;
-  allow: StaffRole[];
-  accent: string;
+/** Time-of-day greeting — resolved after mount so SSR and client agree. */
+function useGreeting(): string {
+  const { t } = useI18n();
+  const [hour, setHour] = useState<number | null>(null);
+  useEffect(() => setHour(new Date().getHours()), []);
+  const g = t.staffShell.hub;
+  if (hour === null) return t.staffPortal.title;
+  if (hour < 5) return g.greetingNight;
+  if (hour < 12) return g.greetingMorning;
+  if (hour < 17) return g.greetingAfternoon;
+  if (hour < 21) return g.greetingEvening;
+  return g.greetingNight;
 }
 
-const PORTALS: PortalCardConfig[] = [
-  {
-    href: "/doctor/dashboard",
-    key: "doctor",
-    icon: ClipboardList,
-    allow: ["doctor"],
-    accent: "from-emerald-500/20 to-teal-500/10 ring-emerald-500/30",
-  },
-  {
-    href: "/operations",
-    key: "operations",
-    icon: BarChart3,
-    allow: ["admin"],
-    accent: "from-blue-500/15 to-primary/10 ring-blue-500/20",
-  },
-  {
-    href: "/pharmacy",
-    key: "pharmacy",
-    icon: Pill,
-    allow: ["pharmacist"],
-    accent: "from-amber-500/15 to-amber-500/5 ring-amber-500/20",
-  },
-  {
-    href: "/nurse",
-    key: "nurse",
-    icon: HeartPulse,
-    allow: ["nurse"],
-    accent: "from-pink-500/15 to-pink-500/5 ring-pink-500/20",
-  },
-  {
-    href: "/admin/grievances",
-    key: "grievance",
-    icon: MessageSquareWarning,
-    allow: ["admin"],
-    accent: "from-rose-500/15 to-rose-500/5 ring-rose-500/20",
-  },
-  {
-    href: "/frontdesk",
-    key: "frontdesk",
-    icon: MonitorCheck,
-    allow: ["front_desk", "admin"],
-    accent: "from-violet-500/15 to-violet-500/5 ring-violet-500/20",
-  },
-  {
-    // Finance lands on the catalogue config; cashier/billing_exec land on the
-    // desk dashboard. /billing/dashboard is reachable by all billing roles.
-    href: "/billing/dashboard",
-    key: "billing",
-    icon: IndianRupee,
-    allow: ["finance", "billing_exec", "cashier", "admin"],
-    accent: "from-emerald-500/15 to-emerald-500/5 ring-emerald-500/20",
-  },
-  {
-    href: "/lab",
-    key: "lab",
-    icon: Microscope,
-    allow: ["admin", "lab_technician", "pathologist"],
-    accent: "from-cyan-500/15 to-cyan-500/5 ring-cyan-500/20",
-  },
-  {
-    href: "/blood-bank",
-    key: "bloodBank",
-    icon: Droplet,
-    allow: ["admin", "blood_bank_technician", "blood_bank_officer"],
-    accent: "from-red-500/15 to-rose-500/5 ring-red-500/20",
-  },
-  {
-    href: "/employee",
-    key: "employee",
-    icon: Users,
-    allow: ["employee", "hr_manager", "payroll_admin", "admin"],
-    accent: "from-blue-500/15 to-indigo-500/5 ring-blue-500/20",
-  },
-  {
-    href: "/hr",
-    key: "hr",
-    icon: Briefcase,
-    allow: ["hr_manager", "admin"],
-    accent: "from-indigo-500/15 to-blue-500/5 ring-indigo-500/20",
-  },
-  {
-    href: "/inventory",
-    key: "inventory",
-    icon: Boxes,
-    allow: ["inventory_manager", "store_keeper", "procurement_officer", "admin"],
-    accent: "from-amber-500/15 to-orange-500/5 ring-amber-500/20",
-  },
-];
+function PortalTile({ portal }: { portal: StaffPortalDef }) {
+  const { t, isHindi } = useI18n();
+  const a = ACCENTS[portal.accent];
+  const Icon = portal.icon;
+  return (
+    <Link
+      href={portal.homeHref}
+      className={cn(
+        "group flex h-full flex-col rounded-2xl border bg-card p-5 ring-1 ring-transparent",
+        "transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5",
+        a.tileHover,
+      )}
+    >
+      <div className="flex items-start justify-between">
+        <span className={cn("flex h-11 w-11 items-center justify-center rounded-xl ring-1", a.tileIcon)}>
+          <Icon className="h-5 w-5" aria-hidden />
+        </span>
+        <ArrowRight
+          className={cn(
+            "h-4 w-4 mt-1 opacity-0 -translate-x-1 transition-all duration-300",
+            "group-hover:opacity-100 group-hover:translate-x-0",
+            a.text,
+          )}
+          aria-hidden
+        />
+      </div>
+      <h3 className={cn("mt-4 font-semibold", isHindi && "font-hindi")}>{portal.name(t)}</h3>
+      <p className={cn("mt-1 text-xs leading-relaxed text-muted-foreground", isHindi && "font-hindi")}>
+        {portal.description(t)}
+      </p>
+    </Link>
+  );
+}
+
+function LockedTile({ portal }: { portal: StaffPortalDef }) {
+  const { t, isHindi } = useI18n();
+  const Icon = portal.icon;
+  return (
+    <div
+      aria-disabled
+      className="flex h-full items-center gap-3 rounded-xl border border-dashed bg-muted/30 p-3.5 opacity-70"
+    >
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+        <Icon className="h-4 w-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={cn("truncate text-sm font-medium", isHindi && "font-hindi")}>{portal.name(t)}</p>
+      </div>
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-1 text-[10px] font-medium text-muted-foreground">
+        <Lock className="h-3 w-3" aria-hidden />
+        {t.staffPortal.locked}
+      </span>
+    </div>
+  );
+}
 
 function StaffPortalInner() {
   const { t, isHindi } = useI18n();
   const role = useAppStore((s) => s.role);
   const displayName = useAppStore((s) => s.displayName);
+  const greeting = useGreeting();
+
+  const ordered = HUB_PORTAL_ORDER.map((id) => STAFF_PORTALS[id]);
+  const unlocked = ordered.filter((p) => portalAllowed(p, role));
+  const locked = ordered.filter((p) => !portalAllowed(p, role));
 
   return (
-    <div>
-      {/* Welcome */}
-      <div className="mb-8 sm:mb-10">
+    <div className="max-w-6xl">
+      {/* Greeting */}
+      <div className="mb-6 sm:mb-8">
         <p className="text-[11px] sm:text-xs font-bold tracking-[0.2em] text-primary mb-3">
           {t.staffPortal.eyebrow}
         </p>
-        <h1 className={cn(
-          "text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight",
-          isHindi && "font-hindi"
-        )}>
-          {t.staffPortal.title}
+        <h1 className={cn("text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight", isHindi && "font-hindi")}>
+          {greeting}
           {displayName ? `, ${displayName.split(" ")[0]}` : ""}.
         </h1>
-        <p className={cn(
-          "text-sm sm:text-base text-muted-foreground mt-3 max-w-2xl",
-          isHindi && "font-hindi"
-        )}>
+        <p className={cn("text-sm sm:text-base text-muted-foreground mt-3 max-w-2xl", isHindi && "font-hindi")}>
           {t.staffPortal.subtitle}
         </p>
       </div>
 
-      {/* Portal tiles */}
-      <div className="grid gap-4 sm:gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-4">
-        {PORTALS.map(({ href, key, icon: Icon, allow, accent }) => {
-          const card = t.staffPortal.cards[key];
-          const allowed = role !== null && role !== "patient" && allow.includes(role as StaffRole);
+      {/* One action to reach any page — opens the shell's command palette. */}
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE_EVENT))}
+        aria-label={t.staffShell.searchLabel}
+        className={cn(
+          "mb-8 sm:mb-10 flex w-full max-w-xl items-center gap-3 rounded-2xl border bg-card px-4 py-3.5",
+          "text-sm text-muted-foreground shadow-sm transition-all hover:shadow-md hover:border-primary/30",
+        )}
+      >
+        <Search className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+        <span className={cn("flex-1 truncate text-left", isHindi && "font-hindi")}>
+          {t.staffShell.hub.searchCta}
+        </span>
+        <kbd className="hidden sm:inline-flex items-center rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium">
+          {t.staffShell.shortcutHint}
+        </kbd>
+      </button>
 
-          const inner = (
-            <Card
-              className={cn(
-                "h-full overflow-hidden transition-all duration-300 ring-1",
-                allowed
-                  ? "hover:shadow-lg hover:-translate-y-0.5 cursor-pointer"
-                  : "opacity-60 cursor-not-allowed",
-                "ring-border"
-              )}
-            >
-              <div className={cn(
-                "h-2 w-full bg-gradient-to-r",
-                accent.split(" ")[0],
-                accent.split(" ")[1]
-              )} />
-              <CardContent className="p-5 flex flex-col gap-4 h-full">
-                <div className="flex items-center justify-between">
-                  <div className={cn(
-                    "h-11 w-11 rounded-xl flex items-center justify-center bg-gradient-to-br ring-1",
-                    accent
-                  )}>
-                    <Icon className="h-5 w-5 text-primary" aria-hidden />
-                  </div>
-                  {!allowed && (
-                    <span className="text-[10px] font-medium text-muted-foreground inline-flex items-center gap-1 bg-muted px-2 py-1 rounded-full">
-                      <Lock className="h-3 w-3" aria-hidden />
-                      {t.staffPortal.locked}
-                    </span>
-                  )}
-                </div>
-                <div className="flex-1">
-                  <h3 className={cn("font-semibold text-base mb-1", isHindi && "font-hindi")}>
-                    {card.title}
-                  </h3>
-                  <p className={cn("text-xs text-muted-foreground leading-relaxed", isHindi && "font-hindi")}>
-                    {card.description}
-                  </p>
-                </div>
-                {allowed && (
-                  <div className="flex items-center gap-1 text-xs font-medium text-primary">
-                    {t.staffPortal.open}
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-                  </div>
+      {/* Portals you can open, grouped by domain */}
+      <div className="space-y-8 sm:space-y-10">
+        {HUB_GROUPS.map((group) => {
+          const portals = unlocked.filter((p) => p.hubGroup === group);
+          if (portals.length === 0) return null;
+          return (
+            <section key={group} aria-label={t.staffShell.hub.groups[group]}>
+              <h2
+                className={cn(
+                  "mb-3 text-xs font-semibold tracking-[0.18em] uppercase text-muted-foreground",
+                  isHindi && "font-hindi",
                 )}
-              </CardContent>
-            </Card>
-          );
-
-          return allowed ? (
-            <Link key={key} href={href} className="block h-full">
-              {inner}
-            </Link>
-          ) : (
-            <div key={key} aria-disabled className="h-full">
-              {inner}
-            </div>
+              >
+                {t.staffShell.hub.groups[group]}
+              </h2>
+              <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+                {portals.map((p) => (
+                  <PortalTile key={p.id} portal={p} />
+                ))}
+              </div>
+            </section>
           );
         })}
+
+        {/* Locked portals — visible so staff know what exists and who to ask. */}
+        {locked.length > 0 && (
+          <section aria-label={t.staffShell.hub.lockedTitle}>
+            <h2
+              className={cn(
+                "mb-1 text-xs font-semibold tracking-[0.18em] uppercase text-muted-foreground",
+                isHindi && "font-hindi",
+              )}
+            >
+              {t.staffShell.hub.lockedTitle}
+            </h2>
+            <p className={cn("mb-3 text-xs text-muted-foreground", isHindi && "font-hindi")}>
+              {t.staffShell.hub.lockedHint}
+            </p>
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
+              {locked.map((p) => (
+                <LockedTile key={p.id} portal={p} />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

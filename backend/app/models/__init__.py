@@ -33,6 +33,21 @@ from app.models.report import Report, ReportStatus
 from app.models.consent import Consent
 from app.models.audit_log import AuditLog
 from app.models.analytics_audit import AnalyticsAudit
+# Aria-Voice telephony agent — call logs, transcripts, post-call analytics,
+# and agent-health snapshots powering the Command Centre dashboard.
+from app.models.voice_call import (
+    VoiceCall,
+    VoiceCallTurn,
+    VoiceCallAnalytics,
+    VoiceAgentHealth,
+    VoiceCallStatus,
+    VoiceCallOutcome,
+    VoiceTurnRole,
+    VoiceGroundingSource,
+    VoiceSentiment,
+    VoiceResolution,
+    VoiceAnalyticsStatus,
+)
 from app.models.operations_metric import (
     OperationsMetric,
     DepartmentLoad,
@@ -393,6 +408,21 @@ from app.models.blood_bank import (
     BloodCamp,
     CampStatus,
 )
+# Aria-on-WhatsApp programme — Phase 1: webhook foundation message log.
+from app.models.whatsapp_message import (
+    WhatsAppMessage,
+    WhatsAppDirection,
+    WhatsAppMessageType,
+    WhatsAppMessageStatus,
+)
+# Aria-on-WhatsApp programme — Phase 2: wa_id ⇄ Patient identity links.
+from app.models.whatsapp_link import WhatsAppLink, WhatsAppLinkMethod
+# Aria-on-WhatsApp programme — Phase 3: no-show prevention check tracking.
+from app.models.whatsapp_noshow_check import WhatsAppNoShowCheck, WhatsAppNoShowStatus
+# Aria-on-WhatsApp programme — Phase 5: sweep-driven outbound reminder ledger.
+from app.models.whatsapp_outbound_dispatch import WhatsAppOutboundDispatch
+# Aria-on-WhatsApp programme — Phase 6: background outbound send queue.
+from app.models.whatsapp_outbound_queue import WhatsAppOutboundQueue
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -427,6 +457,18 @@ __all__ = [
     "Consent",
     "AuditLog",
     "AnalyticsAudit",
+    # Aria-Voice telephony agent (Command Centre)
+    "VoiceCall",
+    "VoiceCallTurn",
+    "VoiceCallAnalytics",
+    "VoiceAgentHealth",
+    "VoiceCallStatus",
+    "VoiceCallOutcome",
+    "VoiceTurnRole",
+    "VoiceGroundingSource",
+    "VoiceSentiment",
+    "VoiceResolution",
+    "VoiceAnalyticsStatus",
     "OperationsMetric",
     "DepartmentLoad",
     "AIAlert",
@@ -718,5 +760,18 @@ __all__ = [
     # Blood Bank Phase 3b — donation camps
     "BloodCamp",
     "CampStatus",
+    # Aria-on-WhatsApp programme Phase 1 — webhook foundation message log
+    "WhatsAppMessage",
+    "WhatsAppDirection",
+    "WhatsAppMessageType",
+    "WhatsAppMessageStatus",
+    # Aria-on-WhatsApp programme Phase 2 — identity links
+    "WhatsAppLink",
+    "WhatsAppLinkMethod",
+    # Aria-on-WhatsApp programme Phase 3 — no-show prevention
+    "WhatsAppNoShowCheck",
+    "WhatsAppNoShowStatus",
+    "WhatsAppOutboundDispatch",
+    "WhatsAppOutboundQueue",
     *_DUAL_MODE_SCHEDULING,
 ]

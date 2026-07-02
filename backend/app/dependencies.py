@@ -402,6 +402,63 @@ async def get_current_analytics_user(
     return user
 
 
+async def get_current_command_centre(
+    user: CurrentUser = Depends(get_current_user),
+) -> CurrentUser:
+    """Ensure the caller may reach the Aria-Voice Command Centre.
+
+    Allowed roles: ``command_centre`` (the dedicated, narrow ops identity the
+    voice dashboard is designed around) and ``admin`` (oversight). This gate
+    only controls who can *read* the dashboard surfaces; the internal ingest
+    endpoints the voicebot sidecar posts to are protected separately by a
+    shared secret (:func:`require_voice_ingest_secret`), not a user JWT.
+
+    Raises:
+        HTTPException 403: Caller's role is not ``command_centre`` or ``admin``.
+    """
+    if user.role not in ("command_centre", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Command Centre access only",
+        )
+    return user
+
+
+def require_voice_ingest_secret(request: Request) -> None:
+    """Authenticate the Aria-Voice sidecar on internal call-ingest endpoints.
+
+    The voicebot runs as a separate local process (no user session), so its
+    ``/api/voice/calls/*`` and ``/api/voice/health/*`` writes are authenticated
+    with a shared secret in the ``X-Voice-Ingest-Secret`` header rather than a
+    JWT. The secret lives in ``settings.VOICE_INGEST_SECRET`` (both processes
+    read it from the same ``.env``).
+
+    Security:
+        Fails closed. If the server has no secret configured the endpoint is
+        unusable (503) rather than open — an unset secret must never mean
+        "allow anyone to write call records". The header is compared with
+        :func:`hmac.compare_digest` to avoid timing-based secret recovery.
+
+    Raises:
+        HTTPException 503: No ``VOICE_INGEST_SECRET`` configured server-side.
+        HTTPException 401: Missing or mismatched header.
+    """
+    import hmac
+
+    configured = settings.VOICE_INGEST_SECRET
+    if not configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Voice ingest is not configured",
+        )
+    presented = request.headers.get("x-voice-ingest-secret") or ""
+    if not hmac.compare_digest(presented, configured):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid voice ingest credentials",
+        )
+
+
 async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     """Ensure the caller is an admin or doctor (admin-shared endpoints).
 
@@ -414,4 +471,51 @@ async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> Cu
     """
     if user.role not in ("admin", "doctor"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin/Doctor only")
-    return user
+
+
+async def require_whatsapp_signature(request: Request) -> None:
+    """Verify a Meta WhatsApp Cloud API webhook POST via ``X-Hub-Signature-256``.
+
+    Meta signs every webhook delivery with an HMAC-SHA256 of the *raw* request
+    body, keyed by the Meta App Secret, sent as ``sha256=<hexdigest>`` in the
+    ``X-Hub-Signature-256`` header. There is no per-request shared secret like
+    the voicebot's ``X-Voice-Ingest-Secret`` — anyone on the internet can POST
+    to this public webhook URL, so the signature is the only thing standing
+    between us and a forged inbound message.
+
+    Security:
+        Fails closed, mirroring :func:`require_voice_ingest_secret`: an
+        unconfigured ``WHATSAPP_APP_SECRET`` makes the endpoint unusable
+        (503) rather than silently accepting unsigned payloads. The digest
+        comparison uses :func:`hmac.compare_digest` (timing-safe).
+
+    Raises:
+        HTTPException 503: No ``WHATSAPP_APP_SECRET`` configured server-side.
+        HTTPException 401: Missing, malformed, or mismatched signature header.
+    """
+    import hashlib
+    import hmac
+
+    configured = settings.WHATSAPP_APP_SECRET
+    if not configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="WhatsApp webhook is not configured",
+        )
+
+    header = request.headers.get("x-hub-signature-256") or ""
+    prefix = "sha256="
+    if not header.startswith(prefix):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or malformed signature",
+        )
+
+    body = await request.body()
+    expected = hmac.new(configured.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    presented = header[len(prefix):]
+    if not hmac.compare_digest(presented, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid webhook signature",
+        )

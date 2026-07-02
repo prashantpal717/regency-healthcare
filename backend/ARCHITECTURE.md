@@ -143,6 +143,7 @@ for the full root-cause.
 | `exit_.py`           | `/api/hr/exits` | **HR Phase 2 capstone** (role `hr_manager`/`admin`) — clearance + FnF that **auto-pulls** loans + reimbursements → marks Employee `exited` |
 | `attrition.py`       | `/api/hr/attrition` | **HR Phase 2** (role `hr_manager`/`admin`) — heuristic flight-risk scan + LLM briefing + **AI retention-action HITL** (acknowledge/dismiss) |
 | `inventory_portal.py`| `/api/inventory` | **Inventory portal Phases 1–6** (roles `inventory_manager`/`store_keeper`/`procurement_officer`/`admin`; reads `get_optional_user`, writes `get_current_inventory_staff`) — general (non-drug) supply chain: item master + store hierarchy + batch stock/dashboard (P1); vendors + GRN with GS1 scan-to-fill (P2); indents → FEFO inter-store transfers + cycle counts (P3); requisitions → POs (SoD) → receive-against-PO → vendor returns (P4); tiered expiry report + recall trace/quarantine + cold-chain & controlled registers (P5); analytics + CSV exports + **AI demand-forecast HITL** (P6). See §15 below. |
+| `voice.py`           | `/api/voice` | **Aria-Voice Command Centre (Phases 1–3)** — internal call-ingest (shared-secret `X-Voice-Ingest-Secret`, idempotent on `call_sid`): `POST /calls/start` · `/calls/{sid}/turn` · `/calls/{sid}/end` · `/health/heartbeat`; role-gated reads (`command_centre`/`admin`): `GET /calls` (filters), `/calls/{id}` (transcript + analytics), `/analytics/overview` (KPIs + series), `/health` (alerts), `/live` + `/live/stream` (SSE, JWT via `?token=`). See §16 below. |
 
 Full endpoint tables: [`docs/api_reference.md`](../docs/api_reference.md).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
@@ -273,9 +274,11 @@ Recent migrations:
 - **0057** `inventory_purchasing` — **Inventory P4**: `inventory_purchase_orders(_lines)`, `inventory_purchase_requisitions(_lines)`, `inventory_vendor_returns(_lines)` + `inventory_goods_receipts.po_id`.
 - **0058** `inventory_compliance` — **Inventory P5**: `inventory_recall_notices`, `inventory_cold_chain_excursions`.
 - **0059** `inventory_forecasts` — **Inventory P6**: `inventory_demand_forecasts` (AI suggestion, HITL).
+- **0063** `voice_calls` — **Aria-Voice (Phase 1)**: `voice_calls`, `voice_call_turns`, `voice_call_analytics`, `voice_agent_health`. New `UserRole` member `command_centre` (VARCHAR, no schema change).
 - HR Phase-2 models live in `models/{recruitment,payroll_anomaly,performance,training,onboarding,reimbursement,loan,exit_,attrition}.py`; routers `recruitment` / `hr_copilot` / `performance.{hr,ess}_router` / `training.{hr,ess}_router` / `onboarding` / `reimbursement.{ess,hr}_router` / `loan.{ess,hr}_router` / `exit_` / `attrition`; services `{recruitment,payroll_anomaly,performance,training,onboarding,reimbursement,loan,exit,attrition}_service`. AI summaries route through `app.ai.get_llm_client`. See `docs/features_delivered.md §1.24` + `docs/employee-hr-erp-portal-design.md §8`.
 - Blood Bank models live in `models/blood_bank.py`; router `blood_bank`; services `blood_donor_service` / `blood_inventory_service` / `blood_request_service` / `blood_analytics_service` / `blood_camp_service`. See §13 + `docs/features_delivered.md`.
 - Inventory portal models live in `models/inventory_portal.py` (one module, migrations `0054–0059`); router `inventory_portal`; services `inventory_portal_service` / `inventory_procurement_service` / `inventory_movement_service` / `inventory_purchasing_service` / `inventory_compliance_service` / `inventory_analytics_service` / `inventory_forecast_service`. Non-drug supply chain only — drug stock stays in Pharmacy (`models/inventory.py`). See §15 + `docs/features_delivered.md`.
+- Aria-Voice models live in `models/voice_call.py` (migration `0063`); router `voice`; services `voice_service` (ingest + DPDP masking + SSE fan-out + dashboard aggregates) + `voice_analytics_service` (post-call pipeline); job `voice_analytics_drain`. The voice agent itself is a Pipecat sidecar at repo-root `voice/` (Sarvam-only). See §16 + `docs/features_delivered.md §1.26`.
 - HR Phase-3 (moat) models live in `models/{credentialing,rostering,duty,locum}.py`; routers `credentialing` / `rostering` / `duty` (`oncall_router` + `cme_router`) / `locum`; services `credentialing_service` / `rostering_service` / `oncall_service` / `cme_service` / `locum_service`. See §14 + `docs/employee-hr-erp-portal-design.md` §9.
 - Nurse/IPD models live in `models/ipd.py` + `models/nursing.py`; routers `ipd_admissions` + `nurse_portal`; services `ipd_service` / `nurse_*`. See `docs/features_delivered.md §1.17`.
 - Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`. Lab portal: `lab_portal` router + `lab_*` services — see `docs/lab-pathology-portal-design.md`.
@@ -344,6 +347,17 @@ gather_patient_snapshot → score_node → summarise_node
 
 Endpoint: `POST /api/patients/me/ai-insights/regenerate`. Caregiver-aware via `get_active_patient_id`.
 
+### 7.4 Aria-Voice post-call analytics (`app/services/voice_analytics_service.py` + `app/ai/ollama_client.py`)
+
+Offline-first transcript intelligence — intent · sentiment · entities ·
+resolution · flags · summary. A deterministic **rule-based** analyser (reuses
+`app/aria/doctor_lookup.py` keyword tables + EN/HI lexicons) always produces a
+result; an optional **local Ollama** model (`VOICE_ANALYTICS_MODEL`,
+`OLLAMA_BASE_URL`) upgrades quality when reachable and **falls back silently**
+otherwise. On-device only — caller transcripts never leave the machine (DPDP);
+**OpenAI is never used here** (unlike Aria-Chat / leadership analytics).
+Auto-persisted telemetry — no HITL gate, never writes a patient record. See §16.
+
 ---
 
 ## 8. Background jobs (`app/tasks/`)
@@ -353,6 +367,7 @@ Endpoint: `POST /api/patients/me/ai-insights/regenerate`. Caregiver-aware via `g
 | `metrics_jitter` | every 30 s | `OperationsMetric.value_current` ± 5 %, `DepartmentLoad.load_percent` ± 10 % |
 | `opd_materialiser` | daily 02:00 + once at startup | M19.9-P2B/FIX2 — rolling 14-day top-up of **OPD sessions** (`opd_session_service.materialise_all`) **and Teleconsult slots** (`teleconsult_slot_service.materialise_all_teleconsult`) from doctor availability rules. `register_opd_materialiser(scheduler)`, wired in `main.py` after `start_scheduler()`. |
 | `queue_keepalive` | every 5 min | M19.9-P2D — `keepalive_recompute_active`: re-anchors waiting ETAs for ACTIVE OPD sessions running late, publishes the shift over SSE. `register_queue_keepalive(scheduler)`. On-time sessions skipped. |
+| `voice_analytics_drain` | every 20 s (`VOICE_ANALYTICS_INTERVAL_SECONDS`) + once at startup | **Aria-Voice Phase 3** — drains `voice_call_analytics` rows still `pending` through the offline-first post-call pipeline (the safety net behind the immediate analysis kicked off on call-end). `register_voice_analytics(scheduler)`; no-op when `VOICE_ANALYTICS_ENABLED=false`. |
 
 Adding a job: drop a module in `app/tasks/` exposing `start(scheduler)`
 and `stop(scheduler)`, register both calls inside the `lifespan`
@@ -741,3 +756,61 @@ short procurement briefing only. Each suggestion is a `pending`
 `DemandForecast` row — **never auto-ordered** (root rule #2): accept raises a
 *draft* requisition for review, dismiss discards. CSV report endpoints
 (`/reports/valuation.csv`, `/reports/expiry.csv`) return `text/csv`.
+
+---
+
+## 16. Aria-Voice telephony + Command Centre (Phases 1–3)
+
+The standalone voice agent integrated as a **Pipecat sidecar** (repo-root
+`voice/`, port 8001) that reports every call to the portal, plus the
+**Command Centre** dashboard and the **post-call analytics** pipeline.
+Sovereignty: the voice path is **Sarvam-only** (STT `saaras:v3`, LLM
+`sarvam-30b`, TTS `bulbul:v3`) over **Exotel** — no foreign-hosted inference in
+the call loop (DPDP). The portal's OpenAI Aria-Chat is never used for caller
+speech; only its plain-DB `POST /api/aria/booking/search` is called for live
+doctor data. Naming: **Aria-Voice** (phone) vs **Aria-Chat** (web).
+
+### 16.1 Module map
+
+```
+voice/ (sidecar)            server.py (Exotel WS /ws/exotel) · bot.py (Pipecat pipeline +
+                            transcript reporting) · knowledge.py (KB + doctor-search grounding;
+                            reads backend/knowledge_base/regency_knowledge.md) · portal_client.py
+app/models/voice_call.py    voice_calls · voice_call_turns · voice_call_analytics · voice_agent_health
+app/routers/voice.py        /api/voice — internal ingest (shared-secret) + role-gated reads + SSE
+app/services/voice_service.py            ingest · DPDP masking · SSE fan-out · dashboard aggregates
+app/services/voice_analytics_service.py  post-call pipeline (rules + optional Ollama)
+app/ai/ollama_client.py     on-device JSON LLM client (fails to None)
+app/tasks/voice_analytics_drain.py       periodic pending-row sweeper
+```
+
+### 16.2 Integration shape
+
+Sidecar → portal over HTTP (shared secret `VOICE_INGEST_SECRET`, header
+`X-Voice-Ingest-Secret`, `hmac.compare_digest`, **fails closed**). Ingest
+endpoints are **idempotent on `call_sid`**. Live updates reuse the in-process
+`queue_events` broker on a single `voice:live` channel; the dashboard SSE
+(`GET /live/stream`) is JWT-gated via `?token=` because it carries transcript
+text (unlike the no-auth OPD queue stream). New role **`command_centre`**
+(VARCHAR, no migration) + `get_current_command_centre` gate.
+
+### 16.3 DPDP
+
+No raw caller MSISDN is stored — only a masked display form + a salted SHA-256
+(`VOICE_CALLER_HASH_SALT`) for repeat-caller detection. Consent is captured
+with timestamp + `VOICE_CONSENT_POLICY_VERSION`.
+
+### 16.4 Post-call analytics
+
+See §7.4. Triggered immediately on call-end (fire-and-forget, own session) +
+the `voice_analytics_drain` sweeper (§8). `analyze_call` is idempotent
+(`pending → processing → done`) and reconciles `call.outcome`/`escalated` with
+the analysed resolution so dashboard KPIs reflect post-call truth.
+
+### 16.5 Known constraints
+
+Sarvam LLM time-to-first-token ~3.9 s dominates per-turn latency (target
+<1.2 s); per-turn Sarvam latency capture into `voice_call_turns` / health is a
+tracked follow-up (those fields are null until then). Human-transfer is out of
+scope (escalation = flag + callback). Local tunnel only (free Cloudflare/ngrok).
+Tests: `backend/tests/test_voice.py` + `test_voice_analytics.py`.

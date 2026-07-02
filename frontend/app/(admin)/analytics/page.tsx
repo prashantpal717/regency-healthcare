@@ -3,380 +3,458 @@
 /**
  * Leadership Analytics — /analytics (AI analytics platform MVP).
  *
- * Gated to leadership_analytics / admin. A bilingual (EN/हिन्दी) chat that asks
- * across Operations, Billing and HR in plain language and returns grounded,
- * no-hallucination answers with full provenance: the route taken (direct vs.
- * cross-domain planner), whether the answer is certified, the generated SQL +
- * tables touched, the certified metric definitions ("how was this calculated?"),
- * and an immutable audit trail. Read-only — no mutations, so no HITL gate.
+ * Redesigned for the MVP presentation into a premium, scannable enterprise
+ * dashboard. Four surfaces sit behind a sticky filter bar (branch · specialty
+ * · period) and a tab rail:
  *
- * Runs offline against synthetic data via the backend's deterministic demo
- * path; the live LLM path lights up when an OpenAI key is configured.
+ *   • Overview  — KPI row + admissions trend + demographics + specialty mix.
+ *   • Patients  — patient demographics analytics + a sortable/filterable
+ *                 Patient Records table (simulated `patient_detail`).
+ *   • Staffing  — doctor-distribution-by-specialty, department load /
+ *                 patient-to-doctor ratio, and a Doctor Directory table
+ *                 (simulated `doctor_detail`).
+ *   • Ask AI    — the original bilingual, grounded, provenance-rich chat
+ *                 (read-only, no mutations, no HITL gate) — unchanged.
+ *
+ * Gated to leadership_analytics / admin. The doctor/patient domains run on
+ * deterministic synthetic data (`lib/analytics/demoData`) so the dashboard is
+ * fully populated offline; swapping in a live endpoint is a drop-in change.
  */
 
-import { useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, BarChart3, Send, Loader2, ChevronDown, ShieldCheck, Trash2, Languages,
-  Mic, Volume2, VolumeX,
+  ArrowLeft, BarChart3, Languages, Users, BedDouble, Stethoscope, Activity,
+  HeartPulse, UserCog, Sparkles, LayoutDashboard, Star,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
-import { useSpeech } from "@/lib/hooks/useSpeech";
-import { analyticsApi, ApiError } from "@/lib/api";
-import type { AnalyticsAnswer } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 import { AdminGuard } from "@/components/layout/AdminGuard";
-import { ResultChart } from "@/components/analytics/ResultChart";
 import { cn } from "@/lib/utils";
 
-interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-  meta?: AnalyticsAnswer;
+import { StatCard } from "@/components/analytics/StatCard";
+import { BarChart, DonutChart, AreaChart, PALETTE } from "@/components/analytics/charts";
+import { DataTable, type Column } from "@/components/analytics/DataTable";
+import { AskAiPanel } from "@/components/analytics/AskAiPanel";
+import {
+  DOCTOR_DETAILS, PATIENT_DETAILS, BRANCHES, SPECIALTIES, DEFAULT_FILTERS,
+  filterDoctors, filterPatients, ageDistribution, genderSplit, admissionsTrend,
+  doctorsPerSpecialty, departmentLoad, computeKpis,
+  type Filters, type DoctorDetail, type PatientDetail, type Availability, type AdmissionStatus,
+} from "@/lib/analytics/demoData";
+
+type Tab = "overview" | "patients" | "staffing" | "ask";
+type Dash = ReturnType<typeof useI18n>["t"]["analytics"]["dash"];
+
+// ── Status badges ─────────────────────────────────────────────────────────────
+function AvailabilityBadge({ value }: { value: Availability }) {
+  const map: Record<Availability, string> = {
+    Available: "bg-green-100 text-green-700",
+    "In Surgery": "bg-blue-100 text-blue-700",
+    "On Leave": "bg-amber-100 text-amber-700",
+    "Off Duty": "bg-muted text-muted-foreground",
+  };
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium", map[value])}>
+      <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />
+      {value}
+    </span>
+  );
 }
 
-function decisionLabel(decision: string, a: ReturnType<typeof useI18n>["t"]["analytics"]): string {
-  if (decision === "answered") return a.decisionAnswered;
-  if (decision === "blocked") return a.decisionBlocked;
-  return a.decisionNoData;
+function StatusBadge({ value }: { value: AdmissionStatus }) {
+  const map: Record<AdmissionStatus, string> = {
+    Admitted: "bg-blue-100 text-blue-700",
+    Observation: "bg-amber-100 text-amber-700",
+    Discharged: "bg-muted text-muted-foreground",
+  };
+  return (
+    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-medium", map[value])}>
+      {value}
+    </span>
+  );
+}
+
+// ── Section card wrapper ──────────────────────────────────────────────────────
+function Section({
+  title, subtitle, icon: Icon, children, className,
+}: {
+  title: string;
+  subtitle?: string;
+  icon?: React.ElementType;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <Card className={cn("overflow-hidden", className)}>
+      <CardContent className="p-5">
+        <div className="mb-4 flex items-center gap-2.5">
+          {Icon && (
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Icon className="h-4 w-4" aria-hidden />
+            </span>
+          )}
+          <div>
+            <h3 className="text-sm font-semibold leading-tight">{title}</h3>
+            {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+          </div>
+        </div>
+        {children}
+      </CardContent>
+    </Card>
+  );
 }
 
 function AnalyticsInner() {
   const { t, isHindi, setLang } = useI18n();
   const a = t.analytics;
-  const qc = useQueryClient();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [voiceOn, setVoiceOn] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const speech = useSpeech(isHindi);
+  const d = a.dash;
 
-  const metrics = useQuery({
-    queryKey: ["analytics", "metrics"],
-    queryFn: () => analyticsApi.metrics(),
-  });
-  const audit = useQuery({
-    queryKey: ["analytics", "audit"],
-    queryFn: () => analyticsApi.audit(10),
-  });
+  const [tab, setTab] = useState<Tab>("overview");
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
 
-  const ask = useMutation({
-    mutationFn: (question: string) =>
-      analyticsApi.ask({ question, language: isHindi ? "hi" : "en" }),
-    onMutate: (question) => {
-      setError(null);
-      setMessages((m) => [...m, { role: "user", content: question }]);
-    },
-    onSuccess: (res) => {
-      setMessages((m) => [...m, { role: "assistant", content: res.answer, meta: res }]);
-      if (voiceOn) speech.speak(res.answer);
-      qc.invalidateQueries({ queryKey: ["analytics", "audit"] });
-      requestAnimationFrame(() =>
-        scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }),
-      );
-    },
-    onError: (e) => setError(e instanceof ApiError ? e.message : a.error),
-  });
+  // Derived datasets (memoised against the active filters).
+  const doctors = useMemo(() => filterDoctors(DOCTOR_DETAILS, filters), [filters]);
+  const patients = useMemo(() => filterPatients(PATIENT_DETAILS, filters), [filters]);
+  const kpis = useMemo(() => computeKpis(doctors, patients), [doctors, patients]);
+  const trend = useMemo(() => admissionsTrend(patients), [patients]);
+  const ages = useMemo(() => ageDistribution(patients), [patients]);
+  const genders = useMemo(() => genderSplit(patients), [patients]);
+  const bySpecialty = useMemo(() => doctorsPerSpecialty(doctors), [doctors]);
+  const deptLoad = useMemo(() => departmentLoad(doctors, patients), [doctors, patients]);
+  const topDiagnoses = useMemo(() => {
+    const counts = new Map<string, number>();
+    patients.forEach((p) => counts.set(p.primaryDiagnosis, (counts.get(p.primaryDiagnosis) ?? 0) + 1));
+    return Array.from(counts.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((x, y) => y.value - x.value)
+      .slice(0, 6);
+  }, [patients]);
 
-  const submit = (q: string) => {
-    const question = q.trim();
-    if (!question || ask.isPending) return;
-    setInput("");
-    ask.mutate(question);
-  };
-
-  const suggestions = [a.s1, a.s2, a.s3, a.s4];
+  const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
+    { id: "overview", label: d.nav.overview, icon: LayoutDashboard },
+    { id: "patients", label: d.nav.patients, icon: Users },
+    { id: "staffing", label: d.nav.staffing, icon: Stethoscope },
+    { id: "ask", label: d.nav.ask, icon: Sparkles },
+  ];
 
   return (
-    <div className="max-w-6xl">
+    <div className="mx-auto max-w-7xl pb-10">
       <Link
         href="/staff-portal"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary mb-4"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-primary"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden />
         {a.back}
       </Link>
 
-      <div className="mb-5 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-bold tracking-[0.2em] text-primary mb-2">{a.eyebrow}</p>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <BarChart3 className="h-6 w-6 text-primary" aria-hidden /> {a.title}
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">{a.subtitle}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {speech.ttsSupported && (
-            <Button
-              variant={voiceOn ? "default" : "outline"}
-              size="sm"
-              aria-pressed={voiceOn}
-              title={a.readAloud}
-              onClick={() => {
-                if (voiceOn) speech.stopSpeaking();
-                setVoiceOn((v) => !v);
-              }}
-            >
-              {voiceOn ? (
-                <Volume2 className="h-4 w-4" aria-hidden />
-              ) : (
-                <VolumeX className="h-4 w-4" aria-hidden />
-              )}
-              <span className="sr-only">{a.readAloud}</span>
+      {/* ── Hero header ── */}
+      <div className="relative mb-5 overflow-hidden rounded-2xl border bg-gradient-to-br from-primary/10 via-card to-card p-6">
+        <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="mb-2 text-[11px] font-bold tracking-[0.2em] text-primary">{a.eyebrow}</p>
+            <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight">
+              <BarChart3 className="h-7 w-7 text-primary" aria-hidden /> {a.title}
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{a.subtitle}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="success" className="gap-1.5">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+              {d.filters.liveBadge}
+            </Badge>
+            <Button variant="outline" size="sm" onClick={() => setLang(isHindi ? "en" : "hi")}>
+              <Languages className="mr-1 h-4 w-4" aria-hidden />
+              {isHindi ? "EN" : "हिन्दी"}
             </Button>
-          )}
-          <Button variant="outline" size="sm" onClick={() => setLang(isHindi ? "en" : "hi")}>
-            <Languages className="h-4 w-4 mr-1" aria-hidden />
-            {isHindi ? "EN" : "हिन्दी"}
-          </Button>
-          {messages.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => setMessages([])}>
-              <Trash2 className="h-4 w-4 mr-1" aria-hidden /> {a.clear}
-            </Button>
-          )}
+          </div>
         </div>
       </div>
 
-      <div className="grid gap-5 md:grid-cols-[1fr_300px]">
-        {/* ── Chat column ── */}
-        <Card className="flex flex-col h-[64vh]">
-          <CardContent className="flex flex-1 flex-col gap-3 overflow-hidden p-4">
-            <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto pr-1">
-              {messages.length === 0 && (
-                <div className="flex h-full flex-col items-center justify-center text-center text-muted-foreground">
-                  <ShieldCheck className="h-10 w-10 mb-3 text-primary/60" aria-hidden />
-                  <p className="font-medium text-foreground">{a.emptyTitle}</p>
-                  <p className="text-sm mt-1 max-w-sm">{a.emptyBody}</p>
-                </div>
-              )}
+      {/* ── Filter bar ── */}
+      <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow-sm">
+        <FilterSelect
+          label={d.filters.branch}
+          value={filters.branch}
+          onChange={(v) => setFilters((f) => ({ ...f, branch: v as Filters["branch"] }))}
+          options={[{ value: "all", label: d.filters.allBranches }, ...BRANCHES.map((b) => ({ value: b, label: b }))]}
+        />
+        <FilterSelect
+          label={d.filters.specialty}
+          value={filters.specialty}
+          onChange={(v) => setFilters((f) => ({ ...f, specialty: v as Filters["specialty"] }))}
+          options={[{ value: "all", label: d.filters.allSpecialties }, ...SPECIALTIES.map((s) => ({ value: s, label: s }))]}
+        />
+        <FilterSelect
+          label={d.filters.range}
+          value={String(filters.days)}
+          onChange={(v) => setFilters((f) => ({ ...f, days: Number(v) }))}
+          options={[
+            { value: "30", label: d.filters.last30 },
+            { value: "90", label: d.filters.last90 },
+            { value: "240", label: d.filters.last240 },
+            { value: "0", label: d.filters.allTime },
+          ]}
+        />
+      </div>
 
-              {messages.map((m, i) =>
-                m.role === "user" ? (
-                  <div key={i} className="flex justify-end">
-                    <div className="rounded-2xl rounded-br-sm bg-primary px-4 py-2 text-sm text-primary-foreground max-w-[80%]">
-                      {m.content}
-                    </div>
-                  </div>
-                ) : (
-                  <AssistantBubble key={i} message={m} a={a} isHindi={isHindi} onAsk={submit} />
-                ),
-              )}
-
-              {ask.isPending && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {a.thinking}
-                </div>
-              )}
-            </div>
-
-            {error && <p className="text-sm text-destructive">{error}</p>}
-
-            {messages.length === 0 && (
-              <div className="flex flex-wrap gap-2">
-                {suggestions.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => submit(s)}
-                    className="rounded-full border px-3 py-1 text-xs text-muted-foreground hover:border-primary hover:text-primary"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
+      {/* ── Tab rail ── */}
+      <div className="mb-6 flex gap-1 overflow-x-auto rounded-xl border bg-muted/40 p-1">
+        {tabs.map((tb) => (
+          <button
+            key={tb.id}
+            onClick={() => setTab(tb.id)}
+            className={cn(
+              "inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-all",
+              tab === tb.id
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
             )}
+          >
+            <tb.icon className="h-4 w-4" aria-hidden />
+            {tb.label}
+          </button>
+        ))}
+      </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                submit(input);
-              }}
-              className="flex items-center gap-2"
-            >
-              <Input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={speech.listening ? a.listening : a.placeholder}
-                aria-label={a.placeholder}
-              />
-              {speech.sttSupported && (
-                <Button
-                  type="button"
-                  variant={speech.listening ? "default" : "outline"}
-                  aria-pressed={speech.listening}
-                  title={a.speakQuestion}
-                  onClick={() => {
-                    if (speech.listening) {
-                      speech.stopListening();
-                    } else {
-                      // Spoken question → straight into the pipeline.
-                      speech.startListening((transcript) => submit(transcript));
-                    }
-                  }}
-                >
-                  <Mic className={cn("h-4 w-4", speech.listening && "animate-pulse")} aria-hidden />
-                  <span className="sr-only">{a.speakQuestion}</span>
-                </Button>
-              )}
-              <Button type="submit" disabled={ask.isPending || !input.trim()}>
-                <Send className="h-4 w-4" aria-hidden />
-                <span className="sr-only">{a.send}</span>
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+      {/* ── Panels ── */}
+      {tab === "overview" && (
+        <OverviewPanel
+          d={d} kpis={kpis} trend={trend} genders={genders} ages={ages} bySpecialty={bySpecialty}
+        />
+      )}
+      {tab === "patients" && (
+        <PatientsPanel d={d} patients={patients} ages={ages} genders={genders} trend={trend} topDiagnoses={topDiagnoses} />
+      )}
+      {tab === "staffing" && (
+        <StaffingPanel d={d} doctors={doctors} bySpecialty={bySpecialty} deptLoad={deptLoad} kpis={kpis} />
+      )}
+      {tab === "ask" && <AskAiPanel />}
+    </div>
+  );
+}
 
-        {/* ── Side rail: certified metrics + recent audit ── */}
-        <div className="space-y-5">
-          <Card>
-            <CardContent className="p-4">
-              <p className="text-sm font-semibold">{a.metricsTitle}</p>
-              <p className="text-[11px] text-muted-foreground mb-3">{a.metricsSubtitle}</p>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                {(metrics.data ?? []).map((m) => (
-                  <div key={`${m.domain}.${m.key}`} className="text-xs">
-                    <span className="font-medium">{isHindi ? m.label_hi : m.label_en}</span>
-                    <span className="text-muted-foreground"> · {m.domain}</span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+// ── Filter select ─────────────────────────────────────────────────────────────
+function FilterSelect({
+  label, value, onChange, options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger className="h-9 w-[170px]">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
-          <Card>
-            <CardContent className="p-4">
-              <p className="text-sm font-semibold">{a.auditTitle}</p>
-              <p className="text-[11px] text-muted-foreground mb-3">{a.auditSubtitle}</p>
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {(audit.data ?? []).length === 0 && (
-                  <p className="text-xs text-muted-foreground">{a.auditEmpty}</p>
-                )}
-                {(audit.data ?? []).map((row) => (
-                  <div key={row.id} className="text-[11px] leading-tight">
-                    <span className="text-muted-foreground">{decisionLabel(row.decision, a)}</span>
-                    {" · "}
-                    <span>{row.question}</span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+// ── KPI row ───────────────────────────────────────────────────────────────────
+function KpiRow({ d, kpis, trend }: { d: Dash; kpis: ReturnType<typeof computeKpis>; trend: { label: string; value: number }[] }) {
+  const spark = trend.map((t) => t.value);
+  return (
+    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <StatCard
+        label={d.kpi.totalPatients} value={kpis.totalPatients} icon={Users} accent={PALETTE[0]}
+        delta={8} spark={spark}
+      />
+      <StatCard
+        label={d.kpi.admittedNow} value={kpis.admittedNow} icon={BedDouble} accent={PALETTE[1]}
+        hint={`${Math.round((kpis.admittedNow / (kpis.totalPatients || 1)) * 100)}% ${d.kpi.ofTotal}`}
+      />
+      <StatCard
+        label={d.kpi.totalDoctors} value={kpis.totalDoctors} icon={Stethoscope} accent={PALETTE[3]}
+        hint={`${kpis.availableDoctors} ${d.kpi.availableHint}`}
+      />
+      <StatCard
+        label={d.kpi.patientsPerDoctor} value={kpis.patientsPerDoctor} icon={Activity} accent={PALETTE[2]}
+        delta={-3}
+      />
+    </div>
+  );
+}
+
+// ── Overview panel ────────────────────────────────────────────────────────────
+function OverviewPanel({
+  d, kpis, trend, genders, ages, bySpecialty,
+}: {
+  d: Dash;
+  kpis: ReturnType<typeof computeKpis>;
+  trend: { label: string; value: number }[];
+  genders: { label: string; value: number }[];
+  ages: { label: string; value: number }[];
+  bySpecialty: { label: string; value: number }[];
+}) {
+  return (
+    <div className="space-y-5 animate-fade-in">
+      <KpiRow d={d} kpis={kpis} trend={trend} />
+      <div className="grid gap-5 lg:grid-cols-3">
+        <Section title={d.section.admissionsTrend} subtitle={d.section.admissionsTrendSub} icon={Activity} className="lg:col-span-2">
+          <AreaChart data={trend} color={PALETTE[0]} />
+        </Section>
+        <Section title={d.section.gender} subtitle={d.section.genderSub} icon={HeartPulse}>
+          <DonutChart data={genders} centerValue={kpis.totalPatients} centerLabel={d.kpi.totalPatients} />
+        </Section>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Section title={d.section.ageDist} subtitle={d.section.ageDistSub} icon={Users}>
+          <BarChart data={ages} color={PALETTE[1]} />
+        </Section>
+        <Section title={d.section.specialtyDist} subtitle={d.section.specialtyDistSub} icon={Stethoscope}>
+          <BarChart data={bySpecialty} multicolor />
+        </Section>
       </div>
     </div>
   );
 }
 
-function AssistantBubble({
-  message,
-  a,
-  isHindi,
-  onAsk,
+// ── Patients panel ────────────────────────────────────────────────────────────
+function PatientsPanel({
+  d, patients, ages, genders, trend, topDiagnoses,
 }: {
-  message: ChatMessage;
-  a: ReturnType<typeof useI18n>["t"]["analytics"];
-  isHindi: boolean;
-  onAsk: (question: string) => void;
+  d: Dash;
+  patients: PatientDetail[];
+  ages: { label: string; value: number }[];
+  genders: { label: string; value: number }[];
+  trend: { label: string; value: number }[];
+  topDiagnoses: { label: string; value: number }[];
 }) {
-  const [open, setOpen] = useState(false);
-  const meta = message.meta;
+  const cols: Column<PatientDetail>[] = [
+    { key: "id", header: d.patientCols.id, sortable: true, className: "font-mono text-xs text-muted-foreground" },
+    {
+      key: "name", header: d.patientCols.name, sortable: true,
+      render: (r) => <span className="font-medium">{r.name}</span>,
+    },
+    { key: "age", header: d.patientCols.age, align: "right", sortable: true },
+    { key: "gender", header: d.patientCols.gender, sortable: true },
+    { key: "admissionDate", header: d.patientCols.admissionDate, sortable: true, className: "tabular-nums text-muted-foreground" },
+    { key: "primaryDiagnosis", header: d.patientCols.diagnosis, sortable: true },
+    { key: "department", header: d.patientCols.department, sortable: true, className: "text-muted-foreground" },
+    { key: "branch", header: d.patientCols.branch, sortable: true },
+    { key: "status", header: d.patientCols.status, sortable: true, render: (r) => <StatusBadge value={r.status} /> },
+  ];
 
   return (
-    <div className="flex justify-start">
-      <div className="rounded-2xl rounded-bl-sm bg-muted px-4 py-3 text-sm max-w-[88%] space-y-2">
-        <p className="whitespace-pre-wrap">{message.content}</p>
-
-        {/* Conditional visualisation — shape-detected charts for the rows. */}
-        {meta && meta.decision === "answered" && meta.results.length > 0 && (
-          <ResultChart results={meta.results} isHindi={isHindi} />
-        )}
-
-        {/* No-data → clickable certified capabilities (ask with one tap). */}
-        {meta && meta.decision === "no_data" && meta.suggestions.length > 0 && (
-          <div className="pt-1">
-            <p className="mb-1 text-[11px] font-medium text-muted-foreground">{a.canAsk}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {meta.suggestions.map((s) => (
-                <button
-                  key={s}
-                  onClick={() => onAsk(s)}
-                  className="rounded-full border px-2.5 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-primary"
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {meta && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <Badge variant={meta.route === "planner" ? "default" : "secondary"}>
-              {meta.route === "planner" ? a.planner : a.fast}
-            </Badge>
-            {meta.decision === "answered" && (
-              <Badge variant={meta.certified ? "default" : "outline"}>
-                {meta.certified ? a.certified : a.uncertified}
-              </Badge>
-            )}
-            {meta.domains.length > 0 && (
-              <span className="text-[11px] text-muted-foreground">{meta.domains.join(" · ")}</span>
-            )}
-          </div>
-        )}
-
-        {meta && Object.keys(meta.generated_sql).length > 0 && (
-          <div>
-            <button
-              onClick={() => setOpen((o) => !o)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-primary"
-            >
-              <ChevronDown className={`h-3 w-3 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
-              {open ? a.hideSql : a.showSql}
-            </button>
-
-            {open && (
-              <div className="mt-2 space-y-2 rounded-lg bg-background/60 p-2 text-[11px]">
-                {meta.metrics_used.length > 0 && (
-                  <p>
-                    <span className="font-semibold">{a.metricsUsedLabel}:</span>{" "}
-                    {meta.metrics_used.join(", ")}
-                  </p>
-                )}
-                {meta.plan.length > 0 && (
-                  <div>
-                    <p className="font-semibold">{a.planLabel}:</p>
-                    <ol className="list-decimal pl-4 text-muted-foreground">
-                      {meta.plan.map((step, i) => (
-                        <li key={i}>{step}</li>
-                      ))}
-                    </ol>
-                  </div>
-                )}
-                {Object.entries(meta.generated_sql).map(([domain, sql]) => (
-                  <div key={domain}>
-                    <p className="font-semibold">
-                      {a.generatedSql} · {domain}
-                    </p>
-                    <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-muted p-2 font-mono text-[10px]">
-                      {sql}
-                    </pre>
-                  </div>
-                ))}
-                <p className="text-muted-foreground">
-                  {a.tables}: {meta.tables_touched.join(", ") || "—"} · {a.rowsLabel}:{" "}
-                  {meta.row_count ?? 0}
-                </p>
-              </div>
-            )}
-          </div>
-        )}
+    <div className="space-y-5 animate-fade-in">
+      <div className="grid gap-5 lg:grid-cols-3">
+        <Section title={d.section.ageDist} subtitle={d.section.ageDistSub} icon={Users}>
+          <BarChart data={ages} color={PALETTE[1]} />
+        </Section>
+        <Section title={d.section.gender} subtitle={d.section.genderSub} icon={HeartPulse}>
+          <DonutChart data={genders} size={148} />
+        </Section>
+        <Section title={d.section.topDiagnoses} subtitle={d.section.topDiagnosesSub} icon={Activity}>
+          <BarChart data={topDiagnoses} multicolor />
+        </Section>
       </div>
+      <Section title={d.section.admissionsTrend} subtitle={d.section.admissionsTrendSub} icon={Activity}>
+        <AreaChart data={trend} color={PALETTE[0]} height={180} />
+      </Section>
+      <Section title={d.section.patientTable} subtitle={d.section.patientTableSub} icon={Users}>
+        <DataTable
+          columns={cols} rows={patients}
+          searchKeys={["name", "id", "primaryDiagnosis", "department"]}
+          searchPlaceholder={d.searchPatients}
+          emptyLabel={d.noRecords}
+        />
+      </Section>
+    </div>
+  );
+}
+
+// ── Staffing panel ────────────────────────────────────────────────────────────
+function StaffingPanel({
+  d, doctors, bySpecialty, deptLoad, kpis,
+}: {
+  d: Dash;
+  doctors: DoctorDetail[];
+  bySpecialty: { label: string; value: number }[];
+  deptLoad: ReturnType<typeof departmentLoad>;
+  kpis: ReturnType<typeof computeKpis>;
+}) {
+  const maxRatio = Math.max(...deptLoad.map((x) => x.ratio), 1);
+  const cols: Column<DoctorDetail>[] = [
+    { key: "id", header: d.doctorCols.id, sortable: true, className: "font-mono text-xs text-muted-foreground" },
+    {
+      key: "name", header: d.doctorCols.name, sortable: true,
+      render: (r) => <span className="font-medium">{r.name}</span>,
+    },
+    { key: "specialty", header: d.doctorCols.specialty, sortable: true },
+    { key: "department", header: d.doctorCols.department, sortable: true, className: "text-muted-foreground" },
+    { key: "experienceYears", header: d.doctorCols.experience, align: "right", sortable: true, render: (r) => `${r.experienceYears} ${d.kpi.yrs}` },
+    { key: "branch", header: d.doctorCols.branch, sortable: true },
+    { key: "patientsToday", header: d.doctorCols.load, align: "right", sortable: true },
+    {
+      key: "rating", header: d.doctorCols.rating, align: "right", sortable: true,
+      render: (r) => (
+        <span className="inline-flex items-center gap-1">
+          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" /> {r.rating}
+        </span>
+      ),
+    },
+    { key: "availability", header: d.doctorCols.availability, sortable: true, render: (r) => <AvailabilityBadge value={r.availability} /> },
+  ];
+
+  return (
+    <div className="space-y-5 animate-fade-in">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label={d.kpi.totalDoctors} value={kpis.totalDoctors} icon={Stethoscope} accent={PALETTE[3]} />
+        <StatCard label={d.kpi.availableDoctors} value={kpis.availableDoctors} icon={UserCog} accent={PALETTE[1]} />
+        <StatCard label={d.kpi.patientsPerDoctor} value={kpis.patientsPerDoctor} icon={Activity} accent={PALETTE[2]} />
+        <StatCard label={d.kpi.avgRating} value={kpis.avgRating} icon={Star} accent={PALETTE[2]} />
+      </div>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Section title={d.section.specialtyDist} subtitle={d.section.specialtyDistSub} icon={Stethoscope}>
+          <BarChart data={bySpecialty} multicolor />
+        </Section>
+        <Section title={d.section.deptLoad} subtitle={d.section.deptLoadSub} icon={Activity}>
+          <div className="space-y-3">
+            {deptLoad.map((row, i) => (
+              <div key={row.department} className="grid grid-cols-[9rem_1fr_3.5rem] items-center gap-3">
+                <span className="truncate text-xs font-medium text-muted-foreground" title={row.department}>
+                  {row.department}
+                </span>
+                <div className="h-2.5 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full transition-all duration-700"
+                    style={{ width: `${(row.ratio / maxRatio) * 100}%`, backgroundColor: PALETTE[i % PALETTE.length] }}
+                  />
+                </div>
+                <span className="text-right text-xs font-semibold tabular-nums">{row.ratio}</span>
+              </div>
+            ))}
+            <p className="pt-1 text-[11px] text-muted-foreground">{d.ratioUnit}</p>
+          </div>
+        </Section>
+      </div>
+      <Section title={d.section.doctorTable} subtitle={d.section.doctorTableSub} icon={Stethoscope}>
+        <DataTable
+          columns={cols} rows={doctors}
+          searchKeys={["name", "id", "specialty", "department"]}
+          searchPlaceholder={d.searchDoctors}
+          emptyLabel={d.noRecords}
+        />
+      </Section>
     </div>
   );
 }
