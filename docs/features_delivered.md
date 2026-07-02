@@ -142,9 +142,9 @@ and an append-only audit trail.
 - **Status** — Complete. Grievance router in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §4.
 
 ### 1.19 Staff hub (`/staff-portal`)
-- **What** — Card grid linking each staff role to its portal (doctor / pharmacist / nurse / admin).
-- **Files** — `frontend/app/(admin)/staff-portal/page.tsx`.
-- **Status** — Complete.
+- **What** — Registry-driven mission control after unified staff login: time-aware greeting, a search bar that opens the shell's Ctrl/⌘+K command palette, role-aware portal tiles grouped by domain (Clinical / Operations & front office / Business & supply / Workforce), and a subdued "More portals" strip for role-locked tiles. Tiles include Aria Command Centre + AI Analytics.
+- **Files** — `frontend/app/(admin)/staff-portal/page.tsx` (tiles render from `frontend/lib/staff/registry.ts`).
+- **Status** — Complete (redesigned in the staff-portals redesign, §1.27).
 
 ### 1.20 Doctor CSV import script
 - **What** — One-shot CLI to bulk-load doctors from a CSV (real Regency dataset). Pushes to Postgres + Meili.
@@ -316,6 +316,13 @@ data). Deep design `backend/ARCHITECTURE.md §16` + `frontend/ARCHITECTURE.md
 
 - **Sovereignty & DPDP** — voice loop Sarvam-only; analytics on-device (rules/Ollama), never OpenAI; no raw caller number stored (masked + salted hash); consent captured with policy version; auto-persisted telemetry (no HITL — never writes a patient record).
 - **Tests** — `backend/tests/test_voice.py` (7) + `backend/tests/test_voice_analytics.py` (5).
-- **Status** — Phases 1–3 complete. Follow-ups (not gaps): per-turn Sarvam latency capture into `voice_call_turns`/health, `staff-portal` nav card, pull an Ollama model for higher-quality analysis, live-call validation on-device. Human-transfer (Exotel Passthru) deferred — escalation = flag + callback.
+- **Status** — Phases 1–3 complete. Follow-ups (not gaps): per-turn Sarvam latency capture into `voice_call_turns`/health, pull an Ollama model for higher-quality analysis, live-call validation on-device. Human-transfer (Exotel Passthru) deferred — escalation = flag + callback. (The `staff-portal` nav card landed with the staff-portals redesign, §1.27.)
+
+### 1.27 Unified staff shell — staff-portals redesign
+- **What** — One config-driven chrome for every staff surface behind Staff Login: dark navigation rail with per-portal accent and grouped nav (collapsible to icons), glass topbar (breadcrumb · visible global search + Ctrl/⌘+K command palette · live clock · language toggle · context/bell slots · consolidated profile dropdown), and a full-nav mobile drawer. Pharmacy, Billing, HR (18 pages), and Inventory (16 pages) gained persistent sidebars for the first time via a path-aware `(admin)` layout; the pharmacy counter TV display now renders chrome-free. The command palette jumps to any page in any role-permitted portal in one action.
+- **Files** — `frontend/lib/staff/registry.ts` (single source of truth: accents, icons, roles, grouped nav trees), `frontend/components/staff/shell/*` (`StaffShell`, `StaffSidebar`, `StaffTopbar`, `StaffMobileDrawer`, `CommandPalette`), `frontend/components/staff/kit.tsx` (`StaffPageHeader`, `StatCard`, `StatusPill`, `EmptyState`), route-group layouts under `frontend/app/(admin|doctor|employee|frontdesk|lab|blood-bank|command-centre)`. i18n: `staffShell` namespace in `en.ts` + `hi.ts`.
+- **Usage** — Sign in at `/staff-login`; press `Ctrl/⌘+K` anywhere in a staff portal to jump.
+- **Status** — Complete. Guards and role lists are unchanged — the shell is presentation-only. Superseded chrome removed (`PortalLogoBar`, `DoctorSidebar`, `DoctorHeader`).
+- **Limitations** — Portal pages keep their existing in-page markup; migrate them to the `kit.tsx` primitives incrementally.
 
 ---
