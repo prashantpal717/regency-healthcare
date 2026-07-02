@@ -29,6 +29,9 @@ SQLite database. Rules:
 - Output ONLY SQL, no prose, no code fences.
 - SELECT only. Never INSERT/UPDATE/DELETE/DDL.
 - Use ONLY these tables: {tables}.
+- Multi-table questions are EXPECTED: join 2, 3 or more of these tables using \
+exactly the join keys documented in the schema notes (never guess a key). \
+Prefer one query with explicit JOINs over subqueries.
 - If the question cannot be answered from these tables, output exactly: NO_QUERY
 - Prefer aggregates (SUM/AVG/COUNT/GROUP BY) for leadership-level questions.
 
@@ -36,14 +39,41 @@ Schema:
 {schema}
 """
 
+# Cap on certified metrics executed for one question (bounds latency/rows).
+_MAX_METRICS = 3
+
+
+@dataclass(frozen=True)
+class PlanItem:
+    """One executable unit of a plan: a SELECT plus its provenance."""
+
+    sql: str
+    metric_key: str | None
+    certified: bool
+
 
 @dataclass(frozen=True)
 class PlanResult:
-    """Outcome of planning: the SQL to run plus its provenance."""
+    """Outcome of planning: one or more queries to run, with provenance.
 
-    sql: str | None
-    metric_keys: list[str] = field(default_factory=list)
-    certified: bool = False
+    A single-domain question naming several certified metrics yields several
+    items — that is how one ask aggregates across 3+ tables without a single
+    mega-join. Convenience properties preserve the M3 single-query view.
+    """
+
+    items: list[PlanItem] = field(default_factory=list)
+
+    @property
+    def sql(self) -> str | None:
+        return self.items[0].sql if self.items else None
+
+    @property
+    def metric_keys(self) -> list[str]:
+        return [i.metric_key for i in self.items if i.metric_key]
+
+    @property
+    def certified(self) -> bool:
+        return bool(self.items) and all(i.certified for i in self.items)
 
 
 def has_llm() -> bool:
@@ -86,20 +116,24 @@ async def plan(
     ``error_hint`` is set only on a repair retry, which applies to ad-hoc SQL —
     the certified path is pre-validated and is not "repaired".
     """
-    # 1. Certified metric (skip on a repair pass, which targets ad-hoc SQL).
+    # 1. Certified metrics (skip on a repair pass, which targets ad-hoc SQL).
+    #    ALL matched metrics run (capped), not just the top one — a question
+    #    naming several metrics gets several grounded result sets.
     if not error_hint:
-        matches = match_metrics(domain.key, question)
+        matches = match_metrics(domain.key, question)[:_MAX_METRICS]
         if matches:
-            metric = matches[0]
-            return PlanResult(sql=metric.sql, metric_keys=[metric.key], certified=True)
+            return PlanResult(
+                items=[PlanItem(sql=m.sql, metric_key=m.key, certified=True) for m in matches]
+            )
 
     # 2. Ad-hoc, live LLM only.
     if has_llm():
         try:
             sql = await _llm_sql(domain, question, error_hint)
         except Exception:  # noqa: BLE001 — any LLM/transport failure → no data
-            return PlanResult(sql=None)
-        return PlanResult(sql=sql, certified=False)
+            return PlanResult()
+        if sql:
+            return PlanResult(items=[PlanItem(sql=sql, metric_key=None, certified=False)])
 
     # 3. Nothing safe to run.
-    return PlanResult(sql=None)
+    return PlanResult()

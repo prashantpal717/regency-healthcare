@@ -110,26 +110,36 @@ def plan_node(state: AnalyticsState) -> AnalyticsState:
     return {"plan": todos}
 
 
-def _metric_labels(domain_key: str, metric_keys: list[str]) -> tuple[str | None, str | None]:
-    """Resolve the primary metric's bilingual labels for the answer."""
-    if not metric_keys:
-        return None, None
-    metric = get_metric(domain_key, metric_keys[0])
-    if metric is None:
-        return None, None
-    return metric.label_en, metric.label_hi
+def _capability_suggestions(domains: list[str], language: str, cap: int = 6) -> list[str]:
+    """Certified-metric labels the consulted domains CAN answer (for no-data).
+
+    The zero-hallucination contract's second half: when we refuse, we state
+    confidently what IS available instead of a dead-end apology.
+    """
+    from app.analytics.semantic import get_metrics
+
+    hi = language == "hi"
+    labels: list[str] = []
+    for domain_key in domains:
+        for metric in get_metrics(domain_key):
+            labels.append(metric.label_hi if hi else metric.label_en)
+            if len(labels) >= cap:
+                return labels
+    return labels
 
 
 async def query_node(state: AnalyticsState) -> AnalyticsState:
     """Run the scoped domain agent(s) and collect grounding evidence.
 
-    Shared by both paths: one domain (fast) or several (planner). Agents run
-    sequentially (each opens its own read-only connection); parallel fan-out is
-    a later optimisation.
+    Shared by both paths: one domain (fast) or several (planner). Each agent
+    may return SEVERAL metric outputs (a question naming several certified
+    metrics), so ``domain_outputs`` carries one entry per (domain, metric) —
+    the unit the synthesiser and the frontend chart layer both consume.
     """
     domains = state.get("domains") or []
     role = state.get("role") or ""
     question = state.get("question") or ""
+    language = state.get("language") or "en"
 
     domain_outputs: list[dict[str, Any]] = []
     generated_sql: dict[str, str] = {}
@@ -141,31 +151,39 @@ async def query_node(state: AnalyticsState) -> AnalyticsState:
 
     for domain_key in domains:
         result = await run_domain_agent(domain_key, question, role=role)
-        if result.sql:
-            generated_sql[domain_key] = result.sql
-        tables.update(result.tables)
+        cfg = REGISTRY[domain_key]
         if result.error:
             errors[domain_key] = result.error
-        if result.rows:
-            cfg = REGISTRY[domain_key]
-            label_en, label_hi = _metric_labels(domain_key, result.metric_keys)
+            if result.blocked_sql:
+                # Record the rejected SQL so the audit shows WHAT was blocked.
+                generated_sql[domain_key] = result.blocked_sql
+        for output in result.outputs:
+            metric = get_metric(domain_key, output.metric_key) if output.metric_key else None
+            sql_key = f"{domain_key}:{output.metric_key}" if output.metric_key else domain_key
+            generated_sql[sql_key] = output.sql
+            tables.update(output.tables)
             domain_outputs.append(
                 {
                     "domain": domain_key,
                     "label_en": cfg.label_en,
                     "label_hi": cfg.label_hi,
-                    "metric_label_en": label_en,
-                    "metric_label_hi": label_hi,
-                    "rows": result.rows,
-                    "columns": result.columns,
+                    "metric_key": output.metric_key,
+                    "metric_label_en": metric.label_en if metric else None,
+                    "metric_label_hi": metric.label_hi if metric else None,
+                    "unit": metric.unit if metric else "",
+                    "rows": output.rows,
+                    "columns": output.columns,
+                    "certified": output.certified,
                 }
             )
-            metrics_used.extend(result.metric_keys)
-            certified_flags.append(result.certified)
-            all_rows.extend(result.rows)
+            if output.metric_key:
+                metrics_used.append(output.metric_key)
+            certified_flags.append(output.certified)
+            all_rows.extend(output.rows)
 
     decision = "answered" if domain_outputs else "no_data"
     certified = bool(certified_flags) and all(certified_flags)
+    suggestions = _capability_suggestions(domains, language) if decision == "no_data" else []
     return {
         "domain_outputs": domain_outputs,
         "generated_sql": generated_sql,
@@ -173,6 +191,7 @@ async def query_node(state: AnalyticsState) -> AnalyticsState:
         "errors": errors,
         "metrics_used": metrics_used,
         "certified": certified,
+        "suggestions": suggestions,
         "row_count": len(all_rows),
         "result_hash": result_hash(all_rows) if all_rows else None,
         "decision": decision,
@@ -185,6 +204,7 @@ async def synthesize_node(state: AnalyticsState) -> AnalyticsState:
         state.get("question") or "",
         state.get("domain_outputs") or [],
         state.get("language") or "en",
+        suggestions=state.get("suggestions") or [],
     )
     return {"answer": answer}
 

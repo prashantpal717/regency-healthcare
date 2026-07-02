@@ -132,16 +132,27 @@ def get_metric(domain: str, key: str) -> Metric | None:
 def match_metrics(domain: str, question: str) -> list[Metric]:
     """Return certified metrics whose aliases appear in the question.
 
-    Deterministic alias matching (works offline). Longer alias matches rank
-    first so a specific phrase ("icu occupancy") beats a generic one
-    ("occupancy"). M5's planner can combine multiple matches; M3's fast path
-    uses the top match.
+    Deterministic alias matching (works offline), strongest match first, with
+    a shadow filter: a weaker metric whose matched alias is *contained inside*
+    a stronger metric's matched alias is dropped — "icu occupancy" must not
+    also pull in the bed metric via its generic "occupancy" alias. A question
+    naming several metrics ("bed occupancy and icu occupancy") returns all of
+    them, which is how a single-domain ask can aggregate across 3+ tables.
     """
     q = question.lower()
-    hits: list[tuple[int, Metric]] = []
+    hits: list[tuple[str, Metric]] = []
     for metric in get_metrics(domain):
-        best = max((len(a) for a in metric.aliases if a in q), default=0)
+        best = ""
+        for alias in metric.aliases:
+            if alias in q and len(alias) > len(best):
+                best = alias
         if best:
             hits.append((best, metric))
-    hits.sort(key=lambda pair: pair[0], reverse=True)
-    return [metric for _, metric in hits]
+    hits.sort(key=lambda pair: len(pair[0]), reverse=True)
+
+    selected: list[tuple[str, Metric]] = []
+    for alias, metric in hits:
+        if any(alias != kept and alias in kept for kept, _ in selected):
+            continue  # shadowed by a more specific phrase already claimed
+        selected.append((alias, metric))
+    return [metric for _, metric in selected]

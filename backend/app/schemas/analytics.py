@@ -9,6 +9,8 @@ they fill in from M2.
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -29,12 +31,32 @@ class AnalyticsAsk(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 
+class AnalyticsResultSet(BaseModel):
+    """One executed result set — the unit the frontend chart layer renders.
+
+    Rows are already output-filtered (per-role redaction + cap), so nothing in
+    this payload can carry columns the caller's role may not see.
+    """
+
+    domain: str
+    label_en: str
+    label_hi: str
+    metric_key: str | None = None
+    metric_label_en: str | None = None
+    metric_label_hi: str | None = None
+    unit: str = ""
+    columns: list[str] = Field(default_factory=list)
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class AnalyticsAnswer(BaseModel):
     """Response for ``POST /api/analytics/ask``.
 
     ``decision`` is one of ``answered`` | ``blocked`` | ``no_data``. The
     evidence fields back the transparency UI and mirror the ``analytics_audit``
-    row written for the same request.
+    row written for the same request. ``results`` carries the output-filtered
+    rows for dynamic visualisation; ``suggestions`` lists what the consulted
+    domains CAN answer when the decision is ``no_data``.
     """
 
     answer: str
@@ -52,6 +74,8 @@ class AnalyticsAnswer(BaseModel):
     # the answer, and whether the answer is certified (vs. ad-hoc/exploratory).
     metrics_used: list[str] = Field(default_factory=list)
     certified: bool = False
+    results: list[AnalyticsResultSet] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
 
 
 class MetricDefinition(BaseModel):

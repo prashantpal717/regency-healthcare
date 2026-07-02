@@ -4721,5 +4721,9 @@ export const hi: Translations = {
     decisionNoData: "कोई डेटा नहीं",
     decisionBlocked: "अवरुद्ध",
     error: "कुछ गलत हो गया।",
+    speakQuestion: "अपना प्रश्न बोलें",
+    listening: "सुन रही हूँ…",
+    readAloud: "उत्तर सुनाएँ",
+    canAsk: "आप पूछ सकते हैं:",
   },
 };

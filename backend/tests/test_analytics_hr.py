@@ -39,9 +39,11 @@ async def test_hr_active_headcount_certified(db, hospital) -> None:
     res = await run_domain_agent("hr", "what is the active headcount?", role="leadership_analytics")
 
     assert res.error is None
-    assert res.certified is True
-    assert res.metric_keys == ["active_headcount"]
-    assert res.rows[0]["active_headcount"] == 2  # inactive excluded
+    assert len(res.outputs) == 1
+    out = res.outputs[0]
+    assert out.certified is True
+    assert out.metric_key == "active_headcount"
+    assert out.rows[0]["active_headcount"] == 2  # inactive excluded
 
 
 async def test_hr_question_routes_and_answers(db, hospital) -> None:

@@ -170,6 +170,23 @@ async def ask(
         "certified": bool(result.get("certified", False)),
         "intent": result.get("intent"),
         "plan": result.get("plan", []),
+        # Output-filtered result sets — the chart layer's input. Rows have
+        # already passed the per-role output filter; capped for payload size.
+        "results": [
+            {
+                "domain": o["domain"],
+                "label_en": o["label_en"],
+                "label_hi": o["label_hi"],
+                "metric_key": o.get("metric_key"),
+                "metric_label_en": o.get("metric_label_en"),
+                "metric_label_hi": o.get("metric_label_hi"),
+                "unit": o.get("unit", ""),
+                "columns": o["columns"],
+                "rows": o["rows"][:50],
+            }
+            for o in result.get("domain_outputs", [])
+        ],
+        "suggestions": result.get("suggestions", []),
     }
 
     await _write_audit(
