@@ -54,3 +54,22 @@ metrics:
     sql: >-
       SELECT COUNT(*) AS pending_leave_requests FROM leave_requests
       WHERE status = 'pending'
+
+  - key: staffing_by_branch
+    label_en: "Staffing by branch & department"
+    label_hi: "शाखा व विभाग अनुसार स्टाफिंग"
+    description: "Active employees per branch and department (3-table join: employees ⋈ departments ⋈ hospitals)."
+    unit: "employees"
+    grain: [branch, department]
+    tables: [employees, departments, hospitals]
+    aliases: ["staffing by branch", "headcount by branch", "branch wise staff", "staff per branch", "staffing levels", "branch staffing"]
+    owner: hr_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, d.name_en AS department, COUNT(e.id) AS headcount
+      FROM employees e
+      JOIN departments d ON d.id = e.department_id
+      JOIN hospitals h ON h.id = e.hospital_id
+      WHERE e.is_active GROUP BY h.name_en, d.name_en ORDER BY headcount DESC

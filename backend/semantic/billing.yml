@@ -53,6 +53,23 @@ metrics:
     sql: >-
       SELECT SUM(total - amount_paid) AS outstanding_amount FROM invoices
 
+  - key: collections_by_branch
+    label_en: "Collections by branch"
+    label_hi: "शाखा अनुसार वसूली"
+    description: "Amount collected per branch (invoices ⋈ hospitals)."
+    unit: "amount"
+    grain: [branch]
+    tables: [invoices, hospitals]
+    aliases: ["collections by branch", "branch wise collections", "revenue by branch", "branch wise revenue", "collections per branch"]
+    owner: finance_lead
+    approved_by: data_governance
+    version: 1
+    status: certified
+    sql: >-
+      SELECT h.name_en AS branch, h.city AS city, SUM(i.amount_paid) AS collected
+      FROM invoices i JOIN hospitals h ON h.id = i.hospital_id
+      GROUP BY h.name_en, h.city ORDER BY collected DESC
+
   - key: claims_settled
     label_en: "Insurance claims settled"
     label_hi: "बीमा दावे निपटाए गए"

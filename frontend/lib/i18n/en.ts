@@ -4910,6 +4910,10 @@ export const en = {
     decisionNoData: "No data",
     decisionBlocked: "Blocked",
     error: "Something went wrong.",
+    speakQuestion: "Speak your question",
+    listening: "Listening…",
+    readAloud: "Read answers aloud",
+    canAsk: "You can ask:",
     dash: {
       nav: {
         overview: "Overview",

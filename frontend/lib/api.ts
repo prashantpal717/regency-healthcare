@@ -1271,6 +1271,19 @@ export const copilotApi = {
 
 // ── AI Analytics platform (leadership chat) — get_current_analytics_user ───────
 
+/** One executed, output-filtered result set — the chart layer's input. */
+export interface AnalyticsResultSet {
+  domain: string;
+  label_en: string;
+  label_hi: string;
+  metric_key: string | null;
+  metric_label_en: string | null;
+  metric_label_hi: string | null;
+  unit: string;
+  columns: string[];
+  rows: Record<string, unknown>[];
+}
+
 /** Grounded answer + provenance from `POST /api/analytics/ask`. */
 export interface AnalyticsAnswer {
   answer: string;
@@ -1285,6 +1298,10 @@ export interface AnalyticsAnswer {
   row_count: number | null;
   metrics_used: string[];
   certified: boolean;
+  /** Result sets for dynamic visualisation (already output-filtered). */
+  results: AnalyticsResultSet[];
+  /** On no_data: certified capabilities the consulted domains CAN answer. */
+  suggestions: string[];
 }
 
 /** A certified metric definition ("how was this calculated?"). */

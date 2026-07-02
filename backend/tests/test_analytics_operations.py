@@ -62,10 +62,11 @@ async def test_operations_agent_returns_grounded_rows(db, hospital) -> None:
     )
 
     assert res.error is None
-    assert res.rows, "expected grounded rows from seeded data"
-    assert "operations_metrics" in res.tables
-    assert res.sql is not None
-    assert "bed_occupancy" in res.sql
+    assert res.outputs, "expected grounded rows from seeded data"
+    out = res.outputs[0]
+    assert out.rows
+    assert "operations_metrics" in out.tables
+    assert "bed_occupancy" in out.sql
 
 
 async def test_service_ask_answers_and_writes_audit(db, hospital) -> None:

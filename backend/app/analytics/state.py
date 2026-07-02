@@ -48,6 +48,7 @@ class AnalyticsState(TypedDict, total=False):
     errors: dict[str, str]             # domain → validation/execution error
     metrics_used: list[str]            # certified metric keys behind the answer
     certified: bool                    # True when answered from certified metrics
+    suggestions: list[str]             # on no_data: what the domains CAN answer
 
     # ── Output ───────────────────────────────────────────────────────────
     answer: str

@@ -19,15 +19,18 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Send, Loader2, ChevronDown, Sparkles, Trash2, ShieldCheck, Database,
   Activity, Wallet, Users, HeartPulse, Stethoscope, Package, BadgeCheck,
+  Mic, Volume2, VolumeX,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
+import { useSpeech } from "@/lib/hooks/useSpeech";
 import { analyticsApi, ApiError } from "@/lib/api";
 import type { AnalyticsAnswer } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { ResultChart } from "@/components/analytics/ResultChart";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -76,7 +79,9 @@ export function AskAiPanel() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [voiceOn, setVoiceOn] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const speech = useSpeech(isHindi);
 
   const metrics = useQuery({
     queryKey: ["analytics", "metrics"],
@@ -99,6 +104,7 @@ export function AskAiPanel() {
     },
     onSuccess: (res) => {
       setMessages((m) => [...m, { role: "assistant", content: res.answer, meta: res }]);
+      if (voiceOn) speech.speak(res.answer);
       qc.invalidateQueries({ queryKey: ["analytics", "audit"] });
       requestAnimationFrame(() =>
         scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight }),
@@ -176,11 +182,32 @@ export function AskAiPanel() {
                 <p className="text-[11px] text-muted-foreground">{c.tagline}</p>
               </div>
             </div>
-            {messages.length > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => setMessages([])}>
-                <Trash2 className="mr-1 h-4 w-4" aria-hidden /> {a.clear}
-              </Button>
-            )}
+            <div className="flex items-center gap-1.5">
+              {speech.ttsSupported && (
+                <Button
+                  variant={voiceOn ? "default" : "ghost"}
+                  size="sm"
+                  aria-pressed={voiceOn}
+                  title={a.readAloud}
+                  onClick={() => {
+                    if (voiceOn) speech.stopSpeaking();
+                    setVoiceOn((v) => !v);
+                  }}
+                >
+                  {voiceOn ? (
+                    <Volume2 className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <VolumeX className="h-4 w-4" aria-hidden />
+                  )}
+                  <span className="sr-only">{a.readAloud}</span>
+                </Button>
+              )}
+              {messages.length > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => setMessages([])}>
+                  <Trash2 className="mr-1 h-4 w-4" aria-hidden /> {a.clear}
+                </Button>
+              )}
+            </div>
           </div>
 
           <CardContent className="flex flex-1 flex-col gap-3 overflow-hidden p-4">
@@ -228,7 +255,7 @@ export function AskAiPanel() {
                     </div>
                   </div>
                 ) : (
-                  <AssistantBubble key={i} message={m} a={a} />
+                  <AssistantBubble key={i} message={m} a={a} isHindi={isHindi} onAsk={submit} />
                 ),
               )}
 
@@ -258,10 +285,34 @@ export function AskAiPanel() {
                 <input
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder={a.placeholder}
+                  placeholder={speech.listening ? a.listening : a.placeholder}
                   aria-label={a.placeholder}
                   className="flex-1 bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
                 />
+                {speech.sttSupported && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant={speech.listening ? "default" : "ghost"}
+                    aria-pressed={speech.listening}
+                    title={a.speakQuestion}
+                    className="h-9 w-9 rounded-xl"
+                    onClick={() => {
+                      if (speech.listening) {
+                        speech.stopListening();
+                      } else {
+                        // Spoken question → straight into the pipeline.
+                        speech.startListening((transcript) => submit(transcript));
+                      }
+                    }}
+                  >
+                    <Mic
+                      className={cn("h-4 w-4", speech.listening && "animate-pulse")}
+                      aria-hidden
+                    />
+                    <span className="sr-only">{a.speakQuestion}</span>
+                  </Button>
+                )}
                 <Button
                   type="submit"
                   size="icon"
@@ -342,7 +393,17 @@ export function AskAiPanel() {
   );
 }
 
-function AssistantBubble({ message, a }: { message: ChatMessage; a: AnalyticsStrings }) {
+function AssistantBubble({
+  message,
+  a,
+  isHindi,
+  onAsk,
+}: {
+  message: ChatMessage;
+  a: AnalyticsStrings;
+  isHindi: boolean;
+  onAsk: (question: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const meta = message.meta;
   const c = a.chat;
@@ -352,6 +413,29 @@ function AssistantBubble({ message, a }: { message: ChatMessage; a: AnalyticsStr
       <AiAvatar size="sm" />
       <div className="max-w-[88%] space-y-2 rounded-2xl rounded-bl-sm border bg-card px-4 py-3 text-sm shadow-sm">
         <p className="whitespace-pre-wrap">{message.content}</p>
+
+        {/* Conditional visualisation — shape-detected charts for the rows. */}
+        {meta && meta.decision === "answered" && meta.results.length > 0 && (
+          <ResultChart results={meta.results} isHindi={isHindi} />
+        )}
+
+        {/* No-data → clickable certified capabilities (ask with one tap). */}
+        {meta && meta.decision === "no_data" && meta.suggestions.length > 0 && (
+          <div className="pt-1">
+            <p className="mb-1 text-[11px] font-medium text-muted-foreground">{a.canAsk}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {meta.suggestions.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => onAsk(s)}
+                  className="rounded-full border px-2.5 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-primary"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {meta && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
