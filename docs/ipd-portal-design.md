@@ -167,8 +167,9 @@ Migration head at time of writing: **0068**. New IPD migrations start at
 | G8 | No pre-auth step at admission for cashless patients | TPA desk works after the fact; claim denials | Admission wizard step → existing E6 claim engine (P3) |
 | G9 | Patient portal has no "my admission" surface | Patients/attendants phone the ward for bed/doctor/bill status | Patient-portal admission card (P3) |
 | G10 | No census/occupancy/ALOS analytics endpoints | Operations flies blind on capacity | `/api/ipd/analytics/*` + Operations dashboard tiles (P3) |
-| G11 | Doctor portal's IPD tab predates the Phase-0 real models (was an in-memory `_IPD` seed) | Possible stale read path | **Verify in Phase 1**; rewire to `/api/ipd/*` if needed (P1/P2) |
+| G11 | Doctor portal's IPD tab is **partially** rewired — the admission list reads the real table (Phase-0 rewire), but the patient-lookup path still reads the legacy in-memory `_IPD` seed (`routers/doctor_portal.py` §"IPD admission lookup") | Doctor canvas can show fictional admissions for real patients | Finish the rewire; retire `_IPD` to test fixtures (P2) |
 | G12 | No OT theatres/bookings anywhere (OT portal is ⬜ planned) | Surgical admissions can't be scheduled | Slim OT slate inside IPD (P3); full OT portal stays a separate planned portal |
+| G13 | **`/api/ipd/*` routes are gated with `get_optional_user`** — effectively unauthenticated (demo-mode choice from Phase 0) | Anyone with network access can admit/transfer/discharge; fails DPDP + NABH access-control expectations | Role-gate every route (`nurse`, `ipd_coordinator`, `front_desk` read, `admin`) **before Phase-2 code lands**; pilot blocker |
 
 ### 2.3 What we deliberately do **not** rebuild
 
@@ -179,14 +180,20 @@ Migration head at time of writing: **0068**. New IPD migrations start at
 - Patient master / registration — Front Desk + `patients.py` own it.
 - A new shell/chrome — `StaffShell` + registry entry only.
 
-### 2.4 Phase-1 verification checklist (remaining unknowns)
+### 2.4 Phase-1 verification checklist
 
-- [ ] Confirm doctor-portal IPD tab reads `/api/ipd/*` (G11) — rewire if not.
-- [ ] Confirm `transfer_admission` / `discharge_admission` release the old
-      bed into `cleaning` (not `vacant`) and whether billing is notified.
-- [ ] Confirm whether `front_desk` role is authorized on any `/api/ipd/*`
-      route today (router appears nurse/admin-gated).
-- [ ] Inventory seeded wards/beds per hospital (demo data vs real bed map).
+- [x] Doctor-portal IPD read path (G11) — **verified 2026-07-02: partial**.
+      List reads the real table; patient lookup still reads the `_IPD`
+      seed. Finish rewire in Phase 2.
+- [x] `transfer_admission` / `discharge_admission` bed release —
+      **verified: correct**. Old bed → `cleaning` on transfer; discharge
+      defaults to `cleaning` (`vacant` opt-in). Billing is **not**
+      notified — confirms G2/G7.
+- [x] `/api/ipd/*` authorization — **verified: `get_optional_user` on all
+      routes** (no role gate). Logged as G13; hardening is a Phase-2
+      pre-condition.
+- [ ] Inventory seeded wards/beds per hospital (demo data vs real bed map)
+      — needs stakeholder input D1.
 - [ ] Confirm Meilisearch patient search is reusable in the admission
       wizard (it is in Front Desk booking — expected yes).
 
@@ -390,18 +397,18 @@ live on Operations.
 
 ---
 
-## 9. Open decisions / inputs required from stakeholders
+## 9. Stakeholder decisions — **LOCKED 2026-07-02** (author defaults for the MVP build; revisit only with real operational data)
 
-| # | Decision | Options / default |
-|---|---|---|
-| D1 | **Real bed map** — wards, bed counts, classes per hospital (Kanpur/Lucknow/Gorakhpur) | Needed before Phase 2 seed; default = demo seed continues |
-| D2 | **Bed-class rate card** — per-class daily tariff per hospital + payer variants | Needed for 0072 mapping; default = single flat rate placeholder |
-| D3 | **Discharge-summary template** — NABH-format sections the hospital already uses | Needed for the AI draft prompt + print layout |
-| D4 | **TPA pre-auth fields** — which TPAs, required pre-auth payload | E6 claim engine covers lifecycle; wizard fields need the list |
-| D5 | **Who admits?** — dedicated IPD coordinators, Front Desk staff, or both | Default: both (shared wizard), `ipd_coordinator` role added |
-| D6 | **WhatsApp attendant updates** — in scope for Phase 3? | Default: yes, behind a feature flag (queue exists) |
-| D7 | **ABDM/FHIR alignment** — expose ADT events for ABDM linkage now or later? | Default: later; §1.2-2 event design keeps the seam open |
-| D8 | **OT depth** — slim slate (this doc) vs pulling the full OT portal forward | Default: slim slate; full OT stays a separate planned portal |
+| # | Decision | Locked choice | Rationale |
+|---|---|---|---|
+| D1 | Real bed map | **Build against a realistic reference bed map** (per hospital: General ×30, Semi-private ×12, Private ×8, ICU ×8, HDU ×4, Maternity ×6, Pediatric ×6) seeded via script; swap in the true map per hospital during Phase-4 rehearsal — a seed-data change, not a code change | Unblocks the build; bed maps are data, not schema |
+| D2 | Bed-class rate card | **Reference rates in `billing_catalog`** (Gen ₹1,500 / Semi ₹2,500 / Pvt ₹4,000 / HDU ₹6,000 / ICU ₹8,500 per day, paise-ledger) per hospital; finance replaces values in the existing tariff-config UI | Tariff engine (E1) already supports per-hospital items — no new mechanism |
+| D3 | Discharge-summary template | **NABH-standard section set**: Patient & admission identifiers · Presenting complaints · Significant findings · Diagnosis (admission + final, ICD-10 free-text) · Investigations summary · Procedures · Hospital course · Condition at discharge · Discharge medications · Follow-up advice & red-flag warnings (bilingual) · Signatures | The NABH 5th-ed. medical-record standard defines this list; hospital letterhead is a print-layout swap |
+| D4 | TPA pre-auth fields | **Generic pre-auth capture**: payer/TPA (from E6 payer master) · policy no. · member ID · sum insured / est. cost · pre-auth no. + approved amount + validity · document upload ref. Per-TPA quirks stay in the claim's JSON payload (E6 pattern) | Covers every Indian TPA's common denominator without per-TPA schemas |
+| D5 | Who admits? | **Both**: shared `AdmitWizard` used by IPD coordinators and Front Desk; new `ipd_coordinator` + `housekeeping` roles | Kanpur/Lucknow have admission desks; Gorakhpur front desk doubles up — one wizard serves all three |
+| D6 | WhatsApp attendant updates | **Yes, Phase 3, behind `IPD_WHATSAPP_UPDATES` flag** — admit confirmation, transfer notice, discharge-ready notice to the consented attendant number | Outbound queue is live; consent captured at admission; a demo-differentiator for leadership |
+| D7 | ABDM/FHIR | **Deferred** — `bed_assignments` event design keeps HL7-ADT/FHIR-Encounter mapping trivial; revisit when ABDM linkage is prioritised platform-wide | No revenue dependency today; seam preserved |
+| D8 | OT depth | **Slim slate** (theatres + bookings inside IPD, Phase 3); full OT portal remains separate | Keeps IPD MVP shippable; `ot_*` tables designed for clean handover |
 
 ---
 
@@ -417,7 +424,85 @@ live on Operations.
 
 ---
 
+## 11. File-level work breakdown (implementation appendix)
+
+Every file the build touches, per workstream. New files marked **N**,
+modified **M**. Conventions: router→service→model→schema pattern,
+services raise domain exceptions (no FastAPI imports), portable ORM types,
+i18n parity, HITL for all AI output.
+
+### 11.1 Workstream A — ADT hardening & data model (Phase 2, backend)
+
+| File | N/M | Change |
+|---|---|---|
+| `backend/app/models/ipd.py` | M | Extend `Admission` (G1 columns); add `BedClass` enum + `Bed.bed_class`; new `BedAssignment`, `AdmissionRequest`, `HousekeepingTask`, `BedClassTariff` models |
+| `backend/alembic/versions/0069–0073_*.py` | N | Migrations per §3.3 (booleans via `sa.text("true")`) |
+| `backend/app/schemas/ipd.py` | N/M | Pydantic request/response sets for the new payloads |
+| `backend/app/routers/ipd_admissions.py` | M | **G13: replace `get_optional_user` with role guards on every route**; extend admit/transfer payloads; mount new sub-routes |
+| `backend/app/services/ipd_service.py` | M | Admit/transfer/discharge write `bed_assignments`; admission-number generator (`RGY-IPD-YY-NNNNN`, per-hospital sequence) |
+| `backend/app/services/ipd_admission_service.py` | N | Admission-request lifecycle + admit-wizard orchestration (consent ref → admission → billing account + advance deep-link) |
+| `backend/app/services/ipd_housekeeping_service.py` | N | Turnover task dispatch on bed release; complete → bed `vacant`; TAT calc |
+| `backend/app/services/ipd_analytics_service.py` | N | Census / occupancy / ALOS aggregates (`GET /api/ipd/dashboard`, `/analytics/*`) |
+| `backend/tests/test_ipd_*.py` | N | Service + router tests incl. auth-negative tests for G13 |
+
+### 11.2 Workstream B — IPD portal frontend (Phase 2)
+
+| File | N/M | Change |
+|---|---|---|
+| `frontend/lib/staff/registry.ts` | M | `ipd` entry: accent `fuchsia`, roles, grouped nav (Command centre · Bed board · Admissions · Transfers · Discharges · Housekeeping · Reports), hub tile |
+| `frontend/app/(admin)/layout.tsx` | M | Add `/ipd` to `SECTION_PORTALS` |
+| `frontend/app/(admin)/ipd/{page,beds,admissions,admissions/admit,transfers,discharges,housekeeping,reports}/…` | N | Pages per §3.5; `StaffShell` chrome, `kit.tsx` primitives, skeletons |
+| `frontend/components/ipd/{AdmitWizard,BedBoard,DischargeChecklist,TransferDialog}.tsx` | N | Shared components (AdmitWizard reused by Front Desk) |
+| `frontend/lib/api/ipd.ts` + `lib/hooks/useIpd*.ts` | N | Typed client + TanStack Query hooks (hospital-scoped cache keys) |
+| `frontend/lib/i18n/{en,hi}.ts` | M | `t.ipd.*` full tree, 1:1 parity |
+| `frontend/mocks/handlers/ipd.ts` | N | MSW handlers for offline/demo mode |
+
+### 11.3 Workstream C — Front Desk upgrade (Phase 2, FD1–FD7)
+
+| File | N/M | Change |
+|---|---|---|
+| `frontend/lib/staff/registry.ts` | M | "Admissions" nav group under `frontdesk` (requests · admit · bed availability · discharge/gate pass) |
+| `frontend/app/(frontdesk)/frontdesk/admissions/{page,admit,beds,discharge}/…` | N | Pages composing the shared `components/ipd/*` pieces with front-desk patient search + fee patterns |
+| `backend/app/routers/ipd_admissions.py` | M | `front_desk` in the role allow-list for board read / request read / admission create / gate-pass print |
+| `frontend/lib/i18n/{en,hi}.ts` | M | `t.frontdesk.admissions.*` |
+
+### 11.4 Workstream D — Doctor portal (Phase 2 + 3)
+
+| File | N/M | Change |
+|---|---|---|
+| `backend/app/routers/doctor_portal.py` | M | Finish G11: patient-lookup path reads `ipd_service` (retire `_IPD` seed to test fixtures); new "advise admission" endpoint → `admission_requests`; P3: set-EDD, initiate-discharge |
+| `frontend/components/doctor/ipd/{IPDPatientList,IPDCanvas}.tsx` | M | Consume real admission ids; admission-request CTA from encounter canvas; P3: EDD field + discharge-initiate action |
+| `backend/app/services/ipd_discharge_service.py` (P3) | N | Discharge state machine + clearance gates + gate-pass numbering |
+| `backend/app/ai/…` + discharge-summary SSE route (P3) | N | Draft-from-stay-data prompt via `get_llm_client()`; **HITL sign endpoint persists only accepted text** |
+| `frontend/app/(doctor)/doctor/ipd/[admissionId]/discharge/…` (P3) | N | Streaming draft + accept/edit/reject screen (reuses SOAP HITL pattern) |
+
+### 11.5 Workstream E — Billing, Pharmacy, Lab hooks (Phase 3)
+
+| File | N/M | Change |
+|---|---|---|
+| `backend/app/tasks/ipd_room_rent_accrual.py` | N | Nightly APScheduler job: open `bed_assignments` × `bed_class_tariffs` → accrual lines on the IPD account; per-hospital enable flag |
+| `backend/app/services/billing/portal_service.py` | M | `billing-clearance` status read per admission (settled / TPA letter) for the discharge machine |
+| `backend/app/services/billing/claim_service.py` | M | Pre-auth create from admit wizard (D4 fields into claim payload) |
+| `backend/app/routers/pharmacy.py` + service | M | Discharge-clearance check (pending returns/credits) + discharge-meds lane flag |
+| `backend/app/routers/lab_portal.py` + service | M | "Pending results for discharging patients" worklist filter; `admission_id` on order context |
+
+### 11.6 Workstream F — Patient portal, Operations, WhatsApp (Phase 3)
+
+| File | N/M | Change |
+|---|---|---|
+| `frontend/components/patient/AdmissionCard.tsx` + `(portal)/portal/admission/…` | N | "My admission" card (caregiver acting-for aware); signed summary download only post-HITL |
+| `backend/app/routers/patients.py` | M | Self-scoped admission read endpoint |
+| `backend/app/services/operations_service.py` + admin dashboard page | M | Capacity tiles from `ipd_analytics_service` |
+| `backend/app/services/whatsapp_outbound_service.py` (+ templates) | M | D6 attendant notifications behind `IPD_WHATSAPP_UPDATES` (consented numbers only) |
+| `backend/app/config.py` + `.env.example` | M | New flags: `IPD_ACCRUAL_ENABLED_HOSPITALS`, `IPD_WHATSAPP_UPDATES` |
+
+Sequencing inside Phase 2: **A → B → C → D** (C and D can run in
+parallel once A's contracts are merged). Phase 3: **D(P3) + E → F**.
+
+---
+
 *Owner: product + full-stack. Built against migration head 0068; renumber
-§3.3 if other work lands first. After each phase lands, run
-`/doc-feature ipd` — do not hand-edit the scoped architecture docs from
-this proposal.*
+§3.3 if other work lands first. Leadership-facing MVP narrative + Q&A:
+[`ipd-mvp-leadership-pack.md`](./ipd-mvp-leadership-pack.md). After each
+phase lands, run `/doc-feature ipd` — do not hand-edit the scoped
+architecture docs from this proposal.*
