@@ -192,10 +192,21 @@ Migration head at time of writing: **0068**. New IPD migrations start at
 - [x] `/api/ipd/*` authorization — **verified: `get_optional_user` on all
       routes** (no role gate). Logged as G13; hardening is a Phase-2
       pre-condition.
-- [ ] Inventory seeded wards/beds per hospital (demo data vs real bed map)
-      — needs stakeholder input D1.
-- [ ] Confirm Meilisearch patient search is reusable in the admission
-      wizard (it is in Front Desk booking — expected yes).
+- [x] Inventory seeded wards/beds per hospital (demo data vs real bed map)
+      — **resolved by D1**: reference bed map seeded via `seed.py::seed_ipd`;
+      `bed_class` + `bed_class_tariffs` demo rows land with the Phase-2
+      migrations (0072). The full per-hospital counts in D1 stay a
+      follow-up seed-data pass, not a schema blocker.
+- [x] Confirm Meilisearch patient search is reusable in the admission
+      wizard — **verified 2026-07-03: corrected**. Front Desk patient
+      search (`GET /api/front-desk/patients/search` →
+      `front_desk_service.search_patients`) is a plain SQLAlchemy
+      `ilike()` query on name/mobile, **not** Meilisearch-backed (Meilisearch
+      in this repo only indexes doctors, `search_service.py`). It is
+      already generic and reused as-is by Billing and Blood Bank, so it's
+      directly reusable by the admit wizard — the doc's "Meilisearch"
+      framing above (§3.1 Admissions desk) should read "Front Desk
+      patient search" instead.
 
 ---
 

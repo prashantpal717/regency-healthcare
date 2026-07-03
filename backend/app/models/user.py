@@ -105,6 +105,15 @@ class UserRole(str, enum.Enum):
     # identity, not reusing broad `admin`. VARCHAR (native_enum=False) → no
     # migration needed ("command_centre" fits the 32-char role column).
     command_centre = "command_centre"
+    # IPD portal roles (in-patient operational layer — the admission /
+    # bed-ops / discharge portal, distinct from the clinical Nurse portal).
+    # VARCHAR (native_enum=False) → no migration needed.
+    #   ipd_coordinator — full IPD portal: admissions desk, bed board,
+    #                     transfers, discharge machine, reports.
+    #   housekeeping    — turnover queue only (mark bed-cleaning tasks
+    #                     in-progress/done); no admission/clinical reach.
+    ipd_coordinator = "ipd_coordinator"
+    housekeeping = "housekeeping"
 
 
 class User(Base, TimestampMixin):

@@ -35,7 +35,9 @@ from sqlalchemy import (
     DateTime,
     Enum as SAEnum,
     ForeignKey,
+    JSON,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
 )
@@ -77,6 +79,84 @@ class AdmissionStatus(str, enum.Enum):
     admitted = "admitted"
     discharged = "discharged"
     cancelled = "cancelled"
+
+
+class BedClass(str, enum.Enum):
+    """Tariff-bearing room category (G4) — maps to :class:`BedClassTariff`.
+
+    Distinct from :class:`WardType`: a ward is a *clinical* grouping (ICU,
+    Maternity, …), a bed class is a *commercial* one (what room-rent rate
+    and TPA room-eligibility apply). An ICU ward's beds are typically
+    ``icu``/``hdu`` class; a General ward's beds are ``general``.
+    """
+
+    general = "general"
+    semi_private = "semi_private"
+    private = "private"
+    hdu = "hdu"
+    icu = "icu"
+
+
+class AdmissionType(str, enum.Enum):
+    """How urgently the admission was executed (G1)."""
+
+    emergency = "emergency"
+    planned = "planned"
+    transfer_in = "transfer_in"
+
+
+class AdmissionSource(str, enum.Enum):
+    """Where the patient was before this admission (G1)."""
+
+    opd = "opd"
+    er = "er"
+    referral = "referral"
+    direct = "direct"
+
+
+class PayerMode(str, enum.Enum):
+    """How the stay will be settled (G1) — drives the TPA pre-auth step."""
+
+    self_pay = "self_pay"
+    insurance = "insurance"
+    tpa_cashless = "tpa_cashless"
+    corporate = "corporate"
+    government = "government"
+
+
+class DischargeType(str, enum.Enum):
+    """Circumstance of discharge (G1) — feeds the LAMA-rate report."""
+
+    routine = "routine"
+    lama = "lama"
+    transferred = "transferred"
+    expired = "expired"
+
+
+class AdmissionRequestUrgency(str, enum.Enum):
+    """Clinical urgency a doctor attaches to an admission request (G3)."""
+
+    routine = "routine"
+    urgent = "urgent"
+    emergency = "emergency"
+
+
+class AdmissionRequestStatus(str, enum.Enum):
+    """Lifecycle of a doctor-raised pre-admission request (G3)."""
+
+    requested = "requested"
+    approved = "approved"
+    admitted = "admitted"
+    cancelled = "cancelled"
+    expired = "expired"
+
+
+class HousekeepingTaskStatus(str, enum.Enum):
+    """Turnover-task lifecycle (G5) — a bed stays ``cleaning`` until ``done``."""
+
+    pending = "pending"
+    in_progress = "in_progress"
+    done = "done"
 
 
 class Ward(Base, TimestampMixin):
@@ -127,6 +207,12 @@ class Bed(Base, TimestampMixin):
         default=BedStatus.vacant,
         nullable=False,
         index=True,
+    )
+    # Nullable: pre-Phase-2 beds (and any not yet mapped to a tariff) carry no
+    # class. New admissions should prefer classed beds so room-rent accrual
+    # (G7) and TPA room-eligibility checks have a rate to resolve.
+    bed_class: Mapped[Optional[BedClass]] = mapped_column(
+        SAEnum(BedClass, name="bedclass", native_enum=False), nullable=True, index=True
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
@@ -189,6 +275,194 @@ class Admission(Base, TimestampMixin):
         Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
     )
 
+    # ── G1 (0069): admission-desk fields ────────────────────────────────────
+    # Nullable at the DB layer for backward compatibility with the nurse
+    # portal's direct-admit flow and Phase-0 demo data; the admit-wizard
+    # orchestration (ipd_admission_service) always populates them.
+    admission_no: Mapped[Optional[str]] = mapped_column(String(30), nullable=True, index=True)
+    admission_type: Mapped[Optional[AdmissionType]] = mapped_column(
+        SAEnum(AdmissionType, name="admissiontype", native_enum=False), nullable=True
+    )
+    admission_source: Mapped[Optional[AdmissionSource]] = mapped_column(
+        SAEnum(AdmissionSource, name="admissionsource", native_enum=False), nullable=True
+    )
+    payer_mode: Mapped[Optional[PayerMode]] = mapped_column(
+        SAEnum(PayerMode, name="payermode", native_enum=False), nullable=True
+    )
+    expected_discharge_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Minimal PII (name/relation/phone only — DPDP-scoped, never logged).
+    attendant: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    discharge_type: Mapped[Optional[DischargeType]] = mapped_column(
+        SAEnum(DischargeType, name="dischargetype", native_enum=False), nullable=True
+    )
+    discharge_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     patient: Mapped["object"] = relationship("Patient", lazy="noload")
     bed: Mapped[Optional[Bed]] = relationship("Bed", lazy="noload")
     attending_doctor: Mapped["object"] = relationship("Doctor", lazy="noload")
+
+    __table_args__ = (
+        UniqueConstraint("hospital_id", "admission_no", name="uq_admissions_hospital_no"),
+    )
+
+
+class BedAssignment(Base, TimestampMixin):
+    """One bed-occupancy episode for an admission (G2) — the ADT event ledger.
+
+    Every admit and transfer writes a new open row (``released_at IS NULL``);
+    transfer/discharge closes the previous open row. This is the source of
+    truth for "who was in bed X on date D" (medico-legal) and per-day
+    room-rent accrual (G7, ``bed_class``/``tariff_item_id`` are snapshotted
+    at assignment time so a later tariff change doesn't rewrite history).
+    """
+
+    __tablename__ = "bed_assignments"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    admission_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"), nullable=False, index=True
+    )
+    bed_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("beds.id"), nullable=False, index=True
+    )
+    # Snapshots — the rate that applied for THIS stretch of the stay, even if
+    # the bed's class/tariff mapping changes later.
+    bed_class: Mapped[Optional[BedClass]] = mapped_column(
+        SAEnum(BedClass, name="bedclass", native_enum=False), nullable=True
+    )
+    tariff_item_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("tariffs.id"), nullable=True
+    )
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    released_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    reason: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    assigned_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
+
+class AdmissionRequest(Base, TimestampMixin):
+    """A doctor's "advise admission" action on an OPD/ER encounter (G3).
+
+    Sits in front of :class:`Admission` — Front Desk / IPD coordinators work
+    this as a queue and turn an approved request into a real admission via
+    the admit wizard (:mod:`app.services.ipd_admission_service`).
+    """
+
+    __tablename__ = "admission_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("patients.id"), nullable=False, index=True
+    )
+    encounter_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("encounters.id"), nullable=True
+    )
+    requested_by: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("doctors.id"), nullable=False, index=True
+    )
+    urgency: Mapped[AdmissionRequestUrgency] = mapped_column(
+        SAEnum(AdmissionRequestUrgency, name="admissionrequesturgency", native_enum=False),
+        default=AdmissionRequestUrgency.routine,
+        nullable=False,
+    )
+    preferred_ward_type: Mapped[Optional[WardType]] = mapped_column(
+        SAEnum(WardType, name="wardtype", native_enum=False), nullable=True
+    )
+    preferred_bed_class: Mapped[Optional[BedClass]] = mapped_column(
+        SAEnum(BedClass, name="bedclass", native_enum=False), nullable=True
+    )
+    provisional_diagnosis: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    status: Mapped[AdmissionRequestStatus] = mapped_column(
+        SAEnum(AdmissionRequestStatus, name="admissionrequeststatus", native_enum=False),
+        default=AdmissionRequestStatus.requested,
+        nullable=False,
+        index=True,
+    )
+    decided_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    decided_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Set once the request is turned into a real admission — links the queue
+    # entry to the resulting episode for traceability.
+    admission_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"), nullable=True
+    )
+    notes: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+
+class BedClassTariff(Base, TimestampMixin):
+    """Maps a hospital's :class:`BedClass` to a priced :class:`Tariff` (G4).
+
+    Resolved at admit/transfer time to snapshot ``bed_assignments.bed_class``
+    + ``tariff_item_id``, and nightly by the room-rent accrual job (G7).
+    """
+
+    __tablename__ = "bed_class_tariffs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    hospital_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("hospitals.id"), nullable=False, index=True
+    )
+    bed_class: Mapped[BedClass] = mapped_column(
+        SAEnum(BedClass, name="bedclass", native_enum=False), nullable=False, index=True
+    )
+    tariff_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("tariffs.id"), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "hospital_id", "bed_class", name="uq_bed_class_tariffs_hospital_class"
+        ),
+    )
+
+
+class HousekeepingTask(Base, TimestampMixin):
+    """A bed-turnover job (G5) — dispatched when a bed is released to ``cleaning``.
+
+    Completing the task is what flips the bed ``cleaning → vacant``
+    (:func:`app.services.ipd_housekeeping_service.complete_task`); a bed is
+    never silently re-bookable mid-turnover.
+    """
+
+    __tablename__ = "housekeeping_tasks"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    bed_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("beds.id"), nullable=False, index=True
+    )
+    # The admission whose discharge/transfer triggered this turnover, if any
+    # (housekeeping can also be dispatched ad hoc for a blocked bed).
+    admission_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"), nullable=True
+    )
+    status: Mapped[HousekeepingTaskStatus] = mapped_column(
+        SAEnum(HousekeepingTaskStatus, name="housekeepingtaskstatus", native_enum=False),
+        default=HousekeepingTaskStatus.pending,
+        nullable=False,
+        index=True,
+    )
+    assigned_to: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    completed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
