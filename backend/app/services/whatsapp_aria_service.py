@@ -86,6 +86,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -208,6 +209,24 @@ def _is_consent_prompt(reply_text: str, language: str) -> bool:
     return reply_text.strip() == prompts.template(prompts.CONSENT_TEMPLATES, language).strip()
 
 
+# ── Markdown → WhatsApp text formatting ───────────────────────────────────
+
+
+_MD_BOLD = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _to_whatsapp_markdown(text: str) -> str:
+    """Down-convert the graph's markdown reply to WhatsApp's own syntax.
+
+    The Aria graph writes for the web widget, which renders full markdown,
+    so it emits ``**bold**``. WhatsApp bold is a *single* asterisk, so the
+    double-asterisk shows up literally on a phone. Collapse ``**x**`` → ``*x*``
+    (WhatsApp italic ``_x_`` / strikethrough ``~x~`` already coincide with
+    common markdown, so only bold needs rewriting).
+    """
+    return _MD_BOLD.sub(r"*\1*", text)
+
+
 async def _doctor_list_rows(db: AsyncSession, text: str) -> Optional[list[dict[str, str]]]:
     """Re-derive any doctor-search hit for ``text`` as List Message rows.
 
@@ -309,7 +328,7 @@ async def handle_inbound_chat(
         conversation_history=history[-settings.WHATSAPP_ARIA_MAX_HISTORY_TURNS :],
     )
     result = await aria_service.run_chat(request)
-    reply_text = result.response[: settings.WHATSAPP_ARIA_MAX_REPLY_CHARS]
+    reply_text = _to_whatsapp_markdown(result.response[: settings.WHATSAPP_ARIA_MAX_REPLY_CHARS])
 
     history.append(AriaHistoryTurn(role="user", content=text[:2000]))
     history.append(AriaHistoryTurn(role="assistant", content=reply_text[:2000]))
