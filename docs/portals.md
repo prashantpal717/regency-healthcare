@@ -33,6 +33,7 @@ This inventory lists the status, folder structure, and release state of all plat
 | Referral Management           | ⬜ Planned | — |
 | Dietitian / Nutrition portal  | ⬜ Planned | — |
 | OT Management portal          | ⬜ Planned | — |
+| IPD (Inpatient) portal        | ⬜ Planned (design locked) | Design: [`docs/ipd-portal-design.md`](./ipd-portal-design.md) — builds on the live ADT core (`models/ipd.py`, `/api/ipd/*`) |
 
 ---
 
