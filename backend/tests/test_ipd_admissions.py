@@ -1,20 +1,60 @@
-"""Integration tests for the IPD bed-management & admission service (Phase 0).
+"""Integration tests for the IPD bed-management & admission service.
 
 Covers the bed-occupancy invariant across the admission lifecycle:
 
     admit (bed → occupied) → transfer (old → cleaning, new → occupied)
     → discharge (bed → cleaning)
 
-and the guard rails: double-booking a bed, transferring a discharged
-patient, and admitting into a blocked bed.
+the guard rails (double-booking a bed, transferring a discharged patient,
+admitting into a blocked bed), and the Phase-2 IPD-portal additions: G13
+role gating, the ADT ``bed_assignments`` ledger, admission requests (G3),
+and the housekeeping turnover queue (G5).
 """
 
 from __future__ import annotations
 
-import pytest
+import uuid
 
+import pytest
+from jose import jwt
+
+from app.config import settings
 from app.models.ipd import Bed, BedStatus, Ward, WardType
 from app.services import ipd_service
+
+
+def _auth(role: str, user_id: uuid.UUID | None = None) -> dict[str, str]:
+    token = jwt.encode(
+        {"sub": str(user_id or uuid.uuid4()), "role": role},
+        settings.JWT_SECRET,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _doctor_auth(doctor_id: uuid.UUID, user_id: uuid.UUID | None = None) -> dict[str, str]:
+    token = jwt.encode(
+        {"sub": str(user_id or uuid.uuid4()), "role": "doctor", "doctor_id": str(doctor_id)},
+        settings.JWT_SECRET,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+async def ipd_user(db):
+    """A real ``ipd_coordinator`` User so ``created_by``/``assigned_by`` FKs stay valid."""
+    from app.models.user import User, UserRole
+
+    u = User(
+        mobile=None,
+        email=f"ipd-{uuid.uuid4().hex[:6]}@e.com",
+        role=UserRole.ipd_coordinator,
+        is_active=True,
+    )
+    db.add(u)
+    await db.flush()
+    return u
 
 
 @pytest.fixture
@@ -147,10 +187,11 @@ async def test_create_admission_unknown_patient_raises(db, ward_with_beds):
 
 @pytest.mark.asyncio
 async def test_http_admit_then_discharge(
-    client, db, patient_with_consent, hospital, ward_with_beds
+    client, db, patient_with_consent, hospital, ward_with_beds, ipd_user
 ):
     patient, _user = patient_with_consent
     _ward, beds = ward_with_beds
+    headers = _auth("ipd_coordinator", ipd_user.id)
 
     resp = await client.post(
         "/api/ipd/admissions",
@@ -160,37 +201,263 @@ async def test_http_admit_then_discharge(
             "hospital_id": str(hospital.id),
             "admission_diagnosis": "Dengue fever",
         },
+        headers=headers,
     )
     assert resp.status_code == 201, resp.text
     admission_id = resp.json()["id"]
 
     # The `status` query alias filters the worklist feed.
-    feed = await client.get("/api/ipd/admissions", params={"status": "admitted"})
+    feed = await client.get(
+        "/api/ipd/admissions", params={"status": "admitted"}, headers=headers
+    )
     assert feed.status_code == 200
     assert any(a["id"] == admission_id for a in feed.json())
 
     # Discharge with no body defaults to free_bed_to="cleaning".
-    out = await client.post(f"/api/ipd/admissions/{admission_id}/discharge")
+    out = await client.post(
+        f"/api/ipd/admissions/{admission_id}/discharge", headers=headers
+    )
     assert out.status_code == 200
     assert out.json()["status"] == "discharged"
 
-    board = await client.get("/api/ipd/bed-board", params={"hospital_id": str(hospital.id)})
+    board = await client.get(
+        "/api/ipd/bed-board", params={"hospital_id": str(hospital.id)}, headers=headers
+    )
     bed_b01 = next(
         b for w in board.json() for b in w["beds"] if b["bed_number"] == "B01"
     )
     assert bed_b01["status"] == "cleaning"
 
+    # Discharge dispatched a housekeeping task for the vacated bed.
+    tasks = await client.get("/api/ipd/housekeeping/tasks", headers=headers)
+    assert tasks.status_code == 200
+    assert any(t["bed_id"] == beds[0].id.__str__() for t in tasks.json())
+
 
 @pytest.mark.asyncio
-async def test_http_admit_unknown_patient_is_404(client, ward_with_beds):
-    import uuid
+async def test_http_admit_unknown_patient_is_404(client, ward_with_beds, ipd_user):
+    _ward, beds = ward_with_beds
+    resp = await client.post(
+        "/api/ipd/admissions",
+        json={"patient_id": str(uuid.uuid4()), "bed_id": str(beds[0].id)},
+        headers=_auth("ipd_coordinator", ipd_user.id),
+    )
+    assert resp.status_code == 404
 
+
+# ── G13: role gating ──────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_http_admit_without_auth_is_401(client, ward_with_beds):
+    """G13: `/api/ipd/*` no longer accepts unauthenticated calls."""
     _ward, beds = ward_with_beds
     resp = await client.post(
         "/api/ipd/admissions",
         json={"patient_id": str(uuid.uuid4()), "bed_id": str(beds[0].id)},
     )
-    assert resp.status_code == 404
+    assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_http_admit_wrong_role_is_403(client, ward_with_beds):
+    """G13: an authenticated but unrelated role (patient) is forbidden."""
+    _ward, beds = ward_with_beds
+    resp = await client.post(
+        "/api/ipd/admissions",
+        json={"patient_id": str(uuid.uuid4()), "bed_id": str(beds[0].id)},
+        headers=_auth("patient"),
+    )
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_http_bed_board_read_allows_nurse_and_front_desk(client, hospital, ward_with_beds):
+    """G13: read routes accept the doc-listed read roles (nurse, front_desk)."""
+    for role in ("nurse", "front_desk", "admin"):
+        resp = await client.get(
+            "/api/ipd/bed-board",
+            params={"hospital_id": str(hospital.id)},
+            headers=_auth(role),
+        )
+        assert resp.status_code == 200, (role, resp.text)
+
+
+@pytest.mark.asyncio
+async def test_http_housekeeping_rejects_non_housekeeping_role(client, ipd_user):
+    """G13: `nurse`/`front_desk` (general IPD read roles) can't reach housekeeping —
+    it's scoped to `housekeeping`/`ipd_coordinator`/`admin` only (doc §3.2)."""
+    resp = await client.get("/api/ipd/housekeeping/tasks", headers=_auth("nurse"))
+    assert resp.status_code == 403
+
+    resp = await client.get(
+        "/api/ipd/housekeeping/tasks", headers=_auth("ipd_coordinator", ipd_user.id)
+    )
+    assert resp.status_code == 200
+
+
+# ── G2: bed_assignments ADT ledger ──────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_admit_transfer_discharge_writes_bed_assignment_ledger(
+    db, patient_with_consent, hospital, ward_with_beds
+):
+    from sqlalchemy import select
+
+    from app.models.ipd import BedAssignment
+
+    patient, _user = patient_with_consent
+    _ward, beds = ward_with_beds
+
+    adm = await ipd_service.create_admission(
+        db, patient_id=patient.id, bed_id=beds[0].id, hospital_id=hospital.id
+    )
+    rows = (
+        await db.execute(
+            select(BedAssignment).where(BedAssignment.admission_id == adm["id"])
+        )
+    ).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].bed_id == beds[0].id
+    assert rows[0].released_at is None
+
+    await ipd_service.transfer_admission(db, adm["id"], new_bed_id=beds[1].id, reason="step-down")
+    rows = (
+        await db.execute(
+            select(BedAssignment)
+            .where(BedAssignment.admission_id == adm["id"])
+            .order_by(BedAssignment.assigned_at)
+        )
+    ).scalars().all()
+    assert len(rows) == 2
+    assert rows[0].bed_id == beds[0].id and rows[0].released_at is not None
+    assert rows[1].bed_id == beds[1].id and rows[1].released_at is None
+    assert rows[1].reason == "step-down"
+
+    await ipd_service.discharge_admission(db, adm["id"])
+    rows = (
+        await db.execute(
+            select(BedAssignment).where(BedAssignment.admission_id == adm["id"])
+        )
+    ).scalars().all()
+    assert all(r.released_at is not None for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_admission_no_is_generated_per_hospital(
+    db, patient_with_consent, hospital, ward_with_beds
+):
+    patient, _user = patient_with_consent
+    _ward, beds = ward_with_beds
+
+    adm = await ipd_service.create_admission(
+        db, patient_id=patient.id, bed_id=beds[0].id, hospital_id=hospital.id
+    )
+    assert adm["admission_no"] is not None
+    assert adm["admission_no"].startswith("RGY-IPD-")
+    assert adm["admission_no"].endswith("00001")
+
+
+# ── G3: admission requests ───────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_admission_request_lifecycle_via_http(
+    client, db, patient_with_consent, hospital, doctor, ward_with_beds, ipd_user
+):
+    patient, _user = patient_with_consent
+    _ward, beds = ward_with_beds
+
+    created = await client.post(
+        "/api/ipd/admission-requests",
+        json={"patient_id": str(patient.id), "urgency": "urgent"},
+        headers=_doctor_auth(doctor.id),
+    )
+    assert created.status_code == 201, created.text
+    request_id = created.json()["id"]
+    assert created.json()["status"] == "requested"
+    assert created.json()["doctor_name"] == "Dr. Test Doctor"
+
+    queue = await client.get(
+        "/api/ipd/admission-requests",
+        params={"status": "requested"},
+        headers=_auth("front_desk"),
+    )
+    assert any(r["id"] == request_id for r in queue.json())
+
+    approved = await client.patch(
+        f"/api/ipd/admission-requests/{request_id}",
+        params={"decision": "approved"},
+        json={},
+        headers=_auth("ipd_coordinator", ipd_user.id),
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+
+    # Admitting with admission_request_id closes the request.
+    admitted = await client.post(
+        "/api/ipd/admissions",
+        json={
+            "patient_id": str(patient.id),
+            "bed_id": str(beds[0].id),
+            "hospital_id": str(hospital.id),
+            "admission_request_id": request_id,
+            "capture_consent": True,
+        },
+        headers=_auth("ipd_coordinator", ipd_user.id),
+    )
+    assert admitted.status_code == 201, admitted.text
+
+    detail = await client.get(
+        "/api/ipd/admission-requests",
+        params={"status": "admitted"},
+        headers=_auth("front_desk"),
+    )
+    row = next(r for r in detail.json() if r["id"] == request_id)
+    assert row["admission_id"] == admitted.json()["id"]
+
+    # A consent row was captured for this admission.
+    from sqlalchemy import select
+
+    from app.models.consent import Consent
+
+    consents = (
+        await db.execute(
+            select(Consent).where(
+                Consent.patient_id == patient.id, Consent.purpose == "ipd_admission"
+            )
+        )
+    ).scalars().all()
+    assert len(consents) == 1
+
+
+# ── G5: housekeeping turnover queue ──────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_housekeeping_task_completion_frees_bed(
+    db, patient_with_consent, ward_with_beds, ipd_user
+):
+    from app.services import ipd_housekeeping_service
+
+    patient, _user = patient_with_consent
+    _ward, beds = ward_with_beds
+
+    adm = await ipd_service.create_admission(db, patient_id=patient.id, bed_id=beds[0].id)
+    await ipd_service.discharge_admission(db, adm["id"])
+
+    bed = await db.get(Bed, beds[0].id)
+    assert bed.status == BedStatus.cleaning
+
+    tasks = await ipd_housekeeping_service.list_tasks(db, status="pending")
+    task = next(t for t in tasks if t["bed_id"] == beds[0].id)
+
+    await ipd_housekeeping_service.update_task(
+        db, task["id"], status="in_progress", assigned_to=ipd_user.id
+    )
+    completed = await ipd_housekeeping_service.update_task(db, task["id"], status="done")
+    assert completed["status"] == "done"
+    assert completed["completed_at"] is not None
+
+    bed = await db.get(Bed, beds[0].id)
+    assert bed.status == BedStatus.vacant
 
 
 # ── Doctor-portal read-through (Phase 0 migration) ───────────────────────────

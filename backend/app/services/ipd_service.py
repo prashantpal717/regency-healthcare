@@ -26,13 +26,35 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.ipd import Admission, AdmissionStatus, Bed, BedStatus, Ward
+from app.models.ipd import (
+    Admission,
+    AdmissionSource,
+    AdmissionStatus,
+    AdmissionType,
+    Bed,
+    BedAssignment,
+    BedClassTariff,
+    BedStatus,
+    DischargeType,
+    PayerMode,
+    Ward,
+)
 from app.models.doctor import Doctor
 from app.models.patient import Patient
+from app.services import ipd_housekeeping_service
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _to_enum(cls: type, value: Any) -> Any:
+    """Coerce a plain string (from a schema/router) or an enum member to
+    ``cls``. Enum members here are all ``str`` mixins whose name == value,
+    so this is a defensive normalisation, not a remapping."""
+    if value is None or isinstance(value, cls):
+        return value
+    return cls(value)
 
 
 def _age(dob: Optional[date]) -> Optional[int]:
@@ -115,6 +137,7 @@ def _bed_dict(bed: Bed, ward: Ward | None = None) -> dict[str, Any]:
         "ward_name": ward.name_en if ward else None,
         "bed_number": bed.bed_number,
         "status": bed.status.value,
+        "bed_class": bed.bed_class.value if bed.bed_class else None,
         "is_active": bed.is_active,
     }
 
@@ -165,6 +188,14 @@ async def _admission_dict(db: AsyncSession, adm: Admission) -> dict[str, Any]:
         "discharged_at": adm.discharged_at,
         "encounter_id": adm.encounter_id,
         "billing_account_id": adm.billing_account_id,
+        "admission_no": adm.admission_no,
+        "admission_type": adm.admission_type.value if adm.admission_type else None,
+        "admission_source": adm.admission_source.value if adm.admission_source else None,
+        "payer_mode": adm.payer_mode.value if adm.payer_mode else None,
+        "expected_discharge_at": adm.expected_discharge_at,
+        "attendant": adm.attendant,
+        "discharge_type": adm.discharge_type.value if adm.discharge_type else None,
+        "discharge_notes": adm.discharge_notes,
     }
 
 
@@ -206,6 +237,77 @@ async def _claim_bed(db: AsyncSession, bed_id: UUID) -> Bed:
     return bed
 
 
+async def _next_admission_no(db: AsyncSession, hospital_id: UUID) -> str:
+    """Generate ``RGY-IPD-<YY>-<5-digit-seq>``, sequenced per hospital per year."""
+    year = date.today().strftime("%y")
+    prefix = f"RGY-IPD-{year}-"
+    count = (
+        await db.scalar(
+            select(func.count(Admission.id)).where(
+                Admission.hospital_id == hospital_id,
+                Admission.admission_no.like(f"{prefix}%"),
+            )
+        )
+        or 0
+    )
+    return f"{prefix}{count + 1:05d}"
+
+
+async def _resolve_bed_tariff(
+    db: AsyncSession, hospital_id: UUID | None, bed_class: Any
+) -> UUID | None:
+    """Look up the priced tariff mapped to a hospital's bed class (G4)."""
+    if hospital_id is None or bed_class is None:
+        return None
+    row = (
+        await db.execute(
+            select(BedClassTariff).where(
+                BedClassTariff.hospital_id == hospital_id,
+                BedClassTariff.bed_class == bed_class,
+            )
+        )
+    ).scalar_one_or_none()
+    return row.tariff_id if row else None
+
+
+async def _open_bed_assignment(
+    db: AsyncSession,
+    *,
+    admission_id: UUID,
+    bed: Bed,
+    hospital_id: UUID | None,
+    reason: str | None,
+    assigned_by: UUID | None,
+) -> None:
+    """Write the ADT ledger row (G2) for a newly claimed bed."""
+    tariff_id = await _resolve_bed_tariff(db, hospital_id, bed.bed_class)
+    db.add(
+        BedAssignment(
+            admission_id=admission_id,
+            bed_id=bed.id,
+            bed_class=bed.bed_class,
+            tariff_item_id=tariff_id,
+            assigned_at=_now(),
+            reason=reason,
+            assigned_by=assigned_by,
+        )
+    )
+
+
+async def _close_bed_assignment(db: AsyncSession, admission_id: UUID) -> None:
+    """Close the currently-open ADT ledger row for an admission, if any."""
+    open_row = (
+        await db.execute(
+            select(BedAssignment).where(
+                BedAssignment.admission_id == admission_id,
+                BedAssignment.released_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if open_row is not None:
+        open_row.released_at = _now()
+
+
 async def create_admission(
     db: AsyncSession,
     *,
@@ -217,8 +319,17 @@ async def create_admission(
     encounter_id: UUID | None = None,
     billing_account_id: UUID | None = None,
     created_by: UUID | None = None,
+    admission_type: Any = None,
+    admission_source: Any = None,
+    payer_mode: Any = None,
+    expected_discharge_at: datetime | None = None,
+    attendant: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Admit a patient, optionally claiming a bed.
+
+    ``admission_type``/``admission_source``/``payer_mode`` accept either the
+    corresponding enum or its string value — callers (routers, the
+    admit-wizard service) pass whichever they already have on hand.
 
     Raises:
         LookupError: Patient or bed not found.
@@ -234,6 +345,8 @@ async def create_admission(
         ward = await db.get(Ward, bed.ward_id)
         hospital_id = ward.hospital_id if ward else None
 
+    admission_no = await _next_admission_no(db, hospital_id) if hospital_id else None
+
     adm = Admission(
         patient_id=patient_id,
         hospital_id=hospital_id,
@@ -245,14 +358,37 @@ async def create_admission(
         status=AdmissionStatus.admitted,
         admitted_at=_now(),
         created_by=created_by,
+        admission_no=admission_no,
+        admission_type=_to_enum(AdmissionType, admission_type),
+        admission_source=_to_enum(AdmissionSource, admission_source),
+        payer_mode=_to_enum(PayerMode, payer_mode),
+        expected_discharge_at=expected_discharge_at,
+        attendant=attendant,
     )
     db.add(adm)
     await db.flush()
+
+    if bed is not None:
+        await _open_bed_assignment(
+            db,
+            admission_id=adm.id,
+            bed=bed,
+            hospital_id=hospital_id,
+            reason="admission",
+            assigned_by=created_by,
+        )
+        await db.flush()
+
     return await _admission_dict(db, adm)
 
 
 async def transfer_admission(
-    db: AsyncSession, admission_id: UUID, *, new_bed_id: UUID
+    db: AsyncSession,
+    admission_id: UUID,
+    *,
+    new_bed_id: UUID,
+    reason: str | None = None,
+    transferred_by: UUID | None = None,
 ) -> dict[str, Any]:
     """Move an admitted patient to a new bed, releasing the old one."""
     adm = await db.get(Admission, admission_id)
@@ -268,7 +404,22 @@ async def transfer_admission(
         old_bed = await db.get(Bed, adm.bed_id)
         if old_bed is not None:
             old_bed.status = BedStatus.cleaning
+            await db.flush()
+            await ipd_housekeeping_service.dispatch_task(
+                db, bed_id=old_bed.id, admission_id=adm.id
+            )
+    await _close_bed_assignment(db, adm.id)
     adm.bed_id = new_bed.id
+    await db.flush()
+
+    await _open_bed_assignment(
+        db,
+        admission_id=adm.id,
+        bed=new_bed,
+        hospital_id=adm.hospital_id,
+        reason=reason or "transfer",
+        assigned_by=transferred_by,
+    )
     await db.flush()
     return await _admission_dict(db, adm)
 
@@ -278,6 +429,8 @@ async def discharge_admission(
     admission_id: UUID,
     *,
     free_bed_to: str = "cleaning",
+    discharge_type: Any = None,
+    discharge_notes: str | None = None,
 ) -> dict[str, Any]:
     """Discharge an admitted patient and release their bed.
 
@@ -298,7 +451,17 @@ async def discharge_admission(
         bed = await db.get(Bed, adm.bed_id)
         if bed is not None:
             bed.status = target
+            if target == BedStatus.cleaning:
+                await db.flush()
+                await ipd_housekeeping_service.dispatch_task(
+                    db, bed_id=bed.id, admission_id=adm.id
+                )
+    await _close_bed_assignment(db, adm.id)
     adm.status = AdmissionStatus.discharged
     adm.discharged_at = _now()
+    if discharge_type is not None:
+        adm.discharge_type = _to_enum(DischargeType, discharge_type)
+    if discharge_notes is not None:
+        adm.discharge_notes = discharge_notes
     await db.flush()
     return await _admission_dict(db, adm)

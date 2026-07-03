@@ -64,8 +64,9 @@ from app.models.encounter import (
     ConsultationNote,
     Diagnosis,
 )
-# IPD bed-management & admissions (nurse-portal Phase 0): wards, beds,
-# admissions — the in-patient source of truth shared across portals.
+# IPD bed-management & admissions (nurse-portal Phase 0, IPD-portal Phase 2):
+# wards, beds, admissions — the in-patient source of truth shared across
+# portals — plus the admission-desk/ADT-ledger/housekeeping extensions.
 from app.models.ipd import (
     Ward,
     Bed,
@@ -73,6 +74,18 @@ from app.models.ipd import (
     WardType,
     BedStatus,
     AdmissionStatus,
+    BedClass,
+    AdmissionType,
+    AdmissionSource,
+    PayerMode,
+    DischargeType,
+    BedAssignment,
+    AdmissionRequest,
+    AdmissionRequestUrgency,
+    AdmissionRequestStatus,
+    BedClassTariff,
+    HousekeepingTask,
+    HousekeepingTaskStatus,
 )
 # Nursing workflow (nurse-portal Phase 2): tasks + SBAR shift handover.
 from app.models.nursing import (
@@ -490,6 +503,19 @@ __all__ = [
     "WardType",
     "BedStatus",
     "AdmissionStatus",
+    # IPD portal (Phase 2) — admission-desk fields, ADT ledger, housekeeping
+    "BedClass",
+    "AdmissionType",
+    "AdmissionSource",
+    "PayerMode",
+    "DischargeType",
+    "BedAssignment",
+    "AdmissionRequest",
+    "AdmissionRequestUrgency",
+    "AdmissionRequestStatus",
+    "BedClassTariff",
+    "HousekeepingTask",
+    "HousekeepingTaskStatus",
     "NursingTask",
     "ShiftHandover",
     "MedicationAdministration",

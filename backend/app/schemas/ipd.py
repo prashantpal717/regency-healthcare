@@ -34,6 +34,7 @@ class BedItem(BaseModel):
     ward_name: str | None = None
     bed_number: str
     status: str
+    bed_class: str | None = None
     is_active: bool
 
 
@@ -42,6 +43,16 @@ class BedBoardWard(BaseModel):
 
     ward: WardItem
     beds: list[BedItem] = []
+
+
+class AttendantInfo(BaseModel):
+    """Minimal next-of-kin contact captured at admission (DPDP-minimised)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(max_length=120)
+    relation: str = Field(max_length=60)
+    phone: str = Field(max_length=15)
 
 
 class AdmissionItem(BaseModel):
@@ -62,6 +73,16 @@ class AdmissionItem(BaseModel):
     discharged_at: datetime | None = None
     encounter_id: UUID | None = None
     billing_account_id: UUID | None = None
+    # G1 admission-desk fields (nullable — Phase-0/nurse-portal admissions
+    # never populate them).
+    admission_no: str | None = None
+    admission_type: str | None = None
+    admission_source: str | None = None
+    payer_mode: str | None = None
+    expected_discharge_at: datetime | None = None
+    attendant: AttendantInfo | None = None
+    discharge_type: str | None = None
+    discharge_notes: str | None = None
 
 
 class CreateAdmissionRequest(BaseModel):
@@ -69,6 +90,9 @@ class CreateAdmissionRequest(BaseModel):
 
     ``bed_id`` is optional so a patient can be admitted to the ward queue
     before a bed is assigned; assigning later flips the bed to ``occupied``.
+    The G1 admission-desk fields below are all optional — the nurse
+    portal's direct-admit flow keeps working with none of them set; the
+    Front-Desk/IPD admit wizard populates them.
     """
 
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -80,12 +104,22 @@ class CreateAdmissionRequest(BaseModel):
     admission_diagnosis: str | None = Field(default=None, max_length=500)
     encounter_id: UUID | None = None
     billing_account_id: UUID | None = None
+    admission_type: str | None = None
+    admission_source: str | None = None
+    payer_mode: str | None = None
+    expected_discharge_at: datetime | None = None
+    attendant: AttendantInfo | None = None
+    admission_request_id: UUID | None = None
+    # When true, the service captures a DPDP consent row (purpose
+    # "ipd_admission", timestamp + policy version) before persisting.
+    capture_consent: bool = False
 
 
 class TransferRequest(BaseModel):
     """Move an admitted patient to a different bed."""
 
     bed_id: UUID
+    reason: str | None = Field(default=None, max_length=200)
 
 
 class DischargeAdmissionRequest(BaseModel):
@@ -96,3 +130,93 @@ class DischargeAdmissionRequest(BaseModel):
     """
 
     free_bed_to: str = "cleaning"
+    discharge_type: str = "routine"
+    discharge_notes: str | None = Field(default=None, max_length=4000)
+
+
+# ── Admission requests (G3) ─────────────────────────────────────────────────
+
+class AdmissionRequestCreate(BaseModel):
+    """A doctor's "advise admission" action on an encounter.
+
+    ``requested_by`` is not client-supplied — the router stamps it from the
+    caller's authenticated ``doctor_id`` so a doctor can only raise a
+    request under their own name.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    patient_id: UUID
+    encounter_id: UUID | None = None
+    urgency: str = "routine"
+    preferred_ward_type: str | None = None
+    preferred_bed_class: str | None = None
+    provisional_diagnosis: str | None = Field(default=None, max_length=500)
+
+
+class AdmissionRequestDecision(BaseModel):
+    """Approve or cancel a queued admission request.
+
+    ``decided_by`` is not client-supplied — the router stamps it from the
+    caller's authenticated ``user_id``.
+    """
+
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class AdmissionRequestItem(BaseModel):
+    id: UUID
+    patient_id: UUID
+    patient_name: str
+    encounter_id: UUID | None = None
+    requested_by: UUID
+    doctor_name: str | None = None
+    urgency: str
+    preferred_ward_type: str | None = None
+    preferred_bed_class: str | None = None
+    provisional_diagnosis: str | None = None
+    status: str
+    decided_by: UUID | None = None
+    decided_at: datetime | None = None
+    admission_id: UUID | None = None
+    notes: str | None = None
+    created_at: datetime
+
+
+# ── Housekeeping (G5) ────────────────────────────────────────────────────────
+
+class HousekeepingTaskItem(BaseModel):
+    id: UUID
+    bed_id: UUID
+    bed_number: str | None = None
+    ward_name: str | None = None
+    admission_id: UUID | None = None
+    status: str
+    assigned_to: UUID | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    created_at: datetime
+
+
+class HousekeepingTaskUpdate(BaseModel):
+    """Move a turnover task through pending → in_progress → done."""
+
+    status: str
+    assigned_to: UUID | None = None
+
+
+# ── Command-centre dashboard (subset of G10 — full analytics land in P3) ────
+
+class IpdDashboard(BaseModel):
+    hospital_id: UUID | None = None
+    total_beds: int = 0
+    occupied_beds: int = 0
+    vacant_beds: int = 0
+    cleaning_beds: int = 0
+    blocked_beds: int = 0
+    occupancy_pct: float = 0.0
+    admissions_today: int = 0
+    expected_discharges_today: int = 0
+    expected_discharges_tomorrow: int = 0
+    pending_admission_requests: int = 0
+    pending_housekeeping_tasks: int = 0

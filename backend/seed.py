@@ -1105,9 +1105,13 @@ async def seed_billing_catalog(db: AsyncSession) -> None:
         ("INV-LIPID", "Lipid Profile", "लिपिड प्रोफ़ाइल", TariffCategory.lab, 800, "999316", 0.0, False),
         ("INV-HBA1C", "HbA1c", "एचबीए1सी", TariffCategory.lab, 550, "999316", 0.0, False),
         ("RAD-XRAY", "X-Ray (Single View)", "एक्स-रे", TariffCategory.radiology, 450, "999316", 0.0, False),
-        ("BED-GEN", "General Ward Bed / Day", "जनरल वार्ड बेड / दिन", TariffCategory.bed, 2000, None, 0.0, False),
-        ("BED-PVT", "Private Room / Day", "प्राइवेट रूम / दिन", TariffCategory.bed, 5000, None, 0.0, False),
-        ("BED-ICU", "ICU Bed / Day", "आईसीयू बेड / दिन", TariffCategory.bed, 8000, None, 0.0, False),
+        # IPD bed-class rates — D2 locked reference rate card
+        # (docs/ipd-portal-design.md §9): Gen/Semi/Pvt/HDU/ICU per day.
+        ("BED-GEN", "General Ward Bed / Day", "जनरल वार्ड बेड / दिन", TariffCategory.bed, 1500, None, 0.0, False),
+        ("BED-SEMI", "Semi-Private Room / Day", "सेमी-प्राइवेट रूम / दिन", TariffCategory.bed, 2500, None, 0.0, False),
+        ("BED-PVT", "Private Room / Day", "प्राइवेट रूम / दिन", TariffCategory.bed, 4000, None, 0.0, False),
+        ("BED-HDU", "HDU Bed / Day", "एचडीयू बेड / दिन", TariffCategory.bed, 6000, None, 0.0, False),
+        ("BED-ICU", "ICU Bed / Day", "आईसीयू बेड / दिन", TariffCategory.bed, 8500, None, 0.0, False),
         ("NURS-DAY", "Nursing Charges / Day", "नर्सिंग शुल्क / दिन", TariffCategory.nursing, 500, None, 0.0, False),
         ("CONS-GLOVE", "Sterile Gloves (Pair)", "स्टेराइल दस्ताने", TariffCategory.consumable, 30, "401519", 12.0, True),
         ("CONS-SYRINGE", "Disposable Syringe", "डिस्पोजेबल सिरिंज", TariffCategory.consumable, 20, "901831", 12.0, True),
@@ -2014,24 +2018,36 @@ async def seed_ipd(
     doctors: list[Doctor],
     hospitals: dict[str, Hospital],
 ) -> None:
-    """Seed IPD wards, beds, and live admissions (nurse-portal Phase 0).
+    """Seed IPD wards, beds, and live admissions (nurse-portal Phase 0 +
+    IPD-portal Phase 2 bed-class/tariff additions).
 
     Creates a realistic ward layout for the primary hospital and admits the
     first few seeded patients into beds — giving the nurse, doctor, billing,
     and front-desk portals a shared, DB-backed in-patient census to render.
     A couple of nurse-recorded vitals are added per admitted patient so the
     doctor-portal IPD detail (and the future nurse vitals log) is populated.
+
+    Also assigns a :class:`BedClass` to every seeded bed and maps the
+    hospital's bed classes to the D2 reference tariff rows (BED-GEN/…) via
+    :class:`BedClassTariff` — the "reference bed map, seeded via script"
+    decision (D1/D2, docs/ipd-portal-design.md §9). The full per-hospital
+    D1 bed counts (Gen ×30 / Semi ×12 / Pvt ×8 / ICU ×8 / HDU ×4 / …) stay a
+    follow-up seed-data pass; this keeps the existing demo ward layout
+    (3 wards, 14 beds) intact so downstream tests/fixtures don't churn.
     """
+    from app.models.billing_catalog import Tariff
+    from app.models.ipd import BedClass, BedClassTariff
+
     hosp = list(hospitals.values())[0]
 
     # ── Ward layout: ICU (4 beds), General Ward 2 (6), Private (4) ──────────
     ward_specs = [
-        ("ICU", "Intensive Care Unit", "गहन चिकित्सा इकाई", WardType.icu, "2", 4),
-        ("GW2", "General Ward 2", "जनरल वार्ड 2", WardType.general, "1", 6),
-        ("PVT", "Private Rooms", "निजी कमरे", WardType.private, "3", 4),
+        ("ICU", "Intensive Care Unit", "गहन चिकित्सा इकाई", WardType.icu, "2", 4, BedClass.icu),
+        ("GW2", "General Ward 2", "जनरल वार्ड 2", WardType.general, "1", 6, BedClass.general),
+        ("PVT", "Private Rooms", "निजी कमरे", WardType.private, "3", 4, BedClass.private),
     ]
     beds_by_ward: dict[str, list[Bed]] = {}
-    for code, name_en, name_hi, wtype, floor, n_beds in ward_specs:
+    for code, name_en, name_hi, wtype, floor, n_beds, bed_class in ward_specs:
         ward = Ward(
             hospital_id=hosp.id, code=code, name_en=name_en, name_hi=name_hi,
             ward_type=wtype, floor=floor, is_active=True,
@@ -2044,6 +2060,7 @@ async def seed_ipd(
                 ward_id=ward.id,
                 bed_number=f"{code}-{i:02d}",
                 status=BedStatus.vacant,
+                bed_class=bed_class,
             )
             db.add(bed)
             beds.append(bed)
@@ -2052,6 +2069,25 @@ async def seed_ipd(
 
     # Mark one bed out of service so the bed board shows every status.
     beds_by_ward["PVT"][-1].status = BedStatus.blocked
+
+    # ── Bed-class → tariff mapping (D2 reference rate card) ─────────────────
+    class_tariff_codes = {
+        BedClass.general: "BED-GEN",
+        BedClass.semi_private: "BED-SEMI",
+        BedClass.private: "BED-PVT",
+        BedClass.hdu: "BED-HDU",
+        BedClass.icu: "BED-ICU",
+    }
+    tariff_rows = (
+        await db.execute(select(Tariff).where(Tariff.code.in_(class_tariff_codes.values())))
+    ).scalars().all()
+    tariff_by_code = {t.code: t for t in tariff_rows}
+    for bed_class, code in class_tariff_codes.items():
+        tariff = tariff_by_code.get(code)
+        if tariff is None:
+            continue
+        db.add(BedClassTariff(hospital_id=hosp.id, bed_class=bed_class, tariff_id=tariff.id))
+    await db.flush()
 
     # ── Admit the first patients into beds ──────────────────────────────────
     admit_plan = [

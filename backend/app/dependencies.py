@@ -459,6 +459,55 @@ def require_voice_ingest_secret(request: Request) -> None:
         )
 
 
+async def get_current_ipd_read(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller may read IPD census/board/admission data.
+
+    G13 hardening: ``/api/ipd/*`` GET routes were ``get_optional_user``
+    (effectively unauthenticated) through Phase 0/1 — a pilot blocker per
+    ``docs/ipd-portal-design.md`` §2.4. Read access is ``nurse``,
+    ``front_desk``, ``ipd_coordinator`` and ``admin`` (doc §3.2); the
+    Doctor portal's IPD tab reads ``ipd_service`` in-process, not this
+    router, so ``doctor`` is intentionally not in this list.
+
+    Raises:
+        HTTPException 403: Caller's role is outside the IPD read allow-list.
+    """
+    if user.role not in ("nurse", "front_desk", "ipd_coordinator", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="IPD staff only")
+    return user
+
+
+async def get_current_ipd_write(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller may admit / transfer / discharge / decide requests.
+
+    ``ipd_coordinator`` and ``front_desk`` both run the admit wizard (D5:
+    "Both" — Kanpur/Lucknow have admission desks, Gorakhpur front desk
+    doubles up); ``nurse`` is kept for the Phase-0 direct-admit flow's
+    backward compatibility; ``admin`` can always cover.
+
+    Raises:
+        HTTPException 403: Caller's role is outside the IPD write allow-list.
+    """
+    if user.role not in ("ipd_coordinator", "front_desk", "nurse", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="IPD staff only")
+    return user
+
+
+async def get_current_housekeeping(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Ensure the caller may work the bed-turnover queue.
+
+    ``housekeeping`` is deliberately scoped to the turnover queue only (doc
+    §3.2) — it does not get general ward/bed/admission read access.
+    ``ipd_coordinator``/``admin`` can oversee.
+
+    Raises:
+        HTTPException 403: Caller's role is outside the housekeeping allow-list.
+    """
+    if user.role not in ("housekeeping", "ipd_coordinator", "admin"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Housekeeping only")
+    return user
+
+
 async def get_current_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     """Ensure the caller is an admin or doctor (admin-shared endpoints).
 
