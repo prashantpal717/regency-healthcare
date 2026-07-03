@@ -337,7 +337,9 @@ async def test_doctor_list_rows_for_a_matching_search(
     rows = await whatsapp_aria_service._doctor_list_rows(db, "I need a cardiologist in Kanpur")
     assert rows is not None
     assert len(rows) == 1
-    assert rows[0]["id"] == "doc_0"
+    # Row ids are now tap-to-book actions (Phase 7): ``bk:doc:<doctor_id>`` so
+    # tapping a doctor launches the booking flow at the date step.
+    assert rows[0]["id"] == f"bk:doc:{cardiology_kanpur_doctor.id}"
     assert cardiology_kanpur_doctor.full_name in rows[0]["title"]
 
 
@@ -402,11 +404,35 @@ async def test_webhook_generic_faq_gets_a_text_reply_from_aria(client, db: Async
     assert outbound[0].body_text
 
 
-async def test_webhook_appointment_request_with_pii_gets_consent_buttons(
-    client, db: AsyncSession
+async def test_webhook_greeting_gets_fixed_branded_message(client, db: AsyncSession) -> None:
+    """A bare greeting returns the fixed WhatsApp welcome — identical for every
+    customer, never LLM-generated, with the brand name + support number."""
+    wa_id = "919812342010"
+    body, headers = _signed_body(
+        _inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, "hi")
+    )
+    r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+    assert r.status_code == 200
+
+    outbound = await _outbound_messages(db, wa_id)
+    assert len(outbound) == 1
+    assert outbound[0].message_type == "text"
+    assert outbound[0].body_text == whatsapp_aria_service._WHATSAPP_GREETING["en"]
+    # brand + support number must be present
+    assert "Regency Healthcare" in outbound[0].body_text
+    assert "92 2805 2805" in outbound[0].body_text
+
+
+async def test_webhook_book_appointment_launches_button_booking_flow(
+    client, db: AsyncSession, cardiology_kanpur_doctor: Doctor
 ) -> None:
+    """A "book appointment" message now starts the tap-only booking flow
+    (Phase 7) — the ``whatsapp_booking_service`` claims it before Aria and
+    replies with the specialty picker. Its own Confirm step is the DPDP gate,
+    superseding the old free-text consent prompt for appointment intents.
+    """
     wa_id = "919812342002"
-    text = "I want to book an appointment, my number is 9876543210"
+    text = "I want to book an appointment"
     body, headers = _signed_body(_inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, text))
     r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
     assert r.status_code == 200
@@ -415,9 +441,9 @@ async def test_webhook_appointment_request_with_pii_gets_consent_buttons(
     assert len(outbound) == 1
     sent = outbound[0]
     assert sent.message_type == "interactive"
-    assert sent.body_text == prompts.template(prompts.CONSENT_TEMPLATES, "en")
-    buttons = sent.raw_payload["interactive"]["action"]["buttons"]
-    assert [b["reply"]["title"] for b in buttons] == ["Yes", "No"]
+    rows = sent.raw_payload["interactive"]["action"]["sections"][0]["rows"]
+    # Specialty picker — every row is a namespaced booking action.
+    assert rows and all(row["id"].startswith("bk:spec:") for row in rows)
 
 
 async def test_webhook_doctor_search_renders_an_interactive_list(

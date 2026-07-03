@@ -95,6 +95,8 @@ def _build_initial_state(
         messages=history,
         session_id=body.session_id,
         language=body.language or "en",
+        language_locked=bool(body.language_locked),
+        channel=body.channel or "web",
         consent_given=bool(body.consent_given),
         pii_detected=False,
         intent="",
@@ -460,7 +462,7 @@ async def book_via_aria(
             doctor_id=body.doctor_id,
             slot_id=body.slot_id,
             chief_complaint=body.chief_complaint,
-            appt_type="opd",  # AppointmentType enum value is lowercase
+            appt_type=body.appt_type,  # "opd" | "teleconsult" (AppointmentType value)
             db=db,
         )
     except Exception as exc:

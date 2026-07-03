@@ -20,6 +20,7 @@ from typing import Any
 
 from app.ai.health_insights import prompts
 from app.ai.health_insights.state import HealthInsightsState
+from app.ai.openai_params import chat_output_kwargs
 from app.config import settings
 
 
@@ -126,8 +127,10 @@ def score_node(state: HealthInsightsState) -> dict:
                 {"role": "user",   "content": user_msg},
             ],
             response_format={"type": "json_object"},
-            max_tokens=300,
-            temperature=0.2,
+            # Reasoning models spend budget on reasoning before the JSON, so the
+            # cap is generous enough that the {score,delta,factors} object isn't
+            # truncated; classic models keep the original 300.
+            **chat_output_kwargs(reasoning_cap=700, classic_cap=300, classic_temp=0.2),
         )
         raw = resp.choices[0].message.content or "{}"
         parsed = json.loads(raw)
@@ -186,8 +189,7 @@ def summarise_node(state: HealthInsightsState) -> dict:
                 )},
                 {"role": "user", "content": user_msg},
             ],
-            max_tokens=220,
-            temperature=0.4,
+            **chat_output_kwargs(reasoning_cap=600, classic_cap=220, classic_temp=0.4),
         )
         text = (resp.choices[0].message.content or "").strip()
         return {"summary": text or _fallback_summary(state, score, delta_phrase, lang)}

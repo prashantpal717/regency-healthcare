@@ -98,6 +98,14 @@ class AriaChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     session_id: str = Field(..., min_length=8, max_length=64)
     language: str = "en"
+    # When True, ``language`` is authoritative and the graph skips per-message
+    # re-detection — used by the WhatsApp channel to persist one language for the
+    # whole conversation. Web/voice leave it False (per-turn detection).
+    language_locked: bool = False
+    # Delivery channel. "whatsapp" adds phone-friendly formatting (bold labels,
+    # bullets, emojis) to info answers; "web"/"voice" keep plain prose (voice is
+    # spoken aloud, where markdown symbols read badly).
+    channel: str = "web"
     voice_response: bool = True
     consent_given: bool = False
     conversation_history: list[AriaHistoryTurn] = Field(default_factory=list, max_length=8)
@@ -206,6 +214,9 @@ class AriaBookingRequest(BaseModel):
     chief_complaint: str = Field(..., min_length=2, max_length=500)
     patient_name: str = Field(..., min_length=2, max_length=120)
     patient_phone: str = Field(..., min_length=10, max_length=15)
+    # Consultation mode. Slots are shared between modes, so this only stamps the
+    # appointment. Defaults to "opd" so existing (web/voice) callers are unchanged.
+    appt_type: Literal["opd", "teleconsult"] = "opd"
     language: str = "en"
     consent_given: bool
 

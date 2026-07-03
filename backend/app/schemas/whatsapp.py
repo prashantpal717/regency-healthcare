@@ -97,8 +97,18 @@ class WhatsAppStatus(_Permissive):
     errors: list[WhatsAppStatusError] = Field(default_factory=list)
 
 
+class WhatsAppProfile(_Permissive):
+    """Meta ``contacts[].profile`` — carries the sender's WhatsApp display name.
+
+    Used by the booking flow to pre-fill the patient name with zero typing.
+    """
+
+    name: str = ""
+
+
 class WhatsAppContact(_Permissive):
     wa_id: str = ""
+    profile: WhatsAppProfile | None = None
 
 
 class WhatsAppValue(_Permissive):

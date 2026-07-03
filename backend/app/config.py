@@ -98,7 +98,13 @@ class Settings(BaseSettings):
     # helpline-fallback responses so the platform stays usable in dev.
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-5-nano"
-    ARIA_MAX_TOKENS: int = 200
+    # Reasoning models (gpt-5 / o-series) spend part of the completion budget
+    # on hidden reasoning tokens, so this cap must cover reasoning + the ~120-word
+    # reply. 200 was too low — it left nothing for the visible answer and every
+    # generation silently fell back to the raw-KB offline stub.
+    ARIA_MAX_TOKENS: int = 512
+    # Only applied to classic chat models. gpt-5 / o-series reject non-default
+    # temperature, so :func:`app.aria.nodes._output_kwargs` omits it for them.
     ARIA_TEMPERATURE: float = 0.3
     # Path is resolved relative to the backend project root when not absolute.
     ARIA_KNOWLEDGE_PATH: str = "knowledge_base/regency_knowledge.md"

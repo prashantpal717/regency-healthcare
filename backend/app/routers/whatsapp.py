@@ -49,6 +49,7 @@ from app.redis_client import get_redis
 from app.schemas.whatsapp import WhatsAppWebhookPayload
 from app.services import (
     whatsapp_aria_service,
+    whatsapp_booking_service,
     whatsapp_identity_service,
     whatsapp_noshow_service,
     whatsapp_service,
@@ -98,6 +99,13 @@ async def receive_webhook(
     for entry in payload.entry:
         for change in entry.changes:
             value = change.value
+            # WhatsApp display name of the sender — used by the booking flow to
+            # pre-fill the patient name with zero typing. Best-effort; may be absent.
+            contact_name = (
+                value.contacts[0].profile.name
+                if value.contacts and value.contacts[0].profile
+                else None
+            ) or None
             for message in value.messages:
                 if not await whatsapp_service.claim_message_id(redis, message.id):
                     continue
@@ -109,7 +117,15 @@ async def receive_webhook(
                     noshow_claimed = await whatsapp_noshow_service.handle_inbound_reply(db, message)
                     claimed = claimed or noshow_claimed
                     if not claimed:
-                        await whatsapp_aria_service.handle_inbound_chat(db, redis, message)
+                        # Booking (button flow) claims bk:* taps + live sessions
+                        # before Aria's free-text adapter gets a turn.
+                        booking_claimed = await whatsapp_booking_service.handle_inbound_booking(
+                            db, redis, message, contact_name
+                        )
+                        if not booking_claimed:
+                            await whatsapp_aria_service.handle_inbound_chat(
+                                db, redis, message, contact_name
+                            )
                 except Exception:
                     await db.rollback()
                     log.exception("whatsapp_inbound_processing_failed")

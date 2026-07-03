@@ -23,6 +23,7 @@ from typing import Optional
 
 from langchain_core.messages import AIMessage, HumanMessage
 
+from app.ai.openai_params import chat_output_kwargs
 from app.aria import prompts, retriever
 from app.aria.state import AriaConversationState
 from app.config import settings
@@ -96,44 +97,17 @@ def detect_language_node(state: AriaConversationState) -> dict:
     (it can flip a 3-word Hindi sentence to "ca" or "no" — both Latin
     languages that share letter frequency with English).
     """
+    # Explicit lock — the caller (WhatsApp per-conversation language
+    # persistence) has already resolved the language for the whole
+    # conversation, so we must NOT re-detect off a single message (a Hindi
+    # user typing one English word must keep getting Hindi). Web/voice never
+    # set this, so their per-turn detection is unchanged.
+    if state.get("language_locked"):
+        lang = state.get("language", "en")
+        return {"language": lang if lang in _SUPPORTED_LANGS else "en"}
+
     text = _last_user_message(state).strip()
-    client_hint = state.get("language", "en")
-    if not text:
-        return {"language": client_hint}
-
-    # ── 1. Script-block scan (deterministic, instant) ─────────────────
-    devanagari = sum(1 for ch in text if "ऀ" <= ch <= "ॿ")
-    if devanagari >= 1:
-        # Devanagari is shared by Hindi and Marathi. We default to Hindi
-        # unless the client explicitly told us Marathi (Marathi-specific
-        # glyphs like ळ exist but are rare; honouring the client hint
-        # here is safer than guessing).
-        return {"language": "mr" if client_hint == "mr" else "hi"}
-
-    tamil    = sum(1 for ch in text if "஀" <= ch <= "௿")
-    telugu   = sum(1 for ch in text if "ఀ" <= ch <= "౿")
-    bengali  = sum(1 for ch in text if "ঀ" <= ch <= "৿")
-    if tamil:   return {"language": "ta"}
-    if telugu:  return {"language": "te"}
-    if bengali: return {"language": "bn"}
-
-    # ── 2. Hinglish keyword scan (Latin-script Hindi) ────────────────
-    if _looks_hinglish(text):
-        return {"language": "hi"}
-
-    # ── 3. langdetect fallback — only for clearly longer messages ────
-    if len(text) >= 12:
-        try:
-            from langdetect import DetectorFactory, detect
-            DetectorFactory.seed = 0
-            code = detect(text)
-            if code in ("en", "hi", "ta", "te", "bn", "mr"):
-                return {"language": code}
-        except Exception:
-            pass
-
-    # ── 4. Honour the client hint if it's one we support, else English.
-    return {"language": client_hint if client_hint in ("en", "hi", "ta", "te", "bn", "mr") else "en"}
+    return {"language": detect_language(text, state.get("language", "en"))}
 
 
 # Common Hinglish (Hindi typed in Latin script) tokens. We require the
@@ -167,6 +141,53 @@ def _looks_hinglish(text: str) -> bool:
     return matches >= 2 or (matches >= 1 and len(words) <= 4)
 
 
+_SUPPORTED_LANGS = ("en", "hi", "ta", "te", "bn", "mr")
+
+
+def detect_language(text: str, hint: str = "en") -> str:
+    """Language code for ``text`` via the script → Hinglish → langdetect waterfall.
+
+    Deterministic and instant for the common cases; ``hint`` only breaks the
+    Devanagari Hindi/Marathi tie and is the final fallback for signal-less
+    input. Crucially handles **Hinglish** (Hindi typed in Latin script, e.g.
+    "doctor book karna hai") which ``langdetect`` alone mislabels as English.
+
+    Extracted from ``detect_language_node`` so the WhatsApp per-conversation
+    language resolver can reuse the exact same detection.
+    """
+    text = (text or "").strip()
+    if not text:
+        return hint if hint in _SUPPORTED_LANGS else "en"
+
+    # 1. Script-block scan (a single non-Latin glyph is a 100% reliable signal).
+    if any("ऀ" <= ch <= "ॿ" for ch in text):
+        return "mr" if hint == "mr" else "hi"  # Devanagari: Hindi unless hinted Marathi
+    if any("஀" <= ch <= "௿" for ch in text):
+        return "ta"
+    if any("ఀ" <= ch <= "౿" for ch in text):
+        return "te"
+    if any("ঀ" <= ch <= "৿" for ch in text):
+        return "bn"
+
+    # 2. Hinglish keyword scan (Latin-script Hindi).
+    if _looks_hinglish(text):
+        return "hi"
+
+    # 3. langdetect — only for clearly longer messages (unstable on short input).
+    if len(text) >= 12:
+        try:
+            from langdetect import DetectorFactory, detect
+            DetectorFactory.seed = 0
+            code = detect(text)
+            if code in _SUPPORTED_LANGS:
+                return code
+        except Exception:
+            pass
+
+    # 4. Honour the hint if supported, else English.
+    return hint if hint in _SUPPORTED_LANGS else "en"
+
+
 def classify_intent_node(state: AriaConversationState) -> dict:
     """Classify the last user message into one of ``INTENT_LABELS``.
 
@@ -188,8 +209,9 @@ def classify_intent_node(state: AriaConversationState) -> dict:
         completion = client.chat.completions.create(
             model=settings.OPENAI_MODEL,
             messages=[{"role": "user", "content": prompts.INTENT_PROMPT.format(message=text[:200])}],
-            max_tokens=5,
-            temperature=0.0,
+            # Reasoning models need real headroom even for a one-word label
+            # (a tiny cap returns an empty string once reasoning is deducted).
+            **chat_output_kwargs(reasoning_cap=256, classic_cap=5, classic_temp=0.0),
         )
         raw = (completion.choices[0].message.content or "").strip().lower()
         intent = raw.split("\n")[0].strip()
@@ -214,7 +236,10 @@ def _keyword_intent_fallback(text: str) -> str:
     if any(w in t for w in ("emergency", "ambulance", "heart attack", "stroke",
                             "unconscious", "bleeding", "112", "1337")):
         return "emergency"
-    if any(w in t for w in ("appointment", "book", "consult", "opd", "schedule",
+    # Note: bare "opd" is deliberately NOT here — "OPD timings"/"OPD hours"
+    # is a facility-info question, not a booking. "book an OPD slot" still
+    # routes to appointment via "book"/"slot".
+    if any(w in t for w in ("appointment", "book", "consult", "schedule",
                             "slot", "reschedule", "cancel")):
         return "appointment"
     if any(w in t for w in ("report", "lab", "test result", "blood report",
@@ -312,6 +337,10 @@ def generate_response_node(state: AriaConversationState) -> dict:
         doctors=doctors or "(no doctor lookup ran for this query)",
         language_name=prompts.language_name(lang),
     )
+    # WhatsApp answers get phone-friendly layout (bold labels, bullets, emojis);
+    # web/voice keep plain prose (voice is spoken aloud).
+    if state.get("channel") == "whatsapp":
+        system += prompts.WHATSAPP_FORMAT_HINT
 
     # Sliding window — last 4 turns max. We rebuild the wire-format messages
     # here rather than re-serialising the whole BaseMessage list so we never
@@ -330,8 +359,11 @@ def generate_response_node(state: AriaConversationState) -> dict:
         completion = client.chat.completions.create(
             model=settings.OPENAI_MODEL,
             messages=[{"role": "system", "content": system}, *history[-4:]],
-            max_tokens=settings.ARIA_MAX_TOKENS,
-            temperature=settings.ARIA_TEMPERATURE,
+            **chat_output_kwargs(
+                reasoning_cap=settings.ARIA_MAX_TOKENS,
+                classic_cap=settings.ARIA_MAX_TOKENS,
+                classic_temp=settings.ARIA_TEMPERATURE,
+            ),
         )
         text = (completion.choices[0].message.content or "").strip()
         return {"response": text or _offline_stub(user_text, context, lang)}

@@ -54,6 +54,13 @@ class AriaConversationState(TypedDict, total=False):
 
     # ── Classification + routing ──────────────────────────────────────────
     language: str            # "en" | "hi" | "ta" | "te" | "bn" | "mr"
+    # When True, ``detect_language_node`` trusts ``language`` as-is instead of
+    # re-detecting — the WhatsApp channel sets this to persist one language for
+    # the whole conversation.
+    language_locked: bool
+    # Delivery channel ("web" | "whatsapp" | "voice"). Drives channel-specific
+    # response formatting in ``generate_response_node``.
+    channel: str
     intent: str              # one of INTENT_LABELS
     pii_detected: bool
 

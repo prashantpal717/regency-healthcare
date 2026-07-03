@@ -57,6 +57,15 @@ _CHUNK_RE = re.compile(
 )
 
 
+# Purely-instructional chunks whose *body* is example user queries or
+# meta-guidance ("how to phrase things"), not Regency facts. They must never
+# surface as an answer: their bodies contain phrases like "find a cardiologist
+# in Lucknow" that BM25-match real questions and crowd out the actual content
+# (e.g. a doctor search returning "I respond best to direct phrasing…"). Kept
+# in the file for authoring reference; filtered out of the retrieval pool.
+_NON_RETRIEVABLE_CHUNK_IDS: frozenset[str] = frozenset({"RH-INTERACTION-RULES"})
+
+
 def _parse_triggers(raw: str) -> list[str]:
     """Split the TRIGGERS frontmatter line into a clean list of phrases.
 
@@ -183,6 +192,8 @@ def _trigger_hit(query_lower: str, docs: list[Document]) -> Optional[Document]:
     trigger of "book appointment".
     """
     for doc in docs:
+        if doc.metadata.get("chunk_id") in _NON_RETRIEVABLE_CHUNK_IDS:
+            continue
         for trig in doc.metadata.get("triggers", []):
             if trig and trig in query_lower:
                 return doc
@@ -231,8 +242,14 @@ def retrieve(query: str, intent: str, lang: str = "en") -> str:
     if hit:
         return hit.metadata["body"][:MAX_CONTEXT_CHARS]
 
-    # 3 + 4. Intent-filtered BM25 search.
-    pool = _filter_by_intent(docs, intent)
+    # 3 + 4. Intent-filtered BM25 search. Instructional/meta chunks are
+    # dropped from the answer pool so their example-query bodies can't
+    # out-rank real facts (fall back to the unfiltered pool only if the
+    # exclusion would otherwise empty it).
+    pool = [
+        d for d in _filter_by_intent(docs, intent)
+        if d.metadata.get("chunk_id") not in _NON_RETRIEVABLE_CHUNK_IDS
+    ] or _filter_by_intent(docs, intent)
     retriever = BM25Retriever.from_documents(pool, k=min(3, len(pool)))
     ranked = retriever.invoke(query)
 

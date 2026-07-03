@@ -103,7 +103,13 @@ from app.models.whatsapp_link import WhatsAppLink
 from app.models.whatsapp_message import WhatsAppDirection, WhatsAppMessage
 from app.schemas.aria import AriaChatRequest, AriaHistoryTurn
 from app.schemas.whatsapp import WhatsAppInboundMessage
-from app.services import aria_service, notification_service, whatsapp_service
+from app.services import (
+    aria_service,
+    notification_service,
+    whatsapp_booking_service,
+    whatsapp_lang_service,
+    whatsapp_service,
+)
 
 log = structlog.get_logger()
 
@@ -213,18 +219,85 @@ def _is_consent_prompt(reply_text: str, language: str) -> bool:
 
 
 _MD_BOLD = re.compile(r"\*\*(.+?)\*\*")
+_MD_BOLD_ALT = re.compile(r"__(.+?)__")
+_MD_HEADER = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
+_MD_BULLET = re.compile(r"^(\s*)[-*]\s+")
 
 
 def _to_whatsapp_markdown(text: str) -> str:
     """Down-convert the graph's markdown reply to WhatsApp's own syntax.
 
-    The Aria graph writes for the web widget, which renders full markdown,
-    so it emits ``**bold**``. WhatsApp bold is a *single* asterisk, so the
-    double-asterisk shows up literally on a phone. Collapse ``**x**`` → ``*x*``
-    (WhatsApp italic ``_x_`` / strikethrough ``~x~`` already coincide with
-    common markdown, so only bold needs rewriting).
+    WhatsApp renders only ``*bold*`` / ``_italic_`` / ``~strike~`` — so any
+    other markdown the model emits would show up literally on a phone. Convert
+    the common cases so info answers stay presentable, not raw:
+      * ``**x**`` / ``__x__`` → ``*x*`` (WhatsApp bold is a single asterisk),
+      * ``## Heading`` → ``*Heading*``,
+      * ``- ``/``* `` list markers → ``• ``.
     """
-    return _MD_BOLD.sub(r"*\1*", text)
+    lines: list[str] = []
+    for line in (text or "").split("\n"):
+        header = _MD_HEADER.match(line)
+        if header:
+            title = header.group(1).strip()
+            lines.append(f"*{title}*" if title else "")
+        else:
+            lines.append(_MD_BULLET.sub(lambda m: f"{m.group(1)}• ", line))
+    out = "\n".join(lines)
+    out = _MD_BOLD.sub(r"*\1*", out)
+    out = _MD_BOLD_ALT.sub(r"*\1*", out)
+    return out
+
+
+# ── Greeting short-circuit ────────────────────────────────────────────────
+
+
+# Whole-message greetings (romanised + Devanagari). A bare greeting gets the
+# fixed branded ``prompts.GREETINGS`` reply — consistent for every customer and
+# zero-LLM. "hi, i need a doctor" is NOT a greeting and still goes to Aria.
+_GREETING_TERMS: frozenset[str] = frozenset({
+    "hi", "hii", "hiii", "hey", "helo", "hello", "hlo", "hallo", "hola", "yo",
+    "namaste", "namastey", "namaskar", "namaskaram", "pranam", "ram ram",
+    "gm", "good morning", "good afternoon", "good evening", "gud morning",
+    "नमस्ते", "नमस्कार", "प्रणाम", "राम राम",
+})
+_GREETING_STARTERS: frozenset[str] = frozenset({
+    "hi", "hii", "hey", "hello", "helo", "namaste", "namaskar", "hola", "नमस्ते", "नमस्कार",
+})
+
+
+# Fixed, brand-named WhatsApp welcome — one message for every customer, zero-LLM.
+# Kept separate from ``prompts.GREETINGS`` (which is also spoken by voice/TTS,
+# where the emoji + phone number would read badly). ``*...*`` = WhatsApp bold.
+_WHATSAPP_GREETING: dict[str, str] = {
+    "en": (
+        "Hi! 👋 I'm Aria, your virtual assistant from *Regency Healthcare*.\n\n"
+        "I can help you book an appointment, find the right doctor, or answer "
+        "questions about our hospitals. How can I help you today?\n\n"
+        "📞 Customer support: 92 2805 2805"
+    ),
+    "hi": (
+        "नमस्ते! 👋 मैं Aria हूँ, *Regency Healthcare* की वर्चुअल सहायक।\n\n"
+        "मैं अपॉइंटमेंट बुक करने, सही डॉक्टर ढूँढने, या हमारे अस्पतालों के बारे में "
+        "आपके सवालों में मदद कर सकती हूँ। आज मैं आपकी कैसे मदद करूँ?\n\n"
+        "📞 कस्टमर सपोर्ट: 92 2805 2805"
+    ),
+}
+
+
+def _is_greeting(text: str) -> bool:
+    """True only when the whole message is a bare greeting.
+
+    Strips punctuation only (not ``[^\\w\\s]``, which would drop Devanagari
+    combining marks and mangle "नमस्ते" into a non-match).
+    """
+    normalised = re.sub(r"""[.!?,;:'"“”()\[\]{}<>\-—…*_/\\|~`]+""", " ", (text or "").lower())
+    normalised = re.sub(r"\s+", " ", normalised).strip()
+    if not normalised:
+        return False
+    if normalised in _GREETING_TERMS:
+        return True
+    words = normalised.split()
+    return len(words) <= 2 and words[0] in _GREETING_STARTERS
 
 
 async def _doctor_list_rows(db: AsyncSession, text: str) -> Optional[list[dict[str, str]]]:
@@ -232,25 +305,26 @@ async def _doctor_list_rows(db: AsyncSession, text: str) -> Optional[list[dict[s
 
     Returns ``None`` when the message isn't a doctor search (mirrors
     ``aria_service._lookup_doctors_for_message``'s own gating). Row ids are
-    positional and otherwise meaningless — Phase 4 does not yet wire up
-    tap-to-book from this list, it is read-only, same as the markdown table
-    the web/voice channels already render for the identical search.
+    ``bk:doc:<doctor_id>`` so a tap is a live booking action — the
+    ``whatsapp_booking_service`` claims the reply (Phase 7) and jumps straight
+    to the date step. Uses ``search_doctors_for_aria`` (not ``find_doctors``)
+    because it is the projection that carries the doctor ``id`` the tap needs.
     """
     hints = doctor_lookup.extract_search_terms(text)
     if not hints:
         return None
-    rows = await doctor_lookup.find_doctors(
-        db, specialty_slug=hints.get("specialty"), city=hints.get("city"), limit=10
+    docs = await aria_service.search_doctors_for_aria(
+        db, specialty=hints.get("specialty"), city=hints.get("city"), query=None, limit=10
     )
-    if not rows:
+    if not docs:
         return None
     return [
         {
-            "id": f"doc_{i}",
-            "title": (r.get("name") or "Doctor")[:24],
-            "description": f"{r.get('specialty', '')} • {r.get('hospital', '')}"[:72],
+            "id": f"bk:doc:{d.id}",
+            "title": d.full_name[:24],
+            "description": f"{d.specialty} • ₹{d.consultation_fee} • {d.rating}★"[:72],
         }
-        for i, r in enumerate(rows)
+        for d in docs
     ]
 
 
@@ -299,16 +373,22 @@ async def _notify_front_desk(db: AsyncSession, wa_id: str, message_text: str) ->
 
 
 async def handle_inbound_chat(
-    db: AsyncSession, redis: Any, message: WhatsAppInboundMessage
+    db: AsyncSession, redis: Any, message: WhatsAppInboundMessage,
+    contact_name: Optional[str] = None,
 ) -> bool:
     """Answer one inbound WhatsApp FAQ turn through the shared Aria graph.
 
     Returns ``True`` once a reply (or a silent window-closed no-op) has been
     attempted. Callers in the router dispatch loop should only reach this
-    after ``whatsapp_identity_service.handle_inbound_identity`` and
-    ``whatsapp_noshow_service.handle_inbound_reply`` have both declined the
+    after ``whatsapp_identity_service.handle_inbound_identity``,
+    ``whatsapp_noshow_service.handle_inbound_reply``, and
+    ``whatsapp_booking_service.handle_inbound_booking`` have all declined the
     message — this function never checks for that itself, the same
-    division of responsibility those two siblings already use.
+    division of responsibility those siblings already use.
+
+    ``contact_name`` (the sender's WhatsApp display name) is forwarded to the
+    booking flow when an appointment intent hands off, so the patient name is
+    pre-filled with zero typing.
     """
     wa_id = message.from_
     text = message.extract_text()
@@ -319,15 +399,47 @@ async def handle_inbound_chat(
         log.warning("whatsapp_aria_session_window_closed", wa_id_suffix=_redact(wa_id))
         return False
 
+    # Per-conversation language: detected once on first contact, persisted, and
+    # locked so Aria answers in it every turn (incl. Hinglish → Hindi) until the
+    # patient asks to switch.
+    lang = await whatsapp_lang_service.resolve(redis, wa_id, text)
+
+    # Pure greeting → one fixed, brand-named message, identical for every
+    # customer and zero-LLM (no per-turn generation variance). Anything more than
+    # a bare "hi"/"namaste" still goes to Aria below.
+    if _is_greeting(text):
+        greeting = _WHATSAPP_GREETING.get(lang, _WHATSAPP_GREETING["en"])
+        history = await _load_history(redis, wa_id)
+        history.append(AriaHistoryTurn(role="user", content=text[:2000]))
+        history.append(AriaHistoryTurn(role="assistant", content=greeting[:2000]))
+        await _save_history(redis, wa_id, history)
+        await whatsapp_service.send_text(db, wa_id, greeting)
+        return True
+
     history = await _load_history(redis, wa_id)
     request = AriaChatRequest(
         message=text[:500],
         session_id=_session_id(wa_id),
+        language=lang,
+        language_locked=True,
+        channel="whatsapp",  # → phone-friendly formatting for info answers
         voice_response=False,
         consent_given=False,
         conversation_history=history[-settings.WHATSAPP_ARIA_MAX_HISTORY_TURNS :],
     )
     result = await aria_service.run_chat(request)
+
+    # Appointment intent → hand off to the button-based booking flow (Phase 7)
+    # instead of a free-text answer. Subsequent taps arrive as ``bk:*``
+    # interactive replies the router routes straight to the booking service, so
+    # Aria steps aside here. (No active booking session can exist yet — the
+    # booking stage runs before Aria and would have claimed the message.)
+    if result.intent == "appointment":
+        history.append(AriaHistoryTurn(role="user", content=text[:2000]))
+        await _save_history(redis, wa_id, history)
+        await whatsapp_booking_service.start_booking(db, redis, message, contact_name)
+        return True
+
     reply_text = _to_whatsapp_markdown(result.response[: settings.WHATSAPP_ARIA_MAX_REPLY_CHARS])
 
     history.append(AriaHistoryTurn(role="user", content=text[:2000]))
