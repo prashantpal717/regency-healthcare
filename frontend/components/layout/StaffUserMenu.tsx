@@ -52,7 +52,7 @@ const STAFF_ROLE_LABELS: Record<string, string> = {
  *  StaffShell passes the portal's registry accent straight through. */
 type Accent =
   | "emerald" | "violet" | "teal" | "cyan" | "blue" | "rose"
-  | "amber" | "orange" | "indigo" | "pink" | "sky";
+  | "amber" | "orange" | "indigo" | "pink" | "sky" | "fuchsia";
 const ACCENT: Record<Accent, { chip: string; ring: string; avatar: string; icon: string }> = {
   emerald: { chip: "bg-emerald-500/5 border-emerald-500/15 hover:bg-emerald-500/10", ring: "focus-visible:ring-emerald-500/40", avatar: "bg-emerald-500/15", icon: "text-emerald-600" },
   violet:  { chip: "bg-violet-500/5 border-violet-500/15 hover:bg-violet-500/10",   ring: "focus-visible:ring-violet-500/40",  avatar: "bg-violet-500/15",  icon: "text-violet-600" },
@@ -66,6 +66,8 @@ const ACCENT: Record<Accent, { chip: string; ring: string; avatar: string; icon:
   indigo:  { chip: "bg-indigo-500/5 border-indigo-500/15 hover:bg-indigo-500/10",   ring: "focus-visible:ring-indigo-500/40",  avatar: "bg-indigo-500/15",  icon: "text-indigo-600" },
   pink:    { chip: "bg-pink-500/5 border-pink-500/15 hover:bg-pink-500/10",         ring: "focus-visible:ring-pink-500/40",    avatar: "bg-pink-500/15",    icon: "text-pink-600" },
   sky:     { chip: "bg-sky-500/5 border-sky-500/15 hover:bg-sky-500/10",            ring: "focus-visible:ring-sky-500/40",     avatar: "bg-sky-500/15",     icon: "text-sky-600" },
+  // IPD portal accent.
+  fuchsia: { chip: "bg-fuchsia-500/5 border-fuchsia-500/15 hover:bg-fuchsia-500/10", ring: "focus-visible:ring-fuchsia-500/40", avatar: "bg-fuchsia-500/15", icon: "text-fuchsia-600" },
 };
 
 interface StaffUserMenuProps {

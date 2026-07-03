@@ -3104,11 +3104,27 @@ export type AIDischargeEvent =
   | { type: "done" }
   | { type: "error"; message: string };
 
+export interface AdviseAdmissionInput {
+  patient_id: string;
+  encounter_id?: string;
+  urgency?: "routine" | "urgent" | "emergency";
+  preferred_ward_type?: string;
+  preferred_bed_class?: string;
+  provisional_diagnosis?: string;
+}
+
+export interface AdviseAdmissionResult {
+  id: string;
+  status: string;
+}
+
 export const ipdApi = {
   list: () => get<IPDAdmission[]>("/doctor/ipd"),
   get: (id: string) => get<IPDAdmissionDetail>(`/doctor/ipd/${id}`),
   signDischarge: (id: string, summary: DischargeSummary) =>
     post<IPDAdmissionDetail>(`/doctor/ipd/${id}/discharge`, { summary }),
+  adviseAdmission: (body: AdviseAdmissionInput) =>
+    post<AdviseAdmissionResult>("/doctor/ipd/advise-admission", body),
 };
 
 // ── Doctor schedule ───────────────────────────────────────────────────────────
@@ -3500,6 +3516,191 @@ export const frontDeskApi = {
     post<InvoiceDetail>("/front-desk/billing/collect", body),
   getInvoice: (invoiceId: string) =>
     get<InvoiceDetail>(`/front-desk/billing/invoice/${invoiceId}`),
+};
+
+// ── IPD Portal (Phase 2 — admissions desk, bed board, transfers, discharges,
+//    admission requests, housekeeping). Distinct from `ipdApi` above, which
+//    is the doctor portal's narrow `/doctor/ipd/*` client. ────────────────────
+
+export interface IpdWard {
+  id: string;
+  hospital_id: string;
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  ward_type: string;
+  floor: string | null;
+  is_active: boolean;
+  total_beds: number;
+  occupied_beds: number;
+  vacant_beds: number;
+}
+
+export interface IpdBed {
+  id: string;
+  ward_id: string;
+  ward_code: string | null;
+  ward_name: string | null;
+  bed_number: string;
+  status: string;
+  bed_class: string | null;
+  is_active: boolean;
+}
+
+export interface IpdBedBoardWard {
+  ward: IpdWard;
+  beds: IpdBed[];
+}
+
+export interface IpdAttendant {
+  name: string;
+  relation: string;
+  phone: string;
+}
+
+export interface IpdAdmission {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  patient_age: number | null;
+  patient_gender: string | null;
+  attending_doctor_id: string | null;
+  doctor_name: string | null;
+  ward_id: string | null;
+  ward_name: string | null;
+  bed_id: string | null;
+  bed_number: string | null;
+  status: string;
+  admission_diagnosis: string | null;
+  admitted_at: string;
+  discharged_at: string | null;
+  encounter_id: string | null;
+  billing_account_id: string | null;
+  admission_no: string | null;
+  admission_type: string | null;
+  admission_source: string | null;
+  payer_mode: string | null;
+  expected_discharge_at: string | null;
+  attendant: IpdAttendant | null;
+  discharge_type: string | null;
+  discharge_notes: string | null;
+}
+
+export interface IpdAdmitInput {
+  patient_id: string;
+  bed_id?: string;
+  attending_doctor_id?: string;
+  hospital_id?: string;
+  admission_diagnosis?: string;
+  encounter_id?: string;
+  billing_account_id?: string;
+  admission_type?: string;
+  admission_source?: string;
+  payer_mode?: string;
+  expected_discharge_at?: string;
+  attendant?: IpdAttendant;
+  admission_request_id?: string;
+  capture_consent?: boolean;
+}
+
+export interface IpdTransferInput {
+  bed_id: string;
+  reason?: string;
+}
+
+export interface IpdDischargeInput {
+  free_bed_to?: "cleaning" | "vacant";
+  discharge_type?: string;
+  discharge_notes?: string;
+}
+
+export interface IpdAdmissionRequest {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  encounter_id: string | null;
+  requested_by: string;
+  doctor_name: string | null;
+  urgency: string;
+  preferred_ward_type: string | null;
+  preferred_bed_class: string | null;
+  provisional_diagnosis: string | null;
+  status: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  admission_id: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface IpdHousekeepingTask {
+  id: string;
+  bed_id: string;
+  bed_number: string | null;
+  ward_name: string | null;
+  admission_id: string | null;
+  status: string;
+  assigned_to: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface IpdDashboardData {
+  hospital_id: string | null;
+  total_beds: number;
+  occupied_beds: number;
+  vacant_beds: number;
+  cleaning_beds: number;
+  blocked_beds: number;
+  occupancy_pct: number;
+  admissions_today: number;
+  expected_discharges_today: number;
+  expected_discharges_tomorrow: number;
+  pending_admission_requests: number;
+  pending_housekeeping_tasks: number;
+}
+
+export const ipdPortalApi = {
+  wards: (hospitalId?: string) =>
+    get<IpdWard[]>(`/ipd/wards${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  beds: (params?: { ward_id?: string; status?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.ward_id) q.set("ward_id", params.ward_id);
+    if (params?.status) q.set("status", params.status);
+    const qs = q.toString();
+    return get<IpdBed[]>(`/ipd/beds${qs ? `?${qs}` : ""}`);
+  },
+  bedBoard: (hospitalId?: string) =>
+    get<IpdBedBoardWard[]>(`/ipd/bed-board${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  dashboard: (hospitalId?: string) =>
+    get<IpdDashboardData>(`/ipd/dashboard${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  admissions: (params?: { status?: string; hospital_id?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set("status", params.status);
+    if (params?.hospital_id) q.set("hospital_id", params.hospital_id);
+    const qs = q.toString();
+    return get<IpdAdmission[]>(`/ipd/admissions${qs ? `?${qs}` : ""}`);
+  },
+  admission: (id: string) => get<IpdAdmission>(`/ipd/admissions/${id}`),
+  admit: (body: IpdAdmitInput) => post<IpdAdmission>("/ipd/admissions", body),
+  transfer: (id: string, body: IpdTransferInput) =>
+    post<IpdAdmission>(`/ipd/admissions/${id}/transfer`, body),
+  discharge: (id: string, body?: IpdDischargeInput) =>
+    post<IpdAdmission>(`/ipd/admissions/${id}/discharge`, body ?? {}),
+  admissionRequests: (status?: string) =>
+    get<IpdAdmissionRequest[]>(`/ipd/admission-requests${status ? `?status=${status}` : ""}`),
+  decideAdmissionRequest: (id: string, decision: "approved" | "cancelled", notes?: string) =>
+    patch<IpdAdmissionRequest>(`/ipd/admission-requests/${id}?decision=${decision}`, { notes }),
+  housekeepingTasks: (params?: { status?: string; ward_id?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set("status", params.status);
+    if (params?.ward_id) q.set("ward_id", params.ward_id);
+    const qs = q.toString();
+    return get<IpdHousekeepingTask[]>(`/ipd/housekeeping/tasks${qs ? `?${qs}` : ""}`);
+  },
+  updateHousekeepingTask: (id: string, body: { status: string; assigned_to?: string }) =>
+    patch<IpdHousekeepingTask>(`/ipd/housekeeping/tasks/${id}`, body),
 };
 
 export const doctorApi = {

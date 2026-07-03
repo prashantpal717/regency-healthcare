@@ -70,7 +70,10 @@ export type StaffRole =
   | "leadership_analytics"
   // Aria-Voice Command Centre — monitors AI-handled calls (live + history +
   // analytics + agent health). Narrow ops identity, not broad admin.
-  | "command_centre";
+  | "command_centre"
+  // IPD portal (Phase 2) — admission desk, bed ops, discharge machine.
+  | "ipd_coordinator"
+  | "housekeeping";
 
 /** Every role the app understands. `patient` is the only non-staff role. */
 export type AppRole = "patient" | StaffRole;

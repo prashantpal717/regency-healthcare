@@ -25,9 +25,9 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Activity, AlertTriangle, ArrowLeftRight, BadgeCheck, BarChart3, BedDouble,
-  Boxes, Briefcase, Building2, CalendarCheck, CalendarClock, CalendarDays,
+  Boxes, Briefcase, Brush, Building2, CalendarCheck, CalendarClock, CalendarDays,
   CalendarPlus, CalendarRange, CheckSquare, ClipboardCheck, ClipboardList,
-  DoorOpen, Droplet, FileSignature, FileText, FlaskConical, FlaskRound,
+  ClipboardPlus, DoorOpen, Droplet, FileSignature, FileText, FlaskConical, FlaskRound,
   GraduationCap, HeartPulse, History, Home, Hourglass, IndianRupee, Landmark,
   LayoutDashboard, LayoutGrid, LineChart, LockKeyhole, MessageSquareWarning,
   Microscope, MonitorCheck, PhoneCall, Pill, Radio, Receipt, ScanLine, Search,
@@ -44,7 +44,7 @@ import type { StaffRole } from "@/lib/store";
 /** Wayfinding accents. One per portal; structure never varies, colour does. */
 export type StaffAccent =
   | "emerald" | "violet" | "teal" | "rose" | "blue" | "amber"
-  | "orange" | "indigo" | "pink" | "cyan" | "sky";
+  | "orange" | "indigo" | "pink" | "cyan" | "sky" | "fuchsia";
 
 /** Accent key accepted by `StaffUserMenu` (kept in sync with its ACCENT map). */
 export type MenuAccent = StaffAccent;
@@ -152,6 +152,13 @@ export const ACCENTS: Record<StaffAccent, AccentStyles> = {
     tileHover: "hover:ring-sky-500/40", pillActive: "bg-sky-500/10 text-sky-700",
     text: "text-sky-600",
   },
+  fuchsia: {
+    railActive: "bg-fuchsia-400/10 text-fuchsia-200", railIndicator: "bg-fuchsia-400",
+    railEyebrow: "text-fuchsia-300", railGlow: "from-fuchsia-500/25",
+    tileIcon: "bg-fuchsia-500/10 text-fuchsia-600 ring-fuchsia-500/20",
+    tileHover: "hover:ring-fuchsia-500/40", pillActive: "bg-fuchsia-500/10 text-fuchsia-700",
+    text: "text-fuchsia-600",
+  },
 };
 
 // ─── Nav schema ──────────────────────────────────────────────────────────────
@@ -183,7 +190,7 @@ export type HubGroup = "clinical" | "operations" | "business" | "workforce";
 export type StaffPortalId =
   | "doctor" | "frontdesk" | "lab" | "bloodBank" | "employee" | "pharmacy"
   | "billing" | "hr" | "inventory" | "operations" | "nurse" | "grievance"
-  | "analytics" | "commandCentre" | "hub";
+  | "analytics" | "commandCentre" | "ipd" | "hub";
 
 export interface StaffPortalDef {
   id: StaffPortalId;
@@ -258,6 +265,16 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
         items: [
           { href: "/frontdesk/billing", icon: Receipt, label: (t) => t.frontDesk.nav.billing },
           { href: "/frontdesk/enquiry", icon: Search, label: (t) => t.frontDesk.nav.enquiry },
+        ],
+      },
+      {
+        // FD1 — the IPD front door (docs/ipd-portal-design.md §4.1).
+        label: (t) => t.staffShell.groups.ward,
+        items: [
+          { href: "/frontdesk/admissions", icon: ClipboardPlus, label: (t) => t.frontDesk.nav.admissionRequests, exact: true },
+          { href: "/frontdesk/admissions/admit", icon: UserPlus, label: (t) => t.frontDesk.nav.admit },
+          { href: "/frontdesk/admissions/beds", icon: BedDouble, label: (t) => t.frontDesk.nav.bedAvailability },
+          { href: "/frontdesk/admissions/discharge", icon: DoorOpen, label: (t) => t.frontDesk.nav.dischargeGatePass },
         ],
       },
     ],
@@ -515,6 +532,38 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
     ],
   },
 
+  ipd: {
+    id: "ipd", accent: "fuchsia", icon: BedDouble,
+    homeHref: "/ipd", loginRedirect: "/staff-login?portal=ipd",
+    name: (t) => t.staffPortal.cards.ipd.title,
+    description: (t) => t.staffPortal.cards.ipd.description,
+    // UX-level hub/switcher visibility only (see file header). `housekeeping`
+    // is included so turnover staff can reach the hub tile at all — their
+    // per-page access is narrowed to /ipd/housekeeping by that page's own
+    // <AdminGuard>, matching the backend's get_current_housekeeping scope.
+    roles: ["ipd_coordinator", "admin", "front_desk", "nurse", "housekeeping"],
+    hubGroup: "clinical",
+    nav: [
+      { items: [{ href: "/ipd", icon: LayoutDashboard, label: (t) => t.ipd.nav.dashboard, exact: true }] },
+      {
+        label: (t) => t.staffShell.groups.ward,
+        items: [
+          { href: "/ipd/beds", icon: BedDouble, label: (t) => t.ipd.nav.beds },
+          { href: "/ipd/admissions", icon: ClipboardPlus, label: (t) => t.ipd.nav.admissions },
+          { href: "/ipd/transfers", icon: ArrowLeftRight, label: (t) => t.ipd.nav.transfers },
+          { href: "/ipd/discharges", icon: DoorOpen, label: (t) => t.ipd.nav.discharges },
+        ],
+      },
+      {
+        label: (t) => t.staffShell.groups.desk,
+        items: [
+          { href: "/ipd/housekeeping", icon: Brush, label: (t) => t.ipd.nav.housekeeping },
+          { href: "/ipd/reports", icon: BarChart3, label: (t) => t.ipd.nav.reports },
+        ],
+      },
+    ],
+  },
+
   grievance: {
     id: "grievance", accent: "rose", icon: MessageSquareWarning,
     homeHref: "/admin/grievances", loginRedirect: "/staff-login",
@@ -566,7 +615,7 @@ export const HUB_GROUPS: HubGroup[] = ["clinical", "operations", "business", "wo
 
 /** Tile order within the hub — mirrors the pre-redesign card order per group. */
 export const HUB_PORTAL_ORDER: StaffPortalId[] = [
-  "doctor", "nurse", "pharmacy", "lab", "bloodBank",
+  "doctor", "nurse", "ipd", "pharmacy", "lab", "bloodBank",
   "frontdesk", "operations", "grievance", "commandCentre", "analytics",
   "billing", "inventory",
   "employee", "hr",

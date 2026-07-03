@@ -25,6 +25,8 @@ const STAFF_ROLES: StaffRole[] = [
   "leadership_analytics",
   // Aria-Voice Command Centre — voice-ops monitoring dashboard.
   "command_centre",
+  // IPD portal (Phase 2) — admission desk, bed ops, discharge machine.
+  "ipd_coordinator", "housekeeping",
 ];
 
 interface AdminGuardProps {

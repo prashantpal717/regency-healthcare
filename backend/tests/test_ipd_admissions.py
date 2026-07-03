@@ -551,3 +551,54 @@ async def test_seed_ipd_builds_wards_beds_and_admissions(
         await db.execute(select(Vital).where(Vital.patient_id == patient.id))
     ).scalars().all()
     assert len(vitals) == 2
+
+
+# ── G3/G11: doctor-portal advise-admission + canvas rewire ──────────────────
+
+@pytest.mark.asyncio
+async def test_advise_admission_creates_request(client, patient_with_consent, doctor):
+    patient, _user = patient_with_consent
+
+    resp = await client.post(
+        "/api/doctor/ipd/advise-admission",
+        json={"patient_id": str(patient.id), "urgency": "urgent"},
+        headers=_doctor_auth(doctor.id),
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["status"] == "requested"
+
+
+@pytest.mark.asyncio
+async def test_advise_admission_rejects_demo_patient_id(client, doctor):
+    resp = await client.post(
+        "/api/doctor/ipd/advise-admission",
+        json={"patient_id": "p-101"},
+        headers=_doctor_auth(doctor.id),
+    )
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_doctor_canvas_reads_real_db_admission(
+    client, db, patient_with_consent, hospital, ward_with_beds
+):
+    """G11: the patient-lookup path (canvas fallback) reads the real DB
+    admission for a patient with no explicit `_CANVAS` seed, instead of the
+    legacy in-memory `_IPD` fixture."""
+    patient, _user = patient_with_consent
+    _ward, beds = ward_with_beds
+
+    await ipd_service.create_admission(
+        db,
+        patient_id=patient.id,
+        bed_id=beds[0].id,
+        hospital_id=hospital.id,
+        admission_diagnosis="Dengue fever with warning signs",
+    )
+
+    resp = await client.get(f"/api/doctor/patients/{patient.id}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["name"] == "Test Patient"
+    assert body["visit_history"][0]["diagnosis"] == "Dengue fever with warning signs"
+    assert body["visit_history"][0]["encounter_type"] == "IPD"

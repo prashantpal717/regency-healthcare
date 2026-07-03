@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, AlertTriangle, Phone, Hash, Droplet, User } from "lucide-react";
+import { ArrowLeft, AlertTriangle, BedDouble, Phone, Hash, Droplet, User } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
 
 import { useI18n } from "@/lib/hooks/useI18n";
+import { toast } from "@/lib/hooks/useToast";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import type { PatientCanvas } from "@/lib/api";
+import { ipdApi, type ApiError, type PatientCanvas } from "@/lib/api";
 import { formatDate } from "@/lib/utils/format";
 
 const GENDER_LABEL: Record<PatientCanvas["gender"], string> = {
@@ -22,6 +25,19 @@ interface PatientBannerProps {
 export function PatientBanner({ patient }: PatientBannerProps) {
   const { t } = useI18n();
   const hasAllergies = patient.allergies.length > 0;
+
+  const adviseAdmission = useMutation({
+    mutationFn: () => ipdApi.adviseAdmission({ patient_id: patient.id }),
+    onSuccess: () => toast({ title: t.doctor.canvas.admissionAdvised }),
+    onError: (e: unknown) => {
+      const err = e as ApiError;
+      const description =
+        err?.status === 400
+          ? t.doctor.canvas.admissionAdviseNeedsRegisteredPatient
+          : t.doctor.canvas.admissionAdviseFailed;
+      toast({ title: t.doctor.canvas.admissionAdviseFailed, description, variant: "destructive" });
+    },
+  });
 
   return (
     // NOTE: This wrapper used to be `sticky top-16` so the patient identity
@@ -74,6 +90,17 @@ export function PatientBanner({ patient }: PatientBannerProps) {
                 </span>
               </div>
             </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              disabled={adviseAdmission.isPending}
+              onClick={() => adviseAdmission.mutate()}
+            >
+              <BedDouble className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              {adviseAdmission.isPending ? t.doctor.canvas.advisingAdmission : t.doctor.canvas.adviseAdmission}
+            </Button>
           </div>
 
           {/* Allergy banner */}
