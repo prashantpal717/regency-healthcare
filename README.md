@@ -35,6 +35,82 @@ For local-only development without Docker, the backend defaults to a
 SQLite file (`backend/regency.db`) and an in-memory Redis stub — handy
 for quick iteration on a laptop without a container runtime.
 
+## 🎤 Live demo runbook (MVP presentation)
+
+Runs **everything** — the website **and** the Aria-on-WhatsApp bot — off a
+single Docker backend. Follow top to bottom.
+
+> ⚠️ **Golden rule:** run the backend **only** via Docker. Do **not** start a
+> manual `uvicorn` — it grabs host port 8000, and the website's server-side
+> rendering (which calls the Docker `backend` container) then loses its backend
+> and **the website's data disappears** mid-demo.
+
+### 0 · Prerequisites (once)
+```bash
+open -a Docker                 # start Docker Desktop, wait until it's running
+cp .env.example .env           # then fill in OPENAI_API_KEY + WHATSAPP_* (see below)
+```
+The WhatsApp bot needs these in the project-root `.env`:
+`WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
+`WHATSAPP_WEBHOOK_VERIFY_TOKEN=regencyhealthcare`, `WHATSAPP_API_VERSION=v21.0`.
+
+### 1 · Start all services (one command)
+```bash
+docker compose up -d postgres redis meilisearch backend frontend
+```
+This brings up Postgres, Redis, Meilisearch, the backend (auto-runs
+`alembic upgrade head`, serves the API **and** the WhatsApp webhook on `:8000`),
+and the website on `:3000`.
+
+### 2 · Seed demo data (first run only)
+```bash
+make seed
+```
+
+### 3 · Verify the stack is healthy
+```bash
+docker exec regency-healthcare-redis-1 redis-cli ping                     # → PONG
+curl -s -o /dev/null -w "backend %{http_code}\n" http://localhost:8000/api/docs   # → 200
+open http://localhost:3000                                                # website has data
+```
+
+### 4 · Expose the WhatsApp webhook (public URL for Meta)
+```bash
+ngrok http --domain=scary-pacify-patience.ngrok-free.dev 8000
+```
+Confirm Meta can reach it (should print `ok`):
+```bash
+curl "https://scary-pacify-patience.ngrok-free.dev/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=regencyhealthcare&hub.challenge=ok"
+```
+Then message the WhatsApp **business number** (from Meta → WhatsApp → API Setup)
+from a number added as a **verified test recipient**. Try: `hi` (branded
+greeting), `book appointment` (button flow — OPD token / tele slot), or a
+Hinglish message like `cardiologist kanpur me chahiye`.
+
+### Service URLs
+| What | URL |
+|------|-----|
+| Website (public + portals) | http://localhost:3000 |
+| Backend API | http://localhost:8000 |
+| API docs (Swagger) | http://localhost:8000/api/docs |
+| ngrok inspector (live WhatsApp requests) | http://localhost:4040 |
+| WhatsApp bot | message the Meta business number from your phone |
+
+### Troubleshooting (fast fixes mid-demo)
+| Symptom | Fix |
+|---------|-----|
+| WhatsApp webhook returns **503** / bot silent | Backend has stale env — `docker compose up -d --force-recreate backend` |
+| Website shows **no data** | Backend container down — `docker compose up -d backend`; never run manual `uvicorn` |
+| Everything unreachable after laptop sleep | Docker stopped — `open -a Docker`, wait, re-run **step 1** |
+| Edited `.env` and nothing changed | `docker compose up -d --force-recreate backend` (a plain `restart` won't re-read `env_file`) |
+| ngrok URL changed | Re-point Meta's Callback URL, or always use the reserved `--domain=` above |
+
+### Stop
+```bash
+docker compose stop      # stop but KEEP data (fastest restart next time)
+make clean               # destroy containers + volumes (full reset)
+```
+
 ## Services
 
 | Service       | URL                            |
