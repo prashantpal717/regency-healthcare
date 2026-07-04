@@ -560,6 +560,7 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
           { href: "/ipd/admissions", icon: ClipboardPlus, label: (t) => t.ipd.nav.admissions },
           { href: "/ipd/transfers", icon: ArrowLeftRight, label: (t) => t.ipd.nav.transfers },
           { href: "/ipd/discharges", icon: DoorOpen, label: (t) => t.ipd.nav.discharges },
+          { href: "/ipd/ot", icon: CalendarClock, label: (t) => t.ipd.nav.ot },
         ],
       },
       {
