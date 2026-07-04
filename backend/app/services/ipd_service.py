@@ -19,7 +19,7 @@ a bed can never be double-booked.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from uuid import UUID
 
@@ -35,13 +35,15 @@ from app.models.ipd import (
     BedAssignment,
     BedClassTariff,
     BedStatus,
+    DischargeSummary,
+    DischargeSummaryStatus,
     DischargeType,
     PayerMode,
     Ward,
 )
 from app.models.doctor import Doctor
 from app.models.patient import Patient
-from app.services import ipd_housekeeping_service
+from app.services import ipd_attendant_whatsapp_service, ipd_housekeeping_service
 
 
 def _now() -> datetime:
@@ -379,6 +381,30 @@ async def create_admission(
         )
         await db.flush()
 
+    result = await _admission_dict(db, adm)
+    await ipd_attendant_whatsapp_service.notify_admit_confirmed(
+        db,
+        attendant=result.get("attendant"),
+        admission_no=result.get("admission_no"),
+        ward_name=result.get("ward_name"),
+        bed_number=result.get("bed_number"),
+    )
+    return result
+
+
+async def set_expected_discharge(
+    db: AsyncSession, admission_id: UUID, expected_discharge_at: datetime
+) -> dict[str, Any]:
+    """Doctor sets/updates the expected discharge date (EDD).
+
+    Raises:
+        LookupError: Admission not found.
+    """
+    adm = await db.get(Admission, admission_id)
+    if adm is None:
+        raise LookupError("Admission not found")
+    adm.expected_discharge_at = expected_discharge_at
+    await db.flush()
     return await _admission_dict(db, adm)
 
 
@@ -421,7 +447,15 @@ async def transfer_admission(
         assigned_by=transferred_by,
     )
     await db.flush()
-    return await _admission_dict(db, adm)
+    result = await _admission_dict(db, adm)
+    await ipd_attendant_whatsapp_service.notify_transfer(
+        db,
+        attendant=result.get("attendant"),
+        admission_no=result.get("admission_no"),
+        ward_name=result.get("ward_name"),
+        bed_number=result.get("bed_number"),
+    )
+    return result
 
 
 async def discharge_admission(
@@ -465,3 +499,65 @@ async def discharge_admission(
         adm.discharge_notes = discharge_notes
     await db.flush()
     return await _admission_dict(db, adm)
+
+
+# ── Patient-portal admission card (Phase 3) ─────────────────────────────────
+
+async def patient_admission_card(db: AsyncSession, patient_id: UUID) -> dict[str, Any] | None:
+    """"My admission" card for the patient portal.
+
+    Prefers the patient's active stay; if none, falls back to the most
+    recently discharged admission within the last 14 days so the patient
+    still sees their signed discharge summary post-HITL. Returns ``None``
+    when neither applies (nothing to show — not an error).
+    """
+    admissions = (
+        await db.execute(
+            select(Admission)
+            .where(Admission.patient_id == patient_id)
+            .order_by(Admission.admitted_at.desc())
+        )
+    ).scalars().all()
+
+    admission = next((a for a in admissions if a.status == AdmissionStatus.admitted), None)
+    if admission is None:
+        cutoff = _now() - timedelta(days=14)
+        admission = next(
+            (a for a in admissions if a.discharged_at is not None and a.discharged_at >= cutoff),
+            None,
+        )
+    if admission is None:
+        return None
+
+    doctor = (
+        await db.get(Doctor, admission.attending_doctor_id)
+        if admission.attending_doctor_id
+        else None
+    )
+    bed = await db.get(Bed, admission.bed_id) if admission.bed_id else None
+    ward = await db.get(Ward, bed.ward_id) if bed else None
+
+    end = admission.discharged_at or _now()
+    day_count = max(1, (end - admission.admitted_at).days + 1)
+
+    summary_text = None
+    summary = (
+        await db.execute(
+            select(DischargeSummary).where(DischargeSummary.admission_id == admission.id)
+        )
+    ).scalar_one_or_none()
+    if summary is not None and summary.status == DischargeSummaryStatus.accepted:
+        summary_text = summary.final_text
+
+    return {
+        "admission_id": admission.id,
+        "status": admission.status.value,
+        "ward_name": ward.name_en if ward else None,
+        "bed_number": bed.bed_number if bed else None,
+        "doctor_name": doctor.full_name if doctor else None,
+        "admitted_at": admission.admitted_at,
+        "discharged_at": admission.discharged_at,
+        "day_count": day_count,
+        "billing_account_id": admission.billing_account_id,
+        "discharge_summary_final_text": summary_text,
+    }

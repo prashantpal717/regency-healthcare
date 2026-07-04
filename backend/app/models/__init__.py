@@ -252,6 +252,7 @@ from app.models.billing_account import (
 )
 from app.models.package import Package, PackageCategory, PackageItem
 from app.models.insurance_claim import ClaimEvent, ClaimStatus, InsuranceClaim
+from app.models.ot import OtBooking, OtBookingStatus, OtTheatre
 from app.models.notification import (
     Notification,
     NotificationEventType,

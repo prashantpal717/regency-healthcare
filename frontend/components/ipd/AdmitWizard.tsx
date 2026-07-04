@@ -17,7 +17,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Search, UserRound } from "lucide-react";
 
 import {
-  frontDeskApi, ipdPortalApi,
+  frontDeskApi, ipdPortalApi, billingPortalApi,
   type ApiError, type FrontDeskPatient, type IpdAdmission, type IpdBed,
 } from "@/lib/api";
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -78,27 +78,64 @@ export function AdmitWizard({
   const [attendantName, setAttendantName] = useState("");
   const [attendantRelation, setAttendantRelation] = useState("");
   const [attendantPhone, setAttendantPhone] = useState("");
+  const [attendantWhatsapp, setAttendantWhatsapp] = useState(false);
   const [consent, setConsent] = useState(false);
+
+  // TPA pre-auth (D4) — only relevant when payerMode is insurance/tpa_cashless.
+  const isTpaPayer = payerMode === "insurance" || payerMode === "tpa_cashless";
+  const [payerId, setPayerId] = useState("");
+  const [policyNo, setPolicyNo] = useState("");
+  const [memberId, setMemberId] = useState("");
+  const [sumInsured, setSumInsured] = useState("");
+  const [estimatedCost, setEstimatedCost] = useState("");
+  const [preauthNo, setPreauthNo] = useState("");
+  const [approvedAmount, setApprovedAmount] = useState("");
+  const [validUntil, setValidUntil] = useState("");
+
+  const { data: payers = [] } = useQuery({
+    queryKey: ["ipd", "admit", "payers"],
+    queryFn: () => billingPortalApi.listPayers(),
+    enabled: isTpaPayer,
+    staleTime: 5 * 60_000,
+  });
 
   function reset() {
     setStep(prefillPatientId ? "details" : "patient");
     if (!prefillPatientId) setPatient(null);
     setPq(""); setAdmissionType("planned"); setAdmissionSource("opd"); setPayerMode("self_pay");
     setDiagnosis(""); setExpectedDischarge(""); setSelectedBed(null);
-    setAttendantName(""); setAttendantRelation(""); setAttendantPhone(""); setConsent(false);
+    setAttendantName(""); setAttendantRelation(""); setAttendantPhone("");
+    setAttendantWhatsapp(false); setConsent(false);
+    setPayerId(""); setPolicyNo(""); setMemberId(""); setSumInsured("");
+    setEstimatedCost(""); setPreauthNo(""); setApprovedAmount(""); setValidUntil("");
   }
 
   const admit = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (!patient) throw new Error("no-patient");
       const attendant =
         attendantName.trim() && attendantRelation.trim() && attendantPhone.trim()
-          ? { name: attendantName.trim(), relation: attendantRelation.trim(), phone: attendantPhone.trim() }
+          ? {
+              name: attendantName.trim(), relation: attendantRelation.trim(),
+              phone: attendantPhone.trim(), whatsapp_opt_in: attendantWhatsapp,
+            }
           : undefined;
+
+      // A pre-auth claim always needs a billing account to attach to — open
+      // one against the chosen payer before admitting (D4).
+      let billingAccountId: string | undefined;
+      if (isTpaPayer && payerId) {
+        const account = await billingPortalApi.openIpd({
+          patient_id: patient.id, hospital_id: hospitalId, payer_id: payerId,
+        });
+        billingAccountId = account.account_id;
+      }
+
       return ipdPortalApi.admit({
         patient_id: patient.id,
         bed_id: selectedBed?.bed.id,
         hospital_id: hospitalId,
+        billing_account_id: billingAccountId,
         admission_diagnosis: diagnosis.trim() || undefined,
         admission_type: admissionType,
         admission_source: admissionSource,
@@ -107,6 +144,18 @@ export function AdmitWizard({
         attendant,
         admission_request_id: admissionRequestId,
         capture_consent: consent,
+        preauth: billingAccountId && payerId
+          ? {
+              payer_id: payerId,
+              policy_no: policyNo.trim() || undefined,
+              member_id: memberId.trim() || undefined,
+              sum_insured_paise: sumInsured ? Math.round(Number(sumInsured) * 100) : undefined,
+              estimated_cost_paise: estimatedCost ? Math.round(Number(estimatedCost) * 100) : 0,
+              preauth_no: preauthNo.trim() || undefined,
+              approved_amount_paise: approvedAmount ? Math.round(Number(approvedAmount) * 100) : undefined,
+              valid_until: validUntil || undefined,
+            }
+          : undefined,
       });
     },
     onSuccess: (admission) => {
@@ -268,6 +317,53 @@ export function AdmitWizard({
                   onSelectBed={(bed, wardName) => setSelectedBed({ bed, wardName })}
                 />
               </div>
+
+              {isTpaPayer && (
+                <div className="space-y-3 rounded-md border border-fuchsia-200 bg-fuchsia-50/50 p-3">
+                  <p className="text-sm font-medium text-fuchsia-800">{w.preauth.title}</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="col-span-2">
+                      <label className="text-sm font-medium">{w.preauth.payer}</label>
+                      <Select value={payerId} onValueChange={setPayerId}>
+                        <SelectTrigger><SelectValue placeholder={w.preauth.payer} /></SelectTrigger>
+                        <SelectContent>
+                          {payers.map((p) => (
+                            <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">{w.preauth.policyNo}</label>
+                      <Input value={policyNo} onChange={(e) => setPolicyNo(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">{w.preauth.memberId}</label>
+                      <Input value={memberId} onChange={(e) => setMemberId(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">{w.preauth.sumInsured}</label>
+                      <Input type="number" value={sumInsured} onChange={(e) => setSumInsured(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">{w.preauth.estimatedCost}</label>
+                      <Input type="number" value={estimatedCost} onChange={(e) => setEstimatedCost(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">{w.preauth.preauthNo}</label>
+                      <Input value={preauthNo} onChange={(e) => setPreauthNo(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium">{w.preauth.approvedAmount}</label>
+                      <Input type="number" value={approvedAmount} onChange={(e) => setApprovedAmount(e.target.value)} />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="text-sm font-medium">{w.preauth.validUntil}</label>
+                      <Input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -291,6 +387,15 @@ export function AdmitWizard({
                 <input
                   type="checkbox"
                   className="mt-1"
+                  checked={attendantWhatsapp}
+                  onChange={(e) => setAttendantWhatsapp(e.target.checked)}
+                />
+                {w.attendantWhatsappOptIn}
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1"
                   checked={consent}
                   onChange={(e) => setConsent(e.target.checked)}
                 />
@@ -308,6 +413,13 @@ export function AdmitWizard({
               <p><span className="text-muted-foreground">{w.diagnosis}:</span> {diagnosis || t.ipd.common.none}</p>
               {attendantName && (
                 <p><span className="text-muted-foreground">{w.attendantName}:</span> {attendantName} ({attendantRelation})</p>
+              )}
+              {isTpaPayer && payerId && (
+                <p>
+                  <span className="text-muted-foreground">{w.preauth.title}:</span>{" "}
+                  {payers.find((p) => p.id === payerId)?.name ?? payerId}
+                  {preauthNo ? ` · ${preauthNo}` : ""}
+                </p>
               )}
               {consent && (
                 <p className="flex items-center gap-1 text-emerald-600">

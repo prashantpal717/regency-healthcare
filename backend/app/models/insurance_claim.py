@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -84,6 +85,12 @@ class InsuranceClaim(Base, TimestampMixin):
     settled_paise: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     disallowed_paise: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     copay_paise: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # TPA pre-auth capture (D4): the cover estimate, the pre-auth's expiry,
+    # and a reference to the uploaded supporting document. Per-TPA quirks
+    # stay in ``nhcx_payload`` — these are the generic common denominator.
+    sum_insured_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    preauth_valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    document_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
     nhcx_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

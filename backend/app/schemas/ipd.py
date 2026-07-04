@@ -7,7 +7,7 @@ lives here (see ``routers/CLAUDE.md`` #1).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -54,6 +54,10 @@ class AttendantInfo(BaseModel):
     name: str = Field(max_length=120)
     relation: str = Field(max_length=60)
     phone: str = Field(max_length=15)
+    # Explicit consent for WhatsApp updates (D6) — separate from
+    # capture_consent's DPDP data-processing consent; gates whether the
+    # attendant service may message this number at all.
+    whatsapp_opt_in: bool = False
 
 
 class AdmissionItem(BaseModel):
@@ -86,6 +90,26 @@ class AdmissionItem(BaseModel):
     discharge_notes: str | None = None
 
 
+class TpaPreAuthInput(BaseModel):
+    """TPA pre-auth step captured at admission time (D4 generic fields).
+
+    Per-TPA quirks stay out of this shape — they land in the claim's
+    ``nhcx_payload`` (E6 pattern) once the claim exists.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    payer_id: UUID
+    policy_no: str | None = Field(default=None, max_length=60)
+    member_id: str | None = Field(default=None, max_length=60)
+    sum_insured_paise: int | None = None
+    estimated_cost_paise: int = Field(default=0, ge=0)
+    preauth_no: str | None = Field(default=None, max_length=60)
+    approved_amount_paise: int | None = None
+    valid_until: date | None = None
+    document_ref: str | None = Field(default=None, max_length=200)
+
+
 class CreateAdmissionRequest(BaseModel):
     """Admit a patient into a bed.
 
@@ -114,6 +138,16 @@ class CreateAdmissionRequest(BaseModel):
     # When true, the service captures a DPDP consent row (purpose
     # "ipd_admission", timestamp + policy version) before persisting.
     capture_consent: bool = False
+    # TPA pre-auth wizard step (D4) — requires billing_account_id to be set,
+    # since a claim is always opened against a billing account.
+    preauth: TpaPreAuthInput | None = None
+
+
+class SetEddRequest(BaseModel):
+    """Doctor sets/updates the expected discharge date — feeds the EDD
+    queue (command-centre dashboard) and the nightly reminder job."""
+
+    expected_discharge_at: datetime
 
 
 class TransferRequest(BaseModel):
@@ -221,6 +255,8 @@ class IpdDashboard(BaseModel):
     expected_discharges_tomorrow: int = 0
     pending_admission_requests: int = 0
     pending_housekeeping_tasks: int = 0
+    census: int = 0
+    alos_days: float = 0.0
 
 
 # ── Milestone discharge workflow (G6, Phase 3) ──────────────────────────────
@@ -278,3 +314,45 @@ class DischargeFinalizeResult(AdmissionItem):
     """The discharged admission plus the gate pass issued on finalize."""
 
     gate_pass_no: str | None = None
+
+
+class DischargeClearanceQueueItem(BaseModel):
+    """One row of the pharmacy/lab "pending discharge clearances" worklist."""
+
+    admission_id: UUID
+    admission_no: str | None = None
+    patient_name: str
+    ward_name: str | None = None
+    bed_number: str | None = None
+    workflow_id: UUID
+    workflow_state: str
+    initiated_at: datetime
+
+
+# ── Billing clearance (Phase 3, feeds the discharge billing gate) ──────────
+
+class BillingClearanceStatus(BaseModel):
+    """What the cashier sees before clearing the discharge billing gate."""
+
+    admission_id: UUID
+    billing_account_id: UUID | None = None
+    outstanding_paise: int = 0
+    is_clear: bool = True
+    claim_status: str | None = None
+
+
+# ── Patient-portal "My admission" card (Phase 3) ────────────────────────────
+
+class PatientAdmissionCard(BaseModel):
+    admission_id: UUID
+    status: str
+    ward_name: str | None = None
+    bed_number: str | None = None
+    doctor_name: str | None = None
+    admitted_at: datetime
+    discharged_at: datetime | None = None
+    day_count: int
+    billing_account_id: UUID | None = None
+    # Populated only once the discharge summary is doctor-signed (HITL) —
+    # never the unreviewed ``ai_draft``.
+    discharge_summary_final_text: str | None = None

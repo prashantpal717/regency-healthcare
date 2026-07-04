@@ -5,6 +5,7 @@ Provides the patient-facing dashboard and clinical data views:
 - ``GET   /api/patients/me``                    — authenticated patient profile.
 - ``GET   /api/patients/{id}/dashboard``        — composite dashboard (vitals,
   appointments, medications, risk scores).
+- ``GET   /api/patients/me/admission``          — "My admission" IPD card.
 - ``GET   /api/patients/{id}/vitals``           — vitals history.
 - ``GET   /api/patients/{id}/appointments``     — paginated appointment list.
 - ``GET   /api/patients/{id}/medications``      — active / historical meds.
@@ -39,8 +40,9 @@ from app.schemas.patient import (
     VitalsHistory,
 )
 from app.schemas.health_insights import HealthInsightsResponse
+from app.schemas.ipd import PatientAdmissionCard
 from app.schemas.record import HealthRecordSummary, ReportSummary
-from app.services import aria_service, health_insights_service, patient_service
+from app.services import aria_service, health_insights_service, ipd_service, patient_service
 
 router = APIRouter(prefix="/api/patients", tags=["patients"])
 
@@ -83,6 +85,16 @@ async def get_my_dashboard(
         active_medications=[MedicationSummary.model_validate(m) for m in data["active_medications"]],
         risk_scores=[RiskScore(**r) for r in data["risk_scores"]],
     )
+
+
+@router.get("/me/admission", response_model=PatientAdmissionCard | None)
+async def get_my_admission(
+    patient_id: UUID = Depends(get_active_patient_id),
+    db: AsyncSession = Depends(get_db),
+) -> dict | None:
+    """"My admission" card: active stay, or the most recent one within 14
+    days of discharge so the signed discharge summary stays visible."""
+    return await ipd_service.patient_admission_card(db, patient_id)
 
 
 @router.get("/me/vitals", response_model=list[VitalRecord])

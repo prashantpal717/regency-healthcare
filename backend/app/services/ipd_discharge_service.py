@@ -32,9 +32,54 @@ from app.models.ipd import (
 )
 from app.models.medication import Medication, MedicationStatus
 from app.models.patient import Patient, Vital
-from app.services import ipd_service
+from app.services import ipd_attendant_whatsapp_service, ipd_service
 
 _CLEARANCE_FIELDS = ("nursing", "pharmacy", "lab", "billing")
+
+
+async def list_pending_clearances(
+    db: AsyncSession, *, clearance_type: str
+) -> list[dict[str, Any]]:
+    """Admissions still waiting on one gate — the pharmacy/lab "pending
+    discharge clearances" worklist filter each portal surfaces.
+
+    Raises:
+        ValueError: Unknown ``clearance_type``.
+    """
+    if clearance_type not in _CLEARANCE_FIELDS:
+        raise ValueError(f"Unknown clearance type: {clearance_type}")
+
+    status_field = getattr(DischargeWorkflow, f"{clearance_type}_status")
+    rows = (
+        await db.execute(
+            select(DischargeWorkflow, Admission)
+            .join(Admission, Admission.id == DischargeWorkflow.admission_id)
+            .where(
+                status_field == ClearanceStatus.pending,
+                DischargeWorkflow.state != DischargeWorkflowState.completed,
+            )
+            .order_by(DischargeWorkflow.initiated_at.asc())
+        )
+    ).all()
+
+    out: list[dict[str, Any]] = []
+    for wf, adm in rows:
+        patient = await db.get(Patient, adm.patient_id)
+        bed = await db.get(Bed, adm.bed_id) if adm.bed_id else None
+        ward = await db.get(Ward, bed.ward_id) if bed else None
+        out.append(
+            {
+                "admission_id": adm.id,
+                "admission_no": adm.admission_no,
+                "patient_name": patient.full_name if patient else "Unknown",
+                "ward_name": ward.name_en if ward else None,
+                "bed_number": bed.bed_number if bed else None,
+                "workflow_id": wf.id,
+                "workflow_state": wf.state.value,
+                "initiated_at": wf.initiated_at,
+            }
+        )
+    return out
 
 
 def _now() -> datetime:
@@ -181,6 +226,20 @@ def _all_cleared(wf: DischargeWorkflow) -> bool:
     )
 
 
+async def _mark_ready_and_notify(db: AsyncSession, wf: DischargeWorkflow) -> None:
+    """Flip the workflow to ``ready`` and fire the attendant WhatsApp notice
+    (D6) — called once, from whichever of clear()/sign_summary() is the
+    last step to satisfy both conditions (all gates cleared + summary
+    signed)."""
+    wf.state = DischargeWorkflowState.ready
+    await db.flush()
+    admission = await db.get(Admission, wf.admission_id)
+    if admission is not None:
+        await ipd_attendant_whatsapp_service.notify_discharge_ready(
+            db, attendant=admission.attendant, admission_no=admission.admission_no,
+        )
+
+
 async def clear(
     db: AsyncSession,
     admission_id: UUID,
@@ -211,8 +270,10 @@ async def clear(
         )
     ).scalar_one_or_none()
     summary_accepted = summary is not None and summary.status == DischargeSummaryStatus.accepted
-    if _all_cleared(wf) and summary_accepted:
-        wf.state = DischargeWorkflowState.ready
+    if wf.state not in (DischargeWorkflowState.ready, DischargeWorkflowState.completed) and (
+        _all_cleared(wf) and summary_accepted
+    ):
+        await _mark_ready_and_notify(db, wf)
 
     await db.flush()
     return _workflow_dict(wf)
@@ -267,9 +328,12 @@ async def sign_summary(
             select(DischargeWorkflow).where(DischargeWorkflow.admission_id == admission_id)
         )
     ).scalar_one_or_none()
-    if wf is not None and _all_cleared(wf) and wf.state != DischargeWorkflowState.completed:
-        wf.state = DischargeWorkflowState.ready
-        await db.flush()
+    if (
+        wf is not None
+        and wf.state not in (DischargeWorkflowState.ready, DischargeWorkflowState.completed)
+        and _all_cleared(wf)
+    ):
+        await _mark_ready_and_notify(db, wf)
 
     return _summary_dict(summary)
 

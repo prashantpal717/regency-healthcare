@@ -292,6 +292,20 @@ class Settings(BaseSettings):
     WHATSAPP_REFILL_TEMPLATE_LANGUAGE: str = "en"
     WHATSAPP_PHARMACY_READY_TEMPLATE_NAME: str = "pharmacy_ready_v1"
     WHATSAPP_PHARMACY_READY_TEMPLATE_LANGUAGE: str = "en"
+
+    # ── IPD portal Phase 3 (D6) — attendant updates, behind a dedicated flag
+    # since the recipient is the admission's attendant contact, not the
+    # patient's own WhatsApp number (no attendant portal exists to deep-link
+    # into). Off by default; a hospital enables it only once the three
+    # templates below are approved in Meta Business Manager. Bodies carry
+    # ward/bed/admission-no logistics only — never a diagnosis.
+    IPD_WHATSAPP_UPDATES_ENABLED: bool = False
+    WHATSAPP_IPD_ADMIT_TEMPLATE_NAME: str = "ipd_admit_confirmed_v1"
+    WHATSAPP_IPD_ADMIT_TEMPLATE_LANGUAGE: str = "en"
+    WHATSAPP_IPD_TRANSFER_TEMPLATE_NAME: str = "ipd_transfer_notice_v1"
+    WHATSAPP_IPD_TRANSFER_TEMPLATE_LANGUAGE: str = "en"
+    WHATSAPP_IPD_DISCHARGE_READY_TEMPLATE_NAME: str = "ipd_discharge_ready_v1"
+    WHATSAPP_IPD_DISCHARGE_READY_TEMPLATE_LANGUAGE: str = "en"
     # How often the outbound sweep runs (a single AsyncIOScheduler job that
     # scans for newly-eligible invoices / refills / ready orders).
     WHATSAPP_OUTBOUND_SWEEP_INTERVAL_MINUTES: int = 30
