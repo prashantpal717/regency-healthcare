@@ -54,6 +54,10 @@ class AttendantInfo(BaseModel):
     name: str = Field(max_length=120)
     relation: str = Field(max_length=60)
     phone: str = Field(max_length=15)
+    # Explicit consent for WhatsApp updates (D6) — separate from
+    # capture_consent's DPDP data-processing consent; gates whether the
+    # attendant service may message this number at all.
+    whatsapp_opt_in: bool = False
 
 
 class AdmissionItem(BaseModel):

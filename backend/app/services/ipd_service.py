@@ -43,7 +43,7 @@ from app.models.ipd import (
 )
 from app.models.doctor import Doctor
 from app.models.patient import Patient
-from app.services import ipd_housekeeping_service
+from app.services import ipd_attendant_whatsapp_service, ipd_housekeeping_service
 
 
 def _now() -> datetime:
@@ -381,7 +381,15 @@ async def create_admission(
         )
         await db.flush()
 
-    return await _admission_dict(db, adm)
+    result = await _admission_dict(db, adm)
+    await ipd_attendant_whatsapp_service.notify_admit_confirmed(
+        db,
+        attendant=result.get("attendant"),
+        admission_no=result.get("admission_no"),
+        ward_name=result.get("ward_name"),
+        bed_number=result.get("bed_number"),
+    )
+    return result
 
 
 async def set_expected_discharge(
@@ -439,7 +447,15 @@ async def transfer_admission(
         assigned_by=transferred_by,
     )
     await db.flush()
-    return await _admission_dict(db, adm)
+    result = await _admission_dict(db, adm)
+    await ipd_attendant_whatsapp_service.notify_transfer(
+        db,
+        attendant=result.get("attendant"),
+        admission_no=result.get("admission_no"),
+        ward_name=result.get("ward_name"),
+        bed_number=result.get("bed_number"),
+    )
+    return result
 
 
 async def discharge_admission(
