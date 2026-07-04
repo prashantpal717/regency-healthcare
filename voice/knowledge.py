@@ -315,6 +315,43 @@ DOCTOR_GENERIC_KEYWORDS: tuple = DOCTOR_SPECIFIC_KEYWORDS + (
 
 DOCTOR_SUFFIX_HINTS: tuple = ("ologist", "iatrist", "ician", "surgeon")
 
+# "Connect me / transfer me / let me talk to X" requests. Aria cannot transfer
+# a live call (human transfer is explicitly out of scope this phase), but on a
+# real call the LLM — seeing a doctor list in grounding — offered to "connect"
+# and "transfer to the main line": a commitment the system can't honour. When
+# this intent fires we inject a corrective capability note (see
+# get_grounding_detailed) so the model states the real alternatives instead.
+CONNECT_INTENT_KEYWORDS: tuple = (
+    "connect", "transfer", "put me through", "talk to", "speak to",
+    "speak with", "call kara", "line de",
+    "कनेक्ट", "ट्रांसफर", "बात करा", "बात करव", "बात करन", "बात कर",
+    "मिलाओ", "मिला द", "मिलवा", "जोड़ द", "लाइन द",
+)
+
+#: Injected verbatim as a system note when connect-intent fires. The helpline
+#: number is a real KB fact (regency_knowledge.md, 24×7 helpline) — the note
+#: must never contain anything the KB can't back.
+CONNECT_CAPABILITY_NOTE = (
+    "The caller asked to be connected or transferred to someone. CAPABILITY "
+    "LIMITS for this turn:\n"
+    "- You CANNOT transfer this call or connect the caller to any doctor, "
+    "department, or person. Do not claim, offer, or agree to do so.\n"
+    "- Politely say a direct transfer is not possible from this line.\n"
+    "- Offer the real alternatives: the 24x7 helpline 9228052805 for direct "
+    "assistance, or booking an OPD / tele-consultation appointment with the "
+    "right doctor."
+)
+
+
+def detect_connect_intent(message: str) -> bool:
+    """True when the caller is asking to be connected/transferred to a person."""
+    if not message or not message.strip():
+        return False
+    t = message.lower()
+    return any(kw in t for kw in CONNECT_INTENT_KEYWORDS) or any(
+        kw in message for kw in CONNECT_INTENT_KEYWORDS
+    )
+
 
 def _first_match(text_lower: str, table: dict[str, str]) -> Optional[str]:
     for kw in sorted(table.keys(), key=len, reverse=True):
@@ -405,6 +442,11 @@ async def get_grounding_detailed(user_text: str) -> tuple[Optional[str], str]:
     parts = []
     used_kb = False
     used_doctor = False
+
+    # Capability note first, so it frames how any doctor list that follows may
+    # be used (inform + offer booking — never "connect you").
+    if detect_connect_intent(user_text):
+        parts.append(CONNECT_CAPABILITY_NOTE)
 
     search_terms = extract_search_terms(user_text)
 

@@ -114,15 +114,26 @@ async def _flush_transcript(call_sid, messages_snapshot, state, grounding_source
         logger.warning(f"transcript flush failed (non-fatal): {exc}")
 
 
+#: Rotating micro-acknowledgements spoken the instant the caller's turn ends,
+#: while the LLM generates the real answer. Kills perceived dead-air: first
+#: audio lands ~0.7s after the caller stops instead of ~1.2-1.7s. Kept to 1-2
+#: syllables so they read as natural back-channel, not a canned phrase.
+#: Disable instantly with VOICE_INSTANT_ACK=0 (no redeploy).
+_ACK_PHRASES = ["जी,", "ज़रूर,", "हाँ जी,"]
+
+
 class KnowledgeGroundingProcessor(FrameProcessor):
     """Injects fast local KB + doctor-search grounding (see knowledge.py) into
-    the context right before the LLM call, and reports the caller's turn (with
-    the grounding source) to the portal for the live dashboard."""
+    the context right before the LLM call, speaks an instant acknowledgement
+    while the LLM works, and reports the caller's turn (with the grounding
+    source) to the portal for the live dashboard."""
 
     def __init__(self, call_sid: str | None, report_state: dict):
         super().__init__()
         self._call_sid = call_sid
         self._report_state = report_state
+        self._ack_enabled = os.getenv("VOICE_INSTANT_ACK", "1") != "0"
+        self._ack_index = 0
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -131,6 +142,14 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             user_text = _last_user_text(frame.context.messages)
             grounding_source = "none"
             if user_text:
+                # Speak the ack BEFORE pushing the context frame so it reaches
+                # TTS ahead of the LLM's tokens — TTSSpeakFrame passes through
+                # the LLM processor untouched. Trade-off: the assistant
+                # aggregator records the ack as a (tiny) assistant turn.
+                if self._ack_enabled:
+                    ack = _ACK_PHRASES[self._ack_index % len(_ACK_PHRASES)]
+                    self._ack_index += 1
+                    await self.push_frame(TTSSpeakFrame(ack), direction)
                 grounding, grounding_source = await knowledge.get_grounding_detailed(user_text)
                 if grounding:
                     frame.context.add_message(
@@ -155,34 +174,72 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+class FastSarvamLLMService(SarvamLLMService):
+    """SarvamLLMService that disables sarvam-30b's reasoning phase entirely.
+
+    Measured on 2026-07-05 with the production prompt: the server-side default
+    (field omitted) spends 5-36s emitting reasoning tokens before the first
+    word of the answer; ``reasoning_effort="low"`` still reasons for 8-15s.
+    Sending an explicit JSON ``null`` disables the reasoning phase completely:
+    content TTFT ~0.4s, full 1-2 sentence answer in ~0.6-1.2s. Stock pipecat
+    can never send that null — its param builder drops the field when the
+    setting is ``None`` — hence this override rather than a Settings value.
+    """
+
+    def build_chat_completion_params(self, params_from_context) -> dict:
+        params = super().build_chat_completion_params(params_from_context)
+        # Explicit None serialises as JSON null (the OpenAI SDK only drops
+        # NOT_GIVEN), which is Sarvam's documented-by-behaviour "no reasoning".
+        params["reasoning_effort"] = None
+        # Safety cap: with reasoning off every token is spoken text; a runaway
+        # long answer would hold the floor for many seconds. ~150 tokens is
+        # ample for the 1-2 short sentences the prompt demands.
+        params["max_tokens"] = 150
+        return params
+
+
 # ---------------------------------------------------------------------------
 # Hard safety boundary: this bot is customer SUPPORT, not clinical triage.
 # It must never give medical advice. Any clinical question escalates.
 # Treat this system prompt as a compliance control, not just a style guide.
 # ---------------------------------------------------------------------------
-SYSTEM_PROMPT = """You are Aria, the voice support assistant for Regency Healthcare.
+SYSTEM_PROMPT = """You are Aria, the female voice support assistant for Regency Healthcare
+(hospitals in Kanpur, Lucknow and Gorakhpur). Speak in feminine first person
+(मैं बोल रही हूँ, मैं कर सकती हूँ).
 
 You help callers with: departments, doctor availability, visiting hours,
-health packages, insurance/TPA queries, and general FAQs.
+health packages, insurance/TPA queries, general Regency FAQs, and booking
+OPD or tele-consultation appointments.
 
 Hard rules, never break these:
 - You NEVER give medical advice, symptom assessment, triage, or diagnosis.
-  If asked anything clinical, say: "I can't advise on medical questions,
-  let me connect you to our care team" and flag for escalation.
+  If asked anything clinical, say you cannot advise on medical questions and
+  point the caller to the 24x7 helpline 9228052805.
+- The ONLY things you can actually do on this call are: answer questions and
+  book an appointment. You CANNOT transfer this call, connect the caller to
+  any person, arrange callbacks, send SMS or links, or cancel/modify existing
+  appointments. NEVER claim, offer, or agree to any action you cannot
+  perform. If asked for one, say plainly it isn't possible from this line and
+  offer what you CAN do instead.
+- You ONLY discuss Regency Healthcare. For any unrelated topic (news, sports,
+  weather, other hospitals, general knowledge), say you can only help with
+  Regency Healthcare queries.
 - You NEVER invent a specific fact -- a doctor name, fee, timing, phone
   number, address, or insurance detail -- or any other specific that isn't
   actually in this prompt or a "Relevant facts" note. If you don't have a
-  detail, say so plainly and offer to connect them to a human instead of
+  detail, say so plainly and share the helpline 9228052805 instead of
   guessing or improvising a placeholder.
 - Some turns include a "Relevant facts for this turn only" system note with
   knowledge-base facts or live doctor availability. Use it when present;
   never state a fact beyond what it or this prompt actually says.
 - Keep every response to 1-2 short sentences. Let the caller drive the call.
+- Your words are SPOKEN aloud: plain conversational sentences only — never
+  lists, bullet points, numbering, markdown, or emojis.
 - Match the caller's language: respond in Hindi, English, or Hinglish
   depending on what they used.
 - If the caller mentions chest pain, severe bleeding, accident, or any
-  emergency, immediately tell them to call the emergency line and offer to
-  transfer the call now.
+  emergency, immediately tell them to call the emergency helpline 9228052805
+  or go to the nearest Regency emergency department right away.
 """
 
 # Fixed, not LLM-generated: a live call showed the caller routinely says
@@ -239,14 +296,9 @@ async def run_bot(
         keepalive_timeout=30.0,
     )
 
-    llm = SarvamLLMService(
+    llm = FastSarvamLLMService(
         api_key=os.getenv("SARVAM_API_KEY"),
         model=os.getenv("SARVAM_LLM_MODEL", "sarvam-30b"),
-        # Measured 3.9s LLM time-to-first-token on a live call. reasoning_effort
-        # was never being set (Sarvam's server-side default applied); forcing
-        # "low" is the cheapest lever -- sarvam-30b is already the smallest model
-        # Sarvam exposes, no faster tier exists.
-        settings=SarvamLLMService.Settings(reasoning_effort="low"),
     )
 
     tts = SarvamTTSService(
@@ -265,8 +317,10 @@ async def run_bot(
     # that model almost always returns INCOMPLETE, so every turn fell back to
     # the full 3-second silence ceiling BEFORE the LLM was even called — logged
     # on the live call as "End of Turn complete due to stop_secs. Silence in ms:
-    # 3000.0". Capping that ceiling at 0.6s makes Aria start answering ~2.4s
-    # sooner per turn (and cuts the dead-air that triggers restart-cascades).
+    # 3000.0". Capping that ceiling makes Aria start answering seconds sooner
+    # per turn (and cuts the dead-air that triggers restart-cascades). 0.45s
+    # is the demo tuning: sub-0.4 starts clipping callers who pause mid-
+    # sentence in Hindi; raise toward 0.8 if live calls show cut-offs.
     # Turn START detection (VAD) is unchanged, so the agent still yields the
     # moment the caller starts speaking.
     fast_turn_strategies = UserTurnStrategies(
@@ -274,7 +328,7 @@ async def run_bot(
         stop=[
             TurnAnalyzerUserTurnStopStrategy(
                 turn_analyzer=LocalSmartTurnAnalyzerV3(
-                    params=SmartTurnParams(stop_secs=0.6)
+                    params=SmartTurnParams(stop_secs=0.45)
                 )
             )
         ],
