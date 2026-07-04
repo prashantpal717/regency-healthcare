@@ -2966,6 +2966,10 @@ export const en = {
       dischargeButton: "Discharge…",
       patientDischarged: "Patient discharged on {date}",
       backToList: "Back to IPD list",
+      setEdd: "Expected discharge date",
+      saveEdd: "Save",
+      savingEdd: "Saving…",
+      eddSaved: "Expected discharge date updated",
       tabs: {
         overview: "Overview",
         notes: "Progress Notes",

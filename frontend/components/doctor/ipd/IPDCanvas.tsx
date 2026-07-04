@@ -18,16 +18,19 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, BedDouble, CalendarClock, ClipboardList, FileText, LogOut, Stethoscope,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
-import { ipdApi } from "@/lib/api";
+import { ipdApi, ipdPortalApi, type ApiError } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/lib/hooks/useToast";
 import { cn } from "@/lib/utils";
 import { formatDate, formatDateTime } from "@/lib/utils/format";
 import { VitalsTable } from "@/components/doctor/canvas/VitalsTable";
@@ -45,13 +48,25 @@ type TabKey = "overview" | "notes" | "discharge";
 
 export function IPDCanvas({ admissionId }: IPDCanvasProps) {
   const { t } = useI18n();
+  const qc = useQueryClient();
   const [tab, setTab] = useState<TabKey>("overview");
   const [amending, setAmending] = useState<ClinicalNote | null>(null);
+  const [edd, setEdd] = useState("");
 
   const { data, isLoading } = useQuery({
     queryKey: ["doctor", "ipd", admissionId],
     queryFn: () => ipdApi.get(admissionId),
     refetchInterval: 60_000,
+  });
+
+  const setEddMutation = useMutation({
+    mutationFn: () => ipdPortalApi.setEdd(admissionId, new Date(edd).toISOString()),
+    onSuccess: () => {
+      toast({ title: t.doctor.ipd.eddSaved });
+      qc.invalidateQueries({ queryKey: ["doctor", "ipd", admissionId] });
+    },
+    onError: (e: unknown) =>
+      toast({ title: t.ipd.common.error, description: (e as ApiError)?.message, variant: "destructive" }),
   });
 
   if (isLoading || !data) {
@@ -118,6 +133,30 @@ export function IPDCanvas({ admissionId }: IPDCanvasProps) {
               )}
             </div>
           </div>
+
+          {!isDischarged && (
+            <div className="mt-3 flex items-end gap-2 border-t pt-3">
+              <div>
+                <label className="text-xs font-medium text-muted-foreground">
+                  {t.doctor.ipd.setEdd}
+                </label>
+                <Input
+                  type="date"
+                  value={edd}
+                  onChange={(e) => setEdd(e.target.value)}
+                  className="h-8 w-40"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!edd || setEddMutation.isPending}
+                onClick={() => setEddMutation.mutate()}
+              >
+                {setEddMutation.isPending ? t.doctor.ipd.savingEdd : t.doctor.ipd.saveEdd}
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 

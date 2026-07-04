@@ -2884,6 +2884,10 @@ export const hi: Translations = {
       dischargeButton: "डिस्चार्ज…",
       patientDischarged: "{date} को डिस्चार्ज",
       backToList: "IPD सूची पर वापस",
+      setEdd: "अपेक्षित छुट्टी तिथि",
+      saveEdd: "सहेजें",
+      savingEdd: "सहेजा जा रहा है…",
+      eddSaved: "अपेक्षित छुट्टी तिथि अपडेट हो गई",
       tabs: {
         overview: "अवलोकन",
         notes: "प्रोग्रेस नोट्स",
