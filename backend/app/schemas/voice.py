@@ -107,6 +107,19 @@ class IngestAck(BaseModel):
     call_sid: str | None = None
 
 
+class VoicePatientLookupOut(BaseModel):
+    """Registered-caller check for the voice booking flow.
+
+    Deliberately PII-minimal: the sidecar only needs to know whether the
+    caller's number belongs to a registered patient and what to call them
+    (first name) so booking can skip the name/phone questions. Nothing else
+    about the patient ever crosses this boundary.
+    """
+
+    registered: bool = False
+    first_name: str | None = None
+
+
 # ── Read (portal → dashboard) ────────────────────────────────────────────────
 
 

@@ -31,6 +31,7 @@ import time
 from dotenv import load_dotenv
 from loguru import logger
 
+import booking_flow
 import knowledge
 import portal_client
 from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
@@ -123,17 +124,49 @@ _ACK_PHRASES = ["जी,", "ज़रूर,", "हाँ जी,"]
 
 
 class KnowledgeGroundingProcessor(FrameProcessor):
-    """Injects fast local KB + doctor-search grounding (see knowledge.py) into
-    the context right before the LLM call, speaks an instant acknowledgement
-    while the LLM works, and reports the caller's turn (with the grounding
-    source) to the portal for the live dashboard."""
+    """Per-turn brain of the call, sitting between STT and the LLM.
 
-    def __init__(self, call_sid: str | None, report_state: dict):
+    Three jobs, in priority order:
+    1. **Booking flow** — when the caller wants an appointment, a
+       deterministic state machine (:mod:`booking_flow`) answers the turn
+       with template Hindi from real portal data and the LLM is bypassed
+       entirely (instant replies; structurally hallucination-free).
+    2. **Grounding** — otherwise inject fast local KB + doctor-search facts
+       (see knowledge.py) into the context right before the LLM call, and
+       speak an instant acknowledgement while the LLM works.
+    3. **Reporting** — flush the transcript (with grounding source) to the
+       portal for the Command Centre live dashboard.
+    """
+
+    def __init__(self, call_sid: str | None, report_state: dict, caller_number: str | None = None):
         super().__init__()
         self._call_sid = call_sid
         self._report_state = report_state
         self._ack_enabled = os.getenv("VOICE_INSTANT_ACK", "1") != "0"
         self._ack_index = 0
+        self._booking = booking_flow.BookingFlow(caller_number)
+
+    async def _handle_booking_turn(self, frame, user_text: str) -> None:
+        """Answer a booking turn deterministically and swallow the LLM call.
+
+        The user message is already in the context (user aggregator), and the
+        spoken reply re-enters it via the assistant aggregator when TTS runs —
+        so the portal transcript stays complete without the LLM ever running.
+        """
+        try:
+            if self._booking.active:
+                reply = await self._booking.handle_turn(user_text)
+            else:
+                reply = await self._booking.start(user_text)
+        except Exception:  # booking must never kill the call — fall back to LLM
+            logger.exception("booking flow failed; falling back to LLM")
+            await self.push_frame(frame, FrameDirection.DOWNSTREAM)
+            return
+        await self.push_frame(TTSSpeakFrame(reply), FrameDirection.DOWNSTREAM)
+        snapshot = list(frame.context.messages)
+        asyncio.create_task(
+            _flush_transcript(self._call_sid, snapshot, self._report_state, "none")
+        )
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -141,6 +174,11 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         if isinstance(frame, LLMContextFrame):
             user_text = _last_user_text(frame.context.messages)
             grounding_source = "none"
+            if user_text and (
+                self._booking.active or booking_flow.detect_booking_intent(user_text)
+            ):
+                await self._handle_booking_turn(frame, user_text)
+                return  # LLM bypassed for this turn
             if user_text:
                 # Speak the ack BEFORE pushing the context frame so it reaches
                 # TTS ahead of the LLM's tokens — TTSSpeakFrame passes through
@@ -346,7 +384,7 @@ async def run_bot(
             transport.input(),
             stt,
             user_aggregator,
-            KnowledgeGroundingProcessor(report_sid, report_state),
+            KnowledgeGroundingProcessor(report_sid, report_state, caller_number),
             llm,
             tts,
             transport.output(),

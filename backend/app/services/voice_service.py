@@ -310,6 +310,48 @@ def _default_outcome(status_value: str, escalated: bool) -> str:
     return VoiceCallOutcome.unknown.value
 
 
+async def lookup_patient_by_phone(db: AsyncSession, phone: str) -> dict[str, Any]:
+    """Registered-caller check for the voice booking flow (PII-minimal).
+
+    Normalises the caller id Exotel provides (may carry +91 / leading 0) to
+    the 10-digit form ``users.mobile`` stores, then resolves the *oldest*
+    Patient row on that User — the caregiver subsystem can attach dependents
+    to the same User, and oldest-wins picks the self-patient (same pattern as
+    ``auth_service`` / ``book_via_aria``). Returns only a registered flag and
+    a first name; never the full record.
+    """
+    from app.models.patient import Patient
+    from app.models.user import User
+
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())[-10:]
+    if len(digits) != 10:
+        return {"registered": False, "first_name": None}
+
+    user = (
+        await db.execute(select(User).where(User.mobile == digits))
+    ).scalar_one_or_none()
+    if user is None:
+        return {"registered": False, "first_name": None}
+
+    patient = (
+        await db.execute(
+            select(Patient)
+            .where(Patient.user_id == user.id)
+            .order_by(Patient.created_at.asc())
+            .limit(1)
+        )
+    ).scalars().first()
+    if patient is None or not patient.full_name:
+        return {"registered": False, "first_name": None}
+
+    # "Patient 0001" placeholder names (guest bookings) aren't real names —
+    # treat them as unregistered so the flow still asks politely.
+    first = patient.full_name.strip().split()[0]
+    if first.lower() == "patient":
+        return {"registered": False, "first_name": None}
+    return {"registered": True, "first_name": first}
+
+
 async def record_health(db: AsyncSession, payload: Any) -> VoiceAgentHealth:
     """Persist one agent-health snapshot (append-only time series)."""
     snap = VoiceAgentHealth(

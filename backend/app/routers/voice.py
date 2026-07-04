@@ -50,6 +50,7 @@ from app.schemas.voice import (
     VoiceCallStartIn,
     VoiceCallSummary,
     VoiceHealthOut,
+    VoicePatientLookupOut,
     VoiceTurnIn,
 )
 from app.services import queue_events, voice_service
@@ -123,6 +124,25 @@ async def ingest_call_end(
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     return IngestAck(id=call.id, call_sid=call.call_sid)
+
+
+@router.get(
+    "/patient-lookup",
+    response_model=VoicePatientLookupOut,
+    dependencies=[Depends(require_voice_ingest_secret)],
+)
+async def patient_lookup(
+    phone: str = Query(..., min_length=7, max_length=20),
+    db: AsyncSession = Depends(get_db),
+) -> VoicePatientLookupOut:
+    """Registered-caller check for the voice booking flow.
+
+    Auth: shared secret (``X-Voice-Ingest-Secret``) — internal sidecar hop,
+    never a browser. DPDP minimisation: the response carries only a boolean
+    and a first name; the phone itself is neither logged nor persisted here.
+    """
+    data = await voice_service.lookup_patient_by_phone(db, phone)
+    return VoicePatientLookupOut(**data)
 
 
 @router.post(

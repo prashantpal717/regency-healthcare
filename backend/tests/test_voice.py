@@ -172,3 +172,24 @@ async def test_live_stream_requires_valid_token(client) -> None:
     # missing token query param → 422; bad token → 401
     assert (await client.get("/api/voice/live/stream")).status_code == 422
     assert (await client.get("/api/voice/live/stream", params={"token": "bad"})).status_code == 401
+
+
+async def test_patient_lookup_registered_and_guest(client, patient_with_consent) -> None:
+    # secret required
+    r = await client.get("/api/voice/patient-lookup", params={"phone": "9999900001"})
+    assert r.status_code == 401
+
+    # registered patient (fixture: mobile 9999900001, "Test Patient") — matched
+    # even when Exotel prefixes +91/0, first name only in the response.
+    r = await client.get(
+        "/api/voice/patient-lookup", params={"phone": "+919999900001"}, headers=_ing()
+    )
+    assert r.status_code == 200
+    assert r.json() == {"registered": True, "first_name": "Test"}
+
+    # unknown number → unregistered, no PII
+    r = await client.get(
+        "/api/voice/patient-lookup", params={"phone": "9111100000"}, headers=_ing()
+    )
+    assert r.status_code == 200
+    assert r.json() == {"registered": False, "first_name": None}
