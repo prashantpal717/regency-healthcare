@@ -273,6 +273,7 @@ from app.services import doctor_service as _doctor_service
 # ``_IPD`` seed below is retained only as a fallback when the DB has no
 # admissions yet (e.g. fresh test DB), so this rewire is zero-regression.
 from app.services import ipd_service as _ipd_service
+from app.services import ipd_admission_service as _ipd_admission_service
 from app.models.appointment import Appointment as _Appointment, AppointmentStatus as _AppointmentStatus
 from app.models.doctor import Doctor as _Doctor
 from app.models.patient import Patient as _Patient, Vital as _Vital
@@ -617,20 +618,22 @@ def _mrn_for(pid: str) -> str:
     return f"RH-2024-{numeric:>05s}"
 
 
-def _fallback_canvas(pid: str) -> PatientCanvas:
+async def _fallback_canvas(pid: str, db: _AsyncSession) -> PatientCanvas:
     """Construct a canvas for any patient_id that isn't explicitly seeded.
 
     Recovers the patient's real identity by looking them up in:
 
-      1. Today's OPD queue   — ``_QUEUE``
-      2. IPD admissions      — ``_IPD``
+      1. Today's OPD queue     — ``_QUEUE``
+      2. IPD admissions (real) — ``ipd_service`` (G11: the DB is the source
+         of truth for real patients; ``_IPD`` is only a demo-seed fallback
+         for ids that were never real DB rows, e.g. ``"p-200"``)
 
     If found, we synthesize the canvas using the real name, age, gender,
     and MRN. Vitals/meds/history start empty — which legitimately matches
     how a fresh OPD patient with no prior records would look.
 
-    Only when neither source has the patient (truly unknown id) do we
-    return an "Unknown Patient" stub. This makes stale data easy to
+    Only when none of these sources has the patient (truly unknown id) do
+    we return an "Unknown Patient" stub. This makes stale data easy to
     spot during development.
     """
     # 1) OPD queue lookup
@@ -651,7 +654,39 @@ def _fallback_canvas(pid: str) -> PatientCanvas:
             visit_history=[],
         )
 
-    # 2) IPD admission lookup
+    # 2) IPD admission lookup — real DB admissions first (G11 rewire).
+    uuid_pid = _try_uuid(pid)
+    if uuid_pid is not None:
+        db_rows = await _ipd_service.list_admissions(db, status="admitted")
+        db_adm = next((r for r in db_rows if r["patient_id"] == uuid_pid), None)
+        if db_adm is not None:
+            return PatientCanvas(
+                id=pid,
+                name=db_adm["patient_name"],
+                age=db_adm["patient_age"] or 0,
+                gender=db_adm["patient_gender"] or "O",
+                dob=_approximate_dob(db_adm["patient_age"] or 0),
+                mrn=_mrn_for(pid),
+                blood_group="—",
+                phone="+91 90000 00000",
+                allergies=[],
+                active_medications=[],
+                recent_vitals=[],
+                visit_history=[
+                    CanvasVisit(
+                        id=f"h-{pid}-adm",
+                        date=db_adm["admitted_at"],
+                        encounter_type="IPD",
+                        doctor=db_adm["doctor_name"] or _DOCTOR_NAME,
+                        chief_complaint=db_adm["admission_diagnosis"] or "",
+                        diagnosis=db_adm["admission_diagnosis"] or "",
+                        notes_count=0,
+                    )
+                ],
+            )
+
+    # 3) Legacy in-memory demo seed — only reached for ids that were never
+    #    real DB rows (e.g. "p-200" on a fresh/empty database).
     adm = next((a for a in _IPD if a.patient_id == pid), None)
     if adm is not None:
         return PatientCanvas(
@@ -679,7 +714,7 @@ def _fallback_canvas(pid: str) -> PatientCanvas:
             ],
         )
 
-    # 3) Truly unknown id — make this visible rather than masquerading as
+    # 4) Truly unknown id — make this visible rather than masquerading as
     #    a real patient.
     return PatientCanvas(
         id=pid, name="Unknown Patient", age=0, gender="O",
@@ -689,8 +724,8 @@ def _fallback_canvas(pid: str) -> PatientCanvas:
     )
 
 
-def _get_canvas(pid: str) -> PatientCanvas:
-    return _CANVAS.get(pid) or _fallback_canvas(pid)
+async def _get_canvas(pid: str, db: _AsyncSession) -> PatientCanvas:
+    return _CANVAS.get(pid) or await _fallback_canvas(pid, db)
 
 
 _NOTES: list[ClinicalNote] = [
@@ -727,23 +762,31 @@ def _find_note(nid: str) -> ClinicalNote | None:
 
 
 @router.get("/patients/{patient_id}", response_model=PatientCanvas)
-async def get_patient_canvas(patient_id: str) -> PatientCanvas:
-    return _get_canvas(patient_id)
+async def get_patient_canvas(
+    patient_id: str, db: _AsyncSession = Depends(_get_db)
+) -> PatientCanvas:
+    return await _get_canvas(patient_id, db)
 
 
 @router.get("/patients/{patient_id}/vitals", response_model=list[CanvasVital])
-async def get_patient_vitals(patient_id: str) -> list[CanvasVital]:
-    return _get_canvas(patient_id).recent_vitals
+async def get_patient_vitals(
+    patient_id: str, db: _AsyncSession = Depends(_get_db)
+) -> list[CanvasVital]:
+    return (await _get_canvas(patient_id, db)).recent_vitals
 
 
 @router.get("/patients/{patient_id}/medications", response_model=list[CanvasMedication])
-async def get_patient_medications(patient_id: str) -> list[CanvasMedication]:
-    return _get_canvas(patient_id).active_medications
+async def get_patient_medications(
+    patient_id: str, db: _AsyncSession = Depends(_get_db)
+) -> list[CanvasMedication]:
+    return (await _get_canvas(patient_id, db)).active_medications
 
 
 @router.get("/patients/{patient_id}/history", response_model=list[CanvasVisit])
-async def get_patient_history(patient_id: str) -> list[CanvasVisit]:
-    return _get_canvas(patient_id).visit_history
+async def get_patient_history(
+    patient_id: str, db: _AsyncSession = Depends(_get_db)
+) -> list[CanvasVisit]:
+    return (await _get_canvas(patient_id, db)).visit_history
 
 
 @router.get("/notes/{patient_id}", response_model=list[ClinicalNote])
@@ -970,8 +1013,10 @@ def _parse_soap(text: str) -> dict[str, str]:
 
 
 @router.post("/ai/patient-brief")
-async def stream_patient_brief(body: PatientBriefRequest) -> StreamingResponse:
-    canvas = _get_canvas(body.patient_id)
+async def stream_patient_brief(
+    body: PatientBriefRequest, db: _AsyncSession = Depends(_get_db)
+) -> StreamingResponse:
+    canvas = await _get_canvas(body.patient_id, db)
     user_prompt = _build_brief_prompt(canvas, body.chief_complaint)
 
     async def gen():
@@ -996,8 +1041,10 @@ async def stream_patient_brief(body: PatientBriefRequest) -> StreamingResponse:
 
 
 @router.post("/ai/soap-generate")
-async def stream_soap(body: SOAPGenerateRequest) -> StreamingResponse:
-    canvas = _get_canvas(body.patient_id)
+async def stream_soap(
+    body: SOAPGenerateRequest, db: _AsyncSession = Depends(_get_db)
+) -> StreamingResponse:
+    canvas = await _get_canvas(body.patient_id, db)
     user_prompt = _build_soap_prompt(canvas, body.transcript, body.specialty)
 
     async def gen():
@@ -1027,8 +1074,10 @@ async def stream_soap(body: SOAPGenerateRequest) -> StreamingResponse:
 
 
 @router.post("/ai/drug-interaction", response_model=DrugInteractionResult)
-async def check_drug_interactions(body: DrugInteractionRequest) -> DrugInteractionResult:
-    canvas = _get_canvas(body.patient_id)
+async def check_drug_interactions(
+    body: DrugInteractionRequest, db: _AsyncSession = Depends(_get_db)
+) -> DrugInteractionResult:
+    canvas = await _get_canvas(body.patient_id, db)
     current = body.current_medications or [m.name for m in canvas.active_medications]
     allergies = body.allergies or canvas.allergies
 
@@ -1140,6 +1189,22 @@ class DischargeRequest(BaseModel):
 
 class DischargeSummaryRequest(BaseModel):
     admission_id: str
+
+
+class AdviseAdmissionRequest(BaseModel):
+    """A doctor advises admission for a patient from the encounter canvas (G3)."""
+
+    patient_id: str
+    encounter_id: str | None = None
+    urgency: str = "routine"
+    preferred_ward_type: str | None = None
+    preferred_bed_class: str | None = None
+    provisional_diagnosis: str | None = None
+
+
+class AdviseAdmissionResponse(BaseModel):
+    id: str
+    status: str
 
 
 _DOCTOR_REG_NO = "UPMC-12345"
@@ -1321,9 +1386,11 @@ async def get_prescription(rx_id: str) -> Prescription:
 
 
 @router.post("/prescriptions", response_model=Prescription, status_code=201)
-async def create_prescription(body: CreatePrescriptionRequest) -> Prescription:
+async def create_prescription(
+    body: CreatePrescriptionRequest, db: _AsyncSession = Depends(_get_db)
+) -> Prescription:
     global _RX_COUNTER
-    canvas = _get_canvas(body.patient_id)
+    canvas = await _get_canvas(body.patient_id, db)
     _RX_COUNTER += 1
     rx = Prescription(
         id=f"rx-{_RX_COUNTER}",
@@ -1354,6 +1421,44 @@ async def sign_prescription(rx_id: str) -> Prescription:
     rx.status = "SIGNED"
     rx.signed_at = datetime.now(timezone.utc)
     return rx
+
+
+@router.post(
+    "/ipd/advise-admission", response_model=AdviseAdmissionResponse, status_code=201
+)
+async def advise_admission(
+    body: AdviseAdmissionRequest,
+    db: _AsyncSession = Depends(_get_db),
+    user: _CurrentUser = Depends(_get_current_doctor),
+) -> AdviseAdmissionResponse:
+    """A doctor advises admission from an OPD encounter (G3, IPD-portal Phase 2).
+
+    Queues an ``admission_requests`` row for Front Desk / IPD coordinators
+    to work. Requires a real, registered ``patients`` row — the canvas's
+    mock/demo patients (e.g. ``"p-101"``) have no DB row to attach a
+    request to.
+    """
+    patient_uuid = _try_uuid(body.patient_id)
+    if patient_uuid is None:
+        raise HTTPException(
+            400, "Advise-admission requires a registered patient, not a demo canvas id"
+        )
+    try:
+        req = await _ipd_admission_service.create_request(
+            db,
+            patient_id=patient_uuid,
+            requested_by=user.doctor_id,
+            encounter_id=_try_uuid(body.encounter_id) if body.encounter_id else None,
+            urgency=body.urgency,
+            preferred_ward_type=body.preferred_ward_type,
+            preferred_bed_class=body.preferred_bed_class,
+            provisional_diagnosis=body.provisional_diagnosis,
+        )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return AdviseAdmissionResponse(id=str(req["id"]), status=req["status"])
 
 
 @router.get("/ipd", response_model=list[IPDAdmission])

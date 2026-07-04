@@ -159,6 +159,30 @@ class HousekeepingTaskStatus(str, enum.Enum):
     done = "done"
 
 
+class ClearanceStatus(str, enum.Enum):
+    """One discharge-workflow clearance gate (G6)."""
+
+    pending = "pending"
+    cleared = "cleared"
+
+
+class DischargeWorkflowState(str, enum.Enum):
+    """Milestone state of a discharge — a checklist, not a button (G6)."""
+
+    initiated = "initiated"
+    # All four clearances are ``cleared`` and the summary is ``accepted``.
+    ready = "ready"
+    completed = "completed"
+
+
+class DischargeSummaryStatus(str, enum.Enum):
+    """HITL lifecycle of an AI-drafted discharge summary — never auto-saved."""
+
+    draft = "draft"
+    accepted = "accepted"
+    rejected = "rejected"
+
+
 class Ward(Base, TimestampMixin):
     """A nursing unit inside a hospital (e.g. ICU, General Ward 2)."""
 
@@ -464,5 +488,121 @@ class HousekeepingTask(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     completed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class DischargeWorkflow(Base, TimestampMixin):
+    """The milestone-driven discharge checklist (G6) — discharge is a state
+    machine, not a button. Four clearance gates (nursing/pharmacy/lab/
+    billing) plus a signed :class:`DischargeSummary` must all be satisfied
+    before :func:`app.services.ipd_discharge_service.finalize` is allowed to
+    call ``ipd_service.discharge_admission``.
+
+    One row per admission (``initiate`` is idempotent — re-initiating an
+    existing workflow returns the same row rather than duplicating it).
+    """
+
+    __tablename__ = "discharge_workflows"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    admission_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"), nullable=False, unique=True
+    )
+    state: Mapped[DischargeWorkflowState] = mapped_column(
+        SAEnum(DischargeWorkflowState, name="dischargeworkflowstate", native_enum=False),
+        default=DischargeWorkflowState.initiated,
+        nullable=False,
+        index=True,
+    )
+    initiated_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    initiated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    nursing_status: Mapped[ClearanceStatus] = mapped_column(
+        SAEnum(ClearanceStatus, name="clearancestatus", native_enum=False),
+        default=ClearanceStatus.pending, nullable=False,
+    )
+    nursing_cleared_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    nursing_cleared_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    pharmacy_status: Mapped[ClearanceStatus] = mapped_column(
+        SAEnum(ClearanceStatus, name="clearancestatus", native_enum=False),
+        default=ClearanceStatus.pending, nullable=False,
+    )
+    pharmacy_cleared_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    pharmacy_cleared_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    lab_status: Mapped[ClearanceStatus] = mapped_column(
+        SAEnum(ClearanceStatus, name="clearancestatus", native_enum=False),
+        default=ClearanceStatus.pending, nullable=False,
+    )
+    lab_cleared_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    lab_cleared_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    billing_status: Mapped[ClearanceStatus] = mapped_column(
+        SAEnum(ClearanceStatus, name="clearancestatus", native_enum=False),
+        default=ClearanceStatus.pending, nullable=False,
+    )
+    billing_cleared_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    billing_cleared_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    # Set once the workflow reaches ``completed`` — printed on the gate pass.
+    gate_pass_no: Mapped[Optional[str]] = mapped_column(String(30), nullable=True, index=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class DischargeSummary(Base, TimestampMixin):
+    """AI-drafted, doctor-signed discharge summary (G6, HITL hard rule 2).
+
+    ``ai_draft`` is the streamed draft, saved only after the SSE stream
+    completes (never mid-stream); ``final_text`` is populated only on
+    :func:`app.services.ipd_discharge_service.sign_summary` — the doctor's
+    accepted/edited text is what the discharge machine and any future
+    patient-portal surface treat as the record. One row per admission
+    (re-drafting overwrites ``ai_draft`` until signed).
+    """
+
+    __tablename__ = "discharge_summaries"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    admission_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("admissions.id"), nullable=False, unique=True
+    )
+    ai_draft: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    final_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[DischargeSummaryStatus] = mapped_column(
+        SAEnum(DischargeSummaryStatus, name="dischargesummarystatus", native_enum=False),
+        default=DischargeSummaryStatus.draft,
+        nullable=False,
+        index=True,
+    )
+    signed_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    signed_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

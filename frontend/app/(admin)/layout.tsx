@@ -33,6 +33,7 @@ const SECTION_PORTALS: [prefix: string, portal: StaffPortalId][] = [
   ["/inventory", "inventory"],
   ["/operations", "operations"],
   ["/nurse", "nurse"],
+  ["/ipd", "ipd"],
   ["/admin/grievances", "grievance"],
   ["/analytics", "analytics"],
 ];

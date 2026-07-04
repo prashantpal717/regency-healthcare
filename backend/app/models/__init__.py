@@ -86,6 +86,11 @@ from app.models.ipd import (
     BedClassTariff,
     HousekeepingTask,
     HousekeepingTaskStatus,
+    ClearanceStatus,
+    DischargeWorkflow,
+    DischargeWorkflowState,
+    DischargeSummary,
+    DischargeSummaryStatus,
 )
 # Nursing workflow (nurse-portal Phase 2): tasks + SBAR shift handover.
 from app.models.nursing import (
@@ -516,6 +521,11 @@ __all__ = [
     "BedClassTariff",
     "HousekeepingTask",
     "HousekeepingTaskStatus",
+    "ClearanceStatus",
+    "DischargeWorkflow",
+    "DischargeWorkflowState",
+    "DischargeSummary",
+    "DischargeSummaryStatus",
     "NursingTask",
     "ShiftHandover",
     "MedicationAdministration",
