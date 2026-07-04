@@ -570,6 +570,17 @@ export const hi: Translations = {
       status: "स्थिति",
       raised: "दर्ज",
     },
+    myAdmission: {
+      title: "मेरा भर्ती विवरण",
+      admitted: "भर्ती",
+      discharged: "छुट्टी",
+      ward: "वार्ड",
+      bed: "बिस्तर",
+      doctor: "डॉक्टर",
+      dayCount: "दिन",
+      viewBilling: "बिलिंग देखें",
+      dischargeSummary: "डिस्चार्ज सारांश",
+    },
     dashboard: "मेरा डैशबोर्ड",
     healthScore: "स्वास्थ्य स्कोर",
     vitals: "जीवन संकेत",
@@ -872,6 +883,13 @@ export const hi: Translations = {
     live: "लाइव",
     nextRefresh: "अगला रीफ्रेश",
     refresh: "रीफ्रेश",
+    ipdCapacity: {
+      title: "आईपीडी क्षमता",
+      occupancy: "अधिभोग",
+      census: "जनगणना",
+      alos: "औसत रुकने की अवधि",
+      pendingDischarges: "आज अपेक्षित छुट्टियाँ",
+    },
   },
 
   staffLogin: {

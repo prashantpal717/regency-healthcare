@@ -590,6 +590,17 @@ export const en = {
       status: "Status",
       raised: "Raised",
     },
+    myAdmission: {
+      title: "My Admission",
+      admitted: "Admitted",
+      discharged: "Discharged",
+      ward: "Ward",
+      bed: "Bed",
+      doctor: "Doctor",
+      dayCount: "Day",
+      viewBilling: "View Billing",
+      dischargeSummary: "Discharge Summary",
+    },
     dashboard: "My Dashboard",
     healthScore: "Health Score",
     vitals: "Vitals",
@@ -900,6 +911,13 @@ export const en = {
     live: "LIVE",
     nextRefresh: "Next refresh in",
     refresh: "Refresh",
+    ipdCapacity: {
+      title: "IPD Capacity",
+      occupancy: "Occupancy",
+      census: "Census",
+      alos: "Avg. Length of Stay",
+      pendingDischarges: "Expected Discharges Today",
+    },
   },
 
   // ── Staff login ────────────────────────────────────────────────────────────

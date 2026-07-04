@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import {
-  operationsApi, hospitalsApi,
+  operationsApi, hospitalsApi, ipdPortalApi,
   type OperationsMetric, type OperationsAlert, type DepartmentLoad,
   type HospitalSummary,
 } from "@/lib/api";
@@ -385,6 +385,17 @@ function OperationsDashboardInner() {
   // before the first response arrives.
   const showLoading = isLoading || !data;
   const metrics = data?.metrics ?? [];
+
+  // IPD capacity tiles (Phase 3) — read straight from the live IPD analytics
+  // endpoint rather than the operations metrics-sync table, so census/ALOS/
+  // pending-discharges never lag behind the IPD command centre.
+  const { data: ipdDashboard, isLoading: ipdLoading } = useQuery({
+    queryKey: ["operations", "ipd-capacity", facilityId],
+    queryFn: () => ipdPortalApi.dashboard(facilityId),
+    refetchInterval: REFETCH_MS,
+    enabled: !!facilityId,
+    staleTime: 0,
+  });
   const alerts = data?.alerts ?? [];
   const deptLoads = data?.department_loads ?? [];
 
@@ -464,6 +475,48 @@ function OperationsDashboardInner() {
           ))}
         </div>
       )}
+
+      {/* ── IPD capacity (Phase 3) ─────────────────────────────────────────── */}
+      <Card className="bg-background">
+        <CardHeader className="pb-3">
+          <CardTitle className={cn("text-base flex items-center gap-2", isHindi && "font-hindi")}>
+            <span className="h-7 w-7 rounded-lg bg-fuchsia-100 flex items-center justify-center">
+              <Bed className="h-3.5 w-3.5 text-fuchsia-600" aria-hidden />
+            </span>
+            {t.operations.ipdCapacity.title}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {ipdLoading || !ipdDashboard ? (
+            <div className="grid gap-4 grid-cols-2 sm:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-16 rounded-xl" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid gap-4 grid-cols-2 sm:grid-cols-4" role="list" aria-label="IPD capacity">
+              <div role="listitem">
+                <p className="text-xs text-muted-foreground">{t.operations.ipdCapacity.occupancy}</p>
+                <p className="text-2xl font-semibold">{ipdDashboard.occupancy_pct.toFixed(0)}%</p>
+              </div>
+              <div role="listitem">
+                <p className="text-xs text-muted-foreground">{t.operations.ipdCapacity.census}</p>
+                <p className="text-2xl font-semibold">{ipdDashboard.census}</p>
+              </div>
+              <div role="listitem">
+                <p className="text-xs text-muted-foreground">{t.operations.ipdCapacity.alos}</p>
+                <p className="text-2xl font-semibold">{ipdDashboard.alos_days.toFixed(1)}d</p>
+              </div>
+              <div role="listitem">
+                <p className="text-xs text-muted-foreground">
+                  {t.operations.ipdCapacity.pendingDischarges}
+                </p>
+                <p className="text-2xl font-semibold">{ipdDashboard.expected_discharges_today}</p>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* ── Bottom: alerts + dept load ─────────────────────────────────────── */}
       <div className="grid gap-4 sm:gap-6 grid-cols-1 lg:grid-cols-2">

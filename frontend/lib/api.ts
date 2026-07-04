@@ -2437,7 +2437,23 @@ export const portalApi = {
    *  the patient's real vitals, labs, medications and diagnoses. */
   regenerateInsights: (language: "en" | "hi" = "en") =>
     post<HealthInsightsResponse>(`/patients/me/ai-insights/regenerate?language=${language}`),
+  /** "My admission" card — active stay, or the recently-discharged one
+   *  still carrying a signed summary. `null` when neither applies. */
+  myAdmission: () => get<PatientAdmissionCard | null>("/patients/me/admission"),
 };
+
+export interface PatientAdmissionCard {
+  admission_id: string;
+  status: string;
+  ward_name: string | null;
+  bed_number: string | null;
+  doctor_name: string | null;
+  admitted_at: string;
+  discharged_at: string | null;
+  day_count: number;
+  billing_account_id: string | null;
+  discharge_summary_final_text: string | null;
+}
 
 // ── Health insights types (AI score + summary returned by the LangGraph
 //    pipeline at POST /api/patients/me/ai-insights/regenerate) ──────────────
@@ -3556,6 +3572,7 @@ export interface IpdAttendant {
   name: string;
   relation: string;
   phone: string;
+  whatsapp_opt_in?: boolean;
 }
 
 export interface IpdAdmission {
@@ -3586,6 +3603,18 @@ export interface IpdAdmission {
   discharge_notes: string | null;
 }
 
+export interface IpdTpaPreAuthInput {
+  payer_id: string;
+  policy_no?: string;
+  member_id?: string;
+  sum_insured_paise?: number;
+  estimated_cost_paise?: number;
+  preauth_no?: string;
+  approved_amount_paise?: number;
+  valid_until?: string;
+  document_ref?: string;
+}
+
 export interface IpdAdmitInput {
   patient_id: string;
   bed_id?: string;
@@ -3601,6 +3630,7 @@ export interface IpdAdmitInput {
   attendant?: IpdAttendant;
   admission_request_id?: string;
   capture_consent?: boolean;
+  preauth?: IpdTpaPreAuthInput;
 }
 
 export interface IpdTransferInput {
@@ -3659,6 +3689,27 @@ export interface IpdDashboardData {
   expected_discharges_tomorrow: number;
   pending_admission_requests: number;
   pending_housekeeping_tasks: number;
+  census: number;
+  alos_days: number;
+}
+
+export interface IpdBillingClearance {
+  admission_id: string;
+  billing_account_id: string | null;
+  outstanding_paise: number;
+  is_clear: boolean;
+  claim_status: string | null;
+}
+
+export interface IpdDischargeClearanceQueueItem {
+  admission_id: string;
+  admission_no: string | null;
+  patient_name: string;
+  ward_name: string | null;
+  bed_number: string | null;
+  workflow_id: string;
+  workflow_state: string;
+  initiated_at: string;
 }
 
 export const ipdPortalApi = {
@@ -3701,6 +3752,68 @@ export const ipdPortalApi = {
   },
   updateHousekeepingTask: (id: string, body: { status: string; assigned_to?: string }) =>
     patch<IpdHousekeepingTask>(`/ipd/housekeeping/tasks/${id}`, body),
+  setEdd: (id: string, expectedDischargeAt: string) =>
+    patch<IpdAdmission>(`/ipd/admissions/${id}/edd`, { expected_discharge_at: expectedDischargeAt }),
+  billingClearance: (id: string) =>
+    get<IpdBillingClearance>(`/ipd/admissions/${id}/billing-clearance`),
+};
+
+// ── Slim OT (operation theatre) slate — IPD portal Phase 3, D8 ─────────────
+
+export interface OtTheatre {
+  id: string;
+  hospital_id: string;
+  code: string;
+  name_en: string;
+  name_hi: string | null;
+  is_active: boolean;
+}
+
+export interface OtBooking {
+  id: string;
+  admission_id: string;
+  patient_name: string | null;
+  theatre_id: string;
+  theatre_name: string | null;
+  surgeon_id: string;
+  surgeon_name: string | null;
+  anaesthetist_id: string | null;
+  anaesthetist_name: string | null;
+  procedure_name: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  status: "scheduled" | "in_progress" | "completed" | "cancelled";
+  notes: string | null;
+}
+
+export interface OtCreateBookingInput {
+  admission_id: string;
+  theatre_id: string;
+  surgeon_id: string;
+  anaesthetist_id?: string;
+  procedure_name: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  notes?: string;
+}
+
+export const otApi = {
+  theatres: (hospitalId?: string) =>
+    get<OtTheatre[]>(`/ot/theatres${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
+  bookings: (params?: {
+    surgeon_id?: string; admission_id?: string; status?: string; on_date?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.surgeon_id) q.set("surgeon_id", params.surgeon_id);
+    if (params?.admission_id) q.set("admission_id", params.admission_id);
+    if (params?.status) q.set("status", params.status);
+    if (params?.on_date) q.set("on_date", params.on_date);
+    const qs = q.toString();
+    return get<OtBooking[]>(`/ot/bookings${qs ? `?${qs}` : ""}`);
+  },
+  createBooking: (body: OtCreateBookingInput) => post<OtBooking>("/ot/bookings", body),
+  updateBookingStatus: (id: string, status: OtBooking["status"]) =>
+    patch<OtBooking>(`/ot/bookings/${id}/status`, { status }),
 };
 
 export const doctorApi = {
@@ -4531,6 +4644,8 @@ export interface LabHistopathCase {
 }
 
 export const labApi = {
+  dischargeClearances: () =>
+    get<IpdDischargeClearanceQueueItem[]>("/lab/discharge-clearances"),
   catalog: (params?: { department?: string; q?: string }) => {
     const qs = new URLSearchParams();
     if (params?.department) qs.set("department", params.department);
@@ -4817,6 +4932,8 @@ export const pharmacyPortalApi = {
     patch<void>(`/pharmacy/fulfillments/${fulfillmentId}/status`, {
       new_status: newStatus,
     }),
+  dischargeClearances: () =>
+    get<IpdDischargeClearanceQueueItem[]>("/pharmacy/discharge-clearances"),
 };
 
 // ── Pharmacy MVP — 3-lane queue, dispensing, invoice, token, tracking ─────

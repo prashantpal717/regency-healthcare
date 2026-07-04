@@ -7,7 +7,7 @@ import {
   Activity, Pill, FileText, Calendar, Brain,
   Heart, Droplets, Wind, Weight, TrendingUp, TrendingDown, Minus,
   Clock, AlertTriangle, Receipt, TestTube2, RefreshCw, IndianRupee,
-  ArrowRight, Sparkles,
+  ArrowRight, Sparkles, BedDouble,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -460,6 +460,72 @@ function RecentLabReportsCard({ patientId }: { patientId: string | null }) {
   );
 }
 
+// ── My admission (IPD portal Phase 3) ──────────────────────────────────────
+function MyAdmissionCard({ patientId }: { patientId: string | null }) {
+  const { t } = useI18n();
+  const { data: admission } = useQuery({
+    queryKey: ["my-admission", patientId],
+    queryFn: portalApi.myAdmission,
+    enabled: !!patientId,
+    refetchInterval: 60_000,
+  });
+
+  if (!admission) return null;
+
+  const isActive = admission.status === "admitted";
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <BedDouble className="h-4 w-4 text-primary" aria-hidden />
+            {t.portal.myAdmission.title}
+          </CardTitle>
+          <Badge variant={isActive ? "default" : "secondary"} className="text-[10px]">
+            {isActive ? t.portal.myAdmission.admitted : t.portal.myAdmission.discharged}
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-lg bg-muted/50 p-3">
+            <p className="text-xs text-muted-foreground mb-0.5">{t.portal.myAdmission.ward}</p>
+            <p className="font-semibold text-sm">{admission.ward_name ?? "—"}</p>
+          </div>
+          <div className="rounded-lg bg-muted/50 p-3">
+            <p className="text-xs text-muted-foreground mb-0.5">{t.portal.myAdmission.bed}</p>
+            <p className="font-semibold text-sm">{admission.bed_number ?? "—"}</p>
+          </div>
+          <div className="rounded-lg bg-muted/50 p-3">
+            <p className="text-xs text-muted-foreground mb-0.5">{t.portal.myAdmission.doctor}</p>
+            <p className="font-semibold text-sm">{admission.doctor_name ?? "—"}</p>
+          </div>
+          <div className="rounded-lg bg-muted/50 p-3">
+            <p className="text-xs text-muted-foreground mb-0.5">{t.portal.myAdmission.dayCount}</p>
+            <p className="font-semibold text-sm">{admission.day_count}</p>
+          </div>
+        </div>
+        {admission.billing_account_id && (
+          <Button variant="outline" size="sm" className="w-full" asChild>
+            <Link href="/portal/billing">{t.portal.myAdmission.viewBilling}</Link>
+          </Button>
+        )}
+        {admission.discharge_summary_final_text && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+            <p className="text-xs font-medium text-emerald-700 mb-1">
+              {t.portal.myAdmission.dischargeSummary}
+            </p>
+            <p className="text-sm text-emerald-900 whitespace-pre-line line-clamp-6">
+              {admission.discharge_summary_final_text}
+            </p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 // ── Active prescriptions ──────────────────────────────────────────────────────
 function ActivePrescriptionsCard({ patientId }: { patientId: string | null }) {
   const { t } = useI18n();
@@ -860,6 +926,9 @@ export default function PortalDashboardPage() {
             <BillingSummaryCard patientId={patientId} />
             <RecentLabReportsCard patientId={patientId} />
           </div>
+
+          {/* ── Row 3.5 — My Admission (IPD, only when populated) ── */}
+          <MyAdmissionCard patientId={patientId} />
 
           {/* ── Row 4 — Risk Scores (only when populated) ──
               Hidden entirely when the patient has no risk scores yet so
