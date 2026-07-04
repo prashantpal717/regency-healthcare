@@ -3712,6 +3712,19 @@ export interface IpdDischargeClearanceQueueItem {
   initiated_at: string;
 }
 
+export type IpdClearanceType = "nursing" | "pharmacy" | "lab" | "billing";
+
+export interface IpdDischargeWorkflow {
+  id: string;
+  admission_id: string;
+  state: string;
+  nursing_status: string;
+  pharmacy_status: string;
+  lab_status: string;
+  billing_status: string;
+  gate_pass_no: string | null;
+}
+
 export const ipdPortalApi = {
   wards: (hospitalId?: string) =>
     get<IpdWard[]>(`/ipd/wards${hospitalId ? `?hospital_id=${hospitalId}` : ""}`),
@@ -3756,6 +3769,10 @@ export const ipdPortalApi = {
     patch<IpdAdmission>(`/ipd/admissions/${id}/edd`, { expected_discharge_at: expectedDischargeAt }),
   billingClearance: (id: string) =>
     get<IpdBillingClearance>(`/ipd/admissions/${id}/billing-clearance`),
+  clearDischargeGate: (admissionId: string, clearanceType: IpdClearanceType) =>
+    patch<IpdDischargeWorkflow>(`/ipd/admissions/${admissionId}/discharge/clearance`, {
+      clearance_type: clearanceType,
+    }),
 };
 
 // ── Slim OT (operation theatre) slate — IPD portal Phase 3, D8 ─────────────

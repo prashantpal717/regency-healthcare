@@ -295,6 +295,10 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
           { href: "/lab/validations", icon: ClipboardCheck, label: (t) => t.lab.nav.validations },
           { href: "/lab/home-collections", icon: Home, label: (t) => t.lab.nav.home },
           { href: "/lab/histopath", icon: Microscope, label: (t) => t.lab.nav.histopath },
+          {
+            href: "/lab/discharge-clearances", icon: ClipboardList,
+            label: (t) => t.ipd.dischargeClearances.title,
+          },
         ],
       },
       {
@@ -386,6 +390,10 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
           { href: "/pharmacy", icon: LayoutDashboard, label: (t) => t.staffShell.nav.pharmacyDesk, exact: true },
           { href: "/pharmacy/audit", icon: History, label: (t) => t.staffShell.nav.pharmacyAudit },
           { href: "/pharmacy/counter-display", icon: Tv, label: (t) => t.staffShell.nav.pharmacyCounter },
+          {
+            href: "/pharmacy/discharge-clearances", icon: ClipboardList,
+            label: (t) => t.ipd.dischargeClearances.title,
+          },
         ],
       },
     ],

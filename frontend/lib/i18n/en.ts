@@ -3791,6 +3791,12 @@ export const en = {
       all: "All",
       confirm: "Confirm",
     },
+    dischargeClearances: {
+      title: "Pending Discharge Clearances",
+      empty: "No admissions waiting on this gate.",
+      clear: "Clear",
+      cleared: "Gate cleared",
+    },
     dashboard: {
       title: "IPD Command Centre",
       subtitle: "House-wide census, occupancy, and pending work — one bed board, every role.",

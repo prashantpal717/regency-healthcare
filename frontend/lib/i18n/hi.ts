@@ -3701,6 +3701,12 @@ export const hi: Translations = {
       all: "सभी",
       confirm: "पुष्टि करें",
     },
+    dischargeClearances: {
+      title: "लंबित डिस्चार्ज क्लीयरेंस",
+      empty: "इस गेट पर कोई भर्ती लंबित नहीं है।",
+      clear: "क्लीयर करें",
+      cleared: "गेट क्लीयर हो गया",
+    },
     dashboard: {
       title: "IPD कमांड सेंटर",
       subtitle: "अस्पताल-व्यापी जनगणना, ऑक्यूपेंसी और लंबित कार्य — एक बेड बोर्ड, हर भूमिका।",
