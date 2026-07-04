@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.consent import Consent
 from app.models.doctor import Doctor
 from app.models.ipd import (
+    Admission,
     AdmissionRequest,
     AdmissionRequestStatus,
     AdmissionRequestUrgency,
@@ -37,6 +38,7 @@ from app.models.ipd import (
 from app.models.patient import Patient
 from app.schemas.patient import DPDP_POLICY_VERSION
 from app.services import ipd_service
+from app.services.billing import account_service, claim_service
 
 _CONSENT_PURPOSE = "ipd_admission"
 
@@ -195,20 +197,26 @@ async def admit_patient(
     attendant: dict[str, Any] | None = None,
     admission_request_id: UUID | None = None,
     capture_consent: bool = False,
+    preauth: dict[str, Any] | None = None,
     created_by: UUID | None = None,
 ) -> dict[str, Any]:
     """Turn a (possibly request-backed) admit-wizard submission into a real admission.
 
     Raises:
         LookupError: Patient, bed, or the referenced admission request not found.
-        ValueError: Bed is not bookable, or the referenced request is not in
-            ``requested``/``approved`` state.
+        ValueError: Bed is not bookable, the referenced request is not in
+            ``requested``/``approved`` state, or ``preauth`` is supplied
+            without a ``billing_account_id`` (a claim always needs an
+            account to attach to).
     """
     req: AdmissionRequest | None = None
     if admission_request_id is not None:
         req = await get_request(db, admission_request_id)
         if req.status not in (AdmissionRequestStatus.requested, AdmissionRequestStatus.approved):
             raise ValueError(f"Admission request is already {req.status.value}")
+
+    if preauth is not None and billing_account_id is None:
+        raise ValueError("preauth requires billing_account_id")
 
     if capture_consent:
         await _capture_admission_consent(db, patient_id)
@@ -238,4 +246,79 @@ async def admit_patient(
             req.decided_by = created_by
         await db.flush()
 
+    if preauth is not None:
+        await _open_preauth_claim(
+            db, billing_account_id=billing_account_id, preauth=preauth, created_by=created_by
+        )
+
     return admission
+
+
+async def _open_preauth_claim(
+    db: AsyncSession,
+    *,
+    billing_account_id: UUID,
+    preauth: dict[str, Any],
+    created_by: UUID | None,
+) -> dict[str, Any]:
+    """Open a TPA claim at admission time and move it straight to ``preauth``.
+
+    Mirrors the admit wizard's TPA step (D4): the claim starts life already
+    carrying the pre-auth number/approved amount the front desk captured,
+    rather than sitting in ``eligibility`` waiting for a separate action.
+    """
+    claim = await claim_service.create_claim(
+        db,
+        account_id=billing_account_id,
+        payer_id=preauth["payer_id"],
+        policy_no=preauth.get("policy_no"),
+        member_id=preauth.get("member_id"),
+        claimed_paise=preauth.get("estimated_cost_paise") or 0,
+        created_by=created_by,
+    )
+    return await claim_service.apply_transition(
+        db,
+        claim["id"],
+        "preauth",
+        data={
+            "preauth_no": preauth.get("preauth_no"),
+            "approved_paise": preauth.get("approved_amount_paise"),
+            "sum_insured_paise": preauth.get("sum_insured_paise"),
+            "preauth_valid_until": preauth.get("valid_until"),
+            "document_ref": preauth.get("document_ref"),
+        },
+        actor_id=created_by,
+    )
+
+
+async def billing_clearance_status(db: AsyncSession, admission_id: UUID) -> dict[str, Any]:
+    """What the cashier needs before clearing the discharge billing gate.
+
+    Raises:
+        LookupError: Admission not found.
+    """
+    adm = await db.get(Admission, admission_id)
+    if adm is None:
+        raise LookupError("Admission not found")
+
+    if adm.billing_account_id is None:
+        return {
+            "admission_id": admission_id,
+            "billing_account_id": None,
+            "outstanding_paise": 0,
+            "is_clear": True,
+            "claim_status": None,
+        }
+
+    summary = await account_service.account_summary(db, adm.billing_account_id)
+    claims = await claim_service.list_claims(
+        db, account_id=adm.billing_account_id, page=1, size=1
+    )
+    outstanding = max(summary["balance_paise"], 0)
+    return {
+        "admission_id": admission_id,
+        "billing_account_id": adm.billing_account_id,
+        "outstanding_paise": outstanding,
+        "is_clear": outstanding == 0,
+        "claim_status": claims[0]["status"] if claims else None,
+    }

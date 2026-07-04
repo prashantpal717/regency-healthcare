@@ -81,6 +81,9 @@ def _serialize(claim: InsuranceClaim) -> dict[str, Any]:
         "settled_paise": claim.settled_paise,
         "disallowed_paise": claim.disallowed_paise,
         "copay_paise": claim.copay_paise,
+        "sum_insured_paise": claim.sum_insured_paise,
+        "preauth_valid_until": claim.preauth_valid_until,
+        "document_ref": claim.document_ref,
         "notes": claim.notes,
         "submitted_at": claim.submitted_at,
         "approved_at": claim.approved_at,
@@ -229,6 +232,12 @@ async def apply_transition(
         claim.preauth_no = data.get("preauth_no")
         if data.get("approved_paise") is not None:
             claim.approved_paise = int(data["approved_paise"])
+        if data.get("sum_insured_paise") is not None:
+            claim.sum_insured_paise = int(data["sum_insured_paise"])
+        if data.get("preauth_valid_until") is not None:
+            claim.preauth_valid_until = data["preauth_valid_until"]
+        if data.get("document_ref") is not None:
+            claim.document_ref = data["document_ref"]
         claim.status = ClaimStatus.preauth
     elif act is ClaimAction.submit:
         claim.payer_claim_no = data.get("payer_claim_no")

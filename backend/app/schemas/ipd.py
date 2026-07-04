@@ -7,7 +7,7 @@ lives here (see ``routers/CLAUDE.md`` #1).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -86,6 +86,26 @@ class AdmissionItem(BaseModel):
     discharge_notes: str | None = None
 
 
+class TpaPreAuthInput(BaseModel):
+    """TPA pre-auth step captured at admission time (D4 generic fields).
+
+    Per-TPA quirks stay out of this shape — they land in the claim's
+    ``nhcx_payload`` (E6 pattern) once the claim exists.
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    payer_id: UUID
+    policy_no: str | None = Field(default=None, max_length=60)
+    member_id: str | None = Field(default=None, max_length=60)
+    sum_insured_paise: int | None = None
+    estimated_cost_paise: int = Field(default=0, ge=0)
+    preauth_no: str | None = Field(default=None, max_length=60)
+    approved_amount_paise: int | None = None
+    valid_until: date | None = None
+    document_ref: str | None = Field(default=None, max_length=200)
+
+
 class CreateAdmissionRequest(BaseModel):
     """Admit a patient into a bed.
 
@@ -114,6 +134,9 @@ class CreateAdmissionRequest(BaseModel):
     # When true, the service captures a DPDP consent row (purpose
     # "ipd_admission", timestamp + policy version) before persisting.
     capture_consent: bool = False
+    # TPA pre-auth wizard step (D4) — requires billing_account_id to be set,
+    # since a claim is always opened against a billing account.
+    preauth: TpaPreAuthInput | None = None
 
 
 class TransferRequest(BaseModel):
@@ -278,3 +301,15 @@ class DischargeFinalizeResult(AdmissionItem):
     """The discharged admission plus the gate pass issued on finalize."""
 
     gate_pass_no: str | None = None
+
+
+# ── Billing clearance (Phase 3, feeds the discharge billing gate) ──────────
+
+class BillingClearanceStatus(BaseModel):
+    """What the cashier sees before clearing the discharge billing gate."""
+
+    admission_id: UUID
+    billing_account_id: UUID | None = None
+    outstanding_paise: int = 0
+    is_clear: bool = True
+    claim_status: str | None = None
