@@ -312,6 +312,19 @@ class DischargeFinalizeResult(AdmissionItem):
     gate_pass_no: str | None = None
 
 
+class DischargeClearanceQueueItem(BaseModel):
+    """One row of the pharmacy/lab "pending discharge clearances" worklist."""
+
+    admission_id: UUID
+    admission_no: str | None = None
+    patient_name: str
+    ward_name: str | None = None
+    bed_number: str | None = None
+    workflow_id: UUID
+    workflow_state: str
+    initiated_at: datetime
+
+
 # ── Billing clearance (Phase 3, feeds the discharge billing gate) ──────────
 
 class BillingClearanceStatus(BaseModel):

@@ -9,6 +9,7 @@ The order → collect → accession surface::
     POST  /api/lab/orders/{order_id}/collect      — collect a barcoded specimen
     POST  /api/lab/specimens/accession            — accession a specimen
     POST  /api/lab/specimens/{specimen_id}/reject — reject a specimen
+    GET   /api/lab/discharge-clearances           — pending-discharge worklist filter (Phase 3)
 
 Routers stay thin (routers/CLAUDE.md #1): they validate input, delegate to
 :mod:`app.services.lab_order_service`, and map domain errors to HTTP
@@ -28,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import CurrentUser, get_optional_user
+from app.schemas.ipd import DischargeClearanceQueueItem
 from app.schemas.lab import (
     AccessionRequest,
     AdjustReagentRequest,
@@ -64,6 +66,7 @@ from app.schemas.lab import (
     ValidateReportRequest,
 )
 from app.services import (
+    ipd_discharge_service,
     lab_analyzer_service,
     lab_histopath_service,
     lab_order_service,
@@ -96,6 +99,16 @@ async def lab_display(
     """Public waiting-area board — accession + panel only, no patient PII (L2-D)."""
     payload = await lab_order_service.get_display_board(db, hospital_id=hospital_id)
     return LabDisplayBoard(**payload)
+
+
+@router.get("/discharge-clearances", response_model=list[DischargeClearanceQueueItem])
+async def discharge_clearances(
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_optional_user),
+) -> list[dict]:
+    """Admissions with pending results blocking discharge — the "pending
+    results for discharging patients" worklist filter (doc §3.1)."""
+    return await ipd_discharge_service.list_pending_clearances(db, clearance_type="lab")
 
 
 @router.get("/catalog", response_model=list[TestCatalogItem])

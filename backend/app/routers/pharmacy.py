@@ -7,6 +7,7 @@ Two surfaces:
 
        GET   /api/pharmacy/queue
        PATCH /api/pharmacy/fulfillments/{id}/status
+       GET   /api/pharmacy/discharge-clearances (Phase 3 — IPD discharge gate)
 
 2. **Pharmacy MVP** (B2 — 3-lane queue, guided dispensing, auto-invoice,
    auto-token, patient tracking)::
@@ -38,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import CurrentUser, get_optional_user
+from app.schemas.ipd import DischargeClearanceQueueItem
 from app.schemas.pharmacy import (
     AuditLogPage,
     CancelOrderRequest,
@@ -59,7 +61,7 @@ from app.schemas.pharmacy import (
     VerifyItemRequest,
     VerifyItemResponse,
 )
-from app.services import pharmacy_service, prescription_service
+from app.services import ipd_discharge_service, pharmacy_service, prescription_service
 
 router = APIRouter(prefix="/api/pharmacy", tags=["pharmacy"])
 
@@ -112,6 +114,19 @@ async def update_fulfillment(
     ok = await prescription_service.update_fulfillment_status(fulfillment_id, new_status, db)
     if not ok:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Fulfillment not found")
+
+
+# ── IPD discharge clearances (Phase 3, G6 hook) ──────────────────────────
+
+
+@router.get("/discharge-clearances", response_model=list[DischargeClearanceQueueItem])
+async def discharge_clearances(
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_optional_user),
+) -> list[dict]:
+    """Admissions waiting on the pharmacy gate before they can discharge —
+    returns/credits should clear before the final bill (doc §3.1)."""
+    return await ipd_discharge_service.list_pending_clearances(db, clearance_type="pharmacy")
 
 
 # ── Pharmacy MVP — lane queue ────────────────────────────────────────────
