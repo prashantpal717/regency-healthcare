@@ -139,6 +139,13 @@ class CreateAdmissionRequest(BaseModel):
     preauth: TpaPreAuthInput | None = None
 
 
+class SetEddRequest(BaseModel):
+    """Doctor sets/updates the expected discharge date — feeds the EDD
+    queue (command-centre dashboard) and the nightly reminder job."""
+
+    expected_discharge_at: datetime
+
+
 class TransferRequest(BaseModel):
     """Move an admitted patient to a different bed."""
 
@@ -244,6 +251,8 @@ class IpdDashboard(BaseModel):
     expected_discharges_tomorrow: int = 0
     pending_admission_requests: int = 0
     pending_housekeeping_tasks: int = 0
+    census: int = 0
+    alos_days: float = 0.0
 
 
 # ── Milestone discharge workflow (G6, Phase 3) ──────────────────────────────
@@ -313,3 +322,20 @@ class BillingClearanceStatus(BaseModel):
     outstanding_paise: int = 0
     is_clear: bool = True
     claim_status: str | None = None
+
+
+# ── Patient-portal "My admission" card (Phase 3) ────────────────────────────
+
+class PatientAdmissionCard(BaseModel):
+    admission_id: UUID
+    status: str
+    ward_name: str | None = None
+    bed_number: str | None = None
+    doctor_name: str | None = None
+    admitted_at: datetime
+    discharged_at: datetime | None = None
+    day_count: int
+    billing_account_id: UUID | None = None
+    # Populated only once the discharge summary is doctor-signed (HITL) —
+    # never the unreviewed ``ai_draft``.
+    discharge_summary_final_text: str | None = None

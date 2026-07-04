@@ -7,6 +7,7 @@
     GET   /api/ipd/admissions                     — admission list (worklist feed)
     POST  /api/ipd/admissions                     — admit a patient (admit wizard)
     GET   /api/ipd/admissions/{admission_id}      — admission detail
+    PATCH /api/ipd/admissions/{admission_id}/edd  — doctor sets expected discharge date
     POST  /api/ipd/admissions/{admission_id}/transfer  — move to another bed
     POST  /api/ipd/admissions/{admission_id}/discharge — discharge + free bed
     GET   /api/ipd/admissions/{id}/billing-clearance   — balance + claim status (billing gate)
@@ -76,6 +77,7 @@ from app.schemas.ipd import (
     HousekeepingTaskItem,
     HousekeepingTaskUpdate,
     IpdDashboard,
+    SetEddRequest,
     TransferRequest,
     WardItem,
 )
@@ -211,6 +213,23 @@ async def get_admission(
     """Fetch a single admission with patient / doctor / bed context."""
     try:
         return await ipd_service.get_admission(db, admission_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.patch("/admissions/{admission_id}/edd", response_model=AdmissionItem)
+async def set_expected_discharge_date(
+    admission_id: UUID,
+    body: SetEddRequest,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_doctor),
+) -> dict:
+    """Doctor sets/updates the expected discharge date — feeds the EDD
+    queue on the command-centre dashboard and the nightly reminder job."""
+    try:
+        return await ipd_service.set_expected_discharge(
+            db, admission_id, body.expected_discharge_at
+        )
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 

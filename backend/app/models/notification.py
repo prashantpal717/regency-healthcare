@@ -64,6 +64,9 @@ class NotificationEventType(str, enum.Enum):
     # Desk when the graph sets requires_handoff (emergency / off-scope /
     # consent-declined), the same escalation contract as web Aria.
     whatsapp_aria_handoff = "whatsapp_aria_handoff"
+    # IPD portal Phase 3 — nightly EDD reminder job. VARCHAR enum → no
+    # migration needed to add members.
+    ipd_edd_reminder = "ipd_edd_reminder"
     general = "general"
 
 

@@ -2,9 +2,9 @@
 
 Feeds ``GET /api/ipd/dashboard``: the house-wide KPI row every benchmarked
 platform (Epic Grand Central, Oracle Health Capacity Management) puts in
-front of bed-managers and Front Desk. Full trend analytics (ALOS, LAMA
-rate, bed-turnover TAT reports) land in Phase 3 per
-``docs/ipd-portal-design.md`` §3.1 Reports.
+front of bed-managers and Front Desk, now including census and a trailing
+30-day ALOS (Phase 3). LAMA rate and bed-turnover TAT reports remain future
+Reports-tab work per ``docs/ipd-portal-design.md`` §3.1.
 
 Design (per ``services/CLAUDE.md``): read-only aggregates, no domain
 mutations, so no ``ValueError``/``LookupError`` surface here.
@@ -90,6 +90,15 @@ async def dashboard(db: AsyncSession, *, hospital_id: UUID | None = None) -> dic
         )
     ) or 0
 
+    census_stmt = select(func.count(Admission.id)).where(
+        Admission.status == AdmissionStatus.admitted
+    )
+    if hospital_id is not None:
+        census_stmt = census_stmt.where(Admission.hospital_id == hospital_id)
+    census = await db.scalar(census_stmt) or 0
+
+    alos_days = await _average_length_of_stay(db, hospital_id=hospital_id, window_days=30)
+
     return {
         "hospital_id": hospital_id,
         "total_beds": total_beds,
@@ -103,4 +112,29 @@ async def dashboard(db: AsyncSession, *, hospital_id: UUID | None = None) -> dic
         "expected_discharges_tomorrow": expected_tomorrow,
         "pending_admission_requests": pending_requests,
         "pending_housekeeping_tasks": pending_housekeeping,
+        "census": census,
+        "alos_days": alos_days,
     }
+
+
+async def _average_length_of_stay(
+    db: AsyncSession, *, hospital_id: UUID | None, window_days: int
+) -> float:
+    """Mean stay length (days) over admissions discharged in the trailing
+    ``window_days`` — computed in Python (not SQL date-diff) to stay
+    portable across SQLite (tests) and Postgres (prod)."""
+    window_start = datetime.now(timezone.utc) - timedelta(days=window_days)
+    stmt = select(Admission.admitted_at, Admission.discharged_at).where(
+        Admission.status == AdmissionStatus.discharged,
+        Admission.discharged_at.isnot(None),
+        Admission.discharged_at >= window_start,
+    )
+    if hospital_id is not None:
+        stmt = stmt.where(Admission.hospital_id == hospital_id)
+    rows = (await db.execute(stmt)).all()
+    if not rows:
+        return 0.0
+    total_days = sum(
+        (discharged - admitted).total_seconds() / 86400 for admitted, discharged in rows
+    )
+    return round(total_days / len(rows), 1)
