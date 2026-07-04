@@ -14,11 +14,16 @@
     PATCH /api/ipd/admission-requests/{id}         — approve/cancel a request
     GET   /api/ipd/housekeeping/tasks              — turnover queue
     PATCH /api/ipd/housekeeping/tasks/{id}         — pending → in_progress → done
+    POST  /api/ipd/admissions/{id}/discharge/initiate   — start the milestone workflow
+    PATCH /api/ipd/admissions/{id}/discharge/clearance  — clear a nursing/pharmacy/lab/billing gate
+    POST  /api/ipd/admissions/{id}/discharge/finalize   — release the bed + issue gate pass
+    POST  /api/ipd/admissions/{id}/discharge-summary/draft — AI draft (SSE, doctor-only)
+    POST  /api/ipd/admissions/{id}/discharge-summary/sign  — HITL accept (doctor-only)
 
 Routers stay thin (``routers/CLAUDE.md`` #1): validate input, delegate to
 :mod:`app.services.ipd_service` / ``ipd_admission_service`` /
-``ipd_housekeeping_service`` / ``ipd_analytics_service``, and map domain
-errors to HTTP (``ValueError`` → 400, ``LookupError`` → 404).
+``ipd_housekeeping_service`` / ``ipd_analytics_service`` / ``ipd_discharge_service``,
+and map domain errors to HTTP (``ValueError`` → 400, ``LookupError`` → 404).
 
 Auth (G13): every route below is role-gated — see
 :func:`app.dependencies.get_current_ipd_read`,
@@ -32,11 +37,16 @@ automatically.
 
 from __future__ import annotations
 
+import json
 from uuid import UUID
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import get_llm_client
+from app.ai.prompts import IPD_DISCHARGE_SUMMARY_NABH_SYSTEM
 from app.database import get_db
 from app.dependencies import (
     CurrentUser,
@@ -44,6 +54,7 @@ from app.dependencies import (
     get_current_housekeeping,
     get_current_ipd_read,
     get_current_ipd_write,
+    get_current_user,
 )
 from app.schemas.ipd import (
     AdmissionItem,
@@ -52,8 +63,14 @@ from app.schemas.ipd import (
     AdmissionRequestItem,
     BedBoardWard,
     BedItem,
+    ClearanceRequest,
     CreateAdmissionRequest,
     DischargeAdmissionRequest,
+    DischargeFinalizeResult,
+    DischargeSummaryItem,
+    DischargeSummarySignRequest,
+    DischargeWorkflowItem,
+    FinalizeDischargeRequest,
     HousekeepingTaskItem,
     HousekeepingTaskUpdate,
     IpdDashboard,
@@ -63,9 +80,24 @@ from app.schemas.ipd import (
 from app.services import (
     ipd_admission_service,
     ipd_analytics_service,
+    ipd_discharge_service,
     ipd_housekeeping_service,
     ipd_service,
 )
+
+log = structlog.get_logger()
+
+# Which roles may clear each discharge-workflow gate (doc §3.2).
+_CLEARANCE_ROLES: dict[str, tuple[str, ...]] = {
+    "nursing": ("nurse", "admin"),
+    "pharmacy": ("pharmacist", "senior_pharmacist", "admin"),
+    "lab": ("lab_technician", "pathologist", "admin"),
+    "billing": ("cashier", "billing_exec", "finance", "admin"),
+}
+
+
+def _sse(data: dict) -> str:
+    return f"data: {json.dumps(data)}\n\n"
 
 router = APIRouter(prefix="/api/ipd", tags=["ipd"])
 
@@ -320,5 +352,149 @@ async def update_housekeeping_task(
         )
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+# ── Milestone discharge workflow (G6, Phase 3) ──────────────────────────────
+
+@router.post(
+    "/admissions/{admission_id}/discharge/initiate",
+    response_model=DischargeWorkflowItem,
+    status_code=status.HTTP_201_CREATED,
+)
+async def initiate_discharge(
+    admission_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_ipd_write),
+) -> dict:
+    """Start the milestone discharge checklist for an admitted patient."""
+    return await ipd_discharge_service.initiate(db, admission_id, initiated_by=user.user_id)
+
+
+@router.get("/admissions/{admission_id}/discharge", response_model=DischargeWorkflowItem)
+async def get_discharge_workflow(
+    admission_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_ipd_read),
+) -> dict:
+    """The discharge checklist's current state — one card per clearance gate."""
+    try:
+        return await ipd_discharge_service.get_workflow(db, admission_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.patch(
+    "/admissions/{admission_id}/discharge/clearance", response_model=DischargeWorkflowItem
+)
+async def clear_discharge_gate(
+    admission_id: UUID,
+    body: ClearanceRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict:
+    """Clear one gate. Each gate is restricted to the team that owns it
+    (nursing/pharmacy/lab/billing) — see ``_CLEARANCE_ROLES``. Deliberately
+    gated on ``get_current_user`` (not ``get_current_ipd_read``) since the
+    pharmacy/lab/billing teams aren't in the general IPD read allow-list."""
+    allowed = _CLEARANCE_ROLES.get(body.clearance_type, ())
+    if user.role not in allowed:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Only {', '.join(allowed)} may clear the {body.clearance_type} gate",
+        )
+    try:
+        return await ipd_discharge_service.clear(
+            db, admission_id, clearance_type=body.clearance_type, cleared_by=user.user_id
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post(
+    "/admissions/{admission_id}/discharge/finalize", response_model=DischargeFinalizeResult
+)
+async def finalize_discharge(
+    admission_id: UUID,
+    body: FinalizeDischargeRequest,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_ipd_write),
+) -> dict:
+    """Release the bed and issue the gate pass — only once every gate is
+    cleared and the discharge summary is signed."""
+    try:
+        return await ipd_discharge_service.finalize(
+            db,
+            admission_id,
+            discharge_type=body.discharge_type,
+            discharge_notes=body.discharge_notes,
+            free_bed_to=body.free_bed_to,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+
+@router.post("/admissions/{admission_id}/discharge-summary/draft")
+async def draft_discharge_summary(
+    admission_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _user: CurrentUser = Depends(get_current_doctor),
+) -> StreamingResponse:
+    """Stream an AI-drafted, NABH-structured discharge summary.
+
+    The draft is persisted only after the stream completes (never
+    mid-stream, never as final — HITL hard rule 2); the doctor still must
+    call the ``/sign`` endpoint to accept it.
+    """
+    try:
+        context = await ipd_discharge_service.build_discharge_context(db, admission_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+    async def gen():
+        accumulated = ""
+        try:
+            client = get_llm_client()
+            async for chunk in client.stream(
+                system=IPD_DISCHARGE_SUMMARY_NABH_SYSTEM,
+                messages=[{"role": "user", "content": context}],
+                max_tokens=1500,
+                intent="discharge_summary",
+            ):
+                accumulated += chunk
+                yield _sse({"type": "token", "content": chunk})
+            await ipd_discharge_service.draft_summary(db, admission_id, accumulated)
+            await db.commit()
+            yield _sse({"type": "done"})
+        except Exception as exc:  # noqa: BLE001 — surface error to UI
+            log.warning("discharge_summary_stream_failed", error=str(exc))
+            yield _sse({"type": "error", "message": "AI service unavailable"})
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post(
+    "/admissions/{admission_id}/discharge-summary/sign", response_model=DischargeSummaryItem
+)
+async def sign_discharge_summary(
+    admission_id: UUID,
+    body: DischargeSummarySignRequest,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_doctor),
+) -> dict:
+    """Doctor accepts/edits the draft — persists ``final_text`` (HITL)."""
+    try:
+        return await ipd_discharge_service.sign_summary(
+            db, admission_id, final_text=body.final_text, signed_by=user.user_id
+        )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

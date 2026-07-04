@@ -8,6 +8,7 @@ lives here (see ``routers/CLAUDE.md`` #1).
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -220,3 +221,60 @@ class IpdDashboard(BaseModel):
     expected_discharges_tomorrow: int = 0
     pending_admission_requests: int = 0
     pending_housekeeping_tasks: int = 0
+
+
+# ── Milestone discharge workflow (G6, Phase 3) ──────────────────────────────
+
+class DischargeWorkflowItem(BaseModel):
+    id: UUID
+    admission_id: UUID
+    state: str
+    initiated_by: UUID | None = None
+    initiated_at: datetime
+    nursing_status: str
+    nursing_cleared_by: UUID | None = None
+    nursing_cleared_at: datetime | None = None
+    pharmacy_status: str
+    pharmacy_cleared_by: UUID | None = None
+    pharmacy_cleared_at: datetime | None = None
+    lab_status: str
+    lab_cleared_by: UUID | None = None
+    lab_cleared_at: datetime | None = None
+    billing_status: str
+    billing_cleared_by: UUID | None = None
+    billing_cleared_at: datetime | None = None
+    gate_pass_no: str | None = None
+    completed_at: datetime | None = None
+
+
+class ClearanceRequest(BaseModel):
+    """Clear one discharge-workflow gate. ``clearance_type`` selects which."""
+
+    clearance_type: Literal["nursing", "pharmacy", "lab", "billing"]
+
+
+class FinalizeDischargeRequest(BaseModel):
+    discharge_type: str = "routine"
+    discharge_notes: str | None = Field(default=None, max_length=4000)
+    free_bed_to: str = "cleaning"
+
+
+class DischargeSummaryItem(BaseModel):
+    id: UUID
+    admission_id: UUID
+    ai_draft: str | None = None
+    final_text: str | None = None
+    status: str
+    signed_by: UUID | None = None
+    signed_at: datetime | None = None
+    created_at: datetime
+
+
+class DischargeSummarySignRequest(BaseModel):
+    final_text: str = Field(min_length=1, max_length=20000)
+
+
+class DischargeFinalizeResult(AdmissionItem):
+    """The discharged admission plus the gate pass issued on finalize."""
+
+    gate_pass_no: str | None = None

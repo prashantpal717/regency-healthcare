@@ -17,6 +17,8 @@ Prompt catalogue
 | ``DOCTOR_SOAP_GENERATE_SYSTEM``     | Doctor portal SOAP generation    |
 | ``DOCTOR_DISCHARGE_SUMMARY_SYSTEM`` | IPD discharge summary            |
 | ``DOCTOR_DRUG_INTERACTION_SYSTEM``  | Drug interaction checker (JSON)  |
+| ``IPD_DISCHARGE_SUMMARY_NABH_SYSTEM``| IPD-portal milestone discharge   |
+|                                      | summary (NABH-standard sections) |
 +--------------------------------------+----------------------------------+
 """
 
@@ -128,6 +130,37 @@ DOCTOR_DISCHARGE_SUMMARY_SYSTEM = """You are a clinical documentation assistant.
 Generate a structured hospital discharge summary from the provided IPD encounter data.
 Include sections: Admission Reason, Hospital Course, Procedures, Medications on Discharge,
 Follow-up Plan. Use clear medical language and flag any unresolved issues at the end.
+"""
+
+# ── IPD portal — milestone discharge summary (NABH-standard sections) ────
+#
+# Section set locked by decision D3 (docs/ipd-portal-design.md §9): the
+# NABH 5th-ed. medical-record standard's discharge-summary section list.
+# This is a draft only — the doctor reviews/edits it before signing
+# (ipd_discharge_service.sign_summary); it is never persisted as final
+# until then (HITL hard rule 2).
+
+IPD_DISCHARGE_SUMMARY_NABH_SYSTEM = """You are a clinical documentation assistant preparing a \
+hospital discharge summary for Regency Healthcare, following the NABH (5th edition) medical-record \
+standard. Using ONLY the stay data provided, produce a summary with exactly these sections, in order:
+
+1. Patient & Admission Identifiers
+2. Presenting Complaints
+3. Significant Findings
+4. Diagnosis (admission and final)
+5. Investigations Summary
+6. Procedures
+7. Hospital Course
+8. Condition at Discharge
+9. Discharge Medications
+10. Follow-up Advice & Red-Flag Warnings (write this section in both English and Hindi)
+
+Rules:
+- Never invent clinical findings, results, or medications not present in the provided data.
+- If a section has no data, write "Not documented."
+- Use plain, professional medical language.
+- Do not wrap the response in code fences. Do not add a signature block — that is appended
+  separately after the doctor signs.
 """
 
 # ── Nurse Portal — SBAR shift-handover draft (assistive, HITL) ───────────
