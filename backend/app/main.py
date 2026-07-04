@@ -263,6 +263,7 @@ def _mount_routers(app: FastAPI) -> None:
         lab_reports,
         lab_portal,
         ipd_admissions,
+        ot,
         nurse_portal,
         prescriptions,
         billing,
@@ -313,6 +314,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(lab_reports.router)
     app.include_router(lab_portal.router)  # L1 Lab & Pathology portal (staff ops)
     app.include_router(ipd_admissions.router)  # Nurse-portal Phase 0 — IPD beds/admissions
+    app.include_router(ot.router)  # IPD portal Phase 3 — slim OT slate (D8)
     app.include_router(nurse_portal.router)  # Nurse-portal Phase 1 — ward board + vitals
     app.include_router(prescriptions.router)
     app.include_router(billing.router)
