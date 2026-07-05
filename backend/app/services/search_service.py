@@ -68,6 +68,13 @@ async def sync_doctors_to_search(db: AsyncSession) -> None:
             await index.update_searchable_attributes(
                 ["full_name", "qualification", "specialty_name_en", "hospital_name_en", "hospital_city"]
             )
+            # Reseeds regenerate doctor UUIDs, so an upsert-only sync leaves
+            # every previous generation behind as ghost search hits (observed
+            # 2026-07-05: 616 indexed docs vs 245 real doctors, and stale ids
+            # 404ing on click). Clearing first makes the index mirror the
+            # query above; Meilisearch executes queued tasks per index in
+            # submission order, so the delete always lands before the add.
+            await index.delete_all_documents()
             await index.add_documents(documents)
 
         log.info("meilisearch_sync_done", count=len(documents))
