@@ -9,7 +9,8 @@ Creates (idempotent — skips if the demo login already exists):
   - Operations metrics (bed/ICU occupancy, OPD, surgeries, wait, ER) + department loads
   - Invoices (billed vs. collected) for the Billing domain
   - Departments + employees (active/inactive) for the HR domain
-  - Specialties + doctors (active panel) for the Doctors domain
+  - Specialties for the Doctors domain (doctor rows are NEVER created here —
+    the domain reuses the genuine panel from the main seed; see _ensure_doctors)
   - Patients with synthetic demographics (age/gender/branch) for the Patients domain
   - Inventory portal items + stores + supply batches (incl. low-stock /
     near-expiry) for the Inventory domain
@@ -101,7 +102,6 @@ _ITEMS = [
 ]
 
 # Per-branch synthetic volumes (index aligns with _BRANCHES order).
-_DOCTOR_COUNT = [9, 12, 6]
 _PATIENT_COUNT = [60, 85, 40]
 
 # Deterministic patient age spread (years) cycled per branch.
@@ -222,29 +222,23 @@ async def _ensure_specialties(db: AsyncSession) -> list[Specialty]:
     return out
 
 
-async def _ensure_doctors(
-    db: AsyncSession, hospitals: list[Hospital], specialties: list[Specialty]
-) -> None:
-    """Seed the demo doctor panel once (skipped if our demo doctors exist)."""
-    if await _has_rows(db, select(Doctor).where(Doctor.full_name.like("Dr. % Consultant %"))):
+async def _ensure_doctors(db: AsyncSession) -> None:
+    """Verify a doctor panel exists for the Doctors domain — never create one.
+
+    This used to fabricate 27 ``Dr. {city} Consultant {N}`` rows. Those
+    placeholders leaked into the public doctor search, the Meilisearch index,
+    and the Aria voice bot's booking options (purged 2026-07-05), so this
+    script must never mint Doctor rows again. The analytics chatbot only runs
+    live queries against the ``doctors`` table, and the main seed
+    (``python seed.py``) provides the genuine 245-doctor panel — reuse it.
+    """
+    if await _has_rows(db, select(Doctor)):
         return
-    for bi, hosp in enumerate(hospitals):
-        city = _BRANCHES[bi][0]
-        for i in range(_DOCTOR_COUNT[bi]):
-            sp = specialties[i % len(specialties)]
-            db.add(
-                Doctor(
-                    specialty_id=sp.id, hospital_id=hosp.id,
-                    full_name=f"Dr. {city} Consultant {i + 1}",
-                    qualification="MBBS, MD",
-                    experience_years=4 + (i * 3) % 24,
-                    rating=Decimal(str(round(4.0 + (i % 10) * 0.1, 1))),
-                    total_reviews=20 + i * 7,
-                    available_days=["Mon", "Wed", "Fri"],
-                    languages=["English", "Hindi"],
-                    is_active=(i != 0),
-                )
-            )
+    print(
+        "⚠ doctors table is empty — the Doctors analytics domain will have no "
+        "data. Run the main seed first (cd backend && python seed.py); this "
+        "script intentionally does not create doctor rows."
+    )
 
 
 async def _ensure_patients(db: AsyncSession, hospitals: list[Hospital]) -> None:
@@ -336,9 +330,9 @@ async def _seed() -> None:
     """
     async with AsyncSessionLocal() as db:
         hospitals = await _ensure_branches(db)
-        specialties = await _ensure_specialties(db)
+        await _ensure_specialties(db)
         await _ensure_patients(db, hospitals)        # before billing (invoice FK)
-        await _ensure_doctors(db, hospitals, specialties)
+        await _ensure_doctors(db)
         await _ensure_inventory(db, hospitals)
         await _ensure_ops_billing_hr(db, hospitals)
         await _ensure_login(db)
