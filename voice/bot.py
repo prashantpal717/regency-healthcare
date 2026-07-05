@@ -145,6 +145,27 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         self._ack_enabled = os.getenv("VOICE_INSTANT_ACK", "1") != "0"
         self._ack_index = 0
         self._booking = booking_flow.BookingFlow(caller_number)
+        #: Set when an emergency phrase preempted the call; read at disconnect
+        #: so the portal record carries escalated=True for the Command Centre.
+        self.escalated = False
+
+    async def _handle_emergency(self, frame) -> None:
+        """Deterministic red-flag response — no LLM, no booking, no delay.
+
+        A live call answered "सीने में दर्द हो रहा है" with the booking
+        flow's day re-ask because the state machine owned every turn. An
+        emergency preempts every path: fixed escalation line, booking flow
+        aborted, call flagged for the Command Centre.
+        """
+        self.escalated = True
+        self._booking.session.state = "idle"
+        await self.push_frame(
+            TTSSpeakFrame(booking_flow.EMERGENCY_REPLY), FrameDirection.DOWNSTREAM
+        )
+        snapshot = list(frame.context.messages)
+        asyncio.create_task(
+            _flush_transcript(self._call_sid, snapshot, self._report_state, "none")
+        )
 
     async def _try_booking_turn(self, frame, user_text: str) -> bool:
         """Give the booking state machine first claim on the turn.
@@ -196,6 +217,9 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         if isinstance(frame, LLMContextFrame):
             user_text = _last_user_text(frame.context.messages)
             grounding_source = "none"
+            if user_text and booking_flow.detect_emergency(user_text):
+                await self._handle_emergency(frame)
+                return  # red flag preempts booking AND the LLM
             if user_text and await self._try_booking_turn(frame, user_text):
                 return  # booking answered this turn; LLM bypassed
             self._strip_ack_noise(frame.context)
@@ -408,12 +432,16 @@ async def run_bot(
         ),
     )
 
+    grounding_processor = KnowledgeGroundingProcessor(
+        report_sid, report_state, caller_number
+    )
+
     pipeline = Pipeline(
         [
             transport.input(),
             stt,
             user_aggregator,
-            KnowledgeGroundingProcessor(report_sid, report_state, caller_number),
+            grounding_processor,
             llm,
             tts,
             transport.output(),
@@ -455,6 +483,10 @@ async def run_bot(
             call_sid=report_sid,
             status="completed",
             duration_seconds=int(time.monotonic() - started_at),
+            escalated=grounding_processor.escalated,
+            escalation_reason=(
+                "emergency phrase detected on call" if grounding_processor.escalated else None
+            ),
         )
         await worker.cancel()
 
