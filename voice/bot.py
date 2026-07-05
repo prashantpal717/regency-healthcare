@@ -148,6 +148,28 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         #: Set when an emergency phrase preempted the call; read at disconnect
         #: so the portal record carries escalated=True for the Command Centre.
         self.escalated = False
+        #: Conversation-entity memory: doctors surfaced so far this call,
+        #: most-recently-discussed first. Grounding results feed it; both the
+        #: Q&A grounding (pronoun fee/timing questions) and the booking flow
+        #: ("उनके लिए book कर दो") read it. Without it, a live call answered
+        #: "book for him" with "which speciality do you want?".
+        self._recent_doctors: list[dict] = []
+
+    def _note_doctors(self, rows: list[dict], user_text: str) -> None:
+        """Merge newly-surfaced doctors (front of list) and follow the
+        caller's focus: naming a known doctor moves them to the front."""
+        for row in reversed(rows or []):
+            self._recent_doctors = [
+                d for d in self._recent_doctors if d.get("id") != row.get("id")
+            ]
+            self._recent_doctors.insert(0, row)
+        if user_text:
+            for d in self._recent_doctors[1:]:
+                if knowledge.match_person_name(user_text, d["full_name"]):
+                    self._recent_doctors.remove(d)
+                    self._recent_doctors.insert(0, d)
+                    break
+        del self._recent_doctors[6:]
 
     async def _handle_emergency(self, frame) -> None:
         """Deterministic red-flag response — no LLM, no booking, no delay.
@@ -220,6 +242,9 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             if user_text and booking_flow.detect_emergency(user_text):
                 await self._handle_emergency(frame)
                 return  # red flag preempts booking AND the LLM
+            # Booking reads the same conversation memory the grounding builds,
+            # so "उनके लिए book कर दो" resolves to the doctor just discussed.
+            self._booking.recent_doctors = self._recent_doctors
             if user_text and await self._try_booking_turn(frame, user_text):
                 return  # booking answered this turn; LLM bypassed
             self._strip_ack_noise(frame.context)
@@ -232,7 +257,10 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                     ack = _ACK_PHRASES[self._ack_index % len(_ACK_PHRASES)]
                     self._ack_index += 1
                     await self.push_frame(TTSSpeakFrame(ack), direction)
-                grounding, grounding_source = await knowledge.get_grounding_detailed(user_text)
+                grounding, grounding_source, doctor_rows = await knowledge.get_grounding_detailed(
+                    user_text, recent_doctors=self._recent_doctors
+                )
+                self._note_doctors(doctor_rows, user_text)
                 if grounding:
                     frame.context.add_message(
                         {

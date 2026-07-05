@@ -279,6 +279,7 @@ class BookingSession:
     chosen_slot: Optional[dict] = None
     opd_sessions: list[dict] = field(default_factory=list)  # OPD token sessions
     chosen_session: Optional[dict] = None
+    doctor_candidate: Optional[dict] = None  # pronoun-referent awaiting a हाँ
     patient_name: Optional[str] = None
     registered: bool = False
     time_range: Optional[str] = None                     # spoken "11 से 2 बजे"
@@ -370,6 +371,10 @@ class BookingFlow:
     def __init__(self, caller_phone: Optional[str]):
         self.session = BookingSession(caller_phone=caller_phone)
         self._identity_checked = False
+        #: Doctors discussed earlier in THIS call (set by the pipeline
+        #: processor each turn, most-recent first). Lets "उनके लिए book कर
+        #: दो" and "मल्होत्रा Sir के साथ" resolve without re-asking.
+        self.recent_doctors: list[dict] = []
 
     @property
     def active(self) -> bool:
@@ -452,9 +457,58 @@ class BookingFlow:
                 s.patient_name = name
 
         hello = f"जी{' ' + s.patient_name + ' जी' if s.patient_name else ''}, ज़रूर।"
+
+        # Conversation memory: "उनके लिए book कर दो" / "मल्होत्रा Sir से" right
+        # after discussing a doctor must not restart from "किस specialist?" —
+        # that exact amnesia happened on a live call. A name mention selects
+        # directly; a pronoun proposes the doctor in focus for a quick हाँ.
+        if not s.specialty and self.recent_doctors:
+            named = next(
+                (d for d in self.recent_doctors
+                 if knowledge.match_person_name(text, d["full_name"])),
+                None,
+            )
+            if named is not None:
+                s.doctor = named
+                s.specialty = named.get("specialty")
+                return f"{hello} " + await self._after_doctor()
+            if knowledge.has_pronoun_reference(text):
+                focus = self.recent_doctors[0]
+                s.doctor_candidate = focus
+                s.specialty = focus.get("specialty")
+                s.state = "confirm_doctor"
+                return (f"{hello} {focus['full_name']} ({focus.get('specialty', '')}, "
+                        f"{focus.get('city', '')}) के साथ — ठीक है? हाँ बोलिए तो आगे बढ़ती हूँ।")
+
         if not s.specialty:
             return f"{hello} किस specialist से appointment चाहिए — जैसे cardiologist, orthopedic?"
         return f"{hello} " + await self._find_doctors()
+
+    async def _on_confirm_doctor(self, text: str) -> Optional[str]:
+        """Resolve the proposed pronoun-referent doctor (हाँ / नहीं / a name)."""
+        s = self.session
+        import knowledge
+        named = next(
+            (d for d in self.recent_doctors
+             if knowledge.match_person_name(text, d["full_name"])),
+            None,
+        )
+        if named is not None:
+            s.doctor = named
+            s.specialty = named.get("specialty")
+            return await self._after_doctor()
+        yn = await _extract("yes_no", text)
+        if yn == "yes":
+            s.doctor = s.doctor_candidate
+            return await self._after_doctor()
+        if yn == "no":
+            s.doctor_candidate = None
+            s.specialty = None
+            s.state = "specialty"
+            return "ठीक है — किस specialist से appointment चाहिए?"
+        if "?" in text or _mentions_any(text, ("क्या", "kya", "कितन", "kitn")):
+            return None  # question → LLM; proposal stays pending
+        return f"{s.doctor_candidate['full_name']} के साथ book करूँ — हाँ या नहीं?"
 
     async def handle_turn(self, text: str) -> Optional[str]:
         """Dispatch to the current state's handler. A None return means "this
@@ -476,8 +530,29 @@ class BookingFlow:
     async def _on_specialty(self, text: str) -> Optional[str]:
         s = self.session
         import knowledge
+        # A doctor's name (either script) answers the question better than a
+        # specialty — "मैं तो मल्होत्रा Sir के साथ appointment चाह रहा था"
+        # was garbage-matched to a random specialty on a live call.
+        named = next(
+            (d for d in self.recent_doctors
+             if knowledge.match_person_name(text, d["full_name"])),
+            None,
+        )
+        if named is not None:
+            s.doctor = named
+            s.specialty = named.get("specialty")
+            if s.appt_type is None:
+                s.appt_type = _detect_appt_type(text)
+            return await self._after_doctor()
+
         terms = knowledge.extract_search_terms(text) or {}
-        s.specialty = terms.get("specialty") or await _extract("specialty", text)
+        s.specialty = terms.get("specialty")
+        if not s.specialty:
+            # The backend extractor fuzzy-matches aggressively; only accept
+            # values that are real specialty slugs we know how to search.
+            extracted = await _extract("specialty", text)
+            if extracted and extracted.lower() in knowledge.VALID_SPECIALTIES:
+                s.specialty = extracted.lower()
         s.city = s.city or terms.get("city")
         if s.appt_type is None:
             s.appt_type = _detect_appt_type(text)
@@ -535,12 +610,11 @@ class BookingFlow:
         elif _mentions_any(text, _ORDINAL_FIRST):
             picked = s.doctors[0]
 
-        # Name mention — STT may write it in Devanagari while full_name is
-        # Latin, so this can miss; ordinals above are the reliable path.
+        # Name mention — consonant-skeleton matching works across scripts
+        # (STT writes "निशा पटेल"; the record says "Dr. Nisha Patel").
         if picked is None:
             for d in s.doctors:
-                parts = [p for p in d["full_name"].lower().replace("dr.", "").split() if len(p) > 2]
-                if any(p in tl for p in parts):
+                if knowledge.match_person_name(text, d["full_name"]):
                     picked = d
                     break
 
