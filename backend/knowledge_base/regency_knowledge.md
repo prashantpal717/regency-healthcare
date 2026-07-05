@@ -49,7 +49,7 @@ LANG_ALIASES: रीजेंसी, परिचय, अस्पताल, क
 
 ## About Regency Healthcare
 
-**Regency Healthcare** is a multi-specialty hospital network operating across **Kanpur**, **Lucknow**, **Gorakhpur** and **Kannauj** in Uttar Pradesh. The network was founded in **1995** by **Dr. Atul Kapoor** (Founder & Managing Director) and remains family-led 30+ years on.
+**Regency Healthcare** is a multi-specialty hospital network operating across **Kanpur**, **Lucknow**, **Gorakhpur** and **Kannauj** in Uttar Pradesh. The network was founded in **1995** by **Dr. Atul Kapoor** (Founder & Managing Director) and remains trusted 30+ years on.
 
 At a glance (from regencyhealthcare.in):
 
