@@ -1,19 +1,21 @@
 """
 Regency Healthcare — Aria-Voice support bot (integrated into the monorepo).
 
-Pipeline: Exotel (telephony) -> Sarvam STT -> Sarvam LLM -> Sarvam TTS -> Exotel
+Pipeline: Exotel (telephony) -> Sarvam STT -> OpenAI LLM -> Sarvam TTS -> Exotel
 
-This is the same proven Exotel<->Pipecat<->Sarvam loop the standalone repo ran
-on real live calls. The integration change is observability: it now reports the
-call lifecycle and transcript to the healthcare portal's ``/api/voice/*``
-endpoints (see ``portal_client.py``) so the Command Centre dashboard and the
-post-call analytics pipeline have data. All reporting is fire-and-forget and
-wrapped so it can NEVER stall or break a live call (latency-critical path).
+This is the same proven Exotel<->Pipecat loop the standalone repo ran on real
+live calls. The integration change is observability: it now reports the call
+lifecycle and transcript to the healthcare portal's ``/api/voice/*`` endpoints
+(see ``portal_client.py``) so the Command Centre dashboard and the post-call
+analytics pipeline have data. All reporting is fire-and-forget and wrapped so
+it can NEVER stall or break a live call (latency-critical path).
 
-Sovereignty (DPDP Act 2023): the voice path stays Sarvam-only / India-hosted.
-The portal's OpenAI-backed Aria-Chat pipeline is deliberately NOT used for
-caller speech — only its plain-DB ``booking/search`` endpoint is called for
-live doctor data (see ``knowledge.py``).
+Provider split (owner decision 2026-07-05, supersedes the earlier Sarvam-only
+voice path): STT and TTS stay on Sarvam (India-hosted, best Hindi/Hinglish
+speech), while the reasoning brain is OpenAI — the same provider Aria-Chat
+web and WhatsApp already use for caller text, chosen after sarvam-30b's
+repeated instruction drift on live calls. Set VOICE_LLM_PROVIDER=sarvam to
+revert to the all-Sarvam path.
 
 Naming: this phone agent is "Aria-Voice"; the portal's web chatbot is
 "Aria-Chat". The spoken persona callers hear remains simply "Aria".
@@ -52,6 +54,7 @@ from pipecat.processors.aggregators.llm_response_universal import (
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.serializers.exotel import ExotelFrameSerializer
+from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.services.sarvam.llm import SarvamLLMService
 from pipecat.services.sarvam.stt import SarvamSTTService
 from pipecat.services.sarvam.tts import SarvamTTSService
@@ -284,6 +287,36 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+class FastOpenAILLMService(OpenAILLMService):
+    """OpenAI brain tuned for the voice turn loop.
+
+    Product decision 2026-07-05: the voice brain moves to OpenAI (same
+    provider as Aria-Chat web + WhatsApp) for stronger instruction-following
+    and conversational coherence — sarvam-30b repeatedly drifted (filler
+    loops, markdown in speech, over-applied rules). STT/TTS stay on Sarvam
+    for Hindi/Hinglish quality. Measured with the production prompt:
+    gpt-4o-mini TTFT ~0.7-1.1s (default here); gpt-5-nano ~1.1-1.8s even at
+    minimal reasoning, so the platform's chat default is NOT the voice
+    default. Reasoning-family params differ (max_completion_tokens, no
+    temperature) — normalised per model family below.
+    """
+
+    def build_chat_completion_params(self, params_from_context) -> dict:
+        params = super().build_chat_completion_params(params_from_context)
+        model = str(params.get("model", ""))
+        if model.startswith(("gpt-5", "o1", "o3", "o4")):
+            # Reasoning family: completion budget includes reasoning tokens;
+            # temperature is rejected; keep thinking minimal for latency.
+            params.pop("max_tokens", None)
+            params.pop("temperature", None)
+            params["max_completion_tokens"] = 250
+            params["reasoning_effort"] = "minimal"
+        else:
+            # Same runaway-answer cap as the Sarvam path (~2-3 sentences).
+            params["max_tokens"] = 150
+        return params
+
+
 class FastSarvamLLMService(SarvamLLMService):
     """SarvamLLMService that disables sarvam-30b's reasoning phase entirely.
 
@@ -415,10 +448,26 @@ async def run_bot(
         keepalive_timeout=30.0,
     )
 
-    llm = FastSarvamLLMService(
-        api_key=os.getenv("SARVAM_API_KEY"),
-        model=os.getenv("SARVAM_LLM_MODEL", "sarvam-30b"),
-    )
+    # Brain selection: OpenAI by default (owner decision — see
+    # FastOpenAILLMService docstring); Sarvam remains the automatic fallback
+    # so a missing OpenAI key degrades the brain, never the call.
+    provider = os.getenv("VOICE_LLM_PROVIDER", "openai").strip().lower()
+    if provider == "openai" and os.getenv("OPENAI_API_KEY"):
+        llm = FastOpenAILLMService(
+            api_key=os.getenv("OPENAI_API_KEY"),
+            settings=FastOpenAILLMService.Settings(
+                model=os.getenv("VOICE_OPENAI_MODEL", "gpt-4o-mini")
+            ),
+        )
+        logger.info(f"Voice LLM: OpenAI {os.getenv('VOICE_OPENAI_MODEL', 'gpt-4o-mini')}")
+    else:
+        if provider == "openai":
+            logger.warning("VOICE_LLM_PROVIDER=openai but OPENAI_API_KEY unset — falling back to Sarvam LLM")
+        llm = FastSarvamLLMService(
+            api_key=os.getenv("SARVAM_API_KEY"),
+            model=os.getenv("SARVAM_LLM_MODEL", "sarvam-30b"),
+        )
+        logger.info(f"Voice LLM: Sarvam {os.getenv('SARVAM_LLM_MODEL', 'sarvam-30b')}")
 
     tts = SarvamTTSService(
         api_key=os.getenv("SARVAM_API_KEY"),
