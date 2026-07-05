@@ -315,6 +315,39 @@ DOCTOR_GENERIC_KEYWORDS: tuple = DOCTOR_SPECIFIC_KEYWORDS + (
 
 DOCTOR_SUFFIX_HINTS: tuple = ("ologist", "iatrist", "ician", "surgeon")
 
+# Fee / timing questions ("Vijay Reddy की fees और slot timing?") name a doctor
+# without a specialty keyword, so extract_search_terms finds nothing, no
+# grounding is injected, and the prompt-honest model answers "I don't have
+# that" even though the data exists. These keywords route such questions into
+# a name-based doctor search + a live availability summary.
+FEE_TIMING_KEYWORDS: tuple = (
+    "fee", "fees", "फीस", "charge", "charges", "शुल्क", "cost", "price",
+    "कितना", "कितनी", "kitna", "kitni", "timing", "timings", "टाइमिंग",
+    "टाइम", "समय", "कब", "kab", "kab tak", "hours", "available कब",
+)
+
+#: Words that appear around a doctor's name in speech but are never part of
+#: it — filtered before the name goes into the ILIKE query.
+_NAME_QUERY_STOPWORDS: frozenset = frozenset(
+    "dr doctor sir madam ji ki ka ke fees fee aur and or slot slots timing "
+    "time kya hai h main mai mujhe about tell me the of want know please "
+    "unke unki charges opd consultation".split()
+)
+
+
+def wants_fee_or_timing(text: str) -> bool:
+    t = text.lower()
+    return any(kw in t or kw in text for kw in FEE_TIMING_KEYWORDS)
+
+
+def extract_name_query(text: str) -> Optional[str]:
+    """Latin-script name tokens from an utterance ("Vijay Reddy Sir की fees"
+    → "Vijay Reddy"). STT writes doctor names in Latin script, matching the
+    English ``full_name`` column the search endpoint ILIKEs against."""
+    words = re.findall(r"[A-Za-z]{3,}", text)
+    kept = [w for w in words if w.lower() not in _NAME_QUERY_STOPWORDS]
+    return " ".join(kept[:2]) if kept else None
+
 # "Connect me / transfer me / let me talk to X" requests. Aria cannot transfer
 # a live call (human transfer is explicitly out of scope this phase), but on a
 # real call the LLM — seeing a doctor list in grounding — offered to "connect"
@@ -402,10 +435,14 @@ def extract_search_terms(message: str) -> Optional[dict]:
     return None
 
 
-async def search_doctors(specialty: Optional[str], city: Optional[str]) -> Optional[str]:
+async def search_doctors(
+    specialty: Optional[str], city: Optional[str], query: Optional[str] = None
+) -> tuple[Optional[str], list[dict]]:
     """Calls the regency-healthcare platform's own doctor-search endpoint
-    (a plain DB query, no LLM) and formats results for prompt injection."""
-    payload = {"specialty": specialty, "city": city}
+    (a plain DB query, no LLM). Returns ``(prompt_text, raw_doctor_dicts)`` —
+    the raw rows let callers fetch per-doctor availability for timing
+    questions. ``query`` name-matches ``full_name`` (ILIKE)."""
+    payload = {"specialty": specialty, "city": city, "query": query}
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -415,21 +452,61 @@ async def search_doctors(specialty: Optional[str], city: Optional[str]) -> Optio
             ) as resp:
                 if resp.status != 200:
                     logger.warning(f"Doctor search returned HTTP {resp.status}")
-                    return None
+                    return None, []
                 data = await resp.json()
     except Exception as e:
         logger.warning(f"Doctor search failed (sibling service down?): {e}")
-        return None
+        return None, []
 
     doctors = data.get("doctors", [])
     if not doctors:
-        return None
+        return None, []
     lines = [
         f"- {d['full_name']} ({d['specialty']}, {d['hospital']}, {d['city']}), "
-        f"fee ₹{d['consultation_fee']}, rating {d['rating']}"
+        f"consultation fee ₹{d['consultation_fee']}, rating {d['rating']}"
         for d in doctors[:4]
     ]
-    return "Available doctors matching the request:\n" + "\n".join(lines)
+    return "Available doctors matching the request:\n" + "\n".join(lines), doctors[:4]
+
+
+async def _doctor_availability_summary(doctor: dict) -> Optional[str]:
+    """Live availability facts for one doctor, phrased so the LLM states the
+    OPD model correctly: OPD = token queue (no fixed times), tele = slots."""
+    base = os.getenv("PORTAL_BASE_URL", "http://localhost:8000").rstrip("/")
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                f"{base}/api/doctors/{doctor['id']}/sessions",
+                timeout=aiohttp.ClientTimeout(total=HTTP_TIMEOUT_SECS),
+            ) as resp:
+                if resp.status != 200:
+                    return None
+                data = await resp.json()
+    except Exception as e:
+        logger.warning(f"availability lookup failed: {e}")
+        return None
+
+    parts = []
+    opd = [
+        x for x in (data.get("opd_sessions") or [])
+        if not x.get("is_full") and x.get("tokens_remaining", 0) > 0
+    ]
+    if opd:
+        days = list(dict.fromkeys(x.get("weekday", "") for x in opd[:6]))
+        first = opd[0]
+        parts.append(
+            f"OPD (token-based queue, first-come-first-serve, NO fixed "
+            f"appointment times): {', '.join(d for d in days if d)} — session "
+            f"{first['start_time']} to {first['end_time']}"
+        )
+    tele = data.get("teleconsult_days") or []
+    if tele:
+        parts.append(
+            f"tele-consultation slots available on {len(tele)} of the coming days"
+        )
+    if not parts:
+        return None
+    return f"{doctor['full_name']} availability: " + "; ".join(parts) + "."
 
 
 async def get_grounding_detailed(user_text: str) -> tuple[Optional[str], str]:
@@ -449,19 +526,29 @@ async def get_grounding_detailed(user_text: str) -> tuple[Optional[str], str]:
         parts.append(CONNECT_CAPABILITY_NOTE)
 
     search_terms = extract_search_terms(user_text)
+    fee_timing = wants_fee_or_timing(user_text)
+    # Fee/timing questions usually name the doctor instead of a specialty —
+    # fall back to a name-based search so the facts exist to answer from.
+    name_query = extract_name_query(user_text) if (fee_timing and not search_terms) else None
 
-    kb_hit = retrieve_knowledge(user_text, skip_fuzzy=bool(search_terms))
+    kb_hit = retrieve_knowledge(user_text, skip_fuzzy=bool(search_terms or name_query))
     if kb_hit:
         parts.append(kb_hit)
         used_kb = True
 
-    if search_terms:
-        doctor_hit = await search_doctors(
-            specialty=search_terms.get("specialty"), city=search_terms.get("city")
+    if search_terms or name_query:
+        doctor_hit, doctor_rows = await search_doctors(
+            specialty=(search_terms or {}).get("specialty"),
+            city=(search_terms or {}).get("city"),
+            query=name_query,
         )
         if doctor_hit:
             parts.append(doctor_hit)
             used_doctor = True
+            if fee_timing and doctor_rows:
+                avail = await _doctor_availability_summary(doctor_rows[0])
+                if avail:
+                    parts.append(avail)
 
     if used_kb and used_doctor:
         source = "both"

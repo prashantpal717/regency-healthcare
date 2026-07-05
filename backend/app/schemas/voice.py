@@ -107,6 +107,25 @@ class IngestAck(BaseModel):
     call_sid: str | None = None
 
 
+class VoiceOpdBookIn(BaseModel):
+    """Body for ``POST /api/voice/booking/opd`` — issue an OPD queue token.
+
+    Internal sidecar hop (shared-secret). Mirrors the WhatsApp booking flow's
+    trust model: the caller's own phone number is the identity (they are
+    calling from it), so no OTP step — the patient row is found-or-created by
+    phone exactly like ``whatsapp_booking_service._book_opd_token``. The
+    caller's spoken "हाँ" at the sidecar's confirm step is the HITL/consent
+    gate before this endpoint is hit.
+    """
+
+    session_id: UUID
+    patient_name: str = Field(min_length=2, max_length=120)
+    patient_phone: str = Field(min_length=10, max_length=15)
+    chief_complaint: str = Field(default="Aria voice booking", min_length=2, max_length=500)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
 class VoicePatientLookupOut(BaseModel):
     """Registered-caller check for the voice booking flow.
 

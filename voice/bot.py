@@ -146,27 +146,49 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         self._ack_index = 0
         self._booking = booking_flow.BookingFlow(caller_number)
 
-    async def _handle_booking_turn(self, frame, user_text: str) -> None:
-        """Answer a booking turn deterministically and swallow the LLM call.
+    async def _try_booking_turn(self, frame, user_text: str) -> bool:
+        """Give the booking state machine first claim on the turn.
 
-        The user message is already in the context (user aggregator), and the
-        spoken reply re-enters it via the assistant aggregator when TTS runs —
-        so the portal transcript stays complete without the LLM ever running.
+        Returns True when it produced the reply (LLM bypassed). The user
+        message is already in the context (user aggregator), and the spoken
+        reply re-enters it via the assistant aggregator when TTS runs — so
+        the portal transcript stays complete without the LLM ever running.
         """
         try:
-            if self._booking.active:
-                reply = await self._booking.handle_turn(user_text)
-            else:
-                reply = await self._booking.start(user_text)
+            reply = await self._booking.route_turn(user_text)
         except Exception:  # booking must never kill the call — fall back to LLM
             logger.exception("booking flow failed; falling back to LLM")
-            await self.push_frame(frame, FrameDirection.DOWNSTREAM)
-            return
+            return False
+        if reply is None:
+            return False
         await self.push_frame(TTSSpeakFrame(reply), FrameDirection.DOWNSTREAM)
         snapshot = list(frame.context.messages)
         asyncio.create_task(
             _flush_transcript(self._call_sid, snapshot, self._report_state, "none")
         )
+        return True
+
+    @staticmethod
+    def _strip_ack_noise(context) -> None:
+        """Drop bare filler acknowledgements from the LLM's view of history.
+
+        Every spoken ack ("जी,") lands in the context as its own assistant
+        message via the assistant aggregator; a long live call accumulated
+        ~20 of them and the model degenerated into repeating filler ("जी, मैं
+        समझ सकती हूँ।") instead of answering. The portal transcript keeps
+        them (reported before this runs) — only the LLM stops seeing them.
+        """
+        fillers = {p.strip(" ,।") for p in _ACK_PHRASES}
+
+        def is_filler(msg) -> bool:
+            role, content = _extract_role_content(msg)
+            return (
+                role == "assistant"
+                and content is not None
+                and content.strip(" ,।!") in fillers
+            )
+
+        context.messages[:] = [m for m in context.messages if not is_filler(m)]
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -174,11 +196,9 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         if isinstance(frame, LLMContextFrame):
             user_text = _last_user_text(frame.context.messages)
             grounding_source = "none"
-            if user_text and (
-                self._booking.active or booking_flow.detect_booking_intent(user_text)
-            ):
-                await self._handle_booking_turn(frame, user_text)
-                return  # LLM bypassed for this turn
+            if user_text and await self._try_booking_turn(frame, user_text):
+                return  # booking answered this turn; LLM bypassed
+            self._strip_ack_noise(frame.context)
             if user_text:
                 # Speak the ack BEFORE pushing the context frame so it reaches
                 # TTS ahead of the LLM's tokens — TTSSpeakFrame passes through
@@ -262,6 +282,12 @@ Hard rules, never break these:
 - You ONLY discuss Regency Healthcare. For any unrelated topic (news, sports,
   weather, other hospitals, general knowledge), say you can only help with
   Regency Healthcare queries.
+- If the caller says something unclear, personal, or conversational with no
+  Regency question in it (compliments, expressions of love, jokes, random
+  remarks), reply warmly with one line in their language meaning: "मैं आपकी
+  health assistant हूँ — मैं सिर्फ Regency Healthcare से जुड़े सवालों में मदद
+  कर सकती हूँ। बताइए, क्या जानकारी चाहिए?" Never respond with a bare filler
+  like "मैं समझ सकती हूँ", and never repeat your previous sentence verbatim.
 - You NEVER invent a specific fact -- a doctor name, fee, timing, phone
   number, address, or insurance detail -- or any other specific that isn't
   actually in this prompt or a "Relevant facts" note. If you don't have a

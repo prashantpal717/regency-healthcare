@@ -193,3 +193,16 @@ async def test_patient_lookup_registered_and_guest(client, patient_with_consent)
     )
     assert r.status_code == 200
     assert r.json() == {"registered": False, "first_name": None}
+
+
+async def test_voice_opd_booking_auth_and_unknown_session(client) -> None:
+    body = {
+        "session_id": str(uuid.uuid4()),
+        "patient_name": "Test Caller",
+        "patient_phone": "9111100022",
+    }
+    # secret required
+    assert (await client.post("/api/voice/booking/opd", json=body)).status_code == 401
+    # unknown session → 404 (LookupError mapping)
+    r = await client.post("/api/voice/booking/opd", json=body, headers=_ing())
+    assert r.status_code == 404

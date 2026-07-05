@@ -40,8 +40,10 @@ from app.dependencies import (
     get_current_command_centre,
     require_voice_ingest_secret,
 )
+from app.schemas.opd_booking import OpdBookingResponse
 from app.schemas.voice import (
     IngestAck,
+    VoiceOpdBookIn,
     VoiceAgentHealthIn,
     VoiceAnalyticsOverview,
     VoiceCallDetail,
@@ -143,6 +145,53 @@ async def patient_lookup(
     """
     data = await voice_service.lookup_patient_by_phone(db, phone)
     return VoicePatientLookupOut(**data)
+
+
+@router.post(
+    "/booking/opd",
+    response_model=OpdBookingResponse,
+    dependencies=[Depends(require_voice_ingest_secret)],
+)
+async def voice_book_opd_token(
+    body: VoiceOpdBookIn,
+    db: AsyncSession = Depends(get_db),
+) -> OpdBookingResponse:
+    """Issue an OPD queue token for the Aria-Voice booking flow.
+
+    Auth: shared secret (internal sidecar hop). Same service call and
+    guest-identity model as the WhatsApp flow (`_book_opd_token`): the
+    caller's phone is the identity, the spoken confirmation upstream is the
+    HITL gate. OPD is token-based first-come-first-serve — this returns a
+    token number + queue position + ETA, never a fixed slot time.
+
+    Raises:
+        HTTP 404: unknown session. HTTP 409: session full / booking-guard
+        rejection (overlap, no-show block, active cap). HTTP 400: closed
+        session or missing guest data.
+    """
+    from app.services import booking_guard, opd_booking_service
+
+    try:
+        result = await opd_booking_service.book_opd_token(
+            db,
+            body.session_id,
+            patient_name=body.patient_name,
+            patient_phone=body.patient_phone,
+            chief_complaint=body.chief_complaint,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except (
+        booking_guard.OverlapError,
+        booking_guard.NoShowBlockError,
+        booking_guard.ActiveCapError,
+    ) as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return OpdBookingResponse.model_validate(result)
 
 
 @router.post(

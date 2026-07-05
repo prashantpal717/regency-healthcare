@@ -41,15 +41,69 @@ _HI_WEEKDAYS = {
     "Fri": "शुक्रवार", "Sat": "शनिवार", "Sun": "रविवार",
 }
 
-BOOKING_INTENT_KEYWORDS: tuple = (
-    "book", "booking", "appointment", "बुक", "बुकिंग", "अपॉइंटमेंट",
-    "अपॉइण्टमेंट", "appointment lena", "milna hai", "दिखाना है", "दिखाना चाह",
+# A booking must be REQUESTED, not merely mentioned. On a live call,
+# "क्या मेरा appointment successfully book हो गया है" (a status question)
+# matched a bare "appointment" keyword and restarted the whole flow mid-call —
+# so intent now needs a booking NOUN plus an action verb, and status-style
+# questions are explicitly screened out first (see is_status_query).
+_BOOKING_NOUNS: tuple = (
+    "appointment", "अपॉइंटमेंट", "अपॉइण्टमेंट", "booking", "बुकिंग",
+    "opd", "ओपीडी", "token", "टोकन", "consult", "कंसल्ट",
+)
+_BOOKING_VERBS: tuple = (
+    "book", "बुक", "करना", "करनी", "करवा", "करा दो", "कर दो", "कर सकती",
+    "चाहिए", "चाहता", "चाहती", "लेना", "लेनी", "लूँगा", "लूंगा", "दिखाना",
+    "मिलना", "schedule", "fix",
+)
+_STATUS_WORDS: tuple = (
+    "हो गया", "हो गयी", "हो गई", "हुआ है", "हुई है", "successfully",
+    "success", "status", "स्टेटस", "confirm हुआ", "confirm हो गया",
+    "check कर", "पक्का हो",
 )
 
 CANCEL_KEYWORDS: tuple = (
     "cancel", "रहने दो", "रहने द", "छोड़ो", "छोड़ द", "मत करो", "नहीं करना",
     "रुक जाओ", "बाद में", "band karo", "बंद करो",
 )
+
+#: Words a real person's name never contains — if the "name" we captured has
+#: one, the STT/extractor grabbed the whole sentence (a live call stored
+#: "Appointment प्रशांत कुमार पाल के नाम से Book करिए" as the patient name).
+_NOT_A_NAME_WORDS: tuple = (
+    "appointment", "अपॉइंटमेंट", "book", "बुक", "करिए", "करो", "कर दो",
+    "नाम से", "naam se", "booking", "token", "टोकन", "doctor", "डॉक्टर",
+    "slot", "opd", "मेरा नाम", "mera naam",
+)
+_NAME_STRIP_WORDS: frozenset = frozenset(
+    "मेरा नाम मेरी नाम नाम से के मेरा mera naam hai है se ke mr mrs श्री श्रीमती "
+    "ji जी my name is name का ka appointment अपॉइंटमेंट book बुक करिए करो कर "
+    "दो दीजिए booking पर for".split()
+)
+
+_ANY_TIME_WORDS: tuple = (
+    "जो भी", "कोई भी", "koi bhi", "jo bhi", "any", "कभी भी", "first",
+    "earliest", "जल्दी", "sabse pehle", "सबसे पहले", "कुछ भी",
+)
+
+
+def clean_person_name(text: str) -> Optional[str]:
+    """Best-effort spoken-name cleanup; None when no plausible name survives.
+
+    Strips filler/booking words, rejects digits and sentence-length blobs.
+    Returning None makes the flow re-ask rather than store garbage (which
+    then poisons the registered-caller lookup for every later call).
+    """
+    if not text or any(ch.isdigit() for ch in text):
+        return None
+    words = [w.strip(".,!?।'\"") for w in text.split()]
+    kept = [w for w in words if w and w.lower() not in _NAME_STRIP_WORDS]
+    if not kept or len(kept) > 4:
+        return None
+    name = " ".join(kept)
+    low = name.lower()
+    if any(bad in low or bad in name for bad in _NOT_A_NAME_WORDS):
+        return None
+    return name[:60] if len(name) >= 2 else None
 
 _TELE_HINTS = ("tele", "टेली", "video", "वीडियो", "online", "ऑनलाइन", "phone par", "फोन पर")
 _OPD_HINTS = ("opd", "ओपीडी", "clinic", "क्लिनिक", "hospital", "अस्पताल", "आकर", "visit")
@@ -59,14 +113,32 @@ def _base_url() -> str:
     return os.getenv("PORTAL_BASE_URL", "http://localhost:8000").rstrip("/")
 
 
-def detect_booking_intent(text: str) -> bool:
-    """True when the caller wants to book an appointment."""
+def is_status_query(text: str) -> bool:
+    """True for "did my booking go through?"-style questions."""
     if not text:
         return False
     t = text.lower()
-    return any(kw in t for kw in BOOKING_INTENT_KEYWORDS) or any(
-        kw in text for kw in BOOKING_INTENT_KEYWORDS
-    )
+    has_noun = any(n in t or n in text for n in _BOOKING_NOUNS)
+    return has_noun and any(w in t or w in text for w in _STATUS_WORDS)
+
+
+def detect_booking_intent(text: str) -> bool:
+    """True when the caller is asking to MAKE a booking (noun + action verb)."""
+    if not text or is_status_query(text):
+        return False
+    t = text.lower()
+    has_noun = any(n in t or n in text for n in _BOOKING_NOUNS)
+    has_verb = any(v in t or v in text for v in _BOOKING_VERBS)
+    return has_noun and has_verb
+
+
+def _first_city(text: str, city_table: dict) -> Optional[str]:
+    """City mention in an utterance (both scripts), None when absent."""
+    tl = text.lower()
+    for kw, city in city_table.items():
+        if kw in tl or kw in text:
+            return city
+    return None
 
 
 def _wants_cancel(text: str) -> bool:
@@ -95,6 +167,9 @@ def _parse_time_pref(text: str) -> Optional[int]:
     hour = minute = None
     if m:
         hour, minute = int(m.group(1)), int(m.group(2))
+    elif (m := re.search(r"(\d{1,2})\.5\b", t)):
+        # Spoken "4.5 बजे" is साढ़े चार — half past — not 4:05.
+        hour, minute = int(m.group(1)), 30
     else:
         m = re.search(r"(\d{1,2})\s*(बजे|baje|am|pm|o'clock)?", t)
         if m and m.group(1):
@@ -131,19 +206,27 @@ class BookingSession:
     """Per-call mutable state. Lives on the pipeline processor; no store."""
 
     caller_phone: Optional[str] = None
-    state: str = "idle"  # specialty→doctor→appt_type→day→time→name→confirm→done
+    # tele: specialty→doctor→appt_type→day→time→name→confirm→done
+    # opd:  specialty→doctor→appt_type→opd_day————————→name→confirm→done
+    state: str = "idle"
     specialty: Optional[str] = None
     city: Optional[str] = None
     doctors: list[dict] = field(default_factory=list)
     doctor: Optional[dict] = None
     appt_type: Optional[str] = None
-    dates: list[dict] = field(default_factory=list)      # available-dates rows
+    dates: list[dict] = field(default_factory=list)      # tele available-dates rows
     chosen_date: Optional[str] = None                    # YYYY-MM-DD
-    slots: list[dict] = field(default_factory=list)      # slot rows for chosen day
+    slots: list[dict] = field(default_factory=list)      # tele slot rows for chosen day
     chosen_slot: Optional[dict] = None
+    opd_sessions: list[dict] = field(default_factory=list)  # OPD token sessions
+    chosen_session: Optional[dict] = None
     patient_name: Optional[str] = None
     registered: bool = False
     time_range: Optional[str] = None                     # spoken "11 से 2 बजे"
+    name_retries: int = 0
+    #: Result of the last completed booking this call — lets "did it book?"
+    #: be answered from state instead of restarting the flow.
+    last_result: Optional[dict] = None
 
     @property
     def active(self) -> bool:
@@ -163,17 +246,32 @@ async def _get(path: str, params: dict, headers: dict | None = None) -> Optional
         return None
 
 
-async def _post(path: str, payload: dict) -> Optional[dict]:
+async def _post(path: str, payload: dict, headers: dict | None = None) -> Optional[dict]:
+    data, status = await _post_full(path, payload, headers)
+    return data if status in (200, 201) else None
+
+
+async def _post_full(
+    path: str, payload: dict, headers: dict | None = None
+) -> tuple[Optional[dict], int]:
+    """POST returning (json_or_None, http_status); status 0 = transport error.
+
+    The OPD token endpoint distinguishes 409 (full session / overlapping
+    booking) from hard failures, and the flow speaks different guidance for
+    each — so the status must survive."""
     try:
         async with aiohttp.ClientSession() as s:
             async with s.post(
-                f"{_base_url()}{path}", json=payload,
+                f"{_base_url()}{path}", json=payload, headers=headers or {},
                 timeout=aiohttp.ClientTimeout(total=_TIMEOUT_SECS),
             ) as r:
-                return await r.json() if r.status == 200 else None
+                try:
+                    return await r.json(), r.status
+                except Exception:
+                    return None, r.status
     except Exception as e:
         logger.warning(f"booking POST {path} failed: {e}")
-        return None
+        return None, 0
 
 
 async def _extract(fld: str, text: str, candidates: list[str] | None = None) -> Optional[str]:
@@ -197,7 +295,10 @@ async def _lookup_caller(phone: str) -> tuple[bool, Optional[str]]:
     )
     if not data:
         return False, None
-    return bool(data.get("registered")), data.get("first_name")
+    # A previously-stored garbage name ("Appointment ...") must not become
+    # the greeting; treat it as unregistered so the flow asks properly.
+    first = clean_person_name(data.get("first_name") or "")
+    return (bool(data.get("registered")) and first is not None), first
 
 
 _FAIL_MSG = "माफ़ कीजिए, अभी booking system से संपर्क नहीं हो पा रहा। आप हेल्पलाइन 9228052805 पर call कर सकते हैं।"
@@ -209,15 +310,49 @@ class BookingFlow:
 
     def __init__(self, caller_phone: Optional[str]):
         self.session = BookingSession(caller_phone=caller_phone)
+        self._identity_checked = False
 
     @property
     def active(self) -> bool:
         return self.session.active
 
+    async def route_turn(self, text: str) -> Optional[str]:
+        """Single per-turn entry point. Returns the spoken reply when the
+        booking subsystem owns this turn, or None to hand it to the LLM path.
+
+        Order matters: an active flow keeps the turn (so "appointment" said
+        mid-flow can't restart it), a status question about a finished booking
+        is answered from state, and only a genuine new booking request starts
+        the machine.
+        """
+        if self.session.active:
+            return await self.handle_turn(text)
+        if is_status_query(text) and self.session.last_result:
+            return self._status_reply()
+        if detect_booking_intent(text):
+            return await self.start(text)
+        return None
+
+    def _status_reply(self) -> str:
+        r = self.session.last_result
+        if r.get("type") == "opd":
+            return (f"जी हाँ, आपकी OPD booking confirm है — token number {r['token']}, "
+                    f"{r['doctor']} के साथ {r['when']}। और किसी चीज़ में मदद करूँ?")
+        return (f"जी हाँ, आपकी appointment confirm है — reference {r['ref']}, "
+                f"{r['doctor']} के साथ {r['when']}। और किसी चीज़ में मदद करूँ?")
+
     async def start(self, text: str) -> str:
         """Enter the flow from the caller's opening utterance, prefilling
-        every field the utterance already carries (specialty, city, type)."""
-        s = self.session
+        every field the utterance already carries (specialty, city, type).
+        Re-entry (second booking in one call) gets a fresh session but keeps
+        the caller's identity and the last booking's result."""
+        old = self.session
+        s = self.session = BookingSession(
+            caller_phone=old.caller_phone,
+            patient_name=old.patient_name,
+            registered=old.registered,
+            last_result=old.last_result,
+        )
         s.state = "specialty"
         s.appt_type = _detect_appt_type(text)
         # Reuse knowledge.py's keyword tables — same extraction the Q&A path
@@ -227,7 +362,8 @@ class BookingFlow:
         s.specialty = terms.get("specialty")
         s.city = terms.get("city")
 
-        if s.caller_phone:
+        if s.caller_phone and not self._identity_checked:
+            self._identity_checked = True
             s.registered, name = await _lookup_caller(s.caller_phone)
             if s.registered:
                 s.patient_name = name
@@ -286,6 +422,15 @@ class BookingFlow:
 
     async def _on_doctor(self, text: str) -> str:
         s = self.session
+        # "जो Kanpur में available हो" — a city here is a search refinement,
+        # not a pick (a live call offered Lucknow doctors to a Kanpur caller
+        # because the city arrived one turn late). Re-search with it.
+        import knowledge
+        city = _first_city(text, knowledge.CITY_KEYWORDS)
+        if city and city != s.city:
+            s.city = city
+            return await self._find_doctors()
+
         names = [d["full_name"] for d in s.doctors]
         tl = text.lower()
         picked = None
@@ -325,17 +470,81 @@ class BookingFlow:
             s.state = "appt_type"
             return (f"ठीक है, {s.doctor['full_name']}। आप hospital आकर OPD में मिलना चाहेंगे "
                     "या video tele-consultation लेंगे?")
-        return await self._offer_days()
+        return await self._offer_availability()
 
     async def _on_appt_type(self, text: str) -> str:
         s = self.session
         s.appt_type = _detect_appt_type(text)
         if s.appt_type is None:
-            yn = await _extract("yes_no", text)
             # "haan" alone doesn't disambiguate — re-ask with the two options.
-            _ = yn
             return "OPD में hospital आकर, या video call पर tele-consultation?"
+        return await self._offer_availability()
+
+    async def _offer_availability(self) -> str:
+        """OPD and tele-consult have different availability models: OPD is a
+        first-come-first-serve token queue per session (no fixed times), tele
+        is fixed slots. A live call read tele slot timings to an OPD caller —
+        the branch point is here."""
+        if self.session.appt_type == "opd":
+            return await self._offer_opd_sessions()
         return await self._offer_days()
+
+    # ── OPD: token/session path ───────────────────────────────────────────
+
+    async def _offer_opd_sessions(self) -> str:
+        """Summarise the doctor's bookable OPD sessions as days + a session
+        window and say plainly that OPD is token-based FCFS."""
+        s = self.session
+        data = await _get(f"/api/doctors/{s.doctor['id']}/sessions", {})
+        if data is None:
+            s.state = "idle"
+            return _FAIL_MSG
+        s.opd_sessions = [
+            x for x in (data.get("opd_sessions") or [])
+            if not x.get("is_full") and x.get("tokens_remaining", 0) > 0
+        ]
+        if not s.opd_sessions:
+            s.state = "idle"
+            return (f"{s.doctor['full_name']} की अगले दिनों में कोई OPD session खाली नहीं है। "
+                    "हेल्पलाइन 9228052805 पर आगे की जानकारी मिल जाएगी।")
+
+        day_names: list[str] = []
+        for x in s.opd_sessions[:5]:
+            hi = _HI_WEEKDAYS.get(x.get("weekday", ""), x.get("weekday", ""))
+            if hi and hi not in day_names:
+                day_names.append(hi)
+        first = s.opd_sessions[0]
+        window = f"{_fmt_time_hi(first['start_time'])} से {_fmt_time_hi(first['end_time'])} तक"
+        s.state = "opd_day"
+        return (f"{s.doctor['full_name']} की OPD {', '.join(day_names)} को लगती है, {window}। "
+                "OPD token से चलती है — पहले आएँ, पहले पाएँ; कोई fix time slot नहीं होता। "
+                "किस दिन का token बना दूँ?")
+
+    async def _on_opd_day(self, text: str) -> str:
+        s = self.session
+        dates = sorted({x["session_date"] for x in s.opd_sessions})
+        iso = await _extract("date", text, candidates=list(dates))
+        if iso is None or iso not in dates:
+            names = list(dict.fromkeys(
+                _HI_WEEKDAYS.get(x.get("weekday", ""), x.get("weekday", ""))
+                for x in s.opd_sessions[:4]
+            ))
+            return f"वो दिन OPD में available नहीं है। {', '.join(names)} में से कौन सा दिन ठीक रहेगा?"
+        day_sessions = [x for x in s.opd_sessions if x["session_date"] == iso]
+        # Two sessions on one day (morning/evening): honour a spoken time
+        # preference, else take the first.
+        pref = _parse_time_pref(text)
+        if pref is not None and len(day_sessions) > 1:
+            def mins(x):
+                return int(x["start_time"][:2]) * 60 + int(x["start_time"][3:5])
+            s.chosen_session = min(day_sessions, key=lambda x: abs(mins(x) - pref))
+        else:
+            s.chosen_session = day_sessions[0]
+        s.chosen_date = iso
+        if s.patient_name is None:
+            s.state = "name"
+            return "जी। और token किस नाम से बनाऊँ?"
+        return self._confirm_prompt()
 
     async def _offer_days(self) -> str:
         """Requirement: summarise availability as days + a time range —
@@ -395,6 +604,8 @@ class BookingFlow:
 
         # Same utterance often carries the time too ("मंगलवार 12 बजे") —
         # honour it and skip the extra question (simplicity constraint).
+        if any(w in text.lower() or w in text for w in _ANY_TIME_WORDS):
+            return self._match_slot(0)  # nearest to midnight = earliest slot
         pref = _parse_time_pref(text)
         if pref is not None:
             return self._match_slot(pref)
@@ -405,9 +616,13 @@ class BookingFlow:
                 "कौन सा समय ठीक रहेगा?")
 
     async def _on_time(self, text: str) -> str:
+        # "जो भी available हो" — a live caller said exactly this and got a
+        # re-ask; earliest open slot is the natural reading.
+        if any(w in text.lower() or w in text for w in _ANY_TIME_WORDS):
+            return self._match_slot(0)
         pref = _parse_time_pref(text)
         if pref is None:
-            return "समय समझ नहीं पाई — जैसे बोलिए, 11 बजे या दोपहर 2 बजे?"
+            return "समय समझ नहीं पाई — जैसे बोलिए, 11 बजे या दोपहर 2 बजे, या बोलिए 'कोई भी'।"
         return self._match_slot(pref)
 
     def _match_slot(self, pref_minutes: int) -> str:
@@ -425,19 +640,41 @@ class BookingFlow:
         return self._confirm_prompt()
 
     async def _on_name(self, text: str) -> str:
+        """Capture the patient's name, refusing sentence blobs.
+
+        A live call stored the entire utterance ("Appointment प्रशांत कुमार
+        पाल के नाम से Book करिए") as the patient's name, which then poisoned
+        the registered-caller greeting on every later call — so an
+        unparseable name re-asks instead of falling back to raw text.
+        """
         s = self.session
-        name = await _extract("name", text)
-        s.patient_name = name or text.strip()[:80]
+        name = clean_person_name(await _extract("name", text) or "") or clean_person_name(text)
+        if name is None:
+            s.name_retries += 1
+            if s.name_retries >= 3:
+                s.state = "idle"
+                return ("माफ़ कीजिए, नाम समझ नहीं पा रही हूँ। हेल्पलाइन 9228052805 "
+                        "पर booking हो जाएगी।")
+            return "माफ़ कीजिए, नाम साफ़ नहीं समझ पाई। सिर्फ अपना नाम बोलिए — जैसे, राहुल शर्मा।"
+        s.patient_name = name
         return self._confirm_prompt()
+
+    def _spoken_day(self) -> str:
+        d = datetime.strptime(self.session.chosen_date, "%Y-%m-%d")
+        return f"{_HI_WEEKDAYS.get(d.strftime('%a'), '')} {d.day} तारीख़"
 
     def _confirm_prompt(self) -> str:
         s = self.session
-        d = datetime.strptime(s.chosen_date, "%Y-%m-%d")
-        weekday = _HI_WEEKDAYS.get(d.strftime("%a"), "")
-        kind = "OPD" if s.appt_type == "opd" else "tele-consultation"
         s.state = "confirm"
-        return (f"तो मैं {s.doctor['full_name']} के साथ {weekday} {d.day} तारीख़, "
-                f"{_fmt_time_hi(s.chosen_slot['start_time'])} की {kind} appointment "
+        if s.appt_type == "opd":
+            window = (f"{_fmt_time_hi(s.chosen_session['start_time'])} से "
+                      f"{_fmt_time_hi(s.chosen_session['end_time'])} तक")
+            return (f"तो मैं {s.doctor['full_name']} के साथ {self._spoken_day()} की "
+                    f"OPD का token {s.patient_name} जी के नाम बना दूँ? Session {window} "
+                    "चलेगा, बारी token number से आएगी। आपकी details Regency के "
+                    "system में save होंगी — हाँ बोलिए तो confirm करती हूँ।")
+        return (f"तो मैं {s.doctor['full_name']} के साथ {self._spoken_day()}, "
+                f"{_fmt_time_hi(s.chosen_slot['start_time'])} की tele-consultation "
                 f"{s.patient_name} जी के नाम book कर दूँ? आपकी details Regency के "
                 "system में save होंगी — हाँ बोलिए तो confirm करती हूँ।")
 
@@ -456,6 +693,51 @@ class BookingFlow:
             return _FAIL_MSG
         # The spoken "हाँ" to the save-details question IS the consent capture
         # (informed, per-booking); the portal stamps the policy version.
+        if s.appt_type == "opd":
+            return await self._book_opd_token(phone_digits)
+        return await self._book_tele_slot(phone_digits)
+
+    async def _book_opd_token(self, phone_digits: str) -> str:
+        """OPD = FCFS token queue: the result is a token number + queue
+        position + ETA, never a fixed time."""
+        s = self.session
+        data, status = await _post_full(
+            "/api/voice/booking/opd",
+            {
+                "session_id": s.chosen_session["id"],
+                "patient_name": s.patient_name,
+                "patient_phone": phone_digits,
+                "chief_complaint": f"Aria voice booking — {s.specialty or 'OPD'}",
+            },
+            headers={"X-Voice-Ingest-Secret": os.getenv("VOICE_INGEST_SECRET", "")},
+        )
+        if status in (200, 201) and data:
+            token = data["token_number"]
+            qpos = data.get("queue_position") or token
+            eta = data.get("estimated_visit_time") or ""
+            eta_hm = eta[11:16] if len(eta) >= 16 else ""
+            eta_part = f", अनुमानित समय करीब {_fmt_time_hi(eta_hm)}" if eta_hm else ""
+            s.state = "done"
+            s.last_result = {
+                "type": "opd", "doctor": s.doctor["full_name"],
+                "when": self._spoken_day(), "token": token,
+            }
+            return (f"बधाई हो! {s.doctor['full_name']} के साथ {self._spoken_day()} की OPD का "
+                    f"token number {token} बन गया। कतार में आपका स्थान {qpos}{eta_part}। "
+                    "कृपया 15 मिनट पहले पहुँचिए। और किसी चीज़ में मदद करूँ?")
+        if status == 409:
+            # Session filled or the caller already has an overlapping booking —
+            # keep the flow alive and offer the remaining days.
+            s.opd_sessions = [x for x in s.opd_sessions if x is not s.chosen_session]
+            if s.opd_sessions:
+                s.state = "opd_day"
+                return ("माफ़ कीजिए, वह session book नहीं हो पाया — शायद भर गया हो या उस "
+                        "समय आपकी कोई और booking है। कोई और दिन बताइए?")
+        s.state = "idle"
+        return _FAIL_MSG
+
+    async def _book_tele_slot(self, phone_digits: str) -> str:
+        s = self.session
         result = await _post(
             "/api/aria/booking/confirm",
             {
@@ -464,18 +746,29 @@ class BookingFlow:
                 "chief_complaint": f"Aria voice booking — {s.specialty or 'consultation'}",
                 "patient_name": s.patient_name,
                 "patient_phone": phone_digits,
-                "appt_type": s.appt_type or "opd",
+                "appt_type": "teleconsult",
                 "language": "hi",
                 "consent_given": True,
             },
         )
-        s.state = "done"
-        if not result or not result.get("success"):
-            msg = (result or {}).get("message") or ""
-            logger.warning(f"booking confirm failed: {msg[:120]}")
-            return ("माफ़ कीजिए, यह slot अभी book नहीं हो पाया। "
-                    "हेल्पलाइन 9228052805 पर तुरंत booking हो जाएगी।")
-        ref = result.get("booking_reference")
-        ref_part = f" आपका booking reference है {ref}।" if ref else ""
-        return (f"बधाई हो, appointment confirm हो गई!{ref_part} "
-                "और किसी चीज़ में मदद करूँ?")
+        if result and result.get("success"):
+            ref = result.get("booking_reference")
+            s.state = "done"
+            s.last_result = {
+                "type": "tele", "doctor": s.doctor["full_name"],
+                "when": f"{self._spoken_day()}, {_fmt_time_hi(s.chosen_slot['start_time'])}",
+                "ref": ref or "—",
+            }
+            ref_part = f" आपका booking reference है {ref}।" if ref else ""
+            return (f"बधाई हो, tele-consultation confirm हो गई!{ref_part} "
+                    "और किसी चीज़ में मदद करूँ?")
+        # Slot taken / overlapping booking — a live call dead-ended here and
+        # then restarted from specialty. Stay on this doctor+day instead.
+        logger.warning(f"booking confirm failed: {str((result or {}).get('message'))[:120]}")
+        s.slots = [x for x in s.slots if x is not s.chosen_slot]
+        if s.slots:
+            s.state = "time"
+            return ("माफ़ कीजिए, वह समय book नहीं हो पाया — शायद उसी समय आपकी कोई और "
+                    "booking है। उस दिन और slots हैं — कोई और समय बताइए, या बोलिए 'कोई भी'।")
+        s.state = "idle"
+        return _FAIL_MSG
