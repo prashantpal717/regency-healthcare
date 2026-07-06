@@ -342,6 +342,12 @@ def generate_response_node(state: AriaConversationState) -> dict:
     if state.get("channel") == "whatsapp":
         system += prompts.WHATSAPP_FORMAT_HINT
 
+    # Identified patient (e.g. WhatsApp number → Phase 2 link) → let the
+    # model address them by name. Anonymous sessions skip this entirely.
+    customer_name = (state.get("customer_name") or "").strip()
+    if customer_name:
+        system += prompts.KNOWN_PATIENT_HINT.format(name=customer_name)
+
     # Sliding window — last 4 turns max. We rebuild the wire-format messages
     # here rather than re-serialising the whole BaseMessage list so we never
     # leak system messages from previous turns.

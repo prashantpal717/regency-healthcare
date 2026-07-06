@@ -411,13 +411,46 @@ async def test_stop_from_unlinked_number_is_noop(client, db: AsyncSession) -> No
 # ── Pure unit tests (no HTTP layer) ──────────────────────────────────────────
 
 
+async def test_linked_patient_none_when_no_link(db: AsyncSession) -> None:
+    assert await whatsapp_identity_service.linked_patient(db, "919899000001") is None
+
+
+async def test_linked_patient_returns_most_recent_link(db: AsyncSession) -> None:
+    """A later disambiguation tap supersedes an earlier auto-link — the
+    resolver must follow the newest link, not an arbitrary one."""
+    from datetime import datetime, timedelta, timezone
+
+    older = Patient(full_name="First Linked", ai_health_score=70, ai_score_delta=0)
+    newer = Patient(full_name="Second Linked", ai_health_score=70, ai_score_delta=0)
+    db.add_all([older, newer])
+    await db.flush()
+
+    wa_id = "919899000002"
+    now = datetime.now(timezone.utc)
+    db.add(WhatsAppLink(
+        wa_id=wa_id, patient_id=older.id,
+        link_method=WhatsAppLinkMethod.auto_verified_phone.value,
+        created_at=now - timedelta(days=1),
+    ))
+    db.add(WhatsAppLink(
+        wa_id=wa_id, patient_id=newer.id,
+        link_method=WhatsAppLinkMethod.disambiguation_reply.value,
+        created_at=now,
+    ))
+    await db.flush()
+
+    resolved = await whatsapp_identity_service.linked_patient(db, wa_id)
+    assert resolved is not None
+    assert resolved.id == newer.id
+
+
 def test_to_mobile_format_strips_91_prefix_for_12_digit_ids() -> None:
-    assert whatsapp_identity_service._to_mobile_format("919812345678") == "9812345678"
+    assert whatsapp_identity_service.to_mobile_format("919812345678") == "9812345678"
 
 
 def test_to_mobile_format_leaves_non_matching_formats_unchanged() -> None:
-    assert whatsapp_identity_service._to_mobile_format("9812345678") == "9812345678"
-    assert whatsapp_identity_service._to_mobile_format("123456789012") == "123456789012"
+    assert whatsapp_identity_service.to_mobile_format("9812345678") == "9812345678"
+    assert whatsapp_identity_service.to_mobile_format("123456789012") == "123456789012"
 
 
 def test_is_stop_keyword_matches_english_and_hindi() -> None:

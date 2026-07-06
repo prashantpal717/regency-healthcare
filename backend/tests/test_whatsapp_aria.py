@@ -423,6 +423,122 @@ async def test_webhook_greeting_gets_fixed_branded_message(client, db: AsyncSess
     assert "92 2805 2805" in outbound[0].body_text
 
 
+def test_first_name_skips_placeholder_and_blank_names() -> None:
+    """Auto-created guests are "Patient 1234" — greeting them as "Hi Patient!"
+    is worse than the generic welcome, so placeholders resolve to None."""
+    assert whatsapp_aria_service._first_name("Sunita Sharma") == "Sunita"
+    assert whatsapp_aria_service._first_name("Patient 4521") is None
+    assert whatsapp_aria_service._first_name("  ") is None
+    assert whatsapp_aria_service._first_name(None) is None
+
+
+async def test_webhook_greeting_personalised_for_linked_patient(
+    client, db: AsyncSession, cardiology_kanpur_doctor: Doctor
+) -> None:
+    """A number linked to a Patient (Phase 2) gets the recognised welcome —
+    greeted by first name, with their next upcoming visit surfaced."""
+    from datetime import time as time_cls
+
+    from app.models.appointment import Appointment, AppointmentStatus, AppointmentType
+
+    patient = Patient(full_name="Sunita Sharma", ai_health_score=70, ai_score_delta=0)
+    db.add(patient)
+    await db.flush()
+    wa_id = "919812342020"
+    db.add(WhatsAppLink(wa_id=wa_id, patient_id=patient.id, link_method="auto_verified_phone"))
+    tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date()
+    db.add(
+        Appointment(
+            patient_id=patient.id,
+            doctor_id=cardiology_kanpur_doctor.id,
+            hospital_id=cardiology_kanpur_doctor.hospital_id,
+            type=AppointmentType.teleconsult,
+            status=AppointmentStatus.confirmed,
+            appointment_date=tomorrow,
+            appointment_time=time_cls(16, 0),
+        )
+    )
+    await db.commit()
+
+    body, headers = _signed_body(
+        _inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, "hi")
+    )
+    r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+    assert r.status_code == 200
+
+    outbound = await _outbound_messages(db, wa_id)
+    assert len(outbound) == 1
+    text = outbound[0].body_text
+    assert "Sunita" in text
+    assert "Sunita Sharma" not in text  # first name only — DPDP minimisation
+    assert cardiology_kanpur_doctor.full_name in text  # next-visit line
+    assert str(tomorrow) in text
+
+
+async def test_webhook_greeting_stays_generic_for_placeholder_named_patient(
+    client, db: AsyncSession
+) -> None:
+    """A linked guest whose record still carries the auto-generated
+    "Patient NNNN" name gets the plain branded welcome, not "Hi Patient!"."""
+    patient = Patient(full_name="Patient 2020", ai_health_score=70, ai_score_delta=0)
+    db.add(patient)
+    await db.flush()
+    wa_id = "919812342021"
+    db.add(WhatsAppLink(wa_id=wa_id, patient_id=patient.id, link_method="auto_verified_phone"))
+    await db.commit()
+
+    body, headers = _signed_body(
+        _inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, "hi")
+    )
+    r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+    assert r.status_code == 200
+
+    outbound = await _outbound_messages(db, wa_id)
+    assert len(outbound) == 1
+    assert outbound[0].body_text == whatsapp_aria_service._WHATSAPP_GREETING["en"]
+
+
+def test_generate_node_addresses_identified_patient_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the channel identified the patient, the generate node appends the
+    KNOWN_PATIENT_HINT (with the name) to the system prompt; anonymous
+    sessions get no PATIENT block at all."""
+    from types import SimpleNamespace
+
+    from langchain_core.messages import HumanMessage
+
+    from app.aria import nodes
+
+    captured: dict = {}
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            captured["messages"] = kwargs["messages"]
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    monkeypatch.setattr(nodes, "_openai_client", lambda: fake_client)
+
+    base_state = {
+        "messages": [HumanMessage("what are the OPD timings?")],
+        "language": "en",
+        "channel": "whatsapp",
+        "retrieved_context": "",
+        "doctor_results": "",
+    }
+
+    nodes.generate_response_node({**base_state, "customer_name": "Sunita"})
+    system = captured["messages"][0]["content"]
+    assert "Sunita" in system
+
+    nodes.generate_response_node({**base_state, "customer_name": None})
+    system = captured["messages"][0]["content"]
+    assert "PATIENT:" not in system
+
+
 async def test_webhook_book_appointment_launches_button_booking_flow(
     client, db: AsyncSession, cardiology_kanpur_doctor: Doctor
 ) -> None:

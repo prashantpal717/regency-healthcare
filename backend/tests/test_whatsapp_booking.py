@@ -169,6 +169,43 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> dict:
             "avg_consultation_minutes": 10.0, "overlap_warning": None,
         }
 
+    # Cancellation collaborators (Phase 8).
+    cancel_appt_id = uuid.uuid4()
+    captured["cancel_appt_id"] = cancel_appt_id
+    captured["cancelled"] = None
+    captured["managed_appts"] = [{
+        "id": cancel_appt_id, "doctor_id": doctor_id, "doctor_name": "Dr. Test",
+        "appt_type": "teleconsult", "status": "confirmed",
+        "date": "2026-07-10", "time": "16:00", "booking_reference": "ARIA-TEST",
+    }]
+
+    captured["managed_lookups"] = []
+
+    async def _find_managed(db, *, phone, booking_reference=None):
+        captured["managed_lookups"].append(phone)
+        return captured["managed_appts"]
+
+    async def _cancel(db, appointment_id, reason, language):
+        captured["cancelled"] = {"appointment_id": appointment_id, "reason": reason}
+        return AriaBookingResponse(
+            success=True, appointment_id=appointment_id,
+            message="✅ Your appointment has been cancelled.",
+        )
+
+    captured["rescheduled"] = None
+
+    async def _reschedule(db, body):
+        captured["rescheduled"] = body
+        # Mirror the real service: the OPD leg reports the fresh token.
+        is_opd = body.session_id is not None
+        return AriaBookingResponse(
+            success=True, appointment_id=uuid.uuid4(), booking_reference="ARIA-NEW",
+            message="✅ Your appointment has been rescheduled! Booking reference: ARIA-NEW.",
+            token_number=2 if is_opd else None,
+            estimated_visit_time="2026-07-04T09:10:00" if is_opd else None,
+            queue_position=2 if is_opd else None,
+        )
+
     monkeypatch.setattr(bk, "_top_specialties", _top_specialties)
     monkeypatch.setattr(bk, "_load_doctor", _load_doctor)
     monkeypatch.setattr(bk, "_resolve_patient_name", _name)
@@ -176,6 +213,9 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(aria_service, "list_available_dates_for_aria", _dates)
     monkeypatch.setattr(aria_service, "list_slots_for_aria", _slots)
     monkeypatch.setattr(aria_service, "book_via_aria", _book)
+    monkeypatch.setattr(aria_service, "find_appointments_for_management", _find_managed)
+    monkeypatch.setattr(aria_service, "cancel_via_aria", _cancel)
+    monkeypatch.setattr(aria_service, "reschedule_via_aria", _reschedule)
     monkeypatch.setattr(opd_booking_service, "list_doctor_sessions", _list_sessions)
     monkeypatch.setattr(opd_booking_service, "book_opd_token", _book_token)
     return captured
@@ -294,4 +334,222 @@ async def test_stray_text_nudges_once_then_hands_back(backend: dict, sent: list[
     assert await bk.handle_inbound_booking(None, redis, _text(wa, "hmm")) is True
     # second stray → give up and let Aria take over
     assert await bk.handle_inbound_booking(None, redis, _text(wa, "hello?")) is False
+    assert await bk._load_session(redis, wa) is None
+
+
+# ── Cancellation flow (Phase 8) ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("cancel my appointment", True),
+        ("please cancel my booking", True),
+        ("मुझे अपना अपॉइंटमेंट रद्द करना है", True),
+        ("cancel", False),                 # bare verb — belongs to a live flow
+        ("appointment timings please", False),
+        ("book appointment", False),
+    ],
+)
+def test_cancel_trigger_detection(text: str, expected: bool) -> None:
+    assert bk._is_cancel_trigger(_text("911234567890", text)) is expected
+
+
+def test_wants_cancellation_is_verb_only() -> None:
+    """The Aria-adapter split needs only the verb — the LLM already scoped
+    the message to the appointment intent."""
+    assert bk.wants_cancellation("I want to cancel") is True
+    assert bk.wants_cancellation("रद्द कर दो") is True
+    assert bk.wants_cancellation("I want to book a doctor") is False
+
+
+async def test_cancel_my_booking_starts_cancellation_not_booking(
+    backend: dict, sent: list[dict]
+) -> None:
+    """"cancel my booking" contains "book" — the cancel gate must win."""
+    wa = "919000000006"
+    redis = _MemoryRedis()
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "cancel my booking")) is True
+    assert sent[-1]["rows"][0]["id"].startswith("bk:cxl:")
+
+
+async def test_full_cancellation_walkthrough(backend: dict, sent: list[dict]) -> None:
+    wa = "919000000007"
+    redis = _MemoryRedis()
+
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "cancel my appointment")) is True
+    row = sent[-1]["rows"][0]
+    assert row["id"] == f"bk:cxl:{backend['cancel_appt_id']}"
+    assert row["title"] == "Dr. Test"
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, row["id"], row["title"]))
+    assert {b["id"] for b in sent[-1]["rows"]} == {"bk:cxlyes", "bk:cxlno"}
+    assert "Dr. Test" in sent[-1]["body"]  # confirm prompt names the appointment
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, "bk:cxlyes", "Yes, cancel it", kind="button_reply"))
+    assert backend["cancelled"] is not None, "confirmed tap must call cancel_via_aria"
+    assert backend["cancelled"]["appointment_id"] == backend["cancel_appt_id"]
+    # WhatsApp-styled confirmation card: success mark + the cancelled
+    # appointment's own label (language-agnostic assertions — the lang
+    # detector may resolve short English phrases as Hinglish→Hindi).
+    assert sent[-1]["text"].startswith("✅")
+    assert "Dr. Test" in sent[-1]["text"]
+    assert await bk._load_session(redis, wa) is None
+
+
+async def test_cancel_keep_leaves_appointment_alone(backend: dict, sent: list[dict]) -> None:
+    wa = "919000000008"
+    redis = _MemoryRedis()
+    await bk.handle_inbound_booking(None, redis, _text(wa, "cancel my appointment"))
+    row = sent[-1]["rows"][0]
+    await bk.handle_inbound_booking(None, redis, _tap(wa, row["id"], row["title"]))
+    await bk.handle_inbound_booking(None, redis, _tap(wa, "bk:cxlno", "Keep it", kind="button_reply"))
+    assert backend["cancelled"] is None
+    assert await bk._load_session(redis, wa) is None
+
+
+async def test_cancel_with_no_active_appointments(backend: dict, sent: list[dict]) -> None:
+    wa = "919000000010"
+    redis = _MemoryRedis()
+    backend["managed_appts"] = []
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "cancel my appointment")) is True
+    # Language-agnostic: the lang detector maps short Hinglish-adjacent phrases
+    # to "hi", so assert against the copy table rather than one language.
+    assert sent[-1]["text"] in (
+        bk._COPY["en"]["no_active_appts"], bk._COPY["hi"]["no_active_appts"]
+    )
+    assert await bk._load_session(redis, wa) is None
+
+
+async def test_spoofed_cancel_id_is_rejected(backend: dict, sent: list[dict]) -> None:
+    """A crafted ``bk:cxl:<uuid>`` for an appointment we never listed for this
+    contact must not reach ``cancel_via_aria`` — the session's own listed ids
+    are the ownership boundary."""
+    wa = "919000000011"
+    redis = _MemoryRedis()
+    await bk.handle_inbound_booking(None, redis, _text(wa, "cancel my appointment"))
+    foreign_id = uuid.uuid4()
+    await bk.handle_inbound_booking(None, redis, _tap(wa, f"bk:cxl:{foreign_id}", "Dr. Foreign"))
+    assert backend["cancelled"] is None
+    assert await bk._load_session(redis, wa) is None  # session torn down, not advanced
+
+
+# ── Reschedule flow (Phase 8) ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("reschedule my appointment", True),
+        ("can you postpone my booking", True),
+        ("i want to change my appointment", True),
+        ("अपॉइंटमेंट बदलना है", True),
+        ("reschedule", False),             # bare verb — no booking noun
+        ("book appointment", False),
+        ("cancel my appointment", False),
+    ],
+)
+def test_reschedule_trigger_detection(text: str, expected: bool) -> None:
+    assert bk._is_reschedule_trigger(_text("911234567890", text)) is expected
+
+
+def test_wants_reschedule_is_verb_only() -> None:
+    assert bk.wants_reschedule("can we postpone it") is True
+    assert bk.wants_reschedule("बदल दो") is True
+    assert bk.wants_reschedule("I want to book a doctor") is False
+
+
+async def test_reschedule_trigger_beats_booking_trigger(backend: dict, sent: list[dict]) -> None:
+    """"reschedule" contains "schedule" (a booking verb) — the reschedule gate
+    must claim the message before the booking gate cold-starts a new booking."""
+    wa = "919000000012"
+    redis = _MemoryRedis()
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "reschedule my appointment")) is True
+    assert sent[-1]["rows"][0]["id"].startswith("bk:rs:")
+
+
+async def test_full_teleconsult_reschedule_walkthrough(backend: dict, sent: list[dict]) -> None:
+    """Tele appointment → pick → date → slot → Confirm → ``reschedule_via_aria``
+    with the old appointment id and the new slot (never a session)."""
+    wa = "919000000013"
+    redis = _MemoryRedis()
+
+    await bk.handle_inbound_booking(None, redis, _text(wa, "reschedule my appointment"))
+    row = sent[-1]["rows"][0]
+    assert row["id"] == f"bk:rs:{backend['cancel_appt_id']}"
+
+    # picked appointment is teleconsult → date picker, no type step
+    await bk.handle_inbound_booking(None, redis, _tap(wa, row["id"], row["title"]))
+    date = sent[-1]["rows"][0]
+    assert date["id"].startswith("bk:date:")
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, date["id"], date["title"]))
+    slot = sent[-1]["rows"][0]
+    assert slot["id"].startswith("bk:slot:")
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, slot["id"], slot["title"]))
+    assert {b["id"] for b in sent[-1]["rows"]} == {"bk:confirm", "bk:cancel"}
+    # confirm headline says "new time", in whichever language resolved
+    assert sent[-1]["body"].splitlines()[0] in (
+        bk._COPY["en"]["resch_confirm_prompt"], bk._COPY["hi"]["resch_confirm_prompt"]
+    )
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, "bk:confirm", "Confirm", kind="button_reply"))
+    req = backend["rescheduled"]
+    assert req is not None, "Confirm must call reschedule_via_aria"
+    assert req.appointment_id == backend["cancel_appt_id"]
+    assert req.slot_id == backend["slot_id"]
+    assert req.session_id is None
+    assert backend["request"] is None  # the fresh-booking path did not run
+    assert await bk._load_session(redis, wa) is None
+
+
+async def test_opd_reschedule_moves_to_a_new_session_and_reports_token(
+    backend: dict, sent: list[dict]
+) -> None:
+    """OPD appointment → pick → OPD session picker (no date/slot) → Confirm →
+    ``reschedule_via_aria`` with ``session_id``; the fresh token is surfaced."""
+    wa = "919000000014"
+    redis = _MemoryRedis()
+    backend["managed_appts"][0]["appt_type"] = "opd"
+
+    await bk.handle_inbound_booking(None, redis, _text(wa, "reschedule my appointment"))
+    row = sent[-1]["rows"][0]
+    await bk.handle_inbound_booking(None, redis, _tap(wa, row["id"], row["title"]))
+    sess_row = sent[-1]["rows"][0]
+    assert sess_row["id"].startswith("bk:opdsess:")
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, sess_row["id"], sess_row["title"]))
+    assert {b["id"] for b in sent[-1]["rows"]} == {"bk:confirm", "bk:cancel"}
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, "bk:confirm", "Confirm", kind="button_reply"))
+    req = backend["rescheduled"]
+    assert req is not None
+    assert req.appointment_id == backend["cancel_appt_id"]
+    assert str(req.session_id) == str(backend["opd_session_id"])
+    assert req.slot_id is None
+    assert "#2" in sent[-1]["text"]  # new token number appended for the OPD leg
+    assert await bk._load_session(redis, wa) is None
+
+
+async def test_manage_picker_looks_up_both_phone_formats(
+    backend: dict, sent: list[dict]
+) -> None:
+    """The number is the patient's unique identifier, but it is stored in two
+    formats: WhatsApp-created Users carry the 12-digit wa_id, portal-registered
+    ones the bare 10-digit mobile. The picker must query both — and dedupe."""
+    wa = "919000000016"
+    redis = _MemoryRedis()
+    await bk.handle_inbound_booking(None, redis, _text(wa, "cancel my appointment"))
+    assert backend["managed_lookups"] == [wa, "9000000016"]
+    # same appointment came back from both lookups → listed once
+    assert len(sent[-1]["rows"]) == 1
+
+
+async def test_spoofed_reschedule_id_is_rejected(backend: dict, sent: list[dict]) -> None:
+    wa = "919000000015"
+    redis = _MemoryRedis()
+    await bk.handle_inbound_booking(None, redis, _text(wa, "reschedule my appointment"))
+    await bk.handle_inbound_booking(None, redis, _tap(wa, f"bk:rs:{uuid.uuid4()}", "Dr. Foreign"))
+    assert backend["rescheduled"] is None
     assert await bk._load_session(redis, wa) is None

@@ -110,7 +110,9 @@ def _build_initial_state(
         doctor_results=doctor_results,
         response="",
         requires_handoff=False,
-        customer_name=None,
+        # Set by identity-aware channels (WhatsApp resolves it from the
+        # number's link) so the generate node can address the patient by name.
+        customer_name=(body.customer_name or "").strip() or None,
         customer_phone=None,
     )
 

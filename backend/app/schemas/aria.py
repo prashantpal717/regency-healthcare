@@ -108,6 +108,12 @@ class AriaChatRequest(BaseModel):
     channel: str = "web"
     voice_response: bool = True
     consent_given: bool = False
+    # Identified patient's first name, when the channel knows who it is
+    # talking to (WhatsApp resolves it from the number's Phase 2 identity
+    # link). Lets the LLM address the patient personally; ``None`` keeps the
+    # conversation anonymous (web/voice default — they have no pre-verified
+    # identity at chat time). First name only, per DPDP data minimisation.
+    customer_name: Optional[str] = Field(default=None, max_length=40)
     conversation_history: list[AriaHistoryTurn] = Field(default_factory=list, max_length=8)
 
 

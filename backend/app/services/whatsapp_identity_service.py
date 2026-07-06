@@ -78,14 +78,20 @@ _DISAMBIG_REDIS_PREFIX = "whatsapp_disambig_prompted"
 _STOP_KEYWORDS_EN = {"stop"}
 _STOP_KEYWORD_HI = "बंद करें"
 
+# Bilingual single-message prompts (identity runs before the language
+# preference is reliably known, so EN + HI ship together). Layout follows the
+# shared WhatsApp message system: bold title, one fact/question per line.
 _DISAMBIG_BODY_TEXT = (
-    "Multiple patients are registered under this number. Who is this message for?\n"
-    "इस नंबर पर एक से अधिक मरीज़ दर्ज हैं। यह संदेश किसके लिए है?"
+    "🙋 *Who is this message for?*\n\n"
+    "Multiple patients are registered under this number.\n"
+    "इस नंबर पर एक से अधिक मरीज़ दर्ज हैं — यह संदेश किसके लिए है?"
 )
 _DISAMBIG_BUTTON_TEXT = "Select / चुनें"
 _OPTOUT_ACK_TEXT = (
+    "✅ *You're unsubscribed.*\n\n"
     "You won't receive further WhatsApp updates from Regency Healthcare.\n"
-    "आपको Regency Healthcare से और WhatsApp अपडेट नहीं मिलेंगे।"
+    "आपको Regency Healthcare से और WhatsApp अपडेट नहीं मिलेंगे।\n\n"
+    "📞 92 2805 2805"
 )
 
 
@@ -126,13 +132,18 @@ def _audit(
     )
 
 
-def _to_mobile_format(wa_id: str) -> str:
+def to_mobile_format(wa_id: str) -> str:
     """Best-effort map of a Meta ``wa_id`` to ``User.mobile``'s bare format.
 
     ``wa_id`` is digits-only with country code (e.g. ``"919812345678"``);
     ``User.mobile`` is a bare 10-digit string. Only strips a leading ``"91"``
     when the id is exactly 12 digits — anything else is left unchanged, so a
     format we don't recognise fails to match rather than risking a wrong one.
+
+    Public: the manage flows (``whatsapp_booking_service``) use it to query
+    phone-anchored data under both number formats — WhatsApp-originated
+    ``User`` rows store the 12-digit ``wa_id`` itself, portal-registered ones
+    the bare 10-digit mobile.
     """
     digits = wa_id.strip()
     if len(digits) == 12 and digits.startswith("91"):
@@ -284,6 +295,30 @@ async def is_opted_in(db: AsyncSession, patient_id: uuid.UUID) -> bool:
     return existing is not None
 
 
+async def linked_patient(db: AsyncSession, wa_id: str):
+    """The ``Patient`` this WhatsApp number currently speaks for, or ``None``.
+
+    The ``wa_id`` is the channel's unique identity anchor: this resolves the
+    most recent ``whatsapp_links`` row (a later disambiguation tap supersedes
+    an earlier auto-link) so downstream consumers — the Aria adapter's
+    personalised greeting/replies, the booking flow's name pre-fill — all
+    agree on who the contact is. Read-only; linking itself stays in
+    :func:`handle_inbound_identity`.
+    """
+    from app.models.patient import Patient
+
+    link = (
+        await db.execute(
+            select(WhatsAppLink)
+            .where(WhatsAppLink.wa_id == wa_id)
+            .order_by(WhatsAppLink.created_at.desc())
+        )
+    ).scalars().first()
+    if link is None:
+        return None
+    return await db.get(Patient, link.patient_id)
+
+
 # ── Disambiguation prompt (Redis TTL guard against re-prompting) ───────────
 
 
@@ -354,7 +389,7 @@ async def _handle_disambiguation_reply(db: AsyncSession, wa_id: str, row_id: str
 
     # Re-derive the roster server-side rather than trusting the tapped row id
     # blindly — see the module docstring's top-risk mitigation.
-    phone = _to_mobile_format(wa_id)
+    phone = to_mobile_format(wa_id)
     patients = await booking_identity.roster(phone, db)
     matched = next((p for p in patients if p["id"] == str(patient_id)), None)
     if matched is None:
@@ -372,8 +407,9 @@ async def _handle_disambiguation_reply(db: AsyncSession, wa_id: str, row_id: str
     await whatsapp_service.send_text(
         db,
         wa_id,
-        f"Thanks — noted. We'll use this number for {name}'s updates.\n"
-        f"धन्यवाद — दर्ज कर लिया गया। हम इस नंबर का उपयोग {name} के अपडेट के लिए करेंगे।",
+        f"✅ *Thanks — noted!*\n\n"
+        f"We'll use this number for *{name}*'s updates.\n"
+        f"हम इस नंबर का उपयोग *{name}* के अपडेट के लिए करेंगे। 🙏",
     )
 
 
@@ -391,7 +427,7 @@ async def _handle_auto_link_or_prompt(db: AsyncSession, redis: Any, wa_id: str) 
     if already_linked is not None:
         return False  # already resolved (auto-link or a prior disambiguation)
 
-    phone = _to_mobile_format(wa_id)
+    phone = to_mobile_format(wa_id)
     patients = await booking_identity.roster(phone, db)
     if not patients:
         return False  # no registered User under this number — nothing to link yet

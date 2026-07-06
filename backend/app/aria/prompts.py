@@ -80,6 +80,19 @@ Keep the warm, human tone and the grounding rules (answer only from CONTEXT / DO
 """
 
 
+# Appended to ARIA_SYSTEM only when the channel has already identified the
+# patient (WhatsApp resolves the name from the number's identity link — see
+# ``whatsapp_aria_service``). Deliberately narrow: the model gets a first
+# name and nothing else, and is told not to infer or invent anything beyond
+# it — personalisation must never become fabricated familiarity.
+KNOWN_PATIENT_HINT = """
+PATIENT: You are chatting with {name} (already identified via their registered number).
+Address them by name naturally where it fits — in a welcome or a confirmation, not in
+every sentence. You know nothing else about them: never guess or imply details of their
+history, records, or family, and never repeat their name back as a data point.
+"""
+
+
 # Human-readable language names spliced into the system prompt so the LLM
 # is told plainly which language to write in. Falls back to "English".
 LANGUAGE_NAMES: dict[str, str] = {

@@ -240,7 +240,7 @@ def _eligible_for_escalate(scheduled_at: datetime, now: datetime) -> bool:
 
 
 def _to_wa_id(mobile: str) -> str:
-    """Best-effort inverse of ``whatsapp_identity_service._to_mobile_format``.
+    """Best-effort inverse of ``whatsapp_identity_service.to_mobile_format``.
 
     ``User.mobile`` is a bare 10-digit string; Meta's ``wa_id`` is
     digits-only with country code. Only prepends ``"91"`` for a clean

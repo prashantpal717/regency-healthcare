@@ -97,9 +97,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.aria import doctor_lookup, prompts
 from app.config import settings
 from app.models.notification import NotificationEventType
-from app.models.patient import Patient
 from app.models.user import User, UserRole
-from app.models.whatsapp_link import WhatsAppLink
 from app.models.whatsapp_message import WhatsAppDirection, WhatsAppMessage
 from app.schemas.aria import AriaChatRequest, AriaHistoryTurn
 from app.schemas.whatsapp import WhatsAppInboundMessage
@@ -107,6 +105,7 @@ from app.services import (
     aria_service,
     notification_service,
     whatsapp_booking_service,
+    whatsapp_identity_service,
     whatsapp_lang_service,
     whatsapp_service,
 )
@@ -268,20 +267,80 @@ _GREETING_STARTERS: frozenset[str] = frozenset({
 # Fixed, brand-named WhatsApp welcome — one message for every customer, zero-LLM.
 # Kept separate from ``prompts.GREETINGS`` (which is also spoken by voice/TTS,
 # where the emoji + phone number would read badly). ``*...*`` = WhatsApp bold.
+# Greeting design follows the same message system as the booking flow's
+# ``_COPY`` (see ``whatsapp_booking_service``): bold title line, a short
+# tap-ready capability menu (• lines mirror the exact keywords the booking
+# triggers listen for), one question, one support footer. The menu wording is
+# deliberately identical in both variants — repeat-visit users should see the
+# same anchors every single time.
 _WHATSAPP_GREETING: dict[str, str] = {
     "en": (
-        "Hi! 👋 I'm Aria, your virtual assistant from *Regency Healthcare*.\n\n"
-        "I can help you book an appointment, find the right doctor, or answer "
-        "questions about our hospitals. How can I help you today?\n\n"
+        "👋 *Hi! I'm Aria* — your virtual assistant from *Regency Healthcare*.\n\n"
+        "Here's what I can do for you:\n"
+        "• 📅 *Book appointment* — OPD or video consult\n"
+        "• 👨‍⚕️ *Find a doctor* — by specialty or city\n"
+        "• 🏥 *Hospital info* — timings, locations, services\n\n"
+        "How can I help you today?\n\n"
         "📞 Customer support: 92 2805 2805"
     ),
     "hi": (
-        "नमस्ते! 👋 मैं Aria हूँ, *Regency Healthcare* की वर्चुअल सहायक।\n\n"
-        "मैं अपॉइंटमेंट बुक करने, सही डॉक्टर ढूँढने, या हमारे अस्पतालों के बारे में "
-        "आपके सवालों में मदद कर सकती हूँ। आज मैं आपकी कैसे मदद करूँ?\n\n"
+        "👋 *नमस्ते! मैं Aria हूँ* — *Regency Healthcare* की वर्चुअल सहायक।\n\n"
+        "मैं आपके लिए यह कर सकती हूँ:\n"
+        "• 📅 *अपॉइंटमेंट बुक* — OPD या वीडियो परामर्श\n"
+        "• 👨‍⚕️ *डॉक्टर खोजें* — विभाग या शहर से\n"
+        "• 🏥 *अस्पताल की जानकारी* — समय, पता, सेवाएँ\n\n"
+        "आज मैं आपकी कैसे मदद करूँ?\n\n"
         "📞 कस्टमर सपोर्ट: 92 2805 2805"
     ),
 }
+
+# Recognised-patient variant: the number is linked to a Patient (Phase 2), so
+# the welcome greets them by name and the menu gains the manage actions their
+# link makes possible. Still zero-LLM and fixed per language — only the
+# ``{name}`` slot varies.
+_WHATSAPP_GREETING_KNOWN: dict[str, str] = {
+    "en": (
+        "👋 *Hi {name}!* Welcome back to *Regency Healthcare* — I'm Aria, "
+        "your virtual assistant.\n\n"
+        "Here's what I can do for you:\n"
+        "• 📅 *Book appointment* — OPD or video consult\n"
+        "• 🔁 *Reschedule* / ❌ *Cancel appointment*\n"
+        "• 👨‍⚕️ *Find a doctor* — by specialty or city\n"
+        "• 🏥 *Hospital info* — timings, locations, services\n\n"
+        "How can I help you today?\n\n"
+        "📞 Customer support: 92 2805 2805"
+    ),
+    "hi": (
+        "👋 *नमस्ते {name}!* *Regency Healthcare* में आपका फिर से स्वागत है — "
+        "मैं Aria हूँ, आपकी वर्चुअल सहायक।\n\n"
+        "मैं आपके लिए यह कर सकती हूँ:\n"
+        "• 📅 *अपॉइंटमेंट बुक* — OPD या वीडियो परामर्श\n"
+        "• 🔁 *समय बदलें* / ❌ *अपॉइंटमेंट रद्द करें*\n"
+        "• 👨‍⚕️ *डॉक्टर खोजें* — विभाग या शहर से\n"
+        "• 🏥 *अस्पताल की जानकारी* — समय, पता, सेवाएँ\n\n"
+        "आज मैं आपकी कैसे मदद करूँ?\n\n"
+        "📞 कस्टमर सपोर्ट: 92 2805 2805"
+    ),
+}
+
+# Appended to the recognised-patient greeting when they have a visit coming up.
+_NEXT_APPT_LINE: dict[str, str] = {
+    "en": "\n\n📅 *Your next appointment*\n🗓️ {details}",
+    "hi": "\n\n📅 *आपकी अगली अपॉइंटमेंट*\n🗓️ {details}",
+}
+
+
+def _first_name(full_name: Optional[str]) -> Optional[str]:
+    """First name for a friendly address, or ``None`` when unusable.
+
+    Auto-created guest records carry the ``"Patient 1234"`` placeholder —
+    greeting someone as "Hi Patient!" is worse than the generic welcome, so
+    placeholders resolve to ``None``.
+    """
+    name = (full_name or "").strip()
+    if not name or name.startswith("Patient "):
+        return None
+    return name.split()[0][:40]
 
 
 def _is_greeting(text: str) -> bool:
@@ -332,17 +391,54 @@ async def _doctor_list_rows(db: AsyncSession, text: str) -> Optional[list[dict[s
 
 
 async def _patient_label(db: AsyncSession, wa_id: str) -> str:
-    link = (
-        await db.execute(
-            select(WhatsAppLink)
-            .where(WhatsAppLink.wa_id == wa_id)
-            .order_by(WhatsAppLink.created_at.desc())
-        )
-    ).scalars().first()
-    if link is None:
+    patient = await whatsapp_identity_service.linked_patient(db, wa_id)
+    if patient is None:
         return "An unregistered WhatsApp contact"
-    patient = await db.get(Patient, link.patient_id)
-    return patient.full_name if patient is not None else "A patient"
+    return patient.full_name or "A patient"
+
+
+async def _next_appointment_line(db: AsyncSession, patient_id, lang: str) -> str:
+    """"Your next appointment: …" greeting suffix, or ``""`` when none.
+
+    Looks up by ``patient_id`` (the Phase 2 link), not by phone — the linked
+    patient may have booked through the portal under their bare 10-digit
+    mobile, which a ``wa_id``-keyed phone lookup would miss. Best-effort: a
+    lookup failure only drops the personalised line, never the greeting.
+    """
+    from datetime import date as date_cls
+
+    from app.models.appointment import Appointment, AppointmentStatus
+    from app.models.doctor import Doctor
+
+    try:
+        row = (
+            await db.execute(
+                select(Appointment, Doctor)
+                .join(Doctor, Appointment.doctor_id == Doctor.id)
+                .where(
+                    Appointment.patient_id == patient_id,
+                    Appointment.status.in_(
+                        [AppointmentStatus.confirmed, AppointmentStatus.waiting]
+                    ),
+                    Appointment.appointment_date >= date_cls.today(),
+                )
+                .order_by(
+                    Appointment.appointment_date.asc(), Appointment.appointment_time.asc()
+                )
+                .limit(1)
+            )
+        ).first()
+    except Exception as exc:
+        log.warning("whatsapp_next_appt_lookup_failed", error=str(exc))
+        return ""
+    if row is None:
+        return ""
+    appt, doctor = row
+    details = (
+        f"{doctor.full_name} — {appt.appointment_date.isoformat()} "
+        f"{appt.appointment_time.strftime('%H:%M')}"
+    )
+    return _NEXT_APPT_LINE.get(lang, _NEXT_APPT_LINE["en"]).format(details=details)
 
 
 async def _notify_front_desk(db: AsyncSession, wa_id: str, message_text: str) -> None:
@@ -404,11 +500,24 @@ async def handle_inbound_chat(
     # patient asks to switch.
     lang = await whatsapp_lang_service.resolve(redis, wa_id, text)
 
-    # Pure greeting → one fixed, brand-named message, identical for every
-    # customer and zero-LLM (no per-turn generation variance). Anything more than
-    # a bare "hi"/"namaste" still goes to Aria below.
+    # The wa_id is the channel's unique identity anchor (Phase 2 link) — one
+    # resolve per turn personalises the greeting and lets the LLM address the
+    # patient by name. ``None`` for unlinked contacts keeps every path generic.
+    patient = await whatsapp_identity_service.linked_patient(db, wa_id)
+    first_name = _first_name(patient.full_name) if patient is not None else None
+
+    # Pure greeting → one fixed, brand-named message, zero-LLM (no per-turn
+    # generation variance). A linked patient gets the recognised variant —
+    # greeted by name, plus their next upcoming visit when one exists.
+    # Anything more than a bare "hi"/"namaste" still goes to Aria below.
     if _is_greeting(text):
-        greeting = _WHATSAPP_GREETING.get(lang, _WHATSAPP_GREETING["en"])
+        if first_name:
+            greeting = _WHATSAPP_GREETING_KNOWN.get(
+                lang, _WHATSAPP_GREETING_KNOWN["en"]
+            ).format(name=first_name)
+            greeting += await _next_appointment_line(db, patient.id, lang)
+        else:
+            greeting = _WHATSAPP_GREETING.get(lang, _WHATSAPP_GREETING["en"])
         history = await _load_history(redis, wa_id)
         history.append(AriaHistoryTurn(role="user", content=text[:2000]))
         history.append(AriaHistoryTurn(role="assistant", content=greeting[:2000]))
@@ -425,6 +534,10 @@ async def handle_inbound_chat(
         channel="whatsapp",  # → phone-friendly formatting for info answers
         voice_response=False,
         consent_given=False,
+        # First name only — the minimum PII that lets replies address the
+        # patient personally (DPDP data-minimisation, same discipline as
+        # the redacted wa_id logging).
+        customer_name=first_name,
         conversation_history=history[-settings.WHATSAPP_ARIA_MAX_HISTORY_TURNS :],
     )
     result = await aria_service.run_chat(request)
@@ -437,7 +550,17 @@ async def handle_inbound_chat(
     if result.intent == "appointment":
         history.append(AriaHistoryTurn(role="user", content=text[:2000]))
         await _save_history(redis, wa_id, history)
-        await whatsapp_booking_service.start_booking(db, redis, message, contact_name)
+        # The graph's single "appointment" label covers book, cancel AND
+        # reschedule — split on the verb so "I want to cancel" / "can we
+        # postpone it" start the right manage picker, not a fresh booking.
+        # (Explicit "cancel/reschedule my appointment" texts never reach
+        # here — the booking stage's keyword gates claim them first.)
+        if whatsapp_booking_service.wants_cancellation(text):
+            await whatsapp_booking_service.start_cancellation(db, redis, message)
+        elif whatsapp_booking_service.wants_reschedule(text):
+            await whatsapp_booking_service.start_reschedule(db, redis, message)
+        else:
+            await whatsapp_booking_service.start_booking(db, redis, message, contact_name)
         return True
 
     reply_text = _to_whatsapp_markdown(result.response[: settings.WHATSAPP_ARIA_MAX_REPLY_CHARS])

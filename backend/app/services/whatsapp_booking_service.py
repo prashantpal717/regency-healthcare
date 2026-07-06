@@ -16,6 +16,25 @@ Entry points (both button-based):
     jumps straight to the date step — specialty/city/doctor already known.
   * A "book appointment" message with no doctor starts at the specialty step.
 
+Manage flows (Phase 8 — parity with the web chat's ManageBookingFlow)::
+
+    "cancel my appointment"     → [pick appointment] → [Yes, cancel ✅ / Keep] → cancelled
+    "reschedule my appointment" → [pick appointment] → [session | date → slot] → [Confirm ✅] → rebooked
+
+Mirrors the web widget's lookup → list → cancel/reschedule steps, except the
+identity anchor is free: the ``wa_id`` *is* the phone number the web flow has
+to ask for, so the lookup (``aria_service.find_appointments_for_management``)
+and the actions themselves (``aria_service.cancel_via_aria`` /
+``reschedule_via_aria``) are the exact same service calls the
+``/api/aria/booking/*`` endpoints delegate to. Reschedule keeps the web
+widget's mode rule — an OPD booking moves onto a new OPD session, a
+Teleconsult onto a new slot, never a switch — and reuses this module's
+existing session/date/slot pickers, with the Confirm tap routed to
+``reschedule_via_aria`` instead of a fresh booking. The acted-on appointment
+id must be one of the ids this flow itself listed for the contact (stored in
+the session), so a hand-crafted ``bk:cxl:<uuid>`` / ``bk:rs:<uuid>`` reply can
+never touch a stranger's appointment.
+
 Ownership: this service claims every inbound whose interactive reply id is
 namespaced ``bk:`` and every inbound arriving while a booking session is live,
 so the webhook router hands it the message *before* Aria's free-text adapter.
@@ -42,14 +61,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.doctor import Doctor
 from app.models.hospital import Hospital
-from app.models.patient import Patient
 from app.models.specialty import Specialty
-from app.models.whatsapp_link import WhatsAppLink
-from app.schemas.aria import AriaBookingRequest
+from app.schemas.aria import AriaBookingRequest, AriaRescheduleRequest
 from app.schemas.whatsapp import WhatsAppInboundMessage
 from app.services import (
     aria_service,
     opd_booking_service,
+    whatsapp_identity_service,
     whatsapp_lang_service,
     whatsapp_service,
 )
@@ -77,6 +95,9 @@ STEP_OPD_SESSION = "choosing_opd_session"  # OPD = token queue (first-come)
 STEP_DATE = "choosing_date"
 STEP_SLOT = "choosing_slot"
 STEP_CONFIRM = "confirming"
+STEP_CANCEL_PICK = "cancel_choosing_appt"      # cancellation: pick which booking
+STEP_CANCEL_CONFIRM = "cancel_confirming"      # cancellation: Yes/Keep gate
+STEP_RESCH_PICK = "resch_choosing_appt"        # reschedule: pick which booking
 
 _CITIES = ["Kanpur", "Lucknow", "Gorakhpur", "Kannauj"]
 _DEFAULT_COMPLAINT = "Consultation via WhatsApp"
@@ -85,74 +106,197 @@ _MAX_STRAYS = 2  # after this many non-tap replies, hand back to Aria
 
 # ── Bilingual copy (mirror prompts.py: one dict per language) ───────────────
 
+# Message design system (mirrors Meta's business-messaging guidance):
+#   * one skeleton everywhere — "<emoji> *Title*" → one fact per line with a
+#     stable emoji anchor → blank line → next step / support footer;
+#   * a fixed emoji vocabulary (📅 date · 🕐 time · 👨‍⚕️ doctor · 🏥 hospital ·
+#     🎟️ token · 💰 fee · 🆔 ref · ✅ success · ❌ stopped · 🔁 reschedule ·
+#     ⏳ wait/timeout · ⚠️ soft failure · 📞 support) — one anchor per fact,
+#     never decorative runs of emojis;
+#   * repeatable fragments (`support_footer`, `manage_hint`, `book_hint`) are
+#     single keys so every flow closes with *identical* wording — consistency
+#     across turns is what makes the bot feel dependable.
+# WhatsApp renders *single-asterisk* bold; keep titles short for phone widths.
 _COPY: dict[str, dict[str, str]] = {
     "en": {
-        "specialty_prompt": "Let's book your appointment. Which department do you need?",
+        # Shared repeatable fragments — reuse these, never re-type them.
+        "support_footer": "📞 Need help? Call *92 2805 2805*",
+        "manage_hint": "✍️ Message *reschedule* or *cancel appointment* anytime to make changes.",
+        "book_hint": "✍️ Message *book appointment* anytime to start again.",
+        # Booking steps
+        "specialty_prompt": "🩺 *Let's book your appointment!*\n\nWhich department do you need?",
         "specialty_button": "Choose department",
         "specialty_section": "Departments",
-        "city_prompt": "Which city would you like to visit?",
+        "city_prompt": "🏥 *Choose your city*\n\nWhich city would you like to visit?",
         "city_button": "Choose city",
         "city_section": "Regency cities",
-        "doctor_prompt": "Here are the available doctors. Pick one to continue:",
+        "doctor_prompt": "👨‍⚕️ *Available doctors*\n\nTap one to continue:",
         "doctor_button": "Choose doctor",
         "doctor_section": "Doctors",
-        "type_prompt": "How would you like to consult the doctor?",
+        "type_prompt": (
+            "🩺 *How would you like to consult?*\n\n"
+            "• *Hospital (OPD)* — visit in person, token queue\n"
+            "• *Video consult* — fixed time, from home"
+        ),
         "type_opd_btn": "Hospital (OPD)",
         "type_tele_btn": "Video consult",
         "type_opd_label": "OPD — hospital visit",
         "type_tele_label": "Tele-consultation (video)",
-        "opd_session_prompt": "OPD runs on a first-come token queue. Pick a session:",
+        "opd_session_prompt": (
+            "🎟️ *OPD runs on a token queue* (first-come, first-served).\n\n"
+            "Pick a session that suits you:"
+        ),
         "opd_session_button": "Choose session",
         "opd_session_section": "OPD sessions",
-        "no_opd_sessions": "No open OPD sessions for that doctor in the next 2 weeks. Try a video consult, or call 92 2805 2805.",
-        "date_prompt": "Great choice. Which day works for you?",
+        "no_opd_sessions": (
+            "⚠️ *No open OPD sessions* for that doctor in the next 2 weeks.\n\n"
+            "You could try a *video consult* instead.\n\n"
+            "📞 Need help? Call *92 2805 2805*"
+        ),
+        "date_prompt": "📅 *Great choice!*\n\nWhich day works for you?",
         "date_button": "Choose date",
         "date_section": "Available days",
-        "slot_prompt": "Please pick a time slot:",
+        "slot_prompt": "🕐 *Pick a time slot:*",
         "slot_button": "Choose time",
         "slot_section": "Available times",
         "confirm_btn": "Confirm ✅",
         "cancel_btn": "Cancel",
-        "cancelled": "No problem — I've cancelled that. Message me anytime to book again. 😊",
-        "no_doctors": "Sorry, I couldn't find a doctor for that just now. Please try another department/city or call 92 2805 2805.",
-        "no_dates": "That doctor has no open days in the next two weeks. Please pick another doctor, or call 92 2805 2805.",
-        "no_slots": "No free times left on that day. Please pick another day.",
-        "stray": "Please tap one of the options above to continue, or tap Cancel to stop.",
-        "expired": "Your booking session timed out. Just message me \"book appointment\" to start again.",
+        "cancelled": (
+            "❌ *Booking stopped*\n\n"
+            "No problem — nothing was booked. 😊\n\n"
+            "✍️ Message *book appointment* anytime to start again."
+        ),
+        "no_doctors": (
+            "⚠️ *No doctors found* for that just now.\n\n"
+            "Please try another department or city.\n\n"
+            "📞 Need help? Call *92 2805 2805*"
+        ),
+        "no_dates": (
+            "⚠️ *No open days* for that doctor in the next two weeks.\n\n"
+            "Please pick another doctor.\n\n"
+            "📞 Need help? Call *92 2805 2805*"
+        ),
+        "no_slots": "⚠️ *No free times left* on that day.\n\nPlease pick another day.",
+        "stray": "👆 Please tap one of the options above to continue, or tap *Cancel* to stop.",
+        "expired": (
+            "⏳ *Your booking session timed out.*\n\n"
+            "✍️ Message *book appointment* anytime to start again."
+        ),
+        # Manage flows (cancel / reschedule)
+        "cancel_pick_prompt": "🗂️ *Your upcoming appointments*\n\nWhich one would you like to cancel?",
+        "cancel_pick_button": "Choose appointment",
+        "cancel_pick_section": "Your appointments",
+        "no_active_appts": (
+            "🔍 *No upcoming appointments* found on this number.\n\n"
+            "If you booked with a different number, we can help on the phone.\n\n"
+            "📞 Need help? Call *92 2805 2805*"
+        ),
+        "cancel_yes_btn": "Yes, cancel it",
+        "cancel_keep_btn": "Keep it",
+        "cancel_kept": (
+            "👍 *No changes made*\n\n"
+            "Your appointment is still on — see you there! 😊"
+        ),
+        "cancel_expired": (
+            "⏳ *That cancellation request timed out.*\n\n"
+            "✍️ Message *cancel appointment* to start again."
+        ),
+        "resch_pick_prompt": "🔁 *Your upcoming appointments*\n\nWhich one would you like to reschedule?",
+        "resch_confirm_prompt": "🔁 *Confirm your appointment's new time*",
+        "resch_expired": (
+            "⏳ *That reschedule request timed out.*\n\n"
+            "✍️ Message *reschedule appointment* to start again."
+        ),
     },
     "hi": {
-        "specialty_prompt": "चलिए आपका अपॉइंटमेंट बुक करते हैं। आपको कौन-सा विभाग चाहिए?",
+        # Shared repeatable fragments — reuse these, never re-type them.
+        "support_footer": "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें",
+        "manage_hint": "✍️ बदलाव के लिए कभी भी *reschedule* या *cancel appointment* लिखें।",
+        "book_hint": "✍️ दोबारा शुरू करने के लिए कभी भी *book appointment* लिखें।",
+        # Booking steps
+        "specialty_prompt": "🩺 *चलिए आपका अपॉइंटमेंट बुक करते हैं!*\n\nआपको कौन-सा विभाग चाहिए?",
         "specialty_button": "विभाग चुनें",
         "specialty_section": "विभाग",
-        "city_prompt": "आप किस शहर में दिखाना चाहेंगे?",
+        "city_prompt": "🏥 *अपना शहर चुनें*\n\nआप किस शहर में दिखाना चाहेंगे?",
         "city_button": "शहर चुनें",
         "city_section": "Regency शहर",
-        "doctor_prompt": "ये उपलब्ध डॉक्टर हैं। आगे बढ़ने के लिए किसी एक को चुनें:",
+        "doctor_prompt": "👨‍⚕️ *उपलब्ध डॉक्टर*\n\nआगे बढ़ने के लिए किसी एक को चुनें:",
         "doctor_button": "डॉक्टर चुनें",
         "doctor_section": "डॉक्टर",
-        "type_prompt": "आप डॉक्टर से कैसे परामर्श करना चाहेंगे?",
+        "type_prompt": (
+            "🩺 *आप कैसे परामर्श करना चाहेंगे?*\n\n"
+            "• *अस्पताल (OPD)* — अस्पताल आकर, टोकन कतार\n"
+            "• *वीडियो परामर्श* — तय समय पर, घर से"
+        ),
         "type_opd_btn": "अस्पताल (OPD)",
         "type_tele_btn": "वीडियो परामर्श",
         "type_opd_label": "OPD — अस्पताल में",
         "type_tele_label": "टेली-परामर्श (वीडियो)",
-        "opd_session_prompt": "OPD में पहले-आओ-पहले-पाओ टोकन मिलता है। एक सत्र चुनें:",
+        "opd_session_prompt": (
+            "🎟️ *OPD टोकन कतार पर चलता है* (पहले आओ, पहले पाओ)।\n\n"
+            "अपने लिए एक सत्र चुनें:"
+        ),
         "opd_session_button": "सत्र चुनें",
         "opd_session_section": "OPD सत्र",
-        "no_opd_sessions": "अगले 2 हफ़्तों में उस डॉक्टर का कोई खुला OPD सत्र नहीं है। वीडियो परामर्श आज़माएँ, या 92 2805 2805 पर कॉल करें।",
-        "date_prompt": "बढ़िया। आपके लिए कौन-सा दिन ठीक रहेगा?",
+        "no_opd_sessions": (
+            "⚠️ *अगले 2 हफ़्तों में* उस डॉक्टर का कोई खुला OPD सत्र नहीं है।\n\n"
+            "आप *वीडियो परामर्श* आज़मा सकते हैं।\n\n"
+            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+        ),
+        "date_prompt": "📅 *बढ़िया चुनाव!*\n\nआपके लिए कौन-सा दिन ठीक रहेगा?",
         "date_button": "दिन चुनें",
         "date_section": "उपलब्ध दिन",
-        "slot_prompt": "कृपया एक समय चुनें:",
+        "slot_prompt": "🕐 *एक समय चुनें:*",
         "slot_button": "समय चुनें",
         "slot_section": "उपलब्ध समय",
         "confirm_btn": "पुष्टि करें ✅",
         "cancel_btn": "रद्द करें",
-        "cancelled": "कोई बात नहीं — मैंने इसे रद्द कर दिया है। दोबारा बुक करने के लिए कभी भी संदेश भेजें। 😊",
-        "no_doctors": "क्षमा करें, अभी उसके लिए डॉक्टर नहीं मिला। कृपया दूसरा विभाग/शहर आज़माएँ या 92 2805 2805 पर कॉल करें।",
-        "no_dates": "उस डॉक्टर के पास अगले दो हफ़्तों में कोई खाली दिन नहीं है। कृपया दूसरा डॉक्टर चुनें, या 92 2805 2805 पर कॉल करें।",
-        "no_slots": "उस दिन कोई खाली समय नहीं बचा। कृपया दूसरा दिन चुनें।",
-        "stray": "जारी रखने के लिए कृपया ऊपर दिए विकल्पों में से एक चुनें, या रद्द करने के लिए Cancel दबाएँ।",
-        "expired": "आपका बुकिंग सत्र समाप्त हो गया। दोबारा शुरू करने के लिए बस \"book appointment\" संदेश भेजें।",
+        "cancelled": (
+            "❌ *बुकिंग रोक दी गई*\n\n"
+            "कोई बात नहीं — कुछ भी बुक नहीं हुआ। 😊\n\n"
+            "✍️ दोबारा शुरू करने के लिए कभी भी *book appointment* लिखें।"
+        ),
+        "no_doctors": (
+            "⚠️ *अभी कोई डॉक्टर नहीं मिला।*\n\n"
+            "कृपया दूसरा विभाग या शहर आज़माएँ।\n\n"
+            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+        ),
+        "no_dates": (
+            "⚠️ *अगले दो हफ़्तों में* उस डॉक्टर का कोई खाली दिन नहीं है।\n\n"
+            "कृपया दूसरा डॉक्टर चुनें।\n\n"
+            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+        ),
+        "no_slots": "⚠️ *उस दिन कोई खाली समय नहीं बचा।*\n\nकृपया दूसरा दिन चुनें।",
+        "stray": "👆 जारी रखने के लिए कृपया ऊपर दिए विकल्पों में से एक चुनें, या रोकने के लिए *Cancel* दबाएँ।",
+        "expired": (
+            "⏳ *आपका बुकिंग सत्र समाप्त हो गया।*\n\n"
+            "✍️ दोबारा शुरू करने के लिए कभी भी *book appointment* लिखें।"
+        ),
+        # Manage flows (cancel / reschedule)
+        "cancel_pick_prompt": "🗂️ *आपकी आगामी अपॉइंटमेंट*\n\nआप कौन-सी रद्द करना चाहेंगे?",
+        "cancel_pick_button": "अपॉइंटमेंट चुनें",
+        "cancel_pick_section": "आपकी अपॉइंटमेंट",
+        "no_active_appts": (
+            "🔍 *इस नंबर पर कोई आगामी अपॉइंटमेंट नहीं मिली।*\n\n"
+            "अगर आपने किसी और नंबर से बुक किया है, तो हम फ़ोन पर मदद कर सकते हैं।\n\n"
+            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+        ),
+        "cancel_yes_btn": "हाँ, रद्द करें",
+        "cancel_keep_btn": "रहने दें",
+        "cancel_kept": (
+            "👍 *कोई बदलाव नहीं किया गया*\n\n"
+            "आपकी अपॉइंटमेंट यथावत है — मिलते हैं! 😊"
+        ),
+        "cancel_expired": (
+            "⏳ *वह रद्द करने का अनुरोध समाप्त हो गया।*\n\n"
+            "✍️ दोबारा शुरू करने के लिए *cancel appointment* लिखें।"
+        ),
+        "resch_pick_prompt": "🔁 *आपकी आगामी अपॉइंटमेंट*\n\nआप कौन-सी बदलना चाहेंगे?",
+        "resch_confirm_prompt": "🔁 *अपनी अपॉइंटमेंट के नए समय की पुष्टि करें*",
+        "resch_expired": (
+            "⏳ *वह पुनर्निर्धारण अनुरोध समाप्त हो गया।*\n\n"
+            "✍️ दोबारा शुरू करने के लिए *reschedule appointment* लिखें।"
+        ),
     },
 }
 
@@ -226,6 +370,66 @@ def _is_booking_trigger(message: WhatsAppInboundMessage) -> bool:
     return False
 
 
+_CANCEL_VERBS = ("cancel", "रद्द", "कैंसिल", "कैंसल")
+
+
+def wants_cancellation(text: str) -> bool:
+    """True when ``text`` carries a cancel verb (EN/HI, romanised or not).
+
+    Public so the Aria adapter can split its LLM ``appointment`` intent —
+    which covers book *and* cancel — into the right flow for phrasings the
+    stricter :func:`_is_cancel_trigger` keyword gate didn't claim
+    (e.g. "I want to cancel" with no booking noun).
+    """
+    t = (text or "").lower()
+    return any(v in t for v in _CANCEL_VERBS)
+
+
+_RESCHEDULE_VERBS = ("reschedule", "re-schedule", "postpone", "prepone", "change", "बदल", "टाल")
+
+# Booking-ish nouns shared by the cancel/reschedule keyword gates.
+_MANAGE_NOUNS = ("appointment", "booking", "token", "consult", "अपॉइंटमेंट", "बुकिंग", "टोकन", "परामर्श")
+
+
+def wants_reschedule(text: str) -> bool:
+    """True when ``text`` carries a reschedule verb (EN/HI, romanised or not).
+
+    Public for the same reason as :func:`wants_cancellation` — the Aria
+    adapter splits its LLM ``appointment`` intent with it.
+    """
+    t = (text or "").lower()
+    return any(v in t for v in _RESCHEDULE_VERBS)
+
+
+def _is_cancel_trigger(message: WhatsAppInboundMessage) -> bool:
+    """Cheap keyword gate for a cold "cancel my appointment" start.
+
+    Requires a cancel verb *and* a booking-ish noun so a bare "cancel" reply
+    (which belongs to whatever live flow prompted it) never cold-starts this
+    flow. Checked *before* :func:`_is_booking_trigger` in the dispatcher —
+    "cancel my booking" contains "book" and would otherwise start a fresh
+    booking instead of ending one.
+    """
+    t = (message.extract_text() or "").lower()
+    if not t or not wants_cancellation(t):
+        return False
+    return any(n in t for n in _MANAGE_NOUNS)
+
+
+def _is_reschedule_trigger(message: WhatsAppInboundMessage) -> bool:
+    """Cheap keyword gate for a cold "reschedule my appointment" start.
+
+    Same verb+noun shape as :func:`_is_cancel_trigger`, and for the same
+    ordering reason: "reschedule" contains "schedule", one of
+    :func:`_is_booking_trigger`'s verbs — checked first, a reschedule request
+    would cold-start a brand-new booking instead of moving the existing one.
+    """
+    t = (message.extract_text() or "").lower()
+    if not t or not wants_reschedule(t):
+        return False
+    return any(n in t for n in _MANAGE_NOUNS)
+
+
 # ── DB lookups ──────────────────────────────────────────────────────────────
 
 
@@ -268,14 +472,10 @@ async def _load_doctor(db: AsyncSession, doctor_id: UUID) -> Optional[dict]:
 
 async def _resolve_patient_name(db: AsyncSession, wa_id: str, contact_name: Optional[str]) -> str:
     """Zero-typing name: linked patient → WhatsApp profile name → default."""
-    link = (
-        await db.execute(select(WhatsAppLink).where(WhatsAppLink.wa_id == wa_id))
-    ).scalars().first()
-    if link is not None:
-        patient = await db.get(Patient, link.patient_id)
-        # The placeholder "Patient 1234" auto-name isn't worth using.
-        if patient and patient.full_name and not patient.full_name.startswith("Patient "):
-            return patient.full_name[:120]
+    patient = await whatsapp_identity_service.linked_patient(db, wa_id)
+    # The placeholder "Patient 1234" auto-name isn't worth using.
+    if patient and patient.full_name and not patient.full_name.startswith("Patient "):
+        return patient.full_name[:120]
     if contact_name and len(contact_name.strip()) >= 2:
         return contact_name.strip()[:120]
     return "WhatsApp Patient"
@@ -468,26 +668,38 @@ async def _send_confirm(db: AsyncSession, redis: Any, wa_id: str, session: dict)
     else:
         schedule = f"📅 {session['date']}\n🕐 {session['slot_label']}"
 
+    # Reschedule reuses this confirm step verbatim except the headline — the
+    # patient is confirming a *new time* for an existing visit, not a new visit.
+    headline_hi = (
+        _t("hi", "resch_confirm_prompt")
+        if session.get("mode") == "reschedule"
+        else "🧾 *अपने अपॉइंटमेंट की पुष्टि करें*"
+    )
+    headline_en = (
+        _t("en", "resch_confirm_prompt")
+        if session.get("mode") == "reschedule"
+        else "🧾 *Confirm your appointment*"
+    )
     if lang == "hi":
         body = (
-            f"कृपया अपने अपॉइंटमेंट की पुष्टि करें:\n\n"
-            f"👨‍⚕️ {session['doctor_name']}\n"
+            f"{headline_hi}\n\n"
+            f"👨‍⚕️ *{session['doctor_name']}*\n"
             f"🏥 {session.get('hospital', '')} ({session.get('city', '')})\n"
             f"🩺 {mode}\n"
             f"{schedule}\n"
             f"💰 ₹{session.get('fee', 0)}\n\n"
-            f"पुष्टि करने पर आप इस अपॉइंटमेंट के लिए अपनी जानकारी साझा करने हेतु सहमति देते हैं "
+            f"🔒 पुष्टि करने पर आप इस अपॉइंटमेंट के लिए अपनी जानकारी साझा करने हेतु सहमति देते हैं "
             f"(DPDP Act 2023 — केवल इसी उद्देश्य के लिए)।"
         )
     else:
         body = (
-            f"Please confirm your appointment:\n\n"
-            f"👨‍⚕️ {session['doctor_name']}\n"
+            f"{headline_en}\n\n"
+            f"👨‍⚕️ *{session['doctor_name']}*\n"
             f"🏥 {session.get('hospital', '')} ({session.get('city', '')})\n"
             f"🩺 {mode}\n"
             f"{schedule}\n"
             f"💰 ₹{session.get('fee', 0)}\n\n"
-            f"By tapping Confirm you agree to share your details to book this "
+            f"🔒 By tapping *Confirm* you agree to share your details to book this "
             f"appointment (DPDP Act 2023 — used only for this purpose)."
         )
     session["step"] = STEP_CONFIRM
@@ -499,6 +711,232 @@ async def _send_confirm(db: AsyncSession, redis: Any, wa_id: str, session: dict)
             {"id": f"{_ID_PREFIX}confirm", "title": _t(lang, "confirm_btn")[:20]},
             {"id": f"{_ID_PREFIX}cancel", "title": _t(lang, "cancel_btn")[:20]},
         ],
+    )
+
+
+# ── Manage flows: cancel + reschedule (Phase 8 — web ManageBookingFlow parity) ─
+
+
+def _manage_row_label(appt: dict, lang: str) -> str:
+    """One-line summary of an appointment for the confirm prompt."""
+    kind = (
+        ("OPD" if appt["appt_type"] == "opd" else "वीडियो परामर्श")
+        if lang == "hi"
+        else ("OPD" if appt["appt_type"] == "opd" else "Video consult")
+    )
+    return f"{appt['doctor_name']} — {appt['date']} {appt['time']} ({kind})"
+
+
+async def _send_manage_picker(
+    db: AsyncSession, redis: Any, wa_id: str, session: dict, *, action: str
+) -> None:
+    """List the contact's active appointments as tap-to-act rows.
+
+    ``action`` is ``"cxl"`` (cancel) or ``"rs"`` (reschedule) — it namespaces
+    the row ids and picks the prompt copy; everything else is shared. Same
+    lookup the web widget's phone step uses — the ``wa_id`` is already the
+    phone, so WhatsApp skips the "enter your number" step entirely.
+
+    The number is queried in *both* stored formats: WhatsApp-originated
+    bookings created their ``User`` under the 12-digit ``wa_id``, while
+    portal-registered patients live under the bare 10-digit mobile — a
+    single-format lookup silently hides one side's appointments.
+    """
+    lang = session["lang"]
+    appts = list(await aria_service.find_appointments_for_management(db, phone=wa_id))
+    bare_mobile = whatsapp_identity_service.to_mobile_format(wa_id)
+    if bare_mobile != wa_id:
+        seen = {str(a["id"]) for a in appts}
+        appts += [
+            a
+            for a in await aria_service.find_appointments_for_management(db, phone=bare_mobile)
+            if str(a["id"]) not in seen
+        ]
+    if not appts:
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "no_active_appts"))
+        await _clear_session(redis, wa_id)
+        return
+    rows = [
+        {
+            "id": f"{_ID_PREFIX}{action}:{a['id']}",
+            "title": a["doctor_name"][:24],
+            "description": (
+                f"{a['date']} {a['time']} · "
+                + (("OPD" if a["appt_type"] == "opd" else "वीडियो") if lang == "hi"
+                   else ("OPD" if a["appt_type"] == "opd" else "Video"))
+            )[:72],
+        }
+        for a in appts[:10]
+    ]
+    session["step"] = STEP_CANCEL_PICK if action == "cxl" else STEP_RESCH_PICK
+    # The id → details map doubles as the ownership check: only ids we listed
+    # for THIS wa_id are actionable from the later steps. ``appt_type`` /
+    # ``doctor_id`` are carried for the reschedule leg (mode is fixed, the
+    # new target must come from the same doctor's sessions/slots).
+    session["manage_appts"] = {
+        str(a["id"]): {
+            "label": _manage_row_label(a, lang),
+            "appt_type": a["appt_type"],
+            "doctor_id": str(a["doctor_id"]),
+        }
+        for a in appts[:10]
+    }
+    await _save_session(redis, wa_id, session)
+    await whatsapp_service.send_interactive_list(
+        db, wa_id,
+        body_text=_t(lang, "cancel_pick_prompt" if action == "cxl" else "resch_pick_prompt"),
+        button_text=_t(lang, "cancel_pick_button"),
+        rows=rows,
+        section_title=_t(lang, "cancel_pick_section"),
+    )
+
+
+async def _send_cancel_confirm(db: AsyncSession, redis: Any, wa_id: str, session: dict) -> None:
+    """Yes/Keep gate — the explicit tap is the human confirmation moment."""
+    lang = session["lang"]
+    label = session.get("cancel_appt_label", "")
+    if lang == "hi":
+        body = (
+            f"⚠️ *यह अपॉइंटमेंट रद्द करें?*\n\n"
+            f"🗓️ {label}\n\n"
+            f"रद्द करने के बाद यह स्लॉट किसी और को दिया जा सकता है।"
+        )
+    else:
+        body = (
+            f"⚠️ *Cancel this appointment?*\n\n"
+            f"🗓️ {label}\n\n"
+            f"Once cancelled, this slot may be offered to another patient."
+        )
+    session["step"] = STEP_CANCEL_CONFIRM
+    await _save_session(redis, wa_id, session)
+    await whatsapp_service.send_interactive_buttons(
+        db, wa_id,
+        body_text=body,
+        buttons=[
+            {"id": f"{_ID_PREFIX}cxlyes", "title": _t(lang, "cancel_yes_btn")[:20]},
+            {"id": f"{_ID_PREFIX}cxlno", "title": _t(lang, "cancel_keep_btn")[:20]},
+        ],
+    )
+
+
+async def _do_cancel(db: AsyncSession, redis: Any, wa_id: str, session: dict) -> None:
+    """Confirmed tap → cancel via the same service call the web endpoint uses.
+
+    ``cancel_via_aria`` already returns a localized, patient-facing success or
+    failure message, so it is relayed verbatim — identical to how the booking
+    leg relays ``book_via_aria``'s message.
+    """
+    lang = session["lang"]
+    appt_id = session.get("cancel_appt_id")
+    # Ownership check: the id must be one this flow listed for this wa_id.
+    if not appt_id or appt_id not in session.get("manage_appts", {}):
+        await _clear_session(redis, wa_id)
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "cancel_expired"))
+        return
+    label = session["manage_appts"][appt_id]["label"]
+    result = await aria_service.cancel_via_aria(
+        db, UUID(appt_id), "Cancelled via WhatsApp", lang
+    )
+    await _clear_session(redis, wa_id)
+    if result.success:
+        # WhatsApp-styled confirmation card; the shared ``result.message`` is
+        # plain prose meant for the web widget. Failures relay the shared
+        # message — it carries the domain-specific reason.
+        msg = (
+            f"✅ *अपॉइंटमेंट रद्द कर दी गई*\n\n"
+            f"🗓️ {label}\n\n"
+            f"{_t('hi', 'book_hint')}\n{_t('hi', 'support_footer')}"
+            if lang == "hi"
+            else f"✅ *Appointment cancelled*\n\n"
+            f"🗓️ {label}\n\n"
+            f"{_t('en', 'book_hint')}\n{_t('en', 'support_footer')}"
+        )
+    else:
+        msg = result.message
+    await whatsapp_service.send_text(db, wa_id, msg)
+    log.info(
+        "whatsapp_cancel_result",
+        wa_id_suffix=_redact(wa_id),
+        success=result.success,
+    )
+
+
+async def _do_reschedule(db: AsyncSession, redis: Any, wa_id: str, session: dict) -> None:
+    """Confirmed tap → cancel-and-rebook via the same call the web endpoint uses.
+
+    ``reschedule_via_aria`` enforces the exactly-one-of slot/session contract
+    and returns a localized message with the fresh booking reference; the OPD
+    leg's new token number is appended here (the shared message omits it, but
+    the WhatsApp booking leg always surfaces tokens — keep the channel
+    consistent).
+    """
+    lang = session["lang"]
+    appt_id = session.get("resch_appt_id")
+    # Ownership check — same boundary as the cancel leg.
+    if not appt_id or appt_id not in session.get("manage_appts", {}):
+        await _clear_session(redis, wa_id)
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "resch_expired"))
+        return
+    is_opd = session.get("appt_type") == "opd"
+    target = session.get("opd_session_id") if is_opd else session.get("slot_id")
+    if not target:
+        # Mode/target mismatch can only come from a stale or tampered session —
+        # treat like any other dead manage session rather than crash unreplied.
+        await _clear_session(redis, wa_id)
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "resch_expired"))
+        return
+    body = AriaRescheduleRequest(
+        appointment_id=UUID(appt_id),
+        slot_id=None if is_opd else UUID(target),
+        session_id=UUID(target) if is_opd else None,
+        language=lang,
+    )
+    result = await aria_service.reschedule_via_aria(db, body)
+    await _clear_session(redis, wa_id)
+    if result.success:
+        # New-schedule line mirrors the confirm card the patient just saw.
+        if is_opd:
+            schedule = f"🎟️ {session.get('opd_session_label', '')}"
+        else:
+            schedule = f"📅 {session.get('date', '')} · 🕐 {session.get('slot_label', '')}"
+        token_line = ""
+        if result.token_number is not None:
+            eta = result.estimated_visit_time or ""
+            eta_hm = eta[11:16] if len(eta) >= 16 else eta  # ISO datetime → HH:MM
+            token_line = (
+                f"🎟️ टोकन *#{result.token_number}* · अनुमानित समय ~{eta_hm}\n"
+                if lang == "hi"
+                else f"🎟️ Token *#{result.token_number}* · estimated visit ~{eta_hm}\n"
+            )
+        ref_line = (
+            (
+                f"🆔 नया बुकिंग रेफ़रेंस: *{result.booking_reference}*\n"
+                if lang == "hi"
+                else f"🆔 New booking reference: *{result.booking_reference}*\n"
+            )
+            if result.booking_reference
+            else ""
+        )
+        msg = (
+            f"✅ *अपॉइंटमेंट का समय बदल गया!*\n\n"
+            f"👨‍⚕️ *{session.get('doctor_name', '')}*\n"
+            f"{schedule}\n"
+            f"{token_line}{ref_line}\n"
+            f"{_t('hi', 'manage_hint')}\n{_t('hi', 'support_footer')}"
+            if lang == "hi"
+            else f"✅ *Appointment rescheduled!*\n\n"
+            f"👨‍⚕️ *{session.get('doctor_name', '')}*\n"
+            f"{schedule}\n"
+            f"{token_line}{ref_line}\n"
+            f"{_t('en', 'manage_hint')}\n{_t('en', 'support_footer')}"
+        )
+    else:
+        msg = result.message
+    await whatsapp_service.send_text(db, wa_id, msg)
+    log.info(
+        "whatsapp_reschedule_result",
+        wa_id_suffix=_redact(wa_id),
+        success=result.success,
     )
 
 
@@ -525,8 +963,34 @@ async def _book_tele_slot(db: AsyncSession, redis: Any, wa_id: str, session: dic
     )
     result = await aria_service.book_via_aria(db, req)
     await _clear_session(redis, wa_id)
-    # book_via_aria already returns a localized, patient-facing message.
-    await whatsapp_service.send_text(db, wa_id, result.message)
+    if result.success:
+        # Compose the WhatsApp confirmation card here rather than relaying
+        # ``result.message`` — that string is shared with the web widget,
+        # where phone-style bold/emoji layout would be wrong. Failure
+        # messages ARE relayed: they carry the domain-specific reason.
+        if lang == "hi":
+            msg = (
+                f"✅ *अपॉइंटमेंट कन्फर्म!*\n\n"
+                f"👨‍⚕️ *{session['doctor_name']}*\n"
+                f"🏥 {session.get('hospital', '')} ({session.get('city', '')})\n"
+                f"📅 {session.get('date', '')}\n"
+                f"🕐 {session.get('slot_label', '')}\n"
+                + (f"🆔 बुकिंग रेफ़रेंस: *{result.booking_reference}*\n" if result.booking_reference else "")
+                + f"\n{_t('hi', 'manage_hint')}\n{_t('hi', 'support_footer')}"
+            )
+        else:
+            msg = (
+                f"✅ *Appointment confirmed!*\n\n"
+                f"👨‍⚕️ *{session['doctor_name']}*\n"
+                f"🏥 {session.get('hospital', '')} ({session.get('city', '')})\n"
+                f"📅 {session.get('date', '')}\n"
+                f"🕐 {session.get('slot_label', '')}\n"
+                + (f"🆔 Booking reference: *{result.booking_reference}*\n" if result.booking_reference else "")
+                + f"\n{_t('en', 'manage_hint')}\n{_t('en', 'support_footer')}"
+            )
+    else:
+        msg = result.message
+    await whatsapp_service.send_text(db, wa_id, msg)
     log.info(
         "whatsapp_booking_result",
         wa_id_suffix=_redact(wa_id),
@@ -556,10 +1020,11 @@ async def _book_opd_token(db: AsyncSession, redis: Any, wa_id: str, session: dic
         await db.rollback()
         await _clear_session(redis, wa_id)
         msg = (
-            "माफ़ करें, यह OPD सत्र अभी बुक नहीं हो सका। कृपया दूसरा सत्र चुनें या 92 2805 2805 पर कॉल करें।"
+            "⚠️ *यह OPD सत्र अभी बुक नहीं हो सका* — शायद अभी-अभी भर गया।\n\n"
+            "कृपया दूसरा सत्र चुनें।\n\n" + _t("hi", "support_footer")
             if lang == "hi"
-            else "Sorry, I couldn't book that OPD session (it may have just filled up). "
-            "Please pick another session or call 92 2805 2805."
+            else "⚠️ *Couldn't book that OPD session* — it may have just filled up.\n\n"
+            "Please pick another session.\n\n" + _t("en", "support_footer")
         )
         await whatsapp_service.send_text(db, wa_id, msg)
         log.warning("whatsapp_opd_book_failed", wa_id_suffix=_redact(wa_id), error=str(exc))
@@ -572,15 +1037,23 @@ async def _book_opd_token(db: AsyncSession, redis: Any, wa_id: str, session: dic
     eta_hm = eta[11:16] if len(eta) >= 16 else eta  # ISO datetime → HH:MM
     if lang == "hi":
         msg = (
-            f"✅ OPD टोकन बुक! टोकन #{token} — {res['doctor_name']}, {res['session_date']} {res['start_time']} बजे।\n"
-            f"कतार में आपका स्थान: {qpos} · अनुमानित समय ~{eta_hm}।\n"
-            f"कृपया 15 मिनट पहले पहुँचें। किसी बदलाव के लिए 92 2805 2805 पर कॉल करें।"
+            f"✅ *OPD टोकन बुक हो गया!*\n\n"
+            f"🎟️ टोकन *#{token}*\n"
+            f"👨‍⚕️ *{res['doctor_name']}*\n"
+            f"📅 {res['session_date']}, {res['start_time']} बजे से\n"
+            f"⏳ कतार में स्थान: {qpos} · अनुमानित समय ~{eta_hm}\n\n"
+            f"🕐 कृपया *15 मिनट पहले* पहुँचें।\n\n"
+            f"{_t('hi', 'manage_hint')}\n{_t('hi', 'support_footer')}"
         )
     else:
         msg = (
-            f"✅ OPD token booked! Token #{token} — {res['doctor_name']}, {res['session_date']} at {res['start_time']}.\n"
-            f"Your queue position: {qpos} · estimated visit ~{eta_hm}.\n"
-            f"Please arrive 15 minutes early. For any changes call 92 2805 2805."
+            f"✅ *OPD token booked!*\n\n"
+            f"🎟️ Token *#{token}*\n"
+            f"👨‍⚕️ *{res['doctor_name']}*\n"
+            f"📅 {res['session_date']}, from {res['start_time']}\n"
+            f"⏳ Queue position: {qpos} · estimated visit ~{eta_hm}\n\n"
+            f"🕐 Please arrive *15 minutes early*.\n\n"
+            f"{_t('en', 'manage_hint')}\n{_t('en', 'support_footer')}"
         )
     await whatsapp_service.send_text(db, wa_id, msg)
     log.info("whatsapp_booking_result", wa_id_suffix=_redact(wa_id), success=True, appt_type="opd", token_number=token)
@@ -597,6 +1070,26 @@ async def start_booking(
     lang = await whatsapp_lang_service.resolve(redis, wa_id, message.extract_text() or "")
     session = {"step": STEP_SPECIALTY, "lang": lang, "contact_name": contact_name, "strays": 0}
     await _send_specialty_picker(db, redis, wa_id, session)
+
+
+async def start_cancellation(
+    db: AsyncSession, redis: Any, message: WhatsAppInboundMessage
+) -> None:
+    """Kick off a cancellation session at the pick-appointment step."""
+    wa_id = message.from_
+    lang = await whatsapp_lang_service.resolve(redis, wa_id, message.extract_text() or "")
+    session = {"step": STEP_CANCEL_PICK, "lang": lang, "strays": 0}
+    await _send_manage_picker(db, redis, wa_id, session, action="cxl")
+
+
+async def start_reschedule(
+    db: AsyncSession, redis: Any, message: WhatsAppInboundMessage
+) -> None:
+    """Kick off a reschedule session at the pick-appointment step."""
+    wa_id = message.from_
+    lang = await whatsapp_lang_service.resolve(redis, wa_id, message.extract_text() or "")
+    session = {"step": STEP_RESCH_PICK, "lang": lang, "strays": 0}
+    await _send_manage_picker(db, redis, wa_id, session, action="rs")
 
 
 async def handle_inbound_booking(
@@ -638,7 +1131,15 @@ async def handle_inbound_booking(
         await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "stray"))
         return True
 
-    # 3. Cold start on an explicit booking request.
+    # 3. Cold start. Cancel/reschedule are checked first — "cancel my booking"
+    #    contains "book" and "reschedule" contains "schedule", so either would
+    #    otherwise cold-start a fresh booking.
+    if _is_cancel_trigger(message):
+        await start_cancellation(db, redis, message)
+        return True
+    if _is_reschedule_trigger(message):
+        await start_reschedule(db, redis, message)
+        return True
     if _is_booking_trigger(message):
         await start_booking(db, redis, message, contact_name)
         return True
@@ -672,6 +1173,53 @@ async def _dispatch_tap(
     if kind == "cancel":
         await _clear_session(redis, wa_id)
         await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "cancelled"))
+        return
+
+    if kind == "cxl":
+        # Only ids from the picker this flow sent are actionable — a crafted
+        # reply id for an appointment we never listed is treated as expired.
+        known = session.get("manage_appts", {})
+        if value not in known:
+            await _clear_session(redis, wa_id)
+            await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "cancel_expired"))
+            return
+        session["cancel_appt_id"] = value
+        session["cancel_appt_label"] = known[value]["label"]
+        await _send_cancel_confirm(db, redis, wa_id, session)
+        return
+
+    if kind == "rs":
+        # Same ownership boundary as the cancel leg.
+        known = session.get("manage_appts", {})
+        if value not in known:
+            await _clear_session(redis, wa_id)
+            await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "resch_expired"))
+            return
+        picked = known[value]
+        session["mode"] = "reschedule"
+        session["resch_appt_id"] = value
+        # Web-widget mode rule: the appointment keeps its type — OPD moves to
+        # another OPD session, Teleconsult to another slot. No type picker.
+        session["appt_type"] = picked["appt_type"]
+        info = await _load_doctor(db, UUID(picked["doctor_id"]))
+        if info is None:
+            await _clear_session(redis, wa_id)
+            await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "no_doctors"))
+            return
+        session.update(info)  # doctor_id, doctor_name, specialty, city, hospital, fee
+        if session["appt_type"] == "opd":
+            await _send_opd_session_picker(db, redis, wa_id, session)
+        else:
+            await _send_date_picker(db, redis, wa_id, session)
+        return
+
+    if kind == "cxlyes":
+        await _do_cancel(db, redis, wa_id, session)
+        return
+
+    if kind == "cxlno":
+        await _clear_session(redis, wa_id)
+        await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "cancel_kept"))
         return
 
     if kind == "spec":
@@ -732,7 +1280,10 @@ async def _dispatch_tap(
             await _clear_session(redis, wa_id)
             await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "expired"))
             return
-        await _do_book(db, redis, wa_id, session)
+        if session.get("mode") == "reschedule":
+            await _do_reschedule(db, redis, wa_id, session)
+        else:
+            await _do_book(db, redis, wa_id, session)
         return
 
     # Unknown ``bk:`` kind — treat as a stray nudge rather than crash.
