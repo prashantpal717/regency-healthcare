@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.doctor import DoctorSummary
 
@@ -208,25 +208,64 @@ class AriaBookingAvailableDatesResponse(BaseModel):
 
 
 class AriaBookingRequest(BaseModel):
-    """Final booking payload — fired when the in-chat picker confirms."""
+    """Final booking payload — fired when the in-chat picker confirms.
+
+    OPD and Teleconsult are genuinely different booking mechanisms
+    (M19.9 Phase 2B — see ``opd_booking_service``): OPD issues a
+    sequential token against an ``opd_session``; Teleconsult books a
+    clock-time ``Slot``. Exactly one of ``session_id`` / ``slot_id`` must
+    be set, matching ``appt_type`` — enforced below so a mismatched
+    payload 422s at the router instead of silently booking the wrong mode.
+
+    ``appt_source`` (Phase 3) distinguishes the chat/chip flow (``"chat"``,
+    the Phase 1 default — no OTP, matches the flow that's been live since
+    launch) from the voice flow (``"voice"`` — always OTP-verified before
+    this fires; see ``book_via_aria``). Only ``voice`` requires
+    ``patient_phone`` to already be verified server-side and accepts
+    ``patient_id`` for an existing family member under that phone instead
+    of always creating a new one from ``patient_name``.
+    """
     doctor_id: UUID
-    slot_id: UUID
+    slot_id: Optional[UUID] = None
+    session_id: Optional[UUID] = None
     chief_complaint: str = Field(..., min_length=2, max_length=500)
-    patient_name: str = Field(..., min_length=2, max_length=120)
+    patient_name: Optional[str] = Field(None, min_length=2, max_length=120)
     patient_phone: str = Field(..., min_length=10, max_length=15)
-    # Consultation mode. Slots are shared between modes, so this only stamps the
-    # appointment. Defaults to "opd" so existing (web/voice) callers are unchanged.
+    patient_id: Optional[UUID] = None
     appt_type: Literal["opd", "teleconsult"] = "opd"
+    appt_source: Literal["chat", "voice"] = "chat"
     language: str = "en"
     consent_given: bool
 
+    @model_validator(mode="after")
+    def _check_target_matches_mode(self) -> "AriaBookingRequest":
+        if self.appt_type == "opd" and self.session_id is None:
+            raise ValueError("session_id is required when appt_type is 'opd'")
+        if self.appt_type == "teleconsult" and self.slot_id is None:
+            raise ValueError("slot_id is required when appt_type is 'teleconsult'")
+        if self.appt_source == "voice":
+            if (self.patient_id is None) == (not self.patient_name):
+                raise ValueError("Exactly one of patient_id or patient_name is required for voice bookings")
+        elif not self.patient_name:
+            raise ValueError("patient_name is required")
+        return self
+
 
 class AriaBookingResponse(BaseModel):
-    """Result returned after a successful booking attempt."""
+    """Result returned after a successful booking attempt.
+
+    ``token_number`` / ``estimated_visit_time`` / ``queue_position`` are
+    populated only for OPD bookings (token-queue outcome); Teleconsult
+    bookings leave them ``None`` since the patient already knows their
+    clock-time slot.
+    """
     success: bool
     appointment_id: Optional[UUID] = None
     message: str
     booking_reference: Optional[str] = None
+    token_number: Optional[int] = None
+    estimated_visit_time: Optional[str] = None
+    queue_position: Optional[int] = None
 
 
 # ── Voice-driven booking extractors ─────────────────────────────────────
@@ -241,6 +280,7 @@ VoiceBookingField = Literal[
     "city",
     "date",
     "phone",
+    "otp",       # 4-digit spoken code (Phase 3 — voice identity verification)
     "name",
     "complaint",
     "yes_no",
@@ -283,3 +323,62 @@ class BookingExtractResponse(BaseModel):
     confidence: float = 0.0
     alternatives: list[str] = Field(default_factory=list)
     message: Optional[str] = None
+
+
+# ── Manage booking (Phase 2 — reschedule/cancel) ──────────────────────────
+
+
+class AriaManageLookupRequest(BaseModel):
+    """Look up a patient's own bookings to cancel/reschedule.
+
+    Chat channel: phone required, ``booking_reference`` optional (narrows
+    to one booking if the patient has it handy). Voice channel: phone only
+    — by the time this fires the phone is already OTP-verified, so a
+    reference is unnecessary friction.
+    """
+    phone: str = Field(..., min_length=10, max_length=15)
+    booking_reference: Optional[str] = Field(None, max_length=32)
+    language: str = "en"
+
+
+class AriaManagedAppointment(BaseModel):
+    """Slim projection of one active appointment for the manage-booking picker."""
+    id: UUID
+    doctor_id: UUID       # needed by the reschedule picker to fetch new sessions/slots
+    doctor_name: str
+    appt_type: Literal["opd", "teleconsult"]
+    status: str
+    date: str            # YYYY-MM-DD
+    time: str             # "HH:MM" (slot start, or OPD session start)
+    booking_reference: Optional[str] = None
+
+
+class AriaManageLookupResponse(BaseModel):
+    appointments: list[AriaManagedAppointment]
+
+
+class AriaCancelRequest(BaseModel):
+    appointment_id: UUID
+    reason: Optional[str] = Field(None, max_length=500)
+    language: str = "en"
+
+
+class AriaRescheduleRequest(BaseModel):
+    """Cancel ``appointment_id`` and rebook against a new target.
+
+    Same exactly-one-of contract as ``AriaBookingRequest``: a Teleconsult
+    appointment reschedules onto a new ``slot_id``; an OPD appointment
+    reschedules onto a new ``session_id`` (a fresh token is issued — the
+    old token number is not preserved, since OPD tokens are strictly
+    sequential per session).
+    """
+    appointment_id: UUID
+    slot_id: Optional[UUID] = None
+    session_id: Optional[UUID] = None
+    language: str = "en"
+
+    @model_validator(mode="after")
+    def _check_exactly_one_target(self) -> "AriaRescheduleRequest":
+        if (self.slot_id is None) == (self.session_id is None):
+            raise ValueError("Exactly one of slot_id or session_id is required")
+        return self

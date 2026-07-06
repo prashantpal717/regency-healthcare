@@ -131,36 +131,56 @@ Label:"""
 #   * declare data minimisation (this session only),
 #   * offer a clear binary choice.
 CONSENT_TEMPLATES: dict[str, str] = {
+    # Corrected 2026-07 (DPDP Rules notified Nov 2025): the previous copy
+    # promised data was "never stored" / "used only for this session" —
+    # false once a booking creates a persistent Patient/Appointment row
+    # (see aria_service.book_via_aria). Now states the real, narrower
+    # purpose-limitation: used only to create/manage this appointment,
+    # retained per policy, matching the Consent(purpose="aria_booking")
+    # row written on confirm.
+    #
+    # Phase 3 addendum (DPDP Rules §3 — withdrawal must be as easy as
+    # giving consent): every locale now names an explicit withdrawal path
+    # (the same helpline used everywhere else in Aria).
     "en": (
-        "🔒 To help with your appointment, I need your name and phone number. "
-        "Per India's DPDP Act 2023, this data is used only for this session "
-        "and is never stored after our conversation ends.\n\n"
+        "🔒 To help book your appointment, I need your name and phone number. "
+        "Per India's DPDP Act 2023, this data is used only to create and manage "
+        "your appointment, and is retained per Regency's data policy — never "
+        "shared for any other purpose. Withdraw anytime by calling 92 2805 2805.\n\n"
         "Do you consent? (Yes / No)"
     ),
     "hi": (
-        "🔒 अपॉइंटमेंट में मदद के लिए मुझे आपका नाम और फोन नंबर चाहिए। "
-        "भारत के DPDP Act 2023 के तहत यह डेटा केवल इस सत्र के लिए उपयोग होगा "
-        "और बातचीत समाप्त होने के बाद कभी संग्रहीत नहीं किया जाएगा।\n\n"
+        "🔒 अपॉइंटमेंट बुक करने में मदद के लिए मुझे आपका नाम और फोन नंबर चाहिए। "
+        "भारत के DPDP Act 2023 के तहत यह डेटा केवल आपकी अपॉइंटमेंट बनाने और "
+        "प्रबंधित करने के लिए उपयोग होगा, और Regency की डेटा नीति के अनुसार "
+        "सुरक्षित रखा जाएगा — किसी अन्य उद्देश्य के लिए साझा नहीं किया जाएगा। "
+        "किसी भी समय 92 2805 2805 पर कॉल करके वापस लें।\n\n"
         "क्या आप सहमत हैं? (हाँ / नहीं)"
     ),
     "ta": (
-        "🔒 உங்களின் சந்திப்புக்கு உதவ உங்கள் பெயரும் தொலைபேசி எண்ணும் தேவை. "
-        "DPDP சட்டம் 2023-ன் கீழ், இந்த தரவு இந்த அமர்வுக்கு மட்டுமே "
-        "பயன்படுத்தப்படும்.\n\nஒப்புக்கொள்கிறீர்களா? (Yes / No)"
+        "🔒 உங்களின் சந்திப்பை பதிவு செய்ய உங்கள் பெயரும் தொலைபேசி எண்ணும் தேவை. "
+        "DPDP சட்டம் 2023-ன் கீழ், இந்த தரவு உங்கள் சந்திப்பை உருவாக்கவும் "
+        "நிர்வகிக்கவும் மட்டுமே பயன்படுத்தப்படும். எப்போது வேண்டுமானாலும் "
+        "92 2805 2805 ஐ அழைத்து திரும்பப் பெறலாம்.\n\nஒப்புக்கொள்கிறீர்களா? (Yes / No)"
     ),
     "te": (
-        "🔒 మీ అపాయింట్‌మెంట్‌లో సహాయం చేయడానికి మీ పేరు మరియు ఫోన్ నంబర్ "
-        "అవసరం. DPDP చట్టం 2023 ప్రకారం, ఈ డేటా ఈ సెషన్‌కు మాత్రమే "
-        "ఉపయోగించబడుతుంది.\n\nమీరు అంగీకరిస్తారా? (Yes / No)"
+        "🔒 మీ అపాయింట్‌మెంట్‌ను బుక్ చేయడానికి మీ పేరు మరియు ఫోన్ నంబర్ "
+        "అవసరం. DPDP చట్టం 2023 ప్రకారం, ఈ డేటా మీ అపాయింట్‌మెంట్‌ను సృష్టించి "
+        "నిర్వహించడానికి మాత్రమే ఉపయోగించబడుతుంది. ఎప్పుడైనా 92 2805 2805కి "
+        "కాల్ చేసి ఉపసంహరించుకోవచ్చు.\n\nమీరు అంగీకరిస్తారా? (Yes / No)"
     ),
     "bn": (
-        "🔒 আপনার অ্যাপয়েন্টমেন্টে সাহায্য করতে আমার আপনার নাম এবং ফোন নম্বর প্রয়োজন। "
-        "DPDP আইন 2023 অনুযায়ী, এই তথ্য শুধুমাত্র এই সেশনের জন্য ব্যবহার করা হবে।\n\n"
+        "🔒 আপনার অ্যাপয়েন্টমেন্ট বুক করতে আমার আপনার নাম এবং ফোন নম্বর প্রয়োজন। "
+        "DPDP আইন 2023 অনুযায়ী, এই তথ্য শুধুমাত্র আপনার অ্যাপয়েন্টমেন্ট তৈরি ও "
+        "পরিচালনার জন্য ব্যবহার করা হবে। যেকোনো সময় 92 2805 2805 নম্বরে কল করে "
+        "প্রত্যাহার করতে পারেন।\n\n"
         "আপনি কি সম্মত? (Yes / No)"
     ),
     "mr": (
-        "🔒 तुमच्या अपॉइंटमेंटला मदत करण्यासाठी मला तुमचे नाव आणि फोन नंबर हवा आहे. "
-        "DPDP कायदा 2023 नुसार, हा डेटा फक्त या सत्रासाठी वापरला जाईल.\n\n"
+        "🔒 तुमची अपॉइंटमेंट बुक करण्यासाठी मला तुमचे नाव आणि फोन नंबर हवा आहे. "
+        "DPDP कायदा 2023 नुसार, हा डेटा फक्त तुमची अपॉइंटमेंट तयार करण्यासाठी आणि "
+        "व्यवस्थापित करण्यासाठी वापरला जाईल. कधीही 92 2805 2805 वर कॉल करून "
+        "मागे घेऊ शकता.\n\n"
         "तुम्ही सहमत आहात का? (Yes / No)"
     ),
 }

@@ -6,10 +6,14 @@ Responsibilities
 * Splice the inbound message + conversation history into the graph state.
 * Run OpenAI TTS when ``voice_response=True``.
 * Provide a thin booking facade so the frontend can search doctors, list
-  slots and confirm a booking from inside the Aria chat panel — without
-  needing the caller to be a signed-in patient (Aria collects the
+  slots/sessions and confirm a booking from inside the Aria chat panel —
+  without needing the caller to be a signed-in patient (Aria collects the
   patient's name + phone with consent and creates a guest record on the
-  fly when no JWT is present).
+  fly when no JWT is present). ``book_via_aria`` branches on
+  ``appt_type``: OPD issues a token via ``opd_booking_service`` (the same
+  token/session queue WhatsApp and front-desk use); Teleconsult books a
+  clock-time ``Slot`` via ``appointment_service`` — these are genuinely
+  different mechanisms, not two labels over one code path.
 * Keep the legacy ``chat_stream`` / ``run_triage`` / ``health_summary_stream``
   endpoints functional so the existing doctor-portal integrations
   continue to work.
@@ -21,11 +25,12 @@ import json
 import secrets
 from collections.abc import AsyncIterator
 from datetime import date as date_cls
+from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.aria import doctor_lookup, nodes, prompts, retriever
@@ -42,6 +47,7 @@ from app.schemas.aria import (
     AriaBookingSlotOption,
     AriaChatRequest,
     AriaChatResponse,
+    AriaRescheduleRequest,
 )
 
 # Legacy imports kept so the older endpoints still resolve.
@@ -359,6 +365,7 @@ def _generate_booking_reference() -> str:
 async def book_via_aria(
     db: AsyncSession,
     body: AriaBookingRequest,
+    redis=None,
 ) -> AriaBookingResponse:
     """End-to-end in-chat booking.
 
@@ -366,11 +373,33 @@ async def book_via_aria(
     ----
     1. Verify consent was granted (DPDP gate — even if the API allowed it
        through, double-check here).
-    2. Find or create a lightweight guest ``Patient`` row keyed by phone.
-    3. Hand off to ``appointment_service.book_appointment`` for the actual
-       transactional booking (preserves slot locking + double-booking checks).
-    4. Stamp the appointment notes with the booking reference so the
-       front-desk dashboard can locate it later.
+    2. Resolve the patient. Two paths (Phase 3), kept deliberately
+       separate rather than unified, to avoid changing the identity
+       semantics of the already-shipped chat flow:
+       - ``appt_source == "chat"`` (Phase 1/2, unchanged): resolve/create a
+         guest ``Patient`` by phone, "oldest-Patient-wins" — no OTP. This
+         is the exact code that's been live since Phase 1; touching its
+         semantics would silently regress it.
+       - ``appt_source == "voice"`` (Phase 3): the phone must already be
+         OTP-verified (``booking_identity.is_phone_verified`` — set by
+         ``POST /api/appointments/identify``, which the voice hook calls
+         before reaching this step). Resolution then goes through
+         ``booking_identity.resolve_online_patient``, which supports an
+         explicit ``patient_id`` (an existing family member picked from
+         the phone's roster) alongside "new patient by name" — something
+         the chat path's ad-hoc block never needed.
+    3. Branch on ``appt_type``: OPD hands off to
+       ``opd_booking_service.book_opd_token`` (token/session queue,
+       capacity-checked); Teleconsult hands off to
+       ``appointment_service.book_appointment`` (slot locking +
+       double-booking checks) — see the schema docstring on
+       ``AriaBookingRequest`` for why these can't share a code path.
+    4. On success, persist a timestamped, policy-versioned ``Consent``
+       row (``purpose="aria_booking"``) — the audit trail for this
+       booking's DPDP consent, independent of the transient
+       ``consent_given`` flag the request carried.
+    5. Stamp the response with the booking reference (+ token/ETA for
+       OPD) so the front-desk dashboard / patient can locate it later.
     """
     if not body.consent_given:
         return AriaBookingResponse(
@@ -378,8 +407,6 @@ async def book_via_aria(
             message=prompts.template(prompts.CONSENT_TEMPLATES, body.language or "en"),
         )
 
-    from app.models.patient import Patient
-    from app.models.user import User, UserRole
     from app.services.appointment_service import book_appointment as svc_book
 
     phone = body.patient_phone.strip()
@@ -393,53 +420,75 @@ async def book_via_aria(
     # the front-end's voice booking panel surfaces this directly so the
     # patient sees a useful next step instead of "internal server error".
     try:
-        # Find or create the auth identity first — Patient rows are bound
-        # to a User via ``user_id`` but NOT 1:1: the caregiver subsystem
-        # legitimately attaches dependents to the same User. We mirror
-        # the OTP sign-in path used by ``auth_service._get_or_create_user``
-        # so Aria-originated patients can later be claimed by the same
-        # mobile on the portal.
-        user = (
-            await db.execute(select(User).where(User.mobile == phone))
-        ).scalar_one_or_none()
+        if body.appt_source == "voice":
+            from app.services import booking_identity
 
-        if user is None:
-            # No staff bcrypt — we leave password_hash as None so this guest
-            # cannot log in until they complete OTP self-registration.
-            user = User(mobile=phone, role=UserRole.patient, is_active=True)
-            db.add(user)
-            await db.flush()
-
-        # M19.5 — use the "oldest-Patient-wins" pattern from
-        # ``auth_service`` instead of ``scalar_one_or_none``. A single
-        # User can legitimately own multiple Patient rows once the
-        # caregiver subsystem is in play (self + dependents whose phone
-        # matches), and ``scalar_one_or_none`` raises
-        # ``MultipleResultsFound`` → HTTP 500. Ordering by
-        # ``created_at`` picks the oldest, which is always the
-        # self-Patient because dependents are added later.
-        # See ``backend/CLAUDE.md`` anti-pattern list + ``auth_service``.
-        patient = (
-            await db.execute(
-                select(Patient)
-                .where(Patient.user_id == user.id)
-                .order_by(Patient.created_at.asc())
-                .limit(1)
+            if redis is None or not await booking_identity.is_phone_verified(phone, redis):
+                msg = (
+                    "कृपया अपना नंबर फिर से सत्यापित करें — कोड की समय-सीमा समाप्त हो गई।"
+                    if (body.language or "en") == "hi"
+                    else "Please verify your number again — the code expired."
+                )
+                return AriaBookingResponse(success=False, message=msg)
+            patient = await booking_identity.resolve_online_patient(
+                db, phone=phone, patient_id=body.patient_id,
+                new_patient_name=body.patient_name, new_patient_dob=None,
             )
-        ).scalars().first()
+        else:
+            from app.models.patient import Patient
+            from app.models.user import User, UserRole
 
-        if patient is None:
-            patient = Patient(
-                user_id=user.id,
-                full_name=body.patient_name.strip(),
-                ai_health_score=75,
-                ai_score_delta=0,
-            )
-            db.add(patient)
-            await db.flush()
-        elif patient.full_name.startswith("Patient ") and body.patient_name.strip():
-            # Upgrade the placeholder name with the real one the user provided.
-            patient.full_name = body.patient_name.strip()
+            # Find or create the auth identity first — Patient rows are bound
+            # to a User via ``user_id`` but NOT 1:1: the caregiver subsystem
+            # legitimately attaches dependents to the same User. We mirror
+            # the OTP sign-in path used by ``auth_service._get_or_create_user``
+            # so Aria-originated patients can later be claimed by the same
+            # mobile on the portal.
+            user = (
+                await db.execute(select(User).where(User.mobile == phone))
+            ).scalar_one_or_none()
+
+            if user is None:
+                # No staff bcrypt — we leave password_hash as None so this guest
+                # cannot log in until they complete OTP self-registration.
+                user = User(mobile=phone, role=UserRole.patient, is_active=True)
+                db.add(user)
+                await db.flush()
+
+            # M19.5 — use the "oldest-Patient-wins" pattern from
+            # ``auth_service`` instead of ``scalar_one_or_none``. A single
+            # User can legitimately own multiple Patient rows once the
+            # caregiver subsystem is in play (self + dependents whose phone
+            # matches), and ``scalar_one_or_none`` raises
+            # ``MultipleResultsFound`` → HTTP 500. Ordering by
+            # ``created_at`` picks the oldest, which is always the
+            # self-Patient because dependents are added later.
+            # See ``backend/CLAUDE.md`` anti-pattern list + ``auth_service``.
+            patient = (
+                await db.execute(
+                    select(Patient)
+                    .where(Patient.user_id == user.id)
+                    .order_by(Patient.created_at.asc())
+                    .limit(1)
+                )
+            ).scalars().first()
+
+            if patient is None:
+                patient = Patient(
+                    user_id=user.id,
+                    full_name=(body.patient_name or "").strip(),
+                    ai_health_score=75,
+                    ai_score_delta=0,
+                )
+                db.add(patient)
+                await db.flush()
+            elif patient.full_name.startswith("Patient ") and (body.patient_name or "").strip():
+                # Upgrade the placeholder name with the real one the user provided.
+                patient.full_name = body.patient_name.strip()
+    except ValueError as exc:
+        # booking_identity's domain errors (bad patient_id for this phone,
+        # missing name for a new patient) — friendly, not a 500.
+        return AriaBookingResponse(success=False, message=str(exc))
     except Exception as exc:
         # Last-resort safety net. The two most common DB failures here
         # are unique-constraint races on ``users.mobile`` (two parallel
@@ -456,47 +505,334 @@ async def book_via_aria(
         )
         return AriaBookingResponse(success=False, message=msg)
 
+    token_number: Optional[int] = None
+    estimated_visit_time: Optional[str] = None
+    queue_position: Optional[int] = None
+
     try:
-        appt = await svc_book(
-            patient_id=patient.id,
-            doctor_id=body.doctor_id,
-            slot_id=body.slot_id,
-            chief_complaint=body.chief_complaint,
-            appt_type=body.appt_type,  # "opd" | "teleconsult" (AppointmentType value)
-            db=db,
-        )
+        if body.appt_type == "opd":
+            # Real OPD SOP — a sequential token against an opd_session,
+            # NOT a clock-time slot. Mirrors whatsapp_booking_service /
+            # front-desk so Aria-booked OPD appointments show up in the
+            # same token queue instead of an invisible slot booking.
+            from app.services import opd_booking_service
+
+            result = await opd_booking_service.book_opd_token(
+                db,
+                session_id=body.session_id,
+                patient_id=patient.id,
+                chief_complaint=body.chief_complaint,
+            )
+            appt_id = UUID(result["appointment_id"])
+            token_number = result["token_number"]
+            estimated_visit_time = result["estimated_visit_time"]
+            queue_position = result["queue_position"]
+        else:
+            appt = await svc_book(
+                patient_id=patient.id,
+                doctor_id=body.doctor_id,
+                slot_id=body.slot_id,
+                chief_complaint=body.chief_complaint,
+                appt_type=body.appt_type,
+                db=db,
+            )
+            # `book_appointment` returns a dict (`_appt_to_dict`), not an ORM
+            # object — `hasattr(appt, "id")` used to always be False here,
+            # silently leaving `appointment_id` null on every Teleconsult
+            # booking response. Surfaced by Phase 2's cancel/reschedule flows,
+            # which need a real id to act on.
+            appt_id = appt["id"]
     except Exception as exc:
-        log.warning("aria_booking_failed", error=str(exc))
+        log.warning("aria_booking_failed", error=str(exc), appt_type=body.appt_type)
         # M19.9-FIX6 — when the booking guard rejects (overlap / no-show /
-        # active cap), it surfaces as HTTPException 409 with a friendly,
-        # human-readable detail. Read that back to the patient verbatim so
-        # Aria explains *why* (e.g. "already have an appointment at this
-        # time") instead of a generic failure.
+        # active cap), or the OPD session is full, it surfaces as a domain
+        # error with a friendly, human-readable detail. Read that back to
+        # the patient verbatim so Aria explains *why* instead of a generic
+        # failure.
         from fastapi import HTTPException as _HTTPException
         if isinstance(exc, _HTTPException) and exc.status_code == 409 and exc.detail:
             return AriaBookingResponse(success=False, message=str(exc.detail))
+        if isinstance(exc, PermissionError):
+            # book_opd_token raises this when the session is full.
+            return AriaBookingResponse(success=False, message=str(exc))
+        if isinstance(exc, (LookupError, ValueError)):
+            return AriaBookingResponse(success=False, message=str(exc))
         msg = (
-            "मुझे यह स्लॉट बुक करने में समस्या आ रही है। कृपया 92 2805 2805 पर कॉल करें।"
+            "मुझे यह अपॉइंटमेंट बुक करने में समस्या आ रही है। कृपया 92 2805 2805 पर कॉल करें।"
             if (body.language or "en") == "hi"
-            else "I'm unable to book this slot right now. Please call 92 2805 2805 for assistance."
+            else "I'm unable to book this appointment right now. Please call 92 2805 2805 for assistance."
+        )
+        return AriaBookingResponse(success=False, message=msg)
+
+    # DPDP audit trail — a timestamped, policy-versioned consent record for
+    # this booking event, not just the transient `consent_given` bool the
+    # request carried. Only written when consent was actually affirmed;
+    # ADR-0006 keeps this consent surface separate from formal-booking
+    # consent, but the record still needs to exist per root CLAUDE.md rule 4.
+    if body.consent_given:
+        from app.models.consent import Consent
+        from app.schemas.patient import DPDP_POLICY_VERSION
+
+        db.add(
+            Consent(
+                patient_id=patient.id,
+                purpose="aria_booking",
+                version=DPDP_POLICY_VERSION,
+                granted_at=datetime.now(timezone.utc),
+                is_active=True,
+            )
+        )
+        await db.commit()
+
+    reference = _generate_booking_reference()
+
+    # Persist the reference so cancel/reschedule can look the booking back
+    # up later (Phase 2 fix — this used to be generated and shown once,
+    # never written anywhere, making "cancel my ARIA-XXXX booking" a dead
+    # end no matter what the patient read back to us).
+    if appt_id is not None:
+        from app.models.appointment import Appointment
+
+        await db.execute(
+            update(Appointment)
+            .where(Appointment.id == appt_id)
+            .values(notes=f"Aria booking ref: {reference}")
+        )
+        await db.commit()
+
+    if body.appt_type == "opd" and token_number is not None:
+        confirmation = (
+            f"✅ अपॉइंटमेंट कन्फर्म! आपका टोकन नंबर {token_number} है, "
+            f"अनुमानित समय लगभग {estimated_visit_time}. बुकिंग आईडी: {reference}. "
+            "अधिक विवरण के लिए 92 2805 2805 पर कॉल करें।"
+            if (body.language or "en") == "hi"
+            else f"✅ Appointment confirmed! Your token number is {token_number}, "
+                 f"estimated visit time around {estimated_visit_time}. Booking reference: {reference}. "
+                 "For any changes call 92 2805 2805."
+        )
+    else:
+        confirmation = (
+            f"✅ अपॉइंटमेंट कन्फर्म! बुकिंग आईडी: {reference}. "
+            "अधिक विवरण के लिए 92 2805 2805 पर कॉल करें।"
+            if (body.language or "en") == "hi"
+            else f"✅ Appointment confirmed! Booking reference: {reference}. "
+                 "For any changes call 92 2805 2805."
+        )
+
+    return AriaBookingResponse(
+        success=True,
+        appointment_id=appt_id,
+        booking_reference=reference,
+        message=confirmation,
+        token_number=token_number,
+        estimated_visit_time=estimated_visit_time,
+        queue_position=queue_position,
+    )
+
+
+# ── Manage booking — reschedule/cancel (Phase 2) ──────────────────────────
+#
+# Reuses the phone → User → Patient lookup already established by
+# ``book_via_aria`` / ``booking_identity`` rather than requiring a JWT —
+# Aria's guest patients have none. Only *active* (not cancelled/completed/
+# no_show) appointments are surfaced; a patient can't "manage" a visit
+# that's already over.
+
+_ACTIVE_STATUSES = ("confirmed", "waiting", "in_consultation")
+
+
+async def find_appointments_for_management(
+    db: AsyncSession,
+    *,
+    phone: str,
+    booking_reference: Optional[str] = None,
+) -> list:
+    """Active appointments for the patient(s) under ``phone``.
+
+    Voice channel calls this with just ``phone`` (already OTP-verified).
+    Chat channel may also pass ``booking_reference`` to narrow straight to
+    one booking when the patient has it handy — matched against the
+    ``notes`` column where ``book_via_aria`` persists it.
+    """
+    from app.models.appointment import Appointment, AppointmentStatus
+    from app.models.doctor import Doctor
+    from app.models.patient import Patient
+    from app.models.user import User
+
+    user = (
+        await db.execute(select(User).where(User.mobile == phone.strip()))
+    ).scalar_one_or_none()
+    if user is None:
+        return []
+
+    patient_ids = (
+        await db.execute(select(Patient.id).where(Patient.user_id == user.id))
+    ).scalars().all()
+    if not patient_ids:
+        return []
+
+    stmt = (
+        select(Appointment, Doctor)
+        .join(Doctor, Appointment.doctor_id == Doctor.id)
+        .where(
+            Appointment.patient_id.in_(patient_ids),
+            Appointment.status.in_([AppointmentStatus(s) for s in _ACTIVE_STATUSES]),
+        )
+        .order_by(Appointment.appointment_date.asc(), Appointment.appointment_time.asc())
+    )
+    if booking_reference:
+        stmt = stmt.where(Appointment.notes.ilike(f"%{booking_reference.strip()}%"))
+
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "id": appt.id,
+            "doctor_id": appt.doctor_id,
+            "doctor_name": doc.full_name,
+            "appt_type": appt.type.value,
+            "status": appt.status.value,
+            "date": appt.appointment_date.isoformat(),
+            "time": appt.appointment_time.strftime("%H:%M"),
+            "booking_reference": (appt.notes or "").replace("Aria booking ref: ", "") or None,
+        }
+        for appt, doc in rows
+    ]
+
+
+async def cancel_via_aria(
+    db: AsyncSession,
+    appointment_id: UUID,
+    reason: Optional[str],
+    language: str,
+) -> AriaBookingResponse:
+    """Cancel an Aria-managed appointment.
+
+    Thin wrapper over ``appointment_service.cancel_appointment`` — that
+    function is already channel-agnostic (used by the formal booking flow
+    too) and has no ownership check today; this wrapper doesn't add one
+    either (a pre-existing gap tracked separately, not introduced here).
+
+    Known limitation: ``cancel_appointment`` only frees a Teleconsult
+    ``Slot`` — it does not decrement an OPD ``opd_session``'s
+    ``tokens_issued``, so cancelling an OPD token today does not free
+    capacity for another patient. That's a gap in the shared cancellation
+    path itself (affects front-desk/WhatsApp cancellations too), out of
+    scope for this Aria-facing change.
+    """
+    from app.services.appointment_service import cancel_appointment
+
+    try:
+        await cancel_appointment(appointment_id, reason, db)
+    except Exception as exc:
+        from fastapi import HTTPException as _HTTPException
+        if isinstance(exc, _HTTPException):
+            return AriaBookingResponse(success=False, message=str(exc.detail))
+        msg = (
+            "अपॉइंटमेंट रद्द करने में समस्या आई। कृपया 92 2805 2805 पर कॉल करें।"
+            if language == "hi"
+            else "I couldn't cancel that appointment. Please call 92 2805 2805 for assistance."
+        )
+        return AriaBookingResponse(success=False, message=msg)
+
+    msg = (
+        "✅ आपकी अपॉइंटमेंट रद्द कर दी गई है।"
+        if language == "hi"
+        else "✅ Your appointment has been cancelled."
+    )
+    return AriaBookingResponse(success=True, appointment_id=appointment_id, message=msg)
+
+
+async def reschedule_via_aria(
+    db: AsyncSession,
+    body: AriaRescheduleRequest,
+) -> AriaBookingResponse:
+    """Reschedule = cancel the old appointment + book a fresh one.
+
+    There is no dedicated "reschedule" primitive in ``appointment_service``
+    or ``opd_booking_service`` — modeling it as cancel-then-rebook reuses
+    the exact same proven booking paths ``book_via_aria`` already uses
+    (token issuance / slot locking) instead of adding a new transactional
+    primitive. The old appointment's patient/doctor/complaint carry over;
+    only the schedule target changes.
+    """
+    from app.models.appointment import Appointment
+    from app.services.appointment_service import cancel_appointment
+
+    old = (
+        await db.execute(select(Appointment).where(Appointment.id == body.appointment_id))
+    ).scalar_one_or_none()
+    if old is None:
+        msg = (
+            "यह अपॉइंटमेंट नहीं मिली।" if body.language == "hi" else "That appointment wasn't found."
+        )
+        return AriaBookingResponse(success=False, message=msg)
+
+    doctor_id = old.doctor_id
+    patient_id = old.patient_id
+    chief_complaint = old.chief_complaint
+
+    try:
+        await cancel_appointment(old.id, "Rescheduled via Aria", db)
+    except Exception:
+        msg = (
+            "पुनर्निर्धारण में समस्या आई। कृपया 92 2805 2805 पर कॉल करें।"
+            if body.language == "hi"
+            else "I couldn't reschedule that appointment. Please call 92 2805 2805 for assistance."
+        )
+        return AriaBookingResponse(success=False, message=msg)
+
+    token_number: Optional[int] = None
+    estimated_visit_time: Optional[str] = None
+    queue_position: Optional[int] = None
+
+    try:
+        if body.session_id is not None:
+            from app.services import opd_booking_service
+
+            result = await opd_booking_service.book_opd_token(
+                db, session_id=body.session_id, patient_id=patient_id,
+                chief_complaint=chief_complaint,
+            )
+            new_appt_id = UUID(result["appointment_id"])
+            token_number = result["token_number"]
+            estimated_visit_time = result["estimated_visit_time"]
+            queue_position = result["queue_position"]
+        else:
+            from app.services.appointment_service import book_appointment as _svc_book
+
+            appt = await _svc_book(
+                patient_id=patient_id, doctor_id=doctor_id, slot_id=body.slot_id,
+                chief_complaint=chief_complaint, appt_type="teleconsult", db=db,
+            )
+            new_appt_id = appt["id"]
+    except Exception as exc:
+        from fastapi import HTTPException as _HTTPException
+        if isinstance(exc, (_HTTPException, PermissionError, LookupError, ValueError)):
+            detail = exc.detail if isinstance(exc, _HTTPException) else str(exc)
+            return AriaBookingResponse(success=False, message=str(detail))
+        msg = (
+            "पुनर्निर्धारण में समस्या आई। कृपया 92 2805 2805 पर कॉल करें।"
+            if body.language == "hi"
+            else "I couldn't reschedule that appointment. Please call 92 2805 2805 for assistance."
         )
         return AriaBookingResponse(success=False, message=msg)
 
     reference = _generate_booking_reference()
-
-    confirmation = (
-        f"✅ अपॉइंटमेंट कन्फर्म! बुकिंग आईडी: {reference}. "
-        "अधिक विवरण के लिए 92 2805 2805 पर कॉल करें।"
-        if (body.language or "en") == "hi"
-        else f"✅ Appointment confirmed! Booking reference: {reference}. "
-             "For any changes call 92 2805 2805."
+    from app.models.appointment import Appointment as _Appt
+    await db.execute(
+        update(_Appt).where(_Appt.id == new_appt_id).values(notes=f"Aria booking ref: {reference}")
     )
+    await db.commit()
 
+    msg = (
+        f"✅ आपकी अपॉइंटमेंट फिर से बुक हो गई! बुकिंग आईडी: {reference}."
+        if body.language == "hi"
+        else f"✅ Your appointment has been rescheduled! Booking reference: {reference}."
+    )
     return AriaBookingResponse(
-        success=True,
-        appointment_id=appt.id if hasattr(appt, "id") else None,
-        booking_reference=reference,
-        message=confirmation,
+        success=True, appointment_id=new_appt_id, booking_reference=reference, message=msg,
+        token_number=token_number, estimated_visit_time=estimated_visit_time,
+        queue_position=queue_position,
     )
 
 

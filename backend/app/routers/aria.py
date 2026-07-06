@@ -12,6 +12,9 @@ In-chat booking flow (Aria appointment workflow)
 * ``GET  /api/aria/booking/slots``   — slots for ``doctor_id + date``.
 * ``POST /api/aria/booking/confirm`` — final book (creates a guest patient
   if the user isn't logged in; honours DPDP consent flag).
+* ``POST /api/aria/booking/lookup``     — a patient's own active bookings, by phone.
+* ``POST /api/aria/booking/cancel``     — cancel one of them.
+* ``POST /api/aria/booking/reschedule`` — cancel + rebook against a new slot/session.
 
 Legacy endpoints (kept for backwards compatibility)
 ---------------------------------------------------
@@ -32,6 +35,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.redis_client import get_redis
 from app.schemas.aria import (
     AriaBookingAvailableDate,
     AriaBookingAvailableDatesResponse,
@@ -40,9 +44,14 @@ from app.schemas.aria import (
     AriaBookingSearchRequest,
     AriaBookingSearchResponse,
     AriaBookingSlotsResponse,
+    AriaCancelRequest,
     AriaChatRequest,
     AriaChatResponse,
     AriaHealthResponse,
+    AriaManagedAppointment,
+    AriaManageLookupRequest,
+    AriaManageLookupResponse,
+    AriaRescheduleRequest,
     AriaTranscribeResponse,
     BookingExtractRequest,
     BookingExtractResponse,
@@ -154,14 +163,19 @@ async def booking_available_dates(
 async def booking_confirm(
     body: AriaBookingRequest,
     db: AsyncSession = Depends(get_db),
+    redis=Depends(get_redis),
 ) -> AriaBookingResponse:
     """Confirm a slot. Creates a guest patient if the phone is new.
 
     DPDP gate: rejects the call when ``consent_given`` is false; the
     response body carries the localised consent prompt so the frontend can
     re-render the consent dialog rather than show an error.
+
+    ``redis`` is only consulted when ``appt_source == "voice"`` (Phase 3),
+    to check the phone was OTP-verified via ``POST /api/appointments/identify``
+    first — the chat channel never touches it.
     """
-    return await aria_service.book_via_aria(db, body)
+    return await aria_service.book_via_aria(db, body, redis)
 
 
 @router.post("/booking/extract", response_model=BookingExtractResponse)
@@ -192,6 +206,45 @@ async def booking_extract(
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
     return BookingExtractResponse.model_validate(result)
+
+
+# ── Manage booking — reschedule/cancel (Phase 2) ──────────────────────────
+
+
+@router.post("/booking/lookup", response_model=AriaManageLookupResponse)
+async def booking_lookup(
+    body: AriaManageLookupRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AriaManageLookupResponse:
+    """Active appointments for the patient(s) under this phone.
+
+    No JWT required — Aria's guest patients have none. The phone is the
+    identity anchor, same as the rest of the booking facade.
+    """
+    rows = await aria_service.find_appointments_for_management(
+        db, phone=body.phone, booking_reference=body.booking_reference,
+    )
+    return AriaManageLookupResponse(
+        appointments=[AriaManagedAppointment(**r) for r in rows],
+    )
+
+
+@router.post("/booking/cancel", response_model=AriaBookingResponse)
+async def booking_cancel(
+    body: AriaCancelRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AriaBookingResponse:
+    """Cancel one of the patient's own active appointments."""
+    return await aria_service.cancel_via_aria(db, body.appointment_id, body.reason, body.language)
+
+
+@router.post("/booking/reschedule", response_model=AriaBookingResponse)
+async def booking_reschedule(
+    body: AriaRescheduleRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AriaBookingResponse:
+    """Cancel + rebook against a new slot/session in one call."""
+    return await aria_service.reschedule_via_aria(db, body)
 
 
 # ── Legacy endpoints (deprecated; kept for the doctor portal) ─────────────

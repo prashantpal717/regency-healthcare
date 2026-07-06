@@ -435,6 +435,59 @@ def extract_phone(text: str, locale: str) -> tuple[Optional[str], float, list[st
     return None, 0.0, [str(len(raw))]
 
 
+def extract_otp(text: str, locale: str) -> tuple[Optional[str], float, list[str]]:
+    """Pull a 4-digit OTP from a spoken utterance (Phase 3 — voice identity).
+
+    Same digit-walk as :func:`extract_phone` (raw digits, English/Hindi
+    number words, Devanagari numerals, "double"/"triple" colloquialisms) —
+    just a different target length and no leading-digit constraint (an OTP
+    can start with 0, a phone number can't).
+    """
+    if not text:
+        return None, 0.0, []
+
+    normalised = text.translate(DEV_NUMERALS)
+    tokens = _tokenize(normalised)
+    digits: list[str] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.isdigit():
+            digits.extend(list(tok))
+            i += 1
+            continue
+        if tok in DIGIT_WORDS_EN:
+            mapped = DIGIT_WORDS_EN[tok]
+            if mapped == "__double__" and i + 1 < len(tokens) and tokens[i + 1] in DIGIT_WORDS_EN:
+                nxt = DIGIT_WORDS_EN[tokens[i + 1]]
+                if nxt.isdigit():
+                    digits.extend([nxt, nxt])
+                    i += 2
+                    continue
+            elif mapped == "__triple__" and i + 1 < len(tokens) and tokens[i + 1] in DIGIT_WORDS_EN:
+                nxt = DIGIT_WORDS_EN[tokens[i + 1]]
+                if nxt.isdigit():
+                    digits.extend([nxt, nxt, nxt])
+                    i += 2
+                    continue
+            elif mapped.isdigit():
+                digits.append(mapped)
+                i += 1
+                continue
+        if tok in DIGIT_WORDS_HI:
+            digits.append(DIGIT_WORDS_HI[tok])
+            i += 1
+            continue
+        i += 1
+
+    raw = "".join(digits)
+    if len(raw) == 4:
+        return raw, 0.95, []
+    # Surface how many digits we caught so the UI can read back "I heard
+    # 3 digits, please say all 4" instead of a bare retry.
+    return None, 0.0, [str(len(raw))]
+
+
 # ── Name extraction ──────────────────────────────────────────────────
 
 
@@ -620,6 +673,8 @@ async def extract(
         v, conf, alts = extract_date(text, locale)
     elif field == "phone":
         v, conf, alts = extract_phone(text, locale)
+    elif field == "otp":
+        v, conf, alts = extract_otp(text, locale)
     elif field == "name":
         v, conf, alts = extract_name(text, locale)
     elif field == "complaint":
