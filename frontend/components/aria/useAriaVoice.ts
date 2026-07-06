@@ -3,16 +3,30 @@
 /**
  * useAriaVoice — speech-to-text (Web Speech API) + text-to-speech (base64 MP3).
  *
- * STT — push-to-talk with explicit stop
- * --------------------------------------
- * `recog.continuous = true` so the recogniser stays open across natural
- * pauses. The patient taps the mic once to start, speaks at their own
- * pace (with the interim transcript visible the whole time), and taps
- * the mic again to send. We do NOT auto-submit on silence — that was
- * the M19 "premature thinking" bug where the panel showed "Aria is
- * thinking…" while the patient was still composing their thought.
+ * STT — two modes
+ * ----------------
+ * Default (push-to-talk, unchanged since M19): `recog.continuous = true`
+ * keeps the recogniser open across natural pauses. The patient taps the
+ * mic once to start, speaks at their own pace (with the interim transcript
+ * visible the whole time), and taps the mic again to send. We do NOT
+ * auto-submit on silence in this mode — that was the M19 "premature
+ * thinking" bug where the panel showed "Aria is thinking…" while the
+ * patient was still composing their thought. `AriaChat.tsx`'s main chat
+ * mic uses this mode and is untouched by the option below.
  *
- * Safety nets:
+ * `opts.handsFree` (Phase 3 — voice-only booking): auto-stops listening
+ * after `SILENCE_AUTO_STOP_MS` of no new speech, and is meant to be paired
+ * by the caller with an auto-*restart* once Aria finishes speaking the
+ * next prompt (see `VoiceBookingPanel.tsx`) — together these remove every
+ * tap from the booking flow. The threshold is deliberately much longer
+ * than a mid-sentence pause (2.2 s, tuned against natural Hindi/English
+ * speech cadence) specifically so this doesn't reintroduce the M19 bug
+ * silence-detection was removed to fix — it only fires after the patient
+ * has clearly stopped talking, not between words. A manual mic tap still
+ * force-stops/starts in this mode too, so a mis-tuned threshold never
+ * strands the patient without a way to proceed.
+ *
+ * Safety nets (both modes):
  *   1. Hard cap at `MAX_RECORDING_MS` (default 30 s). If recognition
  *      stays open longer we stop it ourselves so a mic left open on a
  *      kiosk doesn't burn the user's quota.
@@ -65,9 +79,24 @@ const SPEECH_LANG_MAP: Record<string, string> = {
  */
 const MAX_RECORDING_MS = 30_000;
 
+/**
+ * Hands-free auto-stop threshold (Phase 3). Chosen well above the length
+ * of a natural mid-sentence pause — the M19 bug this hook's docstring
+ * warns about was triggered by browsers' own much shorter silence
+ * heuristics, not a deliberately-tuned threshold like this one. If this
+ * ever needs retuning, watch for patients getting cut off mid-thought
+ * (too short) vs. the panel feeling unresponsive after they finish
+ * speaking (too long).
+ */
+const SILENCE_AUTO_STOP_MS = 2_200;
+
 export function useAriaVoice(opts: {
   language: string;
   onTranscriptComplete?: (text: string) => void;
+  /** Phase 3 — auto-stop after a silence gap instead of waiting for a
+   *  manual mic tap. Off by default; `AriaChat.tsx`'s main chat mic never
+   *  sets this, so its push-to-talk behaviour is completely unchanged. */
+  handsFree?: boolean;
 }): UseAriaVoiceReturn {
   const [isSupported, setIsSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -85,6 +114,11 @@ export function useAriaVoice(opts: {
   // submit the transcript. Browsers can fire spontaneous `onend` events,
   // and we don't want to treat those as a silent submit.
   const intentionalStopRef = useRef(false);
+  // Hands-free silence detection: timestamp of the last onresult event,
+  // polled by silenceCheckTimerRef so we can auto-stop well after the
+  // patient has clearly finished talking (not on every micro-pause).
+  const lastResultAtRef = useRef(0);
+  const silenceCheckTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // ── Probe browser support once on mount ────────────────────────────────
   useEffect(() => {
@@ -126,6 +160,7 @@ export function useAriaVoice(opts: {
       }
       transcriptRef.current = combined;
       setTranscript(combined);
+      lastResultAtRef.current = Date.now();
     };
 
     recog.onend = () => {
@@ -138,6 +173,10 @@ export function useAriaVoice(opts: {
       if (maxDurationTimerRef.current) {
         clearTimeout(maxDurationTimerRef.current);
         maxDurationTimerRef.current = null;
+      }
+      if (silenceCheckTimerRef.current) {
+        clearInterval(silenceCheckTimerRef.current);
+        silenceCheckTimerRef.current = null;
       }
       setIsListening(false);
       const final = transcriptRef.current.trim();
@@ -153,6 +192,10 @@ export function useAriaVoice(opts: {
       if (maxDurationTimerRef.current) {
         clearTimeout(maxDurationTimerRef.current);
         maxDurationTimerRef.current = null;
+      }
+      if (silenceCheckTimerRef.current) {
+        clearInterval(silenceCheckTimerRef.current);
+        silenceCheckTimerRef.current = null;
       }
       setIsListening(false);
       if (event?.error && event.error !== "no-speech" && event.error !== "aborted") {
@@ -173,6 +216,21 @@ export function useAriaVoice(opts: {
         intentionalStopRef.current = true;
         try { recognitionRef.current?.stop(); } catch { /* noop */ }
       }, MAX_RECORDING_MS);
+
+      // Phase 3 hands-free — poll for a silence gap and auto-stop once
+      // the patient has clearly finished talking. `lastResultAtRef` seeds
+      // to "now" so a slow starter (nothing said yet) isn't immediately
+      // treated as silence.
+      if (opts.handsFree) {
+        lastResultAtRef.current = Date.now();
+        silenceCheckTimerRef.current = setInterval(() => {
+          const hasSpeech = transcriptRef.current.trim().length > 0;
+          if (hasSpeech && Date.now() - lastResultAtRef.current > SILENCE_AUTO_STOP_MS) {
+            intentionalStopRef.current = true;
+            try { recognitionRef.current?.stop(); } catch { /* noop */ }
+          }
+        }, 300);
+      }
     } catch {
       setIsListening(false);
     }
@@ -183,6 +241,10 @@ export function useAriaVoice(opts: {
     if (maxDurationTimerRef.current) {
       clearTimeout(maxDurationTimerRef.current);
       maxDurationTimerRef.current = null;
+    }
+    if (silenceCheckTimerRef.current) {
+      clearInterval(silenceCheckTimerRef.current);
+      silenceCheckTimerRef.current = null;
     }
     try {
       recognitionRef.current?.stop();
@@ -248,6 +310,10 @@ export function useAriaVoice(opts: {
       if (maxDurationTimerRef.current) {
         clearTimeout(maxDurationTimerRef.current);
         maxDurationTimerRef.current = null;
+      }
+      if (silenceCheckTimerRef.current) {
+        clearInterval(silenceCheckTimerRef.current);
+        silenceCheckTimerRef.current = null;
       }
       try { recognitionRef.current?.abort?.(); } catch { /* noop */ }
     };

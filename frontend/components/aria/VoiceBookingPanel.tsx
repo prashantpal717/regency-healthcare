@@ -23,7 +23,7 @@ import { useCallback, useEffect, useRef } from "react";
 import {
   Mic, MicOff, Sparkles, X, FormInput, Loader2, CheckCircle2,
   XCircle, ChevronRight, RotateCcw, Stethoscope, Calendar, Clock,
-  Star, Building2,
+  Star, Building2, Shield, Check, Hospital, Video, Ticket,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -42,8 +42,12 @@ interface VoiceBookingPanelProps {
    *  bubble into the chat history. */
   onBooked: (refMessage: string) => void;
   /** Called by the parent whenever Aria should speak a prompt. The
-   *  parent owns the TTS engine since other Aria messages also use it. */
-  onSpeak: (text: string) => void;
+   *  parent owns the TTS engine since other Aria messages also use it.
+   *  Phase 3 — `onEnded` fires once that utterance finishes (or
+   *  immediately, if the user has muted audio and nothing will play),
+   *  so this panel can auto-restart the mic hands-free instead of
+   *  waiting for a tap. */
+  onSpeak: (text: string, onEnded?: () => void) => void;
 }
 
 /** Substitutes ``{key}`` placeholders inside a prompt template. */
@@ -55,6 +59,7 @@ export function VoiceBookingPanel({
   language, onCancel, onSwitchToForm, onBooked, onSpeak,
 }: VoiceBookingPanelProps) {
   const { t } = useI18n();
+  const b = t.aria.booking;
   const v = t.aria.booking.voice;
 
   const machine = useVoiceBooking({ locale: language });
@@ -66,6 +71,13 @@ export function VoiceBookingPanel({
   // also speak our prompt.
   const voice = useAriaVoice({
     language,
+    // Phase 3 — hands-free: the recogniser auto-stops after a real
+    // silence gap instead of waiting for a mic tap. Paired with
+    // `restartListeningIfHandsFree` below (called once each TTS prompt
+    // finishes) so the whole booking flow needs zero taps end to end.
+    // `AriaChat.tsx`'s own chat mic never sets this — this panel is the
+    // only hands-free surface.
+    handsFree: true,
     onTranscriptComplete: async (text) => {
       // Stop here if the machine is mid-process — the next user turn
       // shouldn't queue if the last one is still being extracted.
@@ -73,6 +85,18 @@ export function VoiceBookingPanel({
       await machine.submitVoice(text);
     },
   });
+
+  /** Auto-restart the mic once Aria finishes speaking, unless the flow
+   *  has hit the fallback threshold (in which case looping the mic serves
+   *  no one — the fallback banner is the right next step) or reached a
+   *  terminal step. A manual mic tap still works throughout; this only
+   *  removes the *need* to tap. */
+  const restartListeningIfHandsFree = useCallback(() => {
+    if (machine.needsFallback) return;
+    if (machine.step === "booking" || machine.step === "done" || machine.step === "failed") return;
+    if (machine.isProcessing || voice.isListening) return;
+    voice.startListening();
+  }, [machine.needsFallback, machine.step, machine.isProcessing, voice]);
 
   /** Start a session on mount. Flush any queued TTS on unmount so
    *  closing the panel mid-flow doesn't leave Aria still talking
@@ -97,29 +121,37 @@ export function VoiceBookingPanel({
   const lastStepKeyRef = useRef<string>("");
 
   useEffect(() => {
+    // Phase 3 hands-free: whichever `onSpeak` call is the LAST one to
+    // fire this pass gets the auto-restart callback — restarting after
+    // an ack that's immediately followed by a step prompt would start
+    // listening while Aria is still about to speak again.
+    const stepKey = `${machine.step}:${machine.candidateIndex}`;
+    const stepChanged = stepKey !== lastStepKeyRef.current;
+    const isTerminal = machine.step === "booking" || machine.step === "done" || machine.step === "failed";
+    const willSpeakPrompt = stepChanged && !isTerminal && Boolean(buildPromptForStep(machine));
+
     // 1. If feedback bumped, speak the localized ack/retry message FIRST.
     if (machine.feedback && machine.feedback.id !== lastFeedbackIdRef.current) {
       lastFeedbackIdRef.current = machine.feedback.id;
       const fbText = buildFeedbackText(machine.feedback);
-      if (fbText) onSpeak(fbText);
+      if (fbText) onSpeak(fbText, willSpeakPrompt ? undefined : restartListeningIfHandsFree);
     }
 
     // 2. Then speak the prompt for the current step + candidate. We key
     //    on `step:candidateIndex` so cycling through doctors / slots
     //    re-reads the new candidate's name.
-    const stepKey = `${machine.step}:${machine.candidateIndex}`;
-    if (stepKey !== lastStepKeyRef.current) {
+    if (stepChanged) {
       lastStepKeyRef.current = stepKey;
       // For terminal feedback states (booking, done, failed) the prompt
       // IS the feedback — don't double-speak.
-      if (machine.step !== "booking" && machine.step !== "done" && machine.step !== "failed") {
+      if (!isTerminal) {
         const prompt = buildPromptForStep(machine);
         if (prompt) {
           // Tiny delay so the ack ("Got it — Cardiology") finishes
           // before the next prompt ("Which city?") starts. 250ms is
           // shorter than the inter-word silence in our TTS prompts so
           // it doesn't feel sluggish.
-          window.setTimeout(() => onSpeak(prompt), 250);
+          window.setTimeout(() => onSpeak(prompt, restartListeningIfHandsFree), 250);
         }
       } else {
         const prompt = buildPromptForStep(machine);
@@ -136,11 +168,14 @@ export function VoiceBookingPanel({
     // Ack messages live under v.ack.*; retry messages under v.retry.*.
     // The key dictionary covers every VoiceFeedbackKey emitted by the hook.
     const ackMap: Record<string, string | undefined> = {
+      "ack-consent":     v.ack.consent,
+      "ack-mode":        v.ack.mode,
       "ack-specialty":   v.ack.specialty,
       "ack-city":        v.ack.city,
       "ack-doctor":      v.ack.doctor,
       "ack-date":        v.ack.date,
       "ack-slot":        v.ack.slot,
+      "ack-session":     v.ack.session,
       "ack-name":        v.ack.name,
       "ack-phone":       v.ack.phone,
       "ack-phone-redo":  v.ack.phoneRedo,
@@ -149,20 +184,33 @@ export function VoiceBookingPanel({
       "prev-doctor":     v.ack.prevDoctor,
       "next-slot":       v.ack.nextSlot,
       "prev-slot":       v.ack.prevSlot,
+      "next-session":    v.ack.nextSession,
+      "prev-session":    v.ack.prevSession,
+      "next-patient":    v.ack.nextPatient,
+      "prev-patient":    v.ack.prevPatient,
+      "ack-otp":         v.ack.otp,
+      "ack-patient":     v.ack.patient,
       "restarted":       v.ack.restarted,
+      "declined":        v.ack.declined,
     };
     const retryMap: Record<string, string | undefined> = {
+      "retry-consent":   v.retry.consent,
+      "retry-mode":      v.retry.mode,
       "retry-specialty": v.retry.specialty,
       "retry-city":      v.retry.city,
       "retry-doctor":    v.retry.doctor,
       "retry-date":      v.retry.date,
       "retry-slot":      v.retry.slot,
+      "retry-session":   v.retry.session,
       "retry-name":      v.retry.name,
       "retry-phone":     v.retry.phone,
       "retry-yesno":     v.retry.yesNo,
       "retry-complaint": v.retry.complaint,
+      "retry-otp":       v.retry.otp,
+      "retry-patient":   v.retry.patient,
       "no-doctors":      v.retry.noDoctors,
       "no-slots":        v.retry.noSlots,
+      "no-sessions":     v.retry.noSessions,
     };
     const tpl = ackMap[key] ?? retryMap[key];
     if (!tpl) return "";
@@ -175,6 +223,8 @@ export function VoiceBookingPanel({
     const p = v.prompts;
     const s = m.slots;
     switch (m.step) {
+      case "consent":       return p.consent;
+      case "mode":          return p.mode;
       case "specialty":     return p.specialty;
       case "city":          return p.city;
       case "doctor_pick": {
@@ -190,24 +240,57 @@ export function VoiceBookingPanel({
         if (!slot) return "";
         return fill(p.slot_pick, { n: m.candidateIndex + 1, total: list.length, time: slot.start_time });
       }
-      case "name":          return p.name;
+      case "session_pick": {
+        const list = m.sessionCandidates;
+        const session = list[m.candidateIndex];
+        if (!session) return "";
+        return fill(p.session_pick, {
+          n: m.candidateIndex + 1, total: list.length,
+          day: session.weekday, date: session.session_date, time: session.start_time,
+        });
+      }
       case "phone":         return p.phone;
       case "phone_confirm": return fill(p.phone_confirm, { phone: s.phone ?? "" });
+      case "otp_verify":    return p.otp_verify;
+      case "patient_confirm": {
+        const candidate = m.patientCandidates[0];
+        return candidate ? fill(p.patient_confirm, { name: candidate.name }) : "";
+      }
+      case "patient_pick": {
+        const list = m.patientCandidates;
+        const patient = list[m.candidateIndex];
+        if (!patient) return "";
+        return fill(p.patient_pick, { n: m.candidateIndex + 1, total: list.length, name: patient.name });
+      }
+      case "name":          return p.name;
       case "complaint":     return p.complaint;
-      case "confirm":       return fill(p.confirm, {
-        doctor: s.doctor?.full_name ?? "",
-        city:   s.city ?? "",
-        date:   s.date ?? "",
-        time:   s.slot?.start_time ?? "",
-        name:   s.name ?? "",
-        phone:  s.phone ?? "",
-        complaint: s.complaint ?? "",
-      });
+      case "confirm":
+        // OPD reads back the session (no clock time was actually picked
+        // by the patient — that's the point of a token queue) and warns
+        // a token will be issued; Teleconsult keeps the existing readback.
+        return s.mode === "opd"
+          ? fill(p.confirmOpd, {
+              doctor: s.doctor?.full_name ?? "",
+              city:   s.city ?? "",
+              date:   s.session?.session_date ?? "",
+              time:   s.session?.start_time ?? "",
+              name:   s.name ?? "",
+              phone:  s.phone ?? "",
+              complaint: s.complaint ?? "",
+            })
+          : fill(p.confirm, {
+              doctor: s.doctor?.full_name ?? "",
+              city:   s.city ?? "",
+              date:   s.date ?? "",
+              time:   s.slot?.start_time ?? "",
+              name:   s.name ?? "",
+              phone:  s.phone ?? "",
+              complaint: s.complaint ?? "",
+            });
       case "booking":       return p.booking;
       case "done":
-        // Backend response carries a localized success message — prefer
-        // it over the static prompt so the patient hears the booking
-        // reference read back. Fall back to the prompt if no message.
+        // Backend response carries a localized success message (incl.
+        // token number + ETA for OPD) — prefer it over the static prompt.
         return m.bookingResult?.message?.trim() || p.done;
       case "failed":
         // M19.2 — surface the real backend rejection (e.g. "slot already
@@ -243,14 +326,20 @@ export function VoiceBookingPanel({
 
   // ── Render ─────────────────────────────────────────────────────────
   const currentPrompt = buildPromptForStep(machine);
+  const isOpd = machine.slots.mode === "opd";
   const slotEntries: { label: string; value: string | null; key: keyof typeof v.slotLabels }[] = [
+    { key: "mode",      label: v.slotLabels.mode,      value: machine.slots.mode === "opd" ? b.mode.opd : machine.slots.mode === "teleconsult" ? b.mode.teleconsult : null },
     { key: "specialty", label: v.slotLabels.specialty, value: machine.slots.specialty },
     { key: "city",      label: v.slotLabels.city,      value: machine.slots.city },
     { key: "doctor",    label: v.slotLabels.doctor,    value: machine.slots.doctor?.full_name ?? null },
-    { key: "date",      label: v.slotLabels.date,      value: machine.slots.date },
-    { key: "slot",      label: v.slotLabels.slot,      value: machine.slots.slot?.start_time ?? null },
-    { key: "name",      label: v.slotLabels.name,      value: machine.slots.name },
+    ...(isOpd
+      ? [{ key: "session" as const, label: v.slotLabels.session, value: machine.slots.session ? `${machine.slots.session.session_date} ${machine.slots.session.start_time}` : null }]
+      : [
+          { key: "date" as const, label: v.slotLabels.date, value: machine.slots.date },
+          { key: "slot" as const, label: v.slotLabels.slot, value: machine.slots.slot?.start_time ?? null },
+        ]),
     { key: "phone",     label: v.slotLabels.phone,     value: machine.slots.phone },
+    { key: "name",      label: v.slotLabels.name,      value: machine.slots.name },
     { key: "complaint", label: v.slotLabels.complaint, value: machine.slots.complaint },
   ];
 
@@ -307,12 +396,78 @@ export function VoiceBookingPanel({
           </p>
         </div>
 
+        {/* Phase 1 fix — DPDP consent step. The panel used to start
+            straight at `specialty` and the hook fired every booking with
+            `consent_given: true` hardcoded; this is the real gate, tap
+            or spoken. */}
+        {machine.step === "consent" && (
+          <div className="space-y-1.5">
+            <div className="flex items-start gap-1.5 rounded-lg border border-cyan-200/50 bg-cyan-50/60 dark:bg-cyan-950/20 px-2 py-1.5">
+              <Shield className="h-3 w-3 text-cyan-600 shrink-0 mt-0.5" aria-hidden />
+              <p className="text-[9px] leading-snug text-muted-foreground">{t.aria.consent.body}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => machine.pickConsent(true)}
+                className="flex-1 h-9 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white text-[11px]"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden />
+                {t.aria.consent.accept}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => machine.pickConsent(false)}
+                className="flex-1 h-9 text-[11px]"
+              >
+                <X className="h-3.5 w-3.5 mr-1" aria-hidden />
+                {t.aria.consent.decline}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Mode step — In-person (OPD, token queue) vs Video (Teleconsult
+            slot). Genuinely different booking mechanisms, not cosmetic —
+            see `AriaBookingRequest` in lib/api.ts. */}
+        {machine.step === "mode" && (
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => void machine.pickMode("opd")}
+              className="w-full text-left rounded-lg border border-cyan-200/50 bg-white/70 hover:border-cyan-400 hover:bg-cyan-50/60 transition-colors p-2 flex items-center gap-2"
+            >
+              <div className="h-7 w-7 rounded-full bg-cyan-500/15 flex items-center justify-center shrink-0">
+                <Hospital className="h-3.5 w-3.5 text-cyan-700" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold">{b.mode.opd}</p>
+                <p className="text-[9px] text-muted-foreground">{b.mode.opdHint}</p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => void machine.pickMode("teleconsult")}
+              className="w-full text-left rounded-lg border border-cyan-200/50 bg-white/70 hover:border-cyan-400 hover:bg-cyan-50/60 transition-colors p-2 flex items-center gap-2"
+            >
+              <div className="h-7 w-7 rounded-full bg-violet-500/15 flex items-center justify-center shrink-0">
+                <Video className="h-3.5 w-3.5 text-violet-700" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold">{b.mode.teleconsult}</p>
+                <p className="text-[9px] text-muted-foreground">{b.mode.teleconsultHint}</p>
+              </div>
+            </button>
+          </div>
+        )}
+
         {/* ── M19.6 — Tap-OR-speak pickers ──────────────────────────────
-            On doctor_pick / date / slot_pick steps, render the available
-            options as tappable cards. The patient can still use voice
-            via the mic below ("yes" / "next" / "first" / speak the date)
-            — the two paths share state, so a tap and a voice command
-            are interchangeable at every step. */}
+            On doctor_pick / date / slot_pick / session_pick steps, render
+            the available options as tappable cards. The patient can
+            still use voice via the mic below ("yes" / "next" / "first" /
+            speak the date) — the two paths share state, so a tap and a
+            voice command are interchangeable at every step. */}
 
         {/* Doctor card grid */}
         {machine.step === "doctor_pick" && machine.doctorCandidates.length > 0 && (
@@ -444,6 +599,112 @@ export function VoiceBookingPanel({
                   <p className="text-[8px] text-muted-foreground leading-none mt-0.5">
                     – {s.end_time}
                   </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* OPD session chip grid — a token queue, not a clock-time slot.
+            Full sessions are disabled rather than hidden so the patient
+            can see the doctor's schedule even when a given session is
+            already full. */}
+        {machine.step === "session_pick" && (
+          <div className="space-y-1.5">
+            <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
+              <Ticket className="h-2.5 w-2.5" aria-hidden />
+              {v.availableSessions} <span className="text-cyan-600 normal-case font-normal lowercase">— {v.orTapBelow}</span>
+            </p>
+            {machine.isLoadingSessions ? (
+              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground italic">
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                {v.loadingSessions}
+              </div>
+            ) : machine.sessionCandidates.length === 0 ? (
+              <p className="text-[10px] text-muted-foreground italic">{v.noAvailableSessions}</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-1.5">
+                {machine.sessionCandidates.map((session, i) => (
+                  <button
+                    key={session.id}
+                    type="button"
+                    onClick={() => machine.pickSession(i)}
+                    disabled={machine.isProcessing || session.is_full}
+                    className={cn(
+                      "w-full text-left rounded-lg border px-2 py-1.5 transition-all flex items-center justify-between gap-1.5",
+                      "bg-white/70 hover:bg-cyan-50/80 hover:border-cyan-400",
+                      "disabled:opacity-50 disabled:cursor-not-allowed",
+                      i === machine.candidateIndex
+                        ? "border-cyan-400 ring-1 ring-cyan-300/50 shadow-sm"
+                        : "border-cyan-200/50",
+                    )}
+                  >
+                    <span className="text-[11px] font-semibold">
+                      {session.weekday} {session.session_date} · {session.start_time}–{session.end_time}
+                    </span>
+                    <span className="text-[9px] text-muted-foreground shrink-0">
+                      {session.is_full ? b.mode.sessionFull : fill(v.tokensLeftLabel, { count: session.tokens_remaining })}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Phase 3 — patient confirm (single roster match) tap buttons.
+            "Yes" books for that family member; "No" falls through to the
+            `name` step to add someone new under this verified phone. */}
+        {machine.step === "patient_confirm" && machine.patientCandidates[0] && (
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              onClick={() => void machine.submitVoice("yes")}
+              disabled={machine.isProcessing}
+              className="flex-1 h-8 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white text-[11px]"
+            >
+              <Check className="h-3 w-3" aria-hidden />
+              {machine.patientCandidates[0].name}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={machine.isProcessing}
+              onClick={() => void machine.submitVoice("no")}
+              className="flex-1 h-8 text-[11px]"
+            >
+              {v.notThem}
+            </Button>
+          </div>
+        )}
+
+        {/* Phase 3 — patient roster card grid (multiple family members
+            under this verified phone). */}
+        {machine.step === "patient_pick" && machine.patientCandidates.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
+              {v.whoIsThisFor} <span className="text-cyan-600 normal-case font-normal lowercase">— {v.orTapBelow}</span>
+            </p>
+            <div className="grid grid-cols-1 gap-1.5">
+              {machine.patientCandidates.map((patient, i) => (
+                <button
+                  key={patient.id}
+                  type="button"
+                  onClick={() => machine.pickPatient(i)}
+                  disabled={machine.isProcessing}
+                  className={cn(
+                    "w-full text-left rounded-lg border p-2 transition-all flex items-center justify-between gap-1.5",
+                    "bg-white/70 hover:bg-cyan-50/80 hover:border-cyan-400",
+                    "disabled:opacity-50 disabled:cursor-not-allowed",
+                    i === machine.candidateIndex
+                      ? "border-cyan-400 ring-1 ring-cyan-300/50 shadow-sm"
+                      : "border-cyan-200/50",
+                  )}
+                >
+                  <span className="text-[11px] font-semibold">{patient.name}</span>
+                  {patient.age != null && (
+                    <span className="text-[9px] text-muted-foreground shrink-0">{patient.age}y</span>
+                  )}
                 </button>
               ))}
             </div>

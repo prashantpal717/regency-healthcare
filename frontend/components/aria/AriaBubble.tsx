@@ -97,7 +97,11 @@ export function AriaBubble({ message, onReplayAudio, isLastAria }: AriaBubblePro
             "rounded-2xl px-2.5 py-1.5 text-[11.5px] leading-snug shadow-sm break-words",
             isUser
               ? "bg-gradient-to-br from-cyan-500 to-violet-600 text-white rounded-br-md shadow-cyan-500/20"
-              : "bg-white/90 dark:bg-slate-800/90 backdrop-blur-md border border-cyan-200/40 dark:border-cyan-800/40 text-foreground rounded-bl-md",
+              // Phase 4 — dropped `backdrop-blur-md`: at 90% opacity it was
+              // an invisible second glass layer stacked on the panel's own
+              // blur. Bumped to 95% so the bubble still reads as content
+              // sitting slightly forward of the panel, not a separate pane.
+              : "bg-white/95 dark:bg-slate-800/95 border border-cyan-200/40 dark:border-cyan-800/40 text-foreground rounded-bl-md",
           )}
         >
           {renderMarkdownLite(message.content)}

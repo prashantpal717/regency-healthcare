@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Send, CalendarClock, Loader2, Volume2, VolumeX, Mic as MicIcon } from "lucide-react";
+import { Send, CalendarClock, Loader2, Volume2, VolumeX, Mic as MicIcon, ClipboardList } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,7 @@ import { ConsentDialog } from "./ConsentDialog";
 import { LanguageSelector } from "./LanguageSelector";
 import { BookingFlow } from "./BookingFlow";
 import { VoiceBookingPanel } from "./VoiceBookingPanel";
+import { ManageBookingFlow } from "./ManageBookingFlow";
 import { AriaIcon } from "./AriaIcon";
 
 interface AriaChatProps {
@@ -52,6 +53,9 @@ export function AriaChat({ greeting }: AriaChatProps) {
   // ("voice failed → form") doesn't have to thread through one shared
   // state.
   const [showVoiceBooking, setShowVoiceBooking] = useState(false);
+  // Phase 2 — manage (cancel/reschedule) is its own mutually-exclusive
+  // overlay, same pattern as the booking ones above.
+  const [showManageBooking, setShowManageBooking] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -129,8 +133,14 @@ export function AriaChat({ greeting }: AriaChatProps) {
 
   return (
     <div className="flex flex-col h-full">
-      {/* ── Status / language sub-header — single row, very compact ──── */}
-      <div className="flex items-center justify-between gap-1 px-2 py-1 border-b border-cyan-200/30 dark:border-cyan-800/30 bg-white/40 dark:bg-slate-900/40 backdrop-blur-sm shrink-0">
+      {/* ── Status / language sub-header — single row, very compact ────
+          Phase 4 — near-solid, no own blur. `AriaWidget.tsx`'s outer panel
+          is the single glass layer for this whole widget; every inner band
+          used to carry its own `backdrop-blur-*` too, which is the stacked-
+          glass-panes anti-pattern Apple's Liquid Glass launch was
+          criticised for. Bumped opacity so it still reads as one calm tile,
+          not a see-through strip over sharp unblurred blobs. */}
+      <div className="flex items-center justify-between gap-1 px-2 py-1 border-b border-cyan-200/30 dark:border-cyan-800/30 bg-white/90 dark:bg-slate-900/90 shrink-0">
         <div className="flex items-center gap-1 min-w-0">
           <span
             className={cn(
@@ -246,7 +256,7 @@ export function AriaChat({ greeting }: AriaChatProps) {
               // can see + hear the confirmation, then dismiss.
               window.setTimeout(() => setShowVoiceBooking(false), 4000);
             }}
-            onSpeak={(text) => {
+            onSpeak={(text, onEnded) => {
               // Speak via browser TTS, honouring the user's global mute
               // preference.
               //
@@ -257,15 +267,33 @@ export function AriaChat({ greeting }: AriaChatProps) {
               // in full before "Which city?" starts. The audio gets
               // flushed automatically when the panel unmounts (cancel
               // call in the unmount effect below).
-              if (chat.voiceMuted) return;
+              //
+              // Phase 3 — `onEnded` drives the panel's hands-free mic
+              // auto-restart. It must fire even when we bail out early
+              // (muted / unsupported), or the mic would never come back
+              // on and the patient would be stuck with no visible mic
+              // activity and no prompt.
+              if (chat.voiceMuted) { onEnded?.(); return; }
               voice.stopAudio();
               if (typeof window !== "undefined" && "speechSynthesis" in window) {
                 const utter = new SpeechSynthesisUtterance(text);
                 utter.lang = chat.language === "hi" ? "hi-IN" : "en-IN";
                 utter.rate = 0.95;
+                utter.onend = () => onEnded?.();
+                utter.onerror = () => onEnded?.();
                 window.speechSynthesis.speak(utter);
+              } else {
+                onEnded?.();
               }
             }}
+          />
+        )}
+
+        {showManageBooking && (
+          <ManageBookingFlow
+            language={chat.language}
+            onClose={() => setShowManageBooking(false)}
+            onDone={(msg) => chat.pushAriaMessage(msg)}
           />
         )}
 
@@ -278,13 +306,15 @@ export function AriaChat({ greeting }: AriaChatProps) {
       </div>
 
       {/* ── Quick-action chip row ─────────────────────────────────────── */}
-      <div className="px-2.5 py-1 flex flex-wrap gap-1 border-t border-cyan-200/30 dark:border-cyan-800/30 bg-white/40 dark:bg-slate-900/40 backdrop-blur-sm shrink-0">
+      {/* Phase 4 — same near-solid, no-own-blur treatment as the sub-header. */}
+      <div className="px-2.5 py-1 flex flex-wrap gap-1 border-t border-cyan-200/30 dark:border-cyan-800/30 bg-white/90 dark:bg-slate-900/90 shrink-0">
         <button
           type="button"
           onClick={() => {
             // Mutually exclusive with the voice panel — clicking the
             // form chip while voice is open closes voice and opens form.
             setShowVoiceBooking(false);
+            setShowManageBooking(false);
             setShowBooking((v) => !v);
           }}
           className={cn(
@@ -304,6 +334,7 @@ export function AriaChat({ greeting }: AriaChatProps) {
           type="button"
           onClick={() => {
             setShowBooking(false);
+            setShowManageBooking(false);
             setShowVoiceBooking((v) => !v);
           }}
           className={cn(
@@ -316,12 +347,35 @@ export function AriaChat({ greeting }: AriaChatProps) {
           <MicIcon className="h-2.5 w-2.5" aria-hidden />
           {t.aria.booking.voice.startButton}
         </button>
+
+        {/* Phase 2 — manage an existing booking (cancel/reschedule). */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowBooking(false);
+            setShowVoiceBooking(false);
+            setShowManageBooking((v) => !v);
+          }}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+            "bg-gradient-to-r from-violet-500/15 to-fuchsia-500/15 text-violet-700",
+            "ring-1 ring-violet-300/50 hover:from-violet-500/25 hover:to-fuchsia-500/25",
+            "dark:text-violet-300 transition-colors",
+          )}
+        >
+          <ClipboardList className="h-2.5 w-2.5" aria-hidden />
+          {t.aria.booking.manage.chipLabel}
+        </button>
       </div>
 
-      {/* ── Input bar — very compact for the 240px panel ──────────────── */}
+      {/* ── Input bar — very compact for the 240px panel ────────────────
+          Phase 4 — this is the most-interacted-with band (typing, mic,
+          send), so it goes fully solid rather than just near-solid: best
+          contrast for the actual input text, zero ambiguity about where
+          to tap. */}
       <form
         onSubmit={(e) => { e.preventDefault(); void handleSend(); }}
-        className="flex items-center gap-1 px-1.5 py-1.5 border-t border-cyan-200/30 dark:border-cyan-800/30 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md shrink-0"
+        className="flex items-center gap-1 px-1.5 py-1.5 border-t border-cyan-200/30 dark:border-cyan-800/30 bg-white dark:bg-slate-900 shrink-0"
       >
         <AriaVoiceButton
           isListening={voice.isListening}

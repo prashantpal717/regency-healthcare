@@ -6,7 +6,13 @@
  * Visual design (matches the home-page hero):
  *   • Mesh-gradient backdrop with three drifting cyan / indigo / violet
  *     blurred blobs.
- *   • Glass-frosted (backdrop-blur) header + footer bands.
+ *   • This outer panel is Aria's ONE glass layer (`backdrop-blur-xl`) —
+ *     Phase 4 "Tile" redesign consolidated every inner band (header, chip
+ *     row, input bar, message bubbles) down to solid/near-solid surfaces
+ *     that no longer carry their own blur, which is what stacked-glass-
+ *     panes anti-pattern criticism (see Apple's own Liquid Glass launch)
+ *     is about. `useReducedGlass()` swaps this layer to fully solid for
+ *     low-end devices / slow connections.
  *   • Subtle grid pattern with radial mask for depth.
  *
  * Sizing — narrow vertical column with a 2:1 height-to-width ratio so
@@ -30,6 +36,7 @@ import { X, Sparkles } from "lucide-react";
 
 import { useAppStore } from "@/lib/store";
 import { useI18n } from "@/lib/hooks/useI18n";
+import { useReducedGlass } from "@/lib/hooks/useReducedGlass";
 import { cn } from "@/lib/utils";
 
 import { AriaChat } from "./AriaChat";
@@ -47,6 +54,11 @@ export function AriaWidget() {
   const storeOpen = useAppStore((s) => s.isAriaOpen);
   const setStoreOpen = useAppStore((s) => s.setAriaOpen);
   const [hydrated, setHydrated] = useState(false);
+  // Phase 4 — solid-surface fallback for low-end devices / slow connections
+  // (manual toggle, auto-seeded once from connection quality). Only the
+  // OUTER panel's own translucency responds to this — see the "Tile"
+  // redesign note below on why nothing else in the tree gets its own blur.
+  const [reducedGlass] = useReducedGlass();
 
   // ── First-visit attention state ──────────────────────────────────────
   // ``isFirstVisit`` drives the entrance bounce + the floating greeting
@@ -135,9 +147,22 @@ export function AriaWidget() {
           // and a comfortable visual gap.
           "h-[65vh] max-h-[calc(100vh-9rem)] sm:h-[640px] sm:max-h-[calc(100vh-13rem)]",
           "rounded-t-3xl sm:rounded-3xl",
-          // Glass surface — translucent white over backdrop blur so the
-          // mesh-gradient layer underneath shows through softly.
-          "bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl",
+          // Phase 4 "Tile" redesign — this is the panel's ONE primary glass
+          // layer (translucent + `backdrop-blur-xl` so the mesh-gradient
+          // underneath shows through). Every other band inside the panel
+          // (header, chip row, input bar, message bubbles) used to carry
+          // its OWN `backdrop-blur-*` too — stacked glass panes are exactly
+          // what made Apple's own Liquid Glass launch read as muddy/low-
+          // contrast. Those inner bands are now solid or near-solid instead
+          // (see `AriaChat.tsx` / `AriaBubble.tsx`), so this is the only
+          // surface actually blurring the backdrop.
+          //
+          // `reducedGlass` swaps this to a fully solid surface for
+          // low-end devices / slow connections — same border/shadow, no
+          // translucency or blur cost at all.
+          reducedGlass
+            ? "bg-white dark:bg-slate-900"
+            : "bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl",
           "border border-cyan-200/40 dark:border-cyan-800/30",
           "shadow-[0_20px_60px_-15px_rgba(34,211,238,0.35)]",
           "overflow-hidden flex flex-col",
@@ -149,25 +174,34 @@ export function AriaWidget() {
         role="dialog"
         aria-label="Aria AI assistant"
       >
-        {/* ── Mesh-gradient backdrop (same recipe as home hero) ─────── */}
-        <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden rounded-3xl">
-          <div className="absolute -top-16 -left-16 h-56 w-56 rounded-full bg-cyan-400/35 blur-3xl motion-safe:animate-blob" />
-          <div
-            className="absolute top-1/3 -right-20 h-60 w-60 rounded-full bg-indigo-500/30 blur-3xl motion-safe:animate-blob"
-            style={{ animationDelay: "-7s" }}
-          />
-          <div
-            className="absolute bottom-0 left-1/4 h-48 w-48 rounded-full bg-violet-500/30 blur-3xl motion-safe:animate-blob"
-            style={{ animationDelay: "-13s" }}
-          />
-          {/* Subtle grid pattern with radial mask */}
-          <div
-            className="absolute inset-0 opacity-[0.05] dark:opacity-[0.07] [background-image:linear-gradient(to_right,#000_1px,transparent_1px),linear-gradient(to_bottom,#000_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_at_top,#000_30%,transparent_70%)]"
-          />
-        </div>
+        {/* ── Mesh-gradient backdrop (same recipe as home hero) ───────
+            Skipped entirely under `reducedGlass` — with a solid panel on
+            top these blurred, animated blobs are invisible anyway, so
+            rendering them would just burn GPU for nothing on the low-end
+            devices this mode exists for. */}
+        {!reducedGlass && (
+          <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden rounded-3xl">
+            <div className="absolute -top-16 -left-16 h-56 w-56 rounded-full bg-cyan-400/35 blur-3xl motion-safe:animate-blob" />
+            <div
+              className="absolute top-1/3 -right-20 h-60 w-60 rounded-full bg-indigo-500/30 blur-3xl motion-safe:animate-blob"
+              style={{ animationDelay: "-7s" }}
+            />
+            <div
+              className="absolute bottom-0 left-1/4 h-48 w-48 rounded-full bg-violet-500/30 blur-3xl motion-safe:animate-blob"
+              style={{ animationDelay: "-13s" }}
+            />
+            {/* Subtle grid pattern with radial mask */}
+            <div
+              className="absolute inset-0 opacity-[0.05] dark:opacity-[0.07] [background-image:linear-gradient(to_right,#000_1px,transparent_1px),linear-gradient(to_bottom,#000_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_at_top,#000_30%,transparent_70%)]"
+            />
+          </div>
+        )}
 
         {/* ── Header — compact for the narrow panel ──────────────────── */}
-        <div className="flex items-center justify-between gap-1.5 px-2 py-1.5 bg-gradient-to-r from-cyan-500/95 via-blue-600/95 to-violet-600/95 text-white backdrop-blur-md shrink-0">
+        {/* Phase 4 — dropped `backdrop-blur-md`: at 95% gradient opacity
+            the blur was doing nothing visible except being a second
+            stacked glass layer on top of the panel's own blur. */}
+        <div className="flex items-center justify-between gap-1.5 px-2 py-1.5 bg-gradient-to-r from-cyan-500/95 via-blue-600/95 to-violet-600/95 text-white shrink-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <div className="rounded-full bg-white/20 p-0.5 ring-1 ring-white/30 shrink-0">
               <AriaIcon state="idle" size="xs" />

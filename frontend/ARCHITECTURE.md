@@ -102,6 +102,12 @@ The Aria booking has its own DPDP consent gate that fires when Aria is
 opened — this is intentionally separate from the formal booking flow's
 consent (captured at registration / per-appointment).
 
+State diagrams for both the chat (`BookingFlow`/`ManageBookingFlow`) and
+voice (`useVoiceBooking`) booking step machines, plus sample transcripts,
+live in [`docs/aria-booking-flow.md`](../docs/aria-booking-flow.md) — note
+this documents the actual client-side step machine, not the LangGraph
+(booking was never part of that graph).
+
 > An earlier iteration (M13) routed `/home` + `/doctors` "Book
 > Appointment" CTAs through `openAriaWithBooking()` so consent + booking
 > shared one gate. **Reverted in M18** — see

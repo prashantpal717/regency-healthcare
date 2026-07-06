@@ -3,10 +3,14 @@
 /**
  * BookingFlow — in-chat doctor appointment booking widget.
  *
- * Three-step flow inside the Aria panel:
+ * Steps inside the Aria panel:
  *   1. Search   — pick a specialty + city; fetch up to 6 doctors.
- *   2. Slots    — pick a doctor + date; show available time slots.
- *   3. Confirm  — collect name / phone + chief complaint; submit booking.
+ *   2. Mode     — in-person (OPD) or video (Teleconsult). These are
+ *      genuinely different booking mechanisms, not two labels over one
+ *      path — see `AriaBookingRequest` in `lib/api.ts`.
+ *   3. Slots    — OPD: pick an upcoming session (token queue, no clock
+ *      time). Teleconsult: pick a date + time slot (unchanged from before).
+ *   4. Confirm  — collect name / phone + chief complaint; submit booking.
  *
  * The flow re-uses the consent latch from `useAriaChat` — if the user
  * already accepted DPDP consent earlier in the chat we skip the modal,
@@ -22,12 +26,12 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   CalendarClock, ChevronRight, Stethoscope, Building2, Star,
-  CheckCircle2, ArrowLeft, X, Shield, Check,
+  CheckCircle2, ArrowLeft, X, Shield, Check, Hospital, Video, Ticket,
 } from "lucide-react";
 
 import {
   ariaApi, specialtiesApi, hospitalsApi,
-  type AriaBookingDoctor, type AriaBookingSlot,
+  type AriaBookingDoctor, type AriaBookingSlot, type AriaOpdSession,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,7 +39,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { cn } from "@/lib/utils";
 
-type Step = "search" | "slots" | "confirm" | "done";
+type Step = "search" | "mode" | "slots" | "confirm" | "done";
+type ConsultMode = "opd" | "teleconsult";
 
 interface BookingFlowProps {
   language: string;
@@ -74,10 +79,12 @@ export function BookingFlow({
   const [city, setCity] = useState("");
   const [searchTriggered, setSearchTriggered] = useState(false);
 
-  // ── Slots step state ─────────────────────────────────────────────────
+  // ── Mode + slots step state ──────────────────────────────────────────
   const [selectedDoctor, setSelectedDoctor] = useState<AriaBookingDoctor | null>(null);
+  const [mode, setMode] = useState<ConsultMode | null>(null);
   const [selectedDate, setSelectedDate] = useState(todayPlus(1));
   const [selectedSlot, setSelectedSlot] = useState<AriaBookingSlot | null>(null);
+  const [selectedSession, setSelectedSession] = useState<AriaOpdSession | null>(null);
 
   // ── Confirm step state ───────────────────────────────────────────────
   const [patientName, setPatientName] = useState("");
@@ -117,10 +124,20 @@ export function BookingFlow({
     staleTime: 60_000,
   });
 
-  // ── Slot listing query ───────────────────────────────────────────────
+  // ── Slot listing query (Teleconsult) ─────────────────────────────────
   const slotsQuery = useQuery({
     queryKey: ["aria-booking-slots", selectedDoctor?.id, selectedDate],
     queryFn: () => ariaApi.bookingSlots(selectedDoctor!.id, selectedDate),
+    enabled: Boolean(selectedDoctor) && mode === "teleconsult",
+    staleTime: 30_000,
+  });
+
+  // ── OPD session listing query — token queue, not a clock-time slot.
+  // Fetched as soon as a doctor is picked (before the mode is chosen) so
+  // the OPD session list is ready the instant the patient taps "In-person".
+  const sessionsQuery = useQuery({
+    queryKey: ["aria-booking-sessions", selectedDoctor?.id],
+    queryFn: () => ariaApi.doctorSessions(selectedDoctor!.id, 14),
     enabled: Boolean(selectedDoctor),
     staleTime: 30_000,
   });
@@ -146,10 +163,16 @@ export function BookingFlow({
       requestAnimationFrame(() => scrollIntoView(consentRef.current));
       return;
     }
-    if (!selectedDoctor || !selectedSlot) return;
+    if (!selectedDoctor || !mode) return;
+    if (mode === "opd" && !selectedSession) return;
+    if (mode === "teleconsult" && !selectedSlot) return;
+
     const res = await confirmMutation.mutateAsync({
       doctor_id: selectedDoctor.id,
-      slot_id: selectedSlot.id,
+      appt_type: mode,
+      ...(mode === "opd"
+        ? { session_id: selectedSession!.id }
+        : { slot_id: selectedSlot!.id }),
       chief_complaint: chiefComplaint.trim() || "General consultation",
       patient_name: patientName.trim(),
       patient_phone: patientPhone.trim(),
@@ -165,7 +188,9 @@ export function BookingFlow({
   // ── Render ───────────────────────────────────────────────────────────
 
   return (
-    <div className="mx-2 my-1.5 rounded-2xl border border-cyan-300/50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-md overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-400">
+    // Phase 4 — dropped `backdrop-blur-md`: at 95% opacity this card was an
+    // invisible extra glass layer stacked on `AriaWidget`'s own blur.
+    <div className="mx-2 my-1.5 rounded-2xl border border-cyan-300/50 bg-white/95 dark:bg-slate-900/95 shadow-md overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-400">
       {/* Header — glass band, compact 28px tall */}
       <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-gradient-to-r from-cyan-500/95 via-blue-600/95 to-violet-600/95 text-white">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -267,7 +292,7 @@ export function BookingFlow({
             {searchQuery.data?.doctors.map((doc) => (
               <button
                 key={doc.id}
-                onClick={() => { setSelectedDoctor(doc); setStep("slots"); }}
+                onClick={() => { setSelectedDoctor(doc); setStep("mode"); }}
                 className="w-full text-left rounded-lg border border-cyan-200/50 bg-white/70 hover:border-cyan-400 hover:bg-cyan-50/60 transition-colors p-2 flex items-center justify-between gap-1.5"
               >
                 <div className="min-w-0 flex-1">
@@ -295,12 +320,12 @@ export function BookingFlow({
           </div>
         )}
 
-        {/* ── Slots ───────────────────────────────────────────────────── */}
-        {step === "slots" && selectedDoctor && (
+        {/* ── Mode ────────────────────────────────────────────────────── */}
+        {step === "mode" && selectedDoctor && (
           <div className="space-y-1.5">
             <Button
               variant="ghost" size="sm"
-              onClick={() => { setStep("search"); setSelectedDoctor(null); }}
+              onClick={() => { setStep("search"); setSelectedDoctor(null); setMode(null); }}
               className="h-6 px-1.5 gap-0.5 text-[10px]"
             >
               <ArrowLeft className="h-2.5 w-2.5" aria-hidden /> {b.back}
@@ -311,63 +336,169 @@ export function BookingFlow({
                 {selectedDoctor.specialty} · {selectedDoctor.hospital}
               </p>
             </div>
-            <label className="block text-[10px] font-medium">{b.pickDate}</label>
-            <Input
-              type="date"
-              value={selectedDate}
-              min={todayPlus(0)}
-              max={todayPlus(60)}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="h-7 text-[11px]"
-            />
+            <p className="text-[10px] text-muted-foreground">{b.mode.title}</p>
 
-            {slotsQuery.isLoading && (
-              <div className="grid grid-cols-4 gap-1 pt-1">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <Skeleton key={i} className="h-6 rounded-md" />
-                ))}
-              </div>
-            )}
-
-            {slotsQuery.data && slotsQuery.data.slots.length === 0 && (
-              <p className="text-[10px] text-muted-foreground italic">{b.noSlots}</p>
-            )}
-
-            {slotsQuery.data && slotsQuery.data.slots.length > 0 && (
-              <div className="grid grid-cols-4 gap-1 pt-0.5">
-                {slotsQuery.data.slots.map((slot) => {
-                  const active = selectedSlot?.id === slot.id;
-                  return (
-                    <button
-                      key={slot.id}
-                      onClick={() => setSelectedSlot(slot)}
-                      className={cn(
-                        "rounded-md border text-[10px] font-medium py-1 transition-colors",
-                        active
-                          ? "border-cyan-500 bg-gradient-to-br from-cyan-500 to-violet-600 text-white"
-                          : "border-cyan-200/50 bg-white/70 hover:border-cyan-400",
-                      )}
-                    >
-                      {slot.start_time}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <Button
-              size="sm"
-              className="w-full h-7 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"
-              disabled={!selectedSlot}
-              onClick={() => setStep("confirm")}
+            <button
+              onClick={() => { setMode("opd"); setStep("slots"); }}
+              className="w-full text-left rounded-lg border border-cyan-200/50 bg-white/70 hover:border-cyan-400 hover:bg-cyan-50/60 transition-colors p-2 flex items-center gap-2"
             >
-              {b.continue}
+              <div className="h-6 w-6 rounded-full bg-cyan-500/15 flex items-center justify-center shrink-0">
+                <Hospital className="h-3 w-3 text-cyan-700" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold">{b.mode.opd}</p>
+                <p className="text-[9px] text-muted-foreground">{b.mode.opdHint}</p>
+              </div>
+            </button>
+
+            <button
+              onClick={() => { setMode("teleconsult"); setStep("slots"); }}
+              className="w-full text-left rounded-lg border border-cyan-200/50 bg-white/70 hover:border-cyan-400 hover:bg-cyan-50/60 transition-colors p-2 flex items-center gap-2"
+            >
+              <div className="h-6 w-6 rounded-full bg-violet-500/15 flex items-center justify-center shrink-0">
+                <Video className="h-3 w-3 text-violet-700" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold">{b.mode.teleconsult}</p>
+                <p className="text-[9px] text-muted-foreground">{b.mode.teleconsultHint}</p>
+              </div>
+            </button>
+          </div>
+        )}
+
+        {/* ── Slots — OPD: session/token picker; Teleconsult: date+time ── */}
+        {step === "slots" && selectedDoctor && mode && (
+          <div className="space-y-1.5">
+            <Button
+              variant="ghost" size="sm"
+              onClick={() => { setStep("mode"); setSelectedSlot(null); setSelectedSession(null); }}
+              className="h-6 px-1.5 gap-0.5 text-[10px]"
+            >
+              <ArrowLeft className="h-2.5 w-2.5" aria-hidden /> {b.back}
             </Button>
+            <div className="rounded-lg bg-cyan-50 dark:bg-cyan-950/30 px-2 py-1.5">
+              <p className="text-[11px] font-semibold">{selectedDoctor.full_name}</p>
+              <p className="text-[9px] text-muted-foreground">
+                {selectedDoctor.specialty} · {selectedDoctor.hospital}
+              </p>
+            </div>
+
+            {mode === "opd" ? (
+              <>
+                <label className="block text-[10px] font-medium">{b.mode.pickSession}</label>
+                {sessionsQuery.isLoading && (
+                  <div className="space-y-1 pt-1">
+                    {Array.from({ length: 3 }).map((_, i) => (
+                      <Skeleton key={i} className="h-8 w-full rounded-lg" />
+                    ))}
+                  </div>
+                )}
+                {sessionsQuery.data && sessionsQuery.data.opd_sessions.length === 0 && (
+                  <p className="text-[10px] text-muted-foreground italic">{b.noSlots}</p>
+                )}
+                <div className="space-y-1 pt-0.5">
+                  {(sessionsQuery.data?.opd_sessions ?? []).map((session) => {
+                    const active = selectedSession?.id === session.id;
+                    return (
+                      <button
+                        key={session.id}
+                        disabled={session.is_full}
+                        onClick={() => setSelectedSession(session)}
+                        className={cn(
+                          "w-full text-left rounded-md border text-[10px] py-1.5 px-2 transition-colors flex items-center justify-between gap-1.5",
+                          session.is_full
+                            ? "border-slate-200/60 bg-slate-50 text-muted-foreground cursor-not-allowed"
+                            : active
+                              ? "border-cyan-500 bg-gradient-to-br from-cyan-500 to-violet-600 text-white"
+                              : "border-cyan-200/50 bg-white/70 hover:border-cyan-400",
+                        )}
+                      >
+                        <span className="font-medium">
+                          {session.weekday} {session.session_date} · {session.start_time}–{session.end_time}
+                        </span>
+                        <span className={cn(
+                          "inline-flex items-center gap-0.5 text-[9px] shrink-0",
+                          active ? "text-white/90" : "text-muted-foreground",
+                        )}>
+                          <Ticket className="h-2.5 w-2.5" aria-hidden />
+                          {session.is_full
+                            ? b.mode.sessionFull
+                            : `${session.tokens_remaining} ${b.mode.tokensLeft}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <Button
+                  size="sm"
+                  className="w-full h-7 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"
+                  disabled={!selectedSession}
+                  onClick={() => setStep("confirm")}
+                >
+                  {b.continue}
+                </Button>
+              </>
+            ) : (
+              <>
+                <label className="block text-[10px] font-medium">{b.pickDate}</label>
+                <Input
+                  type="date"
+                  value={selectedDate}
+                  min={todayPlus(0)}
+                  max={todayPlus(60)}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="h-7 text-[11px]"
+                />
+
+                {slotsQuery.isLoading && (
+                  <div className="grid grid-cols-4 gap-1 pt-1">
+                    {Array.from({ length: 8 }).map((_, i) => (
+                      <Skeleton key={i} className="h-6 rounded-md" />
+                    ))}
+                  </div>
+                )}
+
+                {slotsQuery.data && slotsQuery.data.slots.length === 0 && (
+                  <p className="text-[10px] text-muted-foreground italic">{b.noSlots}</p>
+                )}
+
+                {slotsQuery.data && slotsQuery.data.slots.length > 0 && (
+                  <div className="grid grid-cols-4 gap-1 pt-0.5">
+                    {slotsQuery.data.slots.map((slot) => {
+                      const active = selectedSlot?.id === slot.id;
+                      return (
+                        <button
+                          key={slot.id}
+                          onClick={() => setSelectedSlot(slot)}
+                          className={cn(
+                            "rounded-md border text-[10px] font-medium py-1 transition-colors",
+                            active
+                              ? "border-cyan-500 bg-gradient-to-br from-cyan-500 to-violet-600 text-white"
+                              : "border-cyan-200/50 bg-white/70 hover:border-cyan-400",
+                          )}
+                        >
+                          {slot.start_time}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <Button
+                  size="sm"
+                  className="w-full h-7 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"
+                  disabled={!selectedSlot}
+                  onClick={() => setStep("confirm")}
+                >
+                  {b.continue}
+                </Button>
+              </>
+            )}
           </div>
         )}
 
         {/* ── Confirm ─────────────────────────────────────────────────── */}
-        {step === "confirm" && selectedDoctor && selectedSlot && (
+        {step === "confirm" && selectedDoctor && mode && (mode === "opd" ? selectedSession : selectedSlot) && (
           <div className="space-y-1.5">
             <Button
               variant="ghost" size="sm"
@@ -380,7 +511,9 @@ export function BookingFlow({
             <div className="rounded-lg bg-cyan-50 dark:bg-cyan-950/30 px-2 py-1.5 space-y-0">
               <p className="text-[11px] font-semibold">{selectedDoctor.full_name}</p>
               <p className="text-[9px] text-muted-foreground">
-                {selectedSlot.date} · {selectedSlot.start_time}
+                {mode === "opd" && selectedSession
+                  ? `${selectedSession.weekday} ${selectedSession.session_date} · ${selectedSession.start_time}–${selectedSession.end_time} (${b.mode.opd})`
+                  : `${selectedSlot!.date} · ${selectedSlot!.start_time} (${b.mode.teleconsult})`}
               </p>
             </div>
 
@@ -484,6 +617,20 @@ export function BookingFlow({
                 <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 font-mono">
                   {confirmMutation.data.booking_reference}
                 </span>
+              </div>
+            )}
+            {/* OPD bookings return a token number + ETA instead of a clock
+                time the patient already picked — surface it here. */}
+            {confirmMutation.data.token_number != null && (
+              <div className="rounded-lg bg-cyan-50 dark:bg-cyan-950/30 px-2 py-1.5 mx-2">
+                <p className="text-[10px]">
+                  {b.mode.yourToken}: <span className="font-bold">{confirmMutation.data.token_number}</span>
+                </p>
+                {confirmMutation.data.estimated_visit_time && (
+                  <p className="text-[9px] text-muted-foreground">
+                    {b.mode.estimatedVisit}: {confirmMutation.data.estimated_visit_time}
+                  </p>
+                )}
               </div>
             )}
             <p className="text-[10px] text-muted-foreground px-2">{b.confirmedHint}</p>

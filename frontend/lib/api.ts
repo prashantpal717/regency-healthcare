@@ -2711,12 +2711,55 @@ export interface AriaBookingAvailableDatesResponse {
   dates:     AriaBookingAvailableDate[];
 }
 
+/** One bookable OPD session — a token queue, not a clock-time slot.
+ *  See `opd_booking_service.list_doctor_sessions` (M19.9 Phase 2B). */
+export interface AriaOpdSession {
+  id: string;
+  session_date: string;   // ISO YYYY-MM-DD
+  weekday: string;
+  start_time: string;     // "HH:MM"
+  end_time: string;       // "HH:MM"
+  max_capacity: number;
+  tokens_issued: number;
+  tokens_remaining: number;
+  is_full: boolean;
+  status: "SCHEDULED" | "ACTIVE" | "CLOSED";
+}
+
+/** Per-day free Teleconsult slot count — the existing slot picker
+ *  (`bookingSlots`) handles the actual time selection. */
+export interface AriaTeleconsultDay {
+  date: string;
+  weekday: string;
+  free_slots: number;
+}
+
+/** Dual-mode availability for a doctor — backs the mode/session step of
+ *  both the chip flow (`BookingFlow`) and the voice flow (`useVoiceBooking`). */
+export interface AriaDoctorSessionsResponse {
+  doctor_id: string;
+  opd_sessions: AriaOpdSession[];
+  teleconsult_days: AriaTeleconsultDay[];
+}
+
 export interface AriaBookingRequest {
   doctor_id: string;
-  slot_id: string;
+  // Exactly one of these must be set, matching `appt_type`: OPD books a
+  // token against an `opd_session`; Teleconsult books a clock-time `Slot`.
+  slot_id?: string;
+  session_id?: string;
   chief_complaint: string;
-  patient_name: string;
+  // Chat: always a new/updated name. Voice (Phase 3): exactly one of
+  // `patient_name` (new family member) or `patient_id` (picked from the
+  // phone's OTP-verified roster) — see `appt_source`.
+  patient_name?: string;
   patient_phone: string;
+  patient_id?: string;
+  appt_type: "opd" | "teleconsult";
+  // "chat" (default) — no OTP, matches the flow live since Phase 1.
+  // "voice" — `patient_phone` must already be OTP-verified via
+  // `appointmentsApi.identify` before this call, or the backend rejects it.
+  appt_source?: "chat" | "voice";
   language: string;
   consent_given: boolean;
 }
@@ -2726,6 +2769,10 @@ export interface AriaBookingResponse {
   appointment_id?: string;
   message: string;
   booking_reference?: string;
+  // Populated only for OPD bookings (token-queue outcome).
+  token_number?: number;
+  estimated_visit_time?: string;
+  queue_position?: number;
 }
 
 export const ariaApi = {
@@ -2756,16 +2803,70 @@ export const ariaApi = {
     get<AriaBookingAvailableDatesResponse>(
       `/aria/booking/available-dates?doctor_id=${doctorId}&days=${days}`,
     ),
+  /** OPD sessions (token queue) + Teleconsult day counts for a doctor.
+   *  Reuses the existing public `/api/doctors/{id}/sessions` endpoint
+   *  (M19.9 Phase 2B) rather than duplicating it under `/aria/*`. */
+  doctorSessions: (doctorId: string, days = 14) => {
+    const today = new Date();
+    const to = new Date(today);
+    to.setDate(to.getDate() + days);
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    return get<AriaDoctorSessionsResponse>(
+      `/doctors/${doctorId}/sessions?from=${iso(today)}&to=${iso(to)}`,
+    );
+  },
   bookingConfirm: (body: AriaBookingRequest) =>
     post<AriaBookingResponse>("/aria/booking/confirm", body),
   /** Extract a single booking slot from a voice utterance. Used by the
    *  `useVoiceBooking` state machine — see `components/aria/useVoiceBooking.ts`. */
   bookingExtract: (body: BookingExtractRequest) =>
     post<BookingExtractResponse>("/aria/booking/extract", body),
+  /** Phase 2 — reschedule/cancel. No JWT required; phone is the identity
+   *  anchor, same as the rest of the booking facade. */
+  bookingLookup: (body: AriaManageLookupRequest) =>
+    post<AriaManageLookupResponse>("/aria/booking/lookup", body),
+  bookingCancel: (body: AriaCancelRequest) =>
+    post<AriaBookingResponse>("/aria/booking/cancel", body),
+  bookingReschedule: (body: AriaRescheduleRequest) =>
+    post<AriaBookingResponse>("/aria/booking/reschedule", body),
 };
 
+export interface AriaManageLookupRequest {
+  phone: string;
+  booking_reference?: string;
+  language: string;
+}
+
+export interface AriaManagedAppointment {
+  id: string;
+  doctor_id: string;
+  doctor_name: string;
+  appt_type: "opd" | "teleconsult";
+  status: string;
+  date: string;
+  time: string;
+  booking_reference?: string;
+}
+
+export interface AriaManageLookupResponse {
+  appointments: AriaManagedAppointment[];
+}
+
+export interface AriaCancelRequest {
+  appointment_id: string;
+  reason?: string;
+  language: string;
+}
+
+export interface AriaRescheduleRequest {
+  appointment_id: string;
+  slot_id?: string;
+  session_id?: string;
+  language: string;
+}
+
 export type VoiceBookingField =
-  | "specialty" | "city" | "date" | "phone"
+  | "specialty" | "city" | "date" | "phone" | "otp"
   | "name" | "complaint" | "yes_no" | "index";
 
 export interface BookingExtractRequest {

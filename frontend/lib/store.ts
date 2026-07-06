@@ -130,6 +130,17 @@ interface AppState extends AuthState {
   activeDependentId: string | null;
   activeDependentName: string | null;
   setActiveDependent: (dep: { id: string; name: string } | null) => void;
+
+  /**
+   * Aria "Tile" redesign (Phase 4) — solid-surface fallback for the glass
+   * chat widget. Persisted like `language`: not PII, just a rendering
+   * preference the patient shouldn't have to re-toggle every visit.
+   * `useReducedGlass()` (`lib/hooks/useReducedGlass.ts`) also seeds this
+   * to `true` once, automatically, for a low-bandwidth connection on
+   * first visit — after that it's purely the user's explicit choice.
+   */
+  reducedGlass: boolean;
+  setReducedGlass: (v: boolean) => void;
 }
 
 /** Canonical empty-auth state used by both `setAuth` and `clearAuth`. */
@@ -157,8 +168,10 @@ export const useAppStore = create<AppState>()(
       isAriaOpen: false,
       activeDependentId: null,
       activeDependentName: null,
+      reducedGlass: false,
 
       setLanguage: (lang) => set({ language: lang }),
+      setReducedGlass: (v) => set({ reducedGlass: v }),
       setAuth: (auth) => set((s) => ({ ...s, ...EMPTY_AUTH, ...auth, activeDependentId: null, activeDependentName: null })),
       // Wipe caregiver context on sign-out too — auth state mirrors the
       // ``activeDependentId`` lifetime (a new login should never inherit
@@ -184,6 +197,7 @@ export const useAppStore = create<AppState>()(
         username: s.username,
         displayName: s.displayName,
         role: s.role,
+        reducedGlass: s.reducedGlass,
       }),
     }
   )

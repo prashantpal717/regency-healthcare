@@ -29,9 +29,13 @@ export function ConsentDialog({
       aria-modal="false"
       aria-label={c.title}
       className={cn(
-        "mx-2 my-1.5 rounded-2xl border-2 border-cyan-300/60 backdrop-blur-md",
+        // Phase 4 — dropped `backdrop-blur-md` (stacked on `AriaWidget`'s
+        // own glass layer). The dark-mode stops were translucent enough
+        // (60–80%) that the blur was doing real work there — bumped both
+        // to 90%+ so dropping it doesn't read as a dark-mode regression.
+        "mx-2 my-1.5 rounded-2xl border-2 border-cyan-300/60",
         "bg-gradient-to-br from-cyan-50/95 via-white/90 to-violet-50/95",
-        "dark:from-cyan-950/60 dark:via-slate-900/80 dark:to-violet-950/60",
+        "dark:from-cyan-950/90 dark:via-slate-900/95 dark:to-violet-950/90",
         "p-2.5 shadow-md animate-in fade-in slide-in-from-bottom-2 duration-400",
       )}
     >
