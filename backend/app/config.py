@@ -258,6 +258,12 @@ class Settings(BaseSettings):
     # ARIA_MAX_TOKENS already bounds typical generation size; this is a
     # defensive ceiling against a pathological response, not the normal case.
     WHATSAPP_ARIA_MAX_REPLY_CHARS: int = 1000
+    # FAQ answer cache TTL — repeatable info questions ("visiting hours",
+    # "where is Regency Lucknow") are answered once by the LLM and then
+    # served from Redis for this long, saving generation tokens without
+    # changing the reply's quality. 6h matches the conversation-history TTL
+    # so cached copy never outlives a KB refresh by more than a shift.
+    WHATSAPP_FAQ_CACHE_TTL_SECONDS: int = 21600  # 6h
 
     # ── Aria-on-WhatsApp (Phase 5 — remaining outbound use cases) ────────
     # Absolute base URL the authenticated patient portal is served from.

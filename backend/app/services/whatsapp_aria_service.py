@@ -195,6 +195,72 @@ async def _save_history(redis: Any, wa_id: str, history: list[AriaHistoryTurn]) 
     await redis.setex(_history_key(wa_id), settings.WHATSAPP_ARIA_SESSION_TTL_SECONDS, payload)
 
 
+# ── FAQ answer cache (Redis, per-language) ────────────────────────────────
+#
+# Repeatable info questions ("what are the visiting hours", "where is
+# Regency Lucknow") produce the same KB-grounded answer every time — there
+# is no reason to pay generation tokens per asker. The *first* answer is
+# generated, converted to WhatsApp markdown, and cached; every later asker
+# gets byte-identical copy (quality is literally unchanged, not degraded).
+#
+# What is deliberately NOT cached:
+#   * context-dependent turns ("what about lucknow?", pronoun starters) —
+#     their meaning depends on the asker's history;
+#   * anything containing digits — cheap PII guard (phone numbers, MRNs);
+#   * short conversational turns (<3 words) — greetings/acks, not FAQs;
+#   * personalised responses — a cache-candidate turn is run WITHOUT
+#     ``customer_name`` so a reply carrying one patient's name can never be
+#     replayed to another (DPDP). The name still flavours non-FAQ turns.
+#   * non-info intents — only ``regency_info``/``billing`` answers are
+#     FAQ-shaped; emergency/appointment/consent turns always run live.
+
+_FAQ_CACHE_PREFIX = "whatsapp_faq_cache"
+_FAQ_CACHEABLE_INTENTS = ("regency_info", "billing")
+_FAQ_CONTEXTUAL_STARTERS = (
+    "what about", "how about", "and ", "also ", "that ", "it ", "there",
+    "aur ", "uska", "iska", "unka", "wahan", "vahan",
+    "और ", "उसका", "इसका", "वहाँ", "वहां",
+)
+
+
+def _faq_normalise(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def _is_faq_cache_candidate(text: str) -> bool:
+    """Self-contained, PII-free, question-shaped — safe to share across users."""
+    t = _faq_normalise(text)
+    if len(t) < 12 or len(t.split()) < 3:
+        return False
+    if any(ch.isdigit() for ch in t):
+        return False
+    return not any(t.startswith(s) for s in _FAQ_CONTEXTUAL_STARTERS)
+
+
+def _faq_key(lang: str, text: str) -> str:
+    digest = hashlib.sha256(_faq_normalise(text).encode()).hexdigest()
+    return f"{_FAQ_CACHE_PREFIX}:{lang}:{digest}"
+
+
+async def _faq_cache_get(redis: Any, lang: str, text: str) -> Optional[dict]:
+    raw = await redis.get(_faq_key(lang, text))
+    if not raw:
+        return None
+    try:
+        cached = json.loads(raw)
+    except ValueError:
+        return None
+    return cached if isinstance(cached, dict) and cached.get("response") else None
+
+
+async def _faq_cache_set(redis: Any, lang: str, text: str, *, response: str, intent: str) -> None:
+    await redis.setex(
+        _faq_key(lang, text),
+        settings.WHATSAPP_FAQ_CACHE_TTL_SECONDS,
+        json.dumps({"response": response, "intent": intent}),
+    )
+
+
 # ── Structured-choice formatting ──────────────────────────────────────────
 
 
@@ -304,6 +370,7 @@ _WHATSAPP_GREETING_KNOWN: dict[str, str] = {
         "your virtual assistant.\n\n"
         "Here's what I can do for you:\n"
         "• 📅 *Book appointment* — OPD or video consult\n"
+        "• 📋 *My appointments* — all your bookings\n"
         "• 🔁 *Reschedule* / ❌ *Cancel appointment*\n"
         "• 👨‍⚕️ *Find a doctor* — by specialty or city\n"
         "• 🏥 *Hospital info* — timings, locations, services\n\n"
@@ -315,6 +382,7 @@ _WHATSAPP_GREETING_KNOWN: dict[str, str] = {
         "मैं Aria हूँ, आपकी वर्चुअल सहायक।\n\n"
         "मैं आपके लिए यह कर सकती हूँ:\n"
         "• 📅 *अपॉइंटमेंट बुक* — OPD या वीडियो परामर्श\n"
+        "• 📋 *मेरी अपॉइंटमेंट* — आपकी सभी बुकिंग\n"
         "• 🔁 *समय बदलें* / ❌ *अपॉइंटमेंट रद्द करें*\n"
         "• 👨‍⚕️ *डॉक्टर खोजें* — विभाग या शहर से\n"
         "• 🏥 *अस्पताल की जानकारी* — समय, पता, सेवाएँ\n\n"
@@ -323,11 +391,22 @@ _WHATSAPP_GREETING_KNOWN: dict[str, str] = {
     ),
 }
 
-# Appended to the recognised-patient greeting when they have a visit coming up.
+# Appended to the recognised-patient greeting. Singular/plural titles — a
+# verified patient with bookings across several doctors sees every one of
+# them (capped at _GREETING_APPTS_MAX, with a "my appointments" pointer).
 _NEXT_APPT_LINE: dict[str, str] = {
     "en": "\n\n📅 *Your next appointment*\n🗓️ {details}",
     "hi": "\n\n📅 *आपकी अगली अपॉइंटमेंट*\n🗓️ {details}",
 }
+_UPCOMING_APPTS_TITLE: dict[str, str] = {
+    "en": "\n\n📅 *Your upcoming appointments*",
+    "hi": "\n\n📅 *आपकी आगामी अपॉइंटमेंट*",
+}
+_UPCOMING_APPTS_MORE: dict[str, str] = {
+    "en": "✍️ Message *my appointments* for the full list.",
+    "hi": "✍️ पूरी सूची के लिए *my appointments* लिखें।",
+}
+_GREETING_APPTS_MAX = 3
 
 
 def _first_name(full_name: Optional[str]) -> Optional[str]:
@@ -359,15 +438,12 @@ def _is_greeting(text: str) -> bool:
     return len(words) <= 2 and words[0] in _GREETING_STARTERS
 
 
-async def _doctor_list_rows(db: AsyncSession, text: str) -> Optional[list[dict[str, str]]]:
-    """Re-derive any doctor-search hit for ``text`` as List Message rows.
+async def _doctor_search_hit(db: AsyncSession, text: str) -> Optional[list]:
+    """Doctor projections for a doctor-search-shaped message, else ``None``.
 
-    Returns ``None`` when the message isn't a doctor search (mirrors
-    ``aria_service._lookup_doctors_for_message``'s own gating). Row ids are
-    ``bk:doc:<doctor_id>`` so a tap is a live booking action — the
-    ``whatsapp_booking_service`` claims the reply (Phase 7) and jumps straight
-    to the date step. Uses ``search_doctors_for_aria`` (not ``find_doctors``)
-    because it is the projection that carries the doctor ``id`` the tap needs.
+    Mirrors ``aria_service._lookup_doctors_for_message``'s gating. Uses
+    ``search_doctors_for_aria`` (not ``find_doctors``) because it is the
+    projection that carries the doctor ``id`` a booking tap needs.
     """
     hints = doctor_lookup.extract_search_terms(text)
     if not hints:
@@ -375,8 +451,14 @@ async def _doctor_list_rows(db: AsyncSession, text: str) -> Optional[list[dict[s
     docs = await aria_service.search_doctors_for_aria(
         db, specialty=hints.get("specialty"), city=hints.get("city"), query=None, limit=10
     )
-    if not docs:
-        return None
+    return list(docs) or None
+
+
+def _doctor_rows(docs: list) -> list[dict[str, str]]:
+    """List Message rows for doctor projections. Row ids are
+    ``bk:doc:<doctor_id>`` so a tap is a live booking action — the
+    ``whatsapp_booking_service`` claims the reply (Phase 7) and jumps
+    straight to the consultation-type step."""
     return [
         {
             "id": f"bk:doc:{d.id}",
@@ -385,6 +467,57 @@ async def _doctor_list_rows(db: AsyncSession, text: str) -> Optional[list[dict[s
         }
         for d in docs
     ]
+
+
+async def _doctor_list_rows(db: AsyncSession, text: str) -> Optional[list[dict[str, str]]]:
+    """Back-compat wrapper: rows for a doctor-search hit, or ``None``."""
+    docs = await _doctor_search_hit(db, text)
+    return _doctor_rows(docs) if docs else None
+
+
+# Body copy for the deterministic doctor card (list-message body, ≤1024
+# chars). At most _DOCTOR_CARD_MAX entries are described in the body; the
+# tappable list below it still carries up to 10.
+_DOCTOR_CARD_MAX = 5
+
+
+def _doctor_card_body(docs: list, lang: str) -> str:
+    """Compose the doctor-list bubble deterministically — these doctors ARE
+    Regency's face on WhatsApp, so their presentation is fixed copy, never
+    left to per-turn LLM formatting: bold name, one 🏥/⭐/💰 fact line each,
+    identical layout on every single search. Also zero tokens.
+    """
+    count = len(docs)
+    specialties = {d.specialty for d in docs}
+    specialty = next(iter(specialties)) if len(specialties) == 1 else None
+    if lang == "hi":
+        title = (
+            f"👨‍⚕️ *{specialty} — हमारे विशेषज्ञ* ({count})"
+            if specialty
+            else f"👨‍⚕️ *आपके लिए हमारे डॉक्टर* ({count})"
+        )
+    else:
+        title = (
+            f"👨‍⚕️ *{specialty} — our specialists* ({count})"
+            if specialty
+            else f"👨‍⚕️ *Our doctors for you* ({count})"
+        )
+    lines = [title]
+    for i, d in enumerate(docs[:_DOCTOR_CARD_MAX], start=1):
+        lines.append(f"\n{i}. *{d.full_name}*")
+        lines.append(f"    🏥 {d.hospital}, {d.city}")
+        lines.append(f"    ⭐ {d.rating} · 💰 ₹{d.consultation_fee}")
+    if count > _DOCTOR_CARD_MAX:
+        more = count - _DOCTOR_CARD_MAX
+        lines.append(
+            f"\n…और {more} अन्य नीचे सूची में" if lang == "hi" else f"\n…and {more} more in the list below"
+        )
+    lines.append(
+        "\n👇 बुक करने के लिए नीचे *डॉक्टर देखें* पर टैप करें।"
+        if lang == "hi"
+        else "\n👇 Tap *View doctors* below to pick one and book instantly."
+    )
+    return "\n".join(lines)
 
 
 # ── Front-Desk hand-off ────────────────────────────────────────────────────
@@ -397,13 +530,16 @@ async def _patient_label(db: AsyncSession, wa_id: str) -> str:
     return patient.full_name or "A patient"
 
 
-async def _next_appointment_line(db: AsyncSession, patient_id, lang: str) -> str:
-    """"Your next appointment: …" greeting suffix, or ``""`` when none.
+async def _upcoming_appts_block(db: AsyncSession, patient_id, lang: str) -> str:
+    """Greeting suffix listing the patient's upcoming visits, or ``""``.
 
-    Looks up by ``patient_id`` (the Phase 2 link), not by phone — the linked
-    patient may have booked through the portal under their bare 10-digit
-    mobile, which a ``wa_id``-keyed phone lookup would miss. Best-effort: a
-    lookup failure only drops the personalised line, never the greeting.
+    One visit → the "Your next appointment" line; several → *all* of them
+    (each doctor they hold a booking with), capped at ``_GREETING_APPTS_MAX``
+    with a "message *my appointments*" pointer beyond that. Looks up by
+    ``patient_id`` (the Phase 2 link), not by phone — the linked patient may
+    have booked through the portal under their bare 10-digit mobile, which a
+    ``wa_id``-keyed phone lookup would miss. Best-effort: a lookup failure
+    only drops the personalised block, never the greeting.
     """
     from datetime import date as date_cls
 
@@ -411,7 +547,7 @@ async def _next_appointment_line(db: AsyncSession, patient_id, lang: str) -> str
     from app.models.doctor import Doctor
 
     try:
-        row = (
+        rows = (
             await db.execute(
                 select(Appointment, Doctor)
                 .join(Doctor, Appointment.doctor_id == Doctor.id)
@@ -425,20 +561,33 @@ async def _next_appointment_line(db: AsyncSession, patient_id, lang: str) -> str
                 .order_by(
                     Appointment.appointment_date.asc(), Appointment.appointment_time.asc()
                 )
-                .limit(1)
+                .limit(_GREETING_APPTS_MAX + 1)
             )
-        ).first()
+        ).all()
     except Exception as exc:
         log.warning("whatsapp_next_appt_lookup_failed", error=str(exc))
         return ""
-    if row is None:
+    if not rows:
         return ""
-    appt, doctor = row
-    details = (
-        f"{doctor.full_name} — {appt.appointment_date.isoformat()} "
-        f"{appt.appointment_time.strftime('%H:%M')}"
-    )
-    return _NEXT_APPT_LINE.get(lang, _NEXT_APPT_LINE["en"]).format(details=details)
+
+    def _details(appt, doctor) -> str:
+        return (
+            f"{doctor.full_name} — {appt.appointment_date.isoformat()} "
+            f"{appt.appointment_time.strftime('%H:%M')}"
+        )
+
+    if len(rows) == 1:
+        appt, doctor = rows[0]
+        return _NEXT_APPT_LINE.get(lang, _NEXT_APPT_LINE["en"]).format(
+            details=_details(appt, doctor)
+        )
+
+    lines = [_UPCOMING_APPTS_TITLE.get(lang, _UPCOMING_APPTS_TITLE["en"])]
+    for appt, doctor in rows[:_GREETING_APPTS_MAX]:
+        lines.append(f"🗓️ {_details(appt, doctor)}")
+    if len(rows) > _GREETING_APPTS_MAX:
+        lines.append(_UPCOMING_APPTS_MORE.get(lang, _UPCOMING_APPTS_MORE["en"]))
+    return "\n".join(lines)
 
 
 async def _notify_front_desk(db: AsyncSession, wa_id: str, message_text: str) -> None:
@@ -515,7 +664,7 @@ async def handle_inbound_chat(
             greeting = _WHATSAPP_GREETING_KNOWN.get(
                 lang, _WHATSAPP_GREETING_KNOWN["en"]
             ).format(name=first_name)
-            greeting += await _next_appointment_line(db, patient.id, lang)
+            greeting += await _upcoming_appts_block(db, patient.id, lang)
         else:
             greeting = _WHATSAPP_GREETING.get(lang, _WHATSAPP_GREETING["en"])
         history = await _load_history(redis, wa_id)
@@ -525,7 +674,53 @@ async def handle_inbound_chat(
         await whatsapp_service.send_text(db, wa_id, greeting)
         return True
 
+    # Doctor-search fast path — the doctors are Regency's face on this
+    # channel, so their card is composed deterministically (bold names,
+    # fixed emoji anchors) instead of trusting per-turn LLM formatting.
+    # Zero LLM tokens. Emergencies and other-facility mentions still go
+    # through the graph so its guard rails (emergency escalation, scope
+    # redirect) answer those turns.
+    from app.ai.symptom_router import EMERGENCY_KEYWORDS
+    from app.aria import guardrails
+
+    t_lower = text.lower()
+    if not guardrails.mentions_other_facility(text) and not any(
+        kw in t_lower for kw in EMERGENCY_KEYWORDS
+    ):
+        docs = await _doctor_search_hit(db, text)
+        if docs:
+            card = _doctor_card_body(docs, lang)
+            history = await _load_history(redis, wa_id)
+            history.append(AriaHistoryTurn(role="user", content=text[:2000]))
+            history.append(AriaHistoryTurn(role="assistant", content=card[:2000]))
+            await _save_history(redis, wa_id, history)
+            await whatsapp_service.send_interactive_list(
+                db,
+                wa_id,
+                body_text=card,
+                button_text="डॉक्टर देखें" if lang == "hi" else "View doctors",
+                rows=_doctor_rows(docs),
+                section_title="उपलब्ध डॉक्टर" if lang == "hi" else "Available doctors",
+            )
+            log.info("whatsapp_doctor_card_sent", wa_id_suffix=_redact(wa_id), count=len(docs))
+            return True
+
     history = await _load_history(redis, wa_id)
+
+    # FAQ cache — a repeatable, self-contained info question is answered
+    # from Redis when a previous asker already paid for the generation.
+    cache_candidate = _is_faq_cache_candidate(text)
+    if cache_candidate:
+        cached = await _faq_cache_get(redis, lang, text)
+        if cached is not None:
+            reply_text = cached["response"][: settings.WHATSAPP_ARIA_MAX_REPLY_CHARS]
+            history.append(AriaHistoryTurn(role="user", content=text[:2000]))
+            history.append(AriaHistoryTurn(role="assistant", content=reply_text[:2000]))
+            await _save_history(redis, wa_id, history)
+            await whatsapp_service.send_text(db, wa_id, reply_text)
+            log.info("whatsapp_faq_cache_hit", wa_id_suffix=_redact(wa_id))
+            return True
+
     request = AriaChatRequest(
         message=text[:500],
         session_id=_session_id(wa_id),
@@ -536,8 +731,9 @@ async def handle_inbound_chat(
         consent_given=False,
         # First name only — the minimum PII that lets replies address the
         # patient personally (DPDP data-minimisation, same discipline as
-        # the redacted wa_id logging).
-        customer_name=first_name,
+        # the redacted wa_id logging). Cache-candidate turns run WITHOUT
+        # the name so the cached copy is safe to replay to anyone.
+        customer_name=None if cache_candidate else first_name,
         conversation_history=history[-settings.WHATSAPP_ARIA_MAX_HISTORY_TURNS :],
     )
     result = await aria_service.run_chat(request)
@@ -550,15 +746,17 @@ async def handle_inbound_chat(
     if result.intent == "appointment":
         history.append(AriaHistoryTurn(role="user", content=text[:2000]))
         await _save_history(redis, wa_id, history)
-        # The graph's single "appointment" label covers book, cancel AND
-        # reschedule — split on the verb so "I want to cancel" / "can we
-        # postpone it" start the right manage picker, not a fresh booking.
-        # (Explicit "cancel/reschedule my appointment" texts never reach
+        # The graph's single "appointment" label covers book, cancel,
+        # reschedule AND "show me my appointments" — split on the verb so
+        # each phrasing lands in the right flow, not a fresh booking.
+        # (Explicit "cancel/reschedule/my appointments" texts never reach
         # here — the booking stage's keyword gates claim them first.)
         if whatsapp_booking_service.wants_cancellation(text):
             await whatsapp_booking_service.start_cancellation(db, redis, message)
         elif whatsapp_booking_service.wants_reschedule(text):
             await whatsapp_booking_service.start_reschedule(db, redis, message)
+        elif whatsapp_booking_service.wants_appointment_list(text):
+            await whatsapp_booking_service.send_appointment_list(db, redis, message)
         else:
             await whatsapp_booking_service.start_booking(db, redis, message, contact_name)
         return True
@@ -568,6 +766,18 @@ async def handle_inbound_chat(
     history.append(AriaHistoryTurn(role="user", content=text[:2000]))
     history.append(AriaHistoryTurn(role="assistant", content=reply_text[:2000]))
     await _save_history(redis, wa_id, history)
+
+    # Store FAQ-shaped answers for the next asker — post-markdown text, so a
+    # cache hit sends byte-identical copy to what was sent today. Consent
+    # prompts and handoffs are conversational state, never cacheable.
+    if (
+        cache_candidate
+        and result.intent in _FAQ_CACHEABLE_INTENTS
+        and not result.requires_handoff
+        and reply_text
+        and not _is_consent_prompt(reply_text, result.language)
+    ):
+        await _faq_cache_set(redis, lang, text, response=reply_text, intent=result.intent)
 
     if _is_consent_prompt(reply_text, result.language):
         await whatsapp_service.send_interactive_buttons(

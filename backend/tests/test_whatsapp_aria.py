@@ -475,6 +475,63 @@ async def test_webhook_greeting_personalised_for_linked_patient(
     assert str(tomorrow) in text
 
 
+async def test_webhook_greeting_lists_all_upcoming_appointments(
+    client, db: AsyncSession, cardiology_kanpur_doctor: Doctor
+) -> None:
+    """A verified patient with bookings across multiple doctors sees every
+    doctor in the greeting block, not just the next visit."""
+    from datetime import time as time_cls
+
+    from app.models.appointment import Appointment, AppointmentStatus, AppointmentType
+
+    second_doctor = Doctor(
+        specialty_id=cardiology_kanpur_doctor.specialty_id,
+        hospital_id=cardiology_kanpur_doctor.hospital_id,
+        full_name="Dr. Second Opinion",
+        qualification="MD",
+        experience_years=10,
+        photo_initials="SO",
+        consultation_fee_inr=600,
+        available_days=["Mon"],
+        languages=["Hindi"],
+        rating=Decimal("4.5"),
+        total_reviews=50,
+        is_active=True,
+    )
+    patient = Patient(full_name="Meena Gupta", ai_health_score=70, ai_score_delta=0)
+    db.add_all([second_doctor, patient])
+    await db.flush()
+    wa_id = "919812342022"
+    db.add(WhatsAppLink(wa_id=wa_id, patient_id=patient.id, link_method="auto_verified_phone"))
+    base = datetime.now(timezone.utc)
+    for offset, doc in ((1, cardiology_kanpur_doctor), (3, second_doctor)):
+        db.add(
+            Appointment(
+                patient_id=patient.id,
+                doctor_id=doc.id,
+                hospital_id=doc.hospital_id,
+                type=AppointmentType.teleconsult,
+                status=AppointmentStatus.confirmed,
+                appointment_date=(base + timedelta(days=offset)).date(),
+                appointment_time=time_cls(10, 0),
+            )
+        )
+    await db.commit()
+
+    body, headers = _signed_body(
+        _inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, "hi")
+    )
+    r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+    assert r.status_code == 200
+
+    outbound = await _outbound_messages(db, wa_id)
+    assert len(outbound) == 1
+    text = outbound[0].body_text
+    assert "Meena" in text
+    assert cardiology_kanpur_doctor.full_name in text
+    assert "Dr. Second Opinion" in text  # every doctor, not just the next one
+
+
 async def test_webhook_greeting_stays_generic_for_placeholder_named_patient(
     client, db: AsyncSession
 ) -> None:
@@ -539,6 +596,55 @@ def test_generate_node_addresses_identified_patient_by_name(
     assert "PATIENT:" not in system
 
 
+async def test_webhook_other_hospital_question_gets_scope_guard(
+    client, db: AsyncSession
+) -> None:
+    """A non-trigger mention of another hospital falls through to the Aria
+    graph, whose classifier guard forces ``off_scope`` — the reply is the
+    fixed SCOPE_GUARD redirect, never generated content about that facility."""
+    wa_id = "919812342023"
+    body, headers = _signed_body(
+        _inbound_text_payload(
+            f"wamid.{uuid.uuid4().hex}", wa_id, "which is better, apollo or regency?"
+        )
+    )
+    r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+    assert r.status_code == 200
+
+    outbound = await _outbound_messages(db, wa_id)
+    assert len(outbound) == 1
+    assert outbound[0].body_text in (
+        prompts.template(prompts.SCOPE_GUARD, "en"),
+        prompts.template(prompts.SCOPE_GUARD, "hi"),
+    )
+
+
+async def test_webhook_book_at_other_hospital_gets_scope_guard(
+    client, db: AsyncSession
+) -> None:
+    """The reported bug end-to-end: "book appointment with appolo hospital"
+    must NOT start the booking flow (no specialty picker) — it gets the
+    booking stage's own scope redirect."""
+    from app.services import whatsapp_booking_service
+
+    wa_id = "919812342024"
+    body, headers = _signed_body(
+        _inbound_text_payload(
+            f"wamid.{uuid.uuid4().hex}", wa_id, "book appointment with appolo hospital"
+        )
+    )
+    r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+    assert r.status_code == 200
+
+    outbound = await _outbound_messages(db, wa_id)
+    assert len(outbound) == 1
+    assert outbound[0].message_type == "text"  # a card, not an interactive picker
+    assert outbound[0].body_text in (
+        whatsapp_booking_service._COPY["en"]["off_scope_facility"],
+        whatsapp_booking_service._COPY["hi"]["off_scope_facility"],
+    )
+
+
 async def test_webhook_book_appointment_launches_button_booking_flow(
     client, db: AsyncSession, cardiology_kanpur_doctor: Doctor
 ) -> None:
@@ -563,8 +669,18 @@ async def test_webhook_book_appointment_launches_button_booking_flow(
 
 
 async def test_webhook_doctor_search_renders_an_interactive_list(
-    client, db: AsyncSession, cardiology_kanpur_doctor: Doctor
+    client, db: AsyncSession, cardiology_kanpur_doctor: Doctor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Doctor searches render the deterministic card: bold doctor name +
+    fixed emoji anchors in the body, tappable rows below — and the LLM is
+    never invoked (the card is fixed copy, not generated prose)."""
+    from app.services import aria_service
+
+    async def _must_not_run(request):
+        raise AssertionError("doctor-search fast path must not call the LLM graph")
+
+    monkeypatch.setattr(aria_service, "run_chat", _must_not_run)
+
     wa_id = "919812342003"
     body, headers = _signed_body(
         _inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, "I need a cardiologist in Kanpur")
@@ -578,6 +694,118 @@ async def test_webhook_doctor_search_renders_an_interactive_list(
     assert sent.message_type == "interactive"
     rows = sent.raw_payload["interactive"]["action"]["sections"][0]["rows"]
     assert any(cardiology_kanpur_doctor.full_name in row["title"] for row in rows)
+    # Presentation contract: bold name, hospital/rating/fee anchors, CTA.
+    assert f"*{cardiology_kanpur_doctor.full_name}*" in sent.body_text
+    assert "🏥" in sent.body_text and "⭐" in sent.body_text and "💰" in sent.body_text
+    assert "👨‍⚕️" in sent.body_text  # title anchor
+
+
+def test_doctor_card_body_formats_every_doctor() -> None:
+    from types import SimpleNamespace
+
+    docs = [
+        SimpleNamespace(
+            id=uuid.uuid4(), full_name=f"Dr. Ortho {i}", specialty="Orthopaedics",
+            hospital="Regency Kanpur", city="Kanpur", consultation_fee=700,
+            rating=4.7, languages=["Hindi"],
+        )
+        for i in range(7)
+    ]
+    card = whatsapp_aria_service._doctor_card_body(docs, "en")
+    assert card.splitlines()[0] == "👨‍⚕️ *Orthopaedics — our specialists* (7)"
+    for i in range(whatsapp_aria_service._DOCTOR_CARD_MAX):
+        assert f"*Dr. Ortho {i}*" in card
+    assert "…and 2 more in the list below" in card
+    assert "👇 Tap *View doctors*" in card
+    assert len(card) <= 1024  # Meta's interactive-body hard limit
+
+
+# ── FAQ answer cache ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("what are the visiting hours at regency", True),
+        ("regency lucknow me parking hai kya", True),
+        ("ok", False),                              # too short
+        ("what about lucknow?", False),             # context-dependent
+        ("my number is 9876543210", False),         # digits → PII guard
+        ("thanks", False),
+    ],
+)
+def test_faq_cache_candidate_heuristics(text: str, expected: bool) -> None:
+    assert whatsapp_aria_service._is_faq_cache_candidate(text) is expected
+
+
+async def test_webhook_faq_answer_is_cached_and_replayed(
+    client, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second asker of the same info question gets byte-identical copy from
+    Redis — the LLM graph runs exactly once."""
+    from app.schemas.aria import AriaChatResponse
+    from app.services import aria_service
+
+    calls = {"n": 0}
+
+    async def _fake_run_chat(request):
+        calls["n"] += 1
+        return AriaChatResponse(
+            response="🏥 *Visiting hours*\n• 10:00–12:00\n• 17:00–19:00",
+            intent="regency_info", language=request.language or "en",
+            requires_handoff=False, audio_base64="", session_id=request.session_id,
+        )
+
+    monkeypatch.setattr(aria_service, "run_chat", _fake_run_chat)
+
+    question = "what are the visiting hours at regency"
+    for wa_id in ("919812342030", "919812342031"):
+        body, headers = _signed_body(
+            _inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, question)
+        )
+        r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+        assert r.status_code == 200
+
+    assert calls["n"] == 1, "the second asker must be served from the FAQ cache"
+    first = await _outbound_messages(db, "919812342030")
+    second = await _outbound_messages(db, "919812342031")
+    assert first[0].body_text == second[0].body_text  # identical quality
+
+
+async def test_faq_candidate_turn_runs_without_customer_name(
+    client, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cacheable turn must be generated impersonally — a reply carrying one
+    patient's name can never be replayed to another asker (DPDP)."""
+    from app.schemas.aria import AriaChatResponse
+    from app.services import aria_service
+
+    captured: dict = {}
+
+    async def _fake_run_chat(request):
+        captured["customer_name"] = request.customer_name
+        return AriaChatResponse(
+            response="info", intent="regency_info", language="en",
+            requires_handoff=False, audio_base64="", session_id=request.session_id,
+        )
+
+    monkeypatch.setattr(aria_service, "run_chat", _fake_run_chat)
+
+    patient = Patient(full_name="Sunita Sharma", ai_health_score=70, ai_score_delta=0)
+    db.add(patient)
+    await db.flush()
+    wa_id = "919812342032"
+    db.add(WhatsAppLink(wa_id=wa_id, patient_id=patient.id, link_method="auto_verified_phone"))
+    await db.commit()
+
+    body, headers = _signed_body(
+        _inbound_text_payload(
+            f"wamid.{uuid.uuid4().hex}", wa_id, "where is the regency gorakhpur branch located"
+        )
+    )
+    r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+    assert r.status_code == 200
+    assert captured["customer_name"] is None
 
 
 async def test_webhook_emergency_message_triggers_handoff_notification(

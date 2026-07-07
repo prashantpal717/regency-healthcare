@@ -24,7 +24,7 @@ from app.redis_client import _MemoryRedis
 from app.schemas.aria import AriaBookingResponse
 from app.schemas.whatsapp import WhatsAppInboundMessage
 from app.services import aria_service, opd_booking_service, whatsapp_booking_service as bk
-from app.services import whatsapp_service
+from app.services import whatsapp_identity_service, whatsapp_service
 
 
 # ── Message + capture helpers ───────────────────────────────────────────────
@@ -184,6 +184,15 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> dict:
     async def _find_managed(db, *, phone, booking_reference=None):
         captured["managed_lookups"].append(phone)
         return captured["managed_appts"]
+
+    # No Phase 2 identity link by default — tests that exercise the verified
+    # path set ``captured["linked_patient"]`` to a stand-in patient object.
+    captured["linked_patient"] = None
+
+    async def _linked_patient(db, wa_id):
+        return captured["linked_patient"]
+
+    monkeypatch.setattr(whatsapp_identity_service, "linked_patient", _linked_patient)
 
     async def _cancel(db, appointment_id, reason, language):
         captured["cancelled"] = {"appointment_id": appointment_id, "reason": reason}
@@ -553,3 +562,127 @@ async def test_spoofed_reschedule_id_is_rejected(backend: dict, sent: list[dict]
     await bk.handle_inbound_booking(None, redis, _tap(wa, f"bk:rs:{uuid.uuid4()}", "Dr. Foreign"))
     assert backend["rescheduled"] is None
     assert await bk._load_session(redis, wa) is None
+
+
+# ── "My appointments" list ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("my appointments", True),
+        ("show my appointments", True),
+        ("show me my appointment list", True),
+        ("मेरी अपॉइंटमेंट", True),
+        ("book my appointment", False),   # booking verb wins
+        ("what are your OPD timings", False),
+    ],
+)
+def test_appointment_list_trigger_detection(text: str, expected: bool) -> None:
+    assert bk.wants_appointment_list(text) is expected
+
+
+async def test_book_my_appointment_starts_booking_not_list(
+    backend: dict, sent: list[dict]
+) -> None:
+    wa = "919000000017"
+    redis = _MemoryRedis()
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "book my appointment")) is True
+    assert sent[-1]["rows"][0]["id"].startswith("bk:spec:")  # specialty picker, not a list card
+
+
+async def test_appointment_list_shows_every_doctor(backend: dict, sent: list[dict]) -> None:
+    """A patient with bookings across multiple doctors sees one entry per
+    appointment — every doctor named, count in the title, refs included."""
+    wa = "919000000018"
+    redis = _MemoryRedis()
+    second_id = uuid.uuid4()
+    backend["managed_appts"] = backend["managed_appts"] + [{
+        "id": second_id, "doctor_id": uuid.uuid4(), "doctor_name": "Dr. Second",
+        "appt_type": "opd", "status": "waiting",
+        "date": "2026-07-12", "time": "09:00", "booking_reference": "ARIA-2ND",
+    }]
+
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "show my appointments")) is True
+    text = sent[-1]["text"]
+    assert "(2)" in text
+    assert "Dr. Test" in text and "Dr. Second" in text
+    assert "ARIA-TEST" in text and "ARIA-2ND" in text
+    assert await bk._load_session(redis, wa) is None  # read-only — no session
+
+
+async def test_appointment_list_empty_uses_no_appts_copy(
+    backend: dict, sent: list[dict]
+) -> None:
+    wa = "919000000019"
+    redis = _MemoryRedis()
+    backend["managed_appts"] = []
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "my appointments")) is True
+    assert sent[-1]["text"] in (
+        bk._COPY["en"]["no_active_appts"], bk._COPY["hi"]["no_active_appts"]
+    )
+
+
+# ── Scope guardrail (other-facility requests must never start a flow) ──────
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "book appointment with appolo hospital",   # the reported bug, verbatim
+        "book me at apollo lucknow",
+        "cancel my apollo appointment",
+        "reschedule my fortis booking",
+        "show my AIIMS appointments",
+        "अपोलो में अपॉइंटमेंट बुक करो",
+    ],
+)
+async def test_other_facility_request_gets_scope_guard_not_a_flow(
+    backend: dict, sent: list[dict], text: str
+) -> None:
+    """Any trigger phrase naming another hospital is claimed with the fixed
+    scope redirect — no picker, no session, no lookups, no cancellation."""
+    wa = "919000000021"
+    redis = _MemoryRedis()
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, text)) is True
+    assert sent[-1].get("text") in (
+        bk._COPY["en"]["off_scope_facility"], bk._COPY["hi"]["off_scope_facility"]
+    )
+    assert await bk._load_session(redis, wa) is None
+    assert backend["managed_lookups"] == []   # no appointment data was touched
+    assert backend["cancelled"] is None
+    assert backend["rescheduled"] is None
+    assert backend["request"] is None
+
+
+async def test_regency_booking_still_starts_after_guard(
+    backend: dict, sent: list[dict]
+) -> None:
+    """The guard must not block legitimate Regency bookings."""
+    wa = "919000000022"
+    redis = _MemoryRedis()
+    assert await bk.handle_inbound_booking(
+        None, redis, _text(wa, "book an appointment at regency hospital")
+    ) is True
+    assert sent[-1]["rows"][0]["id"].startswith("bk:spec:")
+
+
+async def test_verified_account_also_queries_registered_mobile(
+    backend: dict, sent: list[dict]
+) -> None:
+    """A verified number (Phase 2 link) whose patient registered under yet
+    another mobile format gets that number queried too — the complete list."""
+    from types import SimpleNamespace
+
+    wa = "919000000020"
+    user_id = uuid.uuid4()
+    backend["linked_patient"] = SimpleNamespace(user_id=user_id, full_name="Ravi Kumar")
+
+    class _FakeDb:
+        async def get(self, model, pk):
+            assert pk == user_id
+            return SimpleNamespace(mobile="0512999888")  # landline-style third format
+
+    redis = _MemoryRedis()
+    await bk.handle_inbound_booking(_FakeDb(), redis, _text(wa, "my appointments"))
+    assert backend["managed_lookups"] == [wa, "9000000020", "0512999888"]

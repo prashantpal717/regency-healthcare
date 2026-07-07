@@ -198,6 +198,16 @@ def classify_intent_node(state: AriaConversationState) -> dict:
     text = _last_user_message(state)
     pii = _contains_pii(text)
 
+    # Scope guardrail — a message naming another hospital (Apollo, Fortis,
+    # AIIMS, "civil hospital"…) is off-scope by definition, regardless of
+    # what the LLM would label it. Deterministic, zero tokens, and identical
+    # across web / voice / WhatsApp and offline demo mode. The reply comes
+    # from ``scope_guard_node`` (prompts.SCOPE_GUARD) — a fixed redirect,
+    # so nothing can be hallucinated about the other facility.
+    from app.aria import guardrails
+    if guardrails.mentions_other_facility(text):
+        return {"intent": "off_scope", "pii_detected": pii}
+
     client = _openai_client()
     if client is None:
         # Deterministic keyword fallback — keeps the graph usable without

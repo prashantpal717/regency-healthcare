@@ -207,6 +207,18 @@ _COPY: dict[str, dict[str, str]] = {
             "⏳ *That reschedule request timed out.*\n\n"
             "✍️ Message *reschedule appointment* to start again."
         ),
+        # "My appointments" list
+        "list_title": "📋 *Your upcoming appointments* ({count})",
+        "list_more": "…and {count} more",
+        # Scope guardrail — the request named another hospital.
+        "off_scope_facility": (
+            "🙏 *I can only help with Regency Healthcare*\n"
+            "(Kanpur · Lucknow · Gorakhpur)\n\n"
+            "I can't book or manage appointments at other hospitals — "
+            "but I'd be happy to help you see a Regency doctor.\n\n"
+            "✍️ Message *book appointment* to see our doctors.\n"
+            "📞 Need help? Call *92 2805 2805*"
+        ),
     },
     "hi": {
         # Shared repeatable fragments — reuse these, never re-type them.
@@ -296,6 +308,18 @@ _COPY: dict[str, dict[str, str]] = {
         "resch_expired": (
             "⏳ *वह पुनर्निर्धारण अनुरोध समाप्त हो गया।*\n\n"
             "✍️ दोबारा शुरू करने के लिए *reschedule appointment* लिखें।"
+        ),
+        # "My appointments" list
+        "list_title": "📋 *आपकी आगामी अपॉइंटमेंट* ({count})",
+        "list_more": "…और {count} अन्य",
+        # Scope guardrail — the request named another hospital.
+        "off_scope_facility": (
+            "🙏 *मैं केवल Regency Healthcare के लिए मदद कर सकती हूँ*\n"
+            "(कानपुर · लखनऊ · गोरखपुर)\n\n"
+            "मैं दूसरे अस्पतालों की अपॉइंटमेंट बुक या मैनेज नहीं कर सकती — "
+            "लेकिन Regency के डॉक्टर से मिलवाने में ख़ुशी होगी।\n\n"
+            "✍️ हमारे डॉक्टर देखने के लिए *book appointment* लिखें।\n"
+            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
         ),
     },
 }
@@ -414,6 +438,29 @@ def _is_cancel_trigger(message: WhatsAppInboundMessage) -> bool:
     if not t or not wants_cancellation(t):
         return False
     return any(n in t for n in _MANAGE_NOUNS)
+
+
+_LIST_TERMS = (
+    "my appointment", "my appointments", "appointment list", "upcoming appointment",
+    "मेरी अपॉइंटमेंट", "मेरे अपॉइंटमेंट", "अपॉइंटमेंट लिस्ट", "अपॉइंटमेंट सूची",
+)
+_LIST_VERBS = ("show", "list", "view", "see", "check", "दिखा", "देख")
+
+
+def wants_appointment_list(text: str) -> bool:
+    """True for "show me my appointments"-shaped requests (EN/HI).
+
+    Public for the same reason as :func:`wants_cancellation` — the Aria
+    adapter splits its LLM ``appointment`` intent with it. A booking verb
+    anywhere in the text always wins ("book my appointment" is a booking,
+    not a listing), so this stays safe regardless of check ordering.
+    """
+    t = (text or "").lower()
+    if not t or "book" in t or "बुक" in t:
+        return False
+    if any(p in t for p in _LIST_TERMS):
+        return True
+    return ("appointment" in t or "अपॉइंटमेंट" in t) and any(v in t for v in _LIST_VERBS)
 
 
 def _is_reschedule_trigger(message: WhatsAppInboundMessage) -> bool:
@@ -727,6 +774,45 @@ def _manage_row_label(appt: dict, lang: str) -> str:
     return f"{appt['doctor_name']} — {appt['date']} {appt['time']} ({kind})"
 
 
+async def _gather_managed_appts(db: AsyncSession, wa_id: str) -> list[dict]:
+    """Every upcoming active appointment reachable from this number.
+
+    The number is the unique identifier, but it can anchor appointments under
+    three identities, all of which must be unioned (deduped by appointment id):
+
+      1. the 12-digit ``wa_id`` itself — WhatsApp-originated bookings created
+         their ``User`` under it;
+      2. the bare 10-digit mobile — portal-registered patients;
+      3. **verified accounts only**: the mobile on the linked patient's own
+         ``User`` row (the Phase 2 link is OTP-derived, so its patient may be
+         registered under yet another format of the same number). This is what
+         makes a verified contact's list *complete* — every doctor they hold a
+         booking with, regardless of which channel booked it.
+    """
+    phones: list[str] = [wa_id]
+    bare_mobile = whatsapp_identity_service.to_mobile_format(wa_id)
+    if bare_mobile != wa_id:
+        phones.append(bare_mobile)
+
+    patient = await whatsapp_identity_service.linked_patient(db, wa_id)
+    if patient is not None and patient.user_id is not None:
+        from app.models.user import User
+
+        user = await db.get(User, patient.user_id)
+        if user is not None and user.mobile and user.mobile not in phones:
+            phones.append(user.mobile)
+
+    appts: list[dict] = []
+    seen: set[str] = set()
+    for phone in phones:
+        for a in await aria_service.find_appointments_for_management(db, phone=phone):
+            key = str(a["id"])
+            if key not in seen:
+                seen.add(key)
+                appts.append(a)
+    return appts
+
+
 async def _send_manage_picker(
     db: AsyncSession, redis: Any, wa_id: str, session: dict, *, action: str
 ) -> None:
@@ -736,22 +822,11 @@ async def _send_manage_picker(
     the row ids and picks the prompt copy; everything else is shared. Same
     lookup the web widget's phone step uses — the ``wa_id`` is already the
     phone, so WhatsApp skips the "enter your number" step entirely.
-
-    The number is queried in *both* stored formats: WhatsApp-originated
-    bookings created their ``User`` under the 12-digit ``wa_id``, while
-    portal-registered patients live under the bare 10-digit mobile — a
-    single-format lookup silently hides one side's appointments.
+    Appointment coverage comes from :func:`_gather_managed_appts` (all number
+    formats + the verified link's registered mobile).
     """
     lang = session["lang"]
-    appts = list(await aria_service.find_appointments_for_management(db, phone=wa_id))
-    bare_mobile = whatsapp_identity_service.to_mobile_format(wa_id)
-    if bare_mobile != wa_id:
-        seen = {str(a["id"]) for a in appts}
-        appts += [
-            a
-            for a in await aria_service.find_appointments_for_management(db, phone=bare_mobile)
-            if str(a["id"]) not in seen
-        ]
+    appts = await _gather_managed_appts(db, wa_id)
     if not appts:
         await whatsapp_service.send_text(db, wa_id, _t(lang, "no_active_appts"))
         await _clear_session(redis, wa_id)
@@ -1092,6 +1167,44 @@ async def start_reschedule(
     await _send_manage_picker(db, redis, wa_id, session, action="rs")
 
 
+async def send_appointment_list(
+    db: AsyncSession, redis: Any, message: WhatsAppInboundMessage
+) -> None:
+    """Send the full "my appointments" card — every upcoming booking, every
+    doctor, one numbered entry each.
+
+    Read-only (no Redis session): the reply is a plain card, not a picker.
+    A verified number (Phase 2 link) gets *complete* coverage via
+    :func:`_gather_managed_appts` — including bookings made on the portal
+    under a different format of the same number; an unverified one still
+    sees everything its own number anchors. Capped at 10 entries (with an
+    "…and N more" line) so the card stays phone-readable.
+    """
+    wa_id = message.from_
+    lang = await whatsapp_lang_service.resolve(redis, wa_id, message.extract_text() or "")
+    appts = await _gather_managed_appts(db, wa_id)
+    if not appts:
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "no_active_appts"))
+        return
+
+    lines = [_t(lang, "list_title").format(count=len(appts))]
+    for i, a in enumerate(appts[:10], start=1):
+        kind = (
+            ("OPD" if a["appt_type"] == "opd" else "वीडियो")
+            if lang == "hi"
+            else ("OPD" if a["appt_type"] == "opd" else "Video")
+        )
+        detail = f"    📅 {a['date']} · 🕐 {a['time']} · {kind}"
+        if a.get("booking_reference"):
+            detail += f"\n    🆔 {a['booking_reference']}"
+        lines.append(f"\n{i}. 👨‍⚕️ *{a['doctor_name']}*\n{detail}")
+    if len(appts) > 10:
+        lines.append("\n" + _t(lang, "list_more").format(count=len(appts) - 10))
+    lines.append(f"\n{_t(lang, 'manage_hint')}\n{_t(lang, 'support_footer')}")
+    await whatsapp_service.send_text(db, wa_id, "\n".join(lines))
+    log.info("whatsapp_appt_list_sent", wa_id_suffix=_redact(wa_id), count=len(appts))
+
+
 async def handle_inbound_booking(
     db: AsyncSession, redis: Any, message: WhatsAppInboundMessage, contact_name: Optional[str] = None
 ) -> bool:
@@ -1133,15 +1246,38 @@ async def handle_inbound_booking(
 
     # 3. Cold start. Cancel/reschedule are checked first — "cancel my booking"
     #    contains "book" and "reschedule" contains "schedule", so either would
-    #    otherwise cold-start a fresh booking.
-    if _is_cancel_trigger(message):
-        await start_cancellation(db, redis, message)
-        return True
-    if _is_reschedule_trigger(message):
-        await start_reschedule(db, redis, message)
-        return True
-    if _is_booking_trigger(message):
-        await start_booking(db, redis, message, contact_name)
+    #    otherwise cold-start a fresh booking. The list check is order-safe
+    #    (it refuses any text with a booking verb) but sits before booking so
+    #    "show my appointments" never grows a booking-verb false positive.
+    text = message.extract_text() or ""
+    triggered = (
+        _is_cancel_trigger(message)
+        or _is_reschedule_trigger(message)
+        or wants_appointment_list(text)
+        or _is_booking_trigger(message)
+    )
+    if triggered:
+        # Scope guardrail — "book appointment with Apollo hospital" must
+        # never start a *Regency* flow. Fixed redirect, then claim the
+        # message so Aria doesn't answer it a second time. Non-trigger
+        # mentions of other hospitals fall through to the Aria graph,
+        # whose classifier applies the same guard (→ SCOPE_GUARD reply).
+        from app.aria import guardrails
+
+        if guardrails.mentions_other_facility(text):
+            wa_id = message.from_
+            lang = await whatsapp_lang_service.resolve(redis, wa_id, text)
+            await whatsapp_service.send_text(db, wa_id, _t(lang, "off_scope_facility"))
+            log.info("whatsapp_off_scope_facility_blocked", wa_id_suffix=_redact(wa_id))
+            return True
+        if _is_cancel_trigger(message):
+            await start_cancellation(db, redis, message)
+        elif _is_reschedule_trigger(message):
+            await start_reschedule(db, redis, message)
+        elif wants_appointment_list(text):
+            await send_appointment_list(db, redis, message)
+        else:
+            await start_booking(db, redis, message, contact_name)
         return True
 
     return False
