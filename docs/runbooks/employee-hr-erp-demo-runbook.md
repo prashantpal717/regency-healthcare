@@ -1,7 +1,7 @@
 # Employee / HR & Workforce ERP — Demo Runbook
 
 > Presentation-ready click-through for the Regency MVP demo. Pairs with the
-> build plan in [`employee-hr-erp-portal-design.md`](./employee-hr-erp-portal-design.md).
+> build plan in [`employee-hr-erp-portal-design.md`](../employee-hr-erp-portal-design.md).
 > Scope shown: **S0–S4.2** — employee master, attendance, leave,
 > full-statutory payroll (PF/ESIC/PT/LWF/TDS + Form 16/24Q), ESS, and the
 > healthcare-moat teasers.

@@ -28,7 +28,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 ## Local Invariants
 
 1. **Guard Wrap:** Every portal page must call `useRequireAuth()` or sit under `PatientShell` which calls it automatically.
-2. **Caregiver Cache Keys:** Every `useQuery` depending on patient context must include `acting ?? "self"` (where `acting = activeDependentId`) in the key: `["portal", "resource", acting ?? "self"]`.
+2. **Caregiver context:** cache-key + `X-Acting-For` mechanics live in the auto-loaded rule [`.claude/rules/caregiver-context.md`](../../../.claude/rules/caregiver-context.md) — follow it for every patient-scoped query.
 3. **Bespoke Headers:** Use standard components (`PortalEmptyState` and `PortalPageHero`) to preserve design uniformity.
 4. **i18n Namespace:** Place strings inside `t.portal.*` namespace in both English and Hindi.
 

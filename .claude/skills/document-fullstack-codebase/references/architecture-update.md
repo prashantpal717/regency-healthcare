@@ -7,8 +7,8 @@ All content routes to scoped docs:
 |---|---|
 | Backend routes, services, models, migrations, jobs, AI endpoints | `backend/ARCHITECTURE.md` |
 | Frontend pages, components, portals, SSE, state patterns | `frontend/ARCHITECTURE.md` |
-| Delivered feature state, API tables, data models, env vars, tests, TODOs | `CODE_DOCUMENTATION_REPORT.md` |
-| New portal added to inventory | Root `CLAUDE.md` portal table + `frontend/ARCHITECTURE.md` |
+| Delivered feature state, API tables, data models, env vars, tests, TODOs | The modular `docs/` set — `features_delivered.md` · `api_reference.md` · `database_schema.md` · `config_and_env.md` · `testing_coverage.md` · `known_issues.md` (index: `docs/README.md`) |
+| New portal added to inventory | `docs/portals.md` (SSOT) + `frontend/ARCHITECTURE.md` |
 | New cross-cutting plumbing (auth model, global middleware, top-level invariant) | Root `ARCHITECTURE.md` + the relevant scoped doc |
 
 ---
@@ -17,15 +17,15 @@ All content routes to scoped docs:
 
 ### New backend route / router file
 → `backend/ARCHITECTURE.md` — routers table + directory layout.
-→ `CODE_DOCUMENTATION_REPORT.md` — delivered features + full API reference entry.
+→ `docs/features_delivered.md` + `docs/api_reference.md`.
 
 ### New frontend page / portal route
 → `frontend/ARCHITECTURE.md` — portal/page map + route group table.
-→ `CODE_DOCUMENTATION_REPORT.md` — delivered features entry.
+→ `docs/features_delivered.md` — delivered features entry.
 
 ### New ORM model + Alembic migration
 → `backend/ARCHITECTURE.md` — data model section.
-→ `CODE_DOCUMENTATION_REPORT.md` — data models table.
+→ `docs/database_schema.md` — data models table.
 Always commit migration file + model edit in the same PR.
 
 ### New React component (shared or domain)
@@ -33,12 +33,12 @@ Always commit migration file + model edit in the same PR.
 
 ### New AI endpoint — Anthropic HITL (doctor portal)
 → `backend/ARCHITECTURE.md` — AI endpoints table + SSE event shapes (if new event type).
-→ `CODE_DOCUMENTATION_REPORT.md` — AI features section.
+→ `docs/features_delivered.md` — AI features section.
 Document: input clinical context fields · SSE event types · HITL contract · fallback.
 
 ### New AI endpoint — OpenAI / LangChain / LangGraph (Aria, health insights)
 → `backend/ARCHITECTURE.md` — AI endpoints table + LangGraph graph/chain name.
-→ `CODE_DOCUMENTATION_REPORT.md` — AI features section.
+→ `docs/features_delivered.md` — AI features section.
 Document: graph/chain name · model · RAG source · state checkpoint contract · PII notes.
 
 ### New background job (APScheduler)
@@ -47,7 +47,7 @@ Document: schedule · idempotency · side effects · failure behaviour.
 
 ### New config key / env var
 → `backend/ARCHITECTURE.md` — env vars / settings section.
-→ `CODE_DOCUMENTATION_REPORT.md` — env vars table.
+→ `docs/config_and_env.md` — env vars table.
 Format: `KEY_NAME` — purpose · default · whether optional.
 
 ### New auth flow or role
@@ -57,8 +57,9 @@ Format: `KEY_NAME` — purpose · default · whether optional.
 ### New portal (from planned list)
 1. Run `/new-portal <name>` — scaffolds folder + scoped `CLAUDE.md` + layout + sample page.
 2. `frontend/ARCHITECTURE.md` — add portal to portal inventory.
-3. Root `CLAUDE.md` — update portal inventory table (status: ✅ / 🟡 / ⬜).
-4. `CODE_DOCUMENTATION_REPORT.md` — add new portal section.
+3. `docs/portals.md` — update the inventory row (status: ✅ / 🟡 / ⬜);
+   root `CLAUDE.md` carries no portal list.
+4. `docs/features_delivered.md` — add new portal section.
 
 ### New MSW handler group
 → `frontend/ARCHITECTURE.md` — note in MSW/mock section.
@@ -124,8 +125,8 @@ When unset, `DemoClient` returns deterministic canned responses.
 Scoped architecture docs checklist:
 - [ ] backend/ARCHITECTURE.md updated (routes / models / jobs / AI / env vars)
 - [ ] frontend/ARCHITECTURE.md updated (pages / components / portals)
-- [ ] CODE_DOCUMENTATION_REPORT.md updated (feature delivered + API + data models)
+- [ ] docs/{features_delivered,api_reference,database_schema}.md updated as applicable
 - [ ] Root ARCHITECTURE.md updated (only if cross-cutting plumbing changed)
-- [ ] Root CLAUDE.md portal table updated (only if new portal added)
+- [ ] docs/portals.md updated (only if new portal added)
 - [ ] /doc-feature <feature> run if backfilling docs post-landing
 ```

@@ -404,7 +404,7 @@ live on Operations.
    accrual job per hospital as each bed map is verified.
 6. **Docs (post-landing, via `/doc-feature ipd`):** `backend/ARCHITECTURE.md`,
    `frontend/ARCHITECTURE.md`, `docs/portals.md`, `docs/domains/`,
-   `docs/database_schema.md`, `CODE_DOCUMENTATION_REPORT.md`, changelog.
+   `docs/database_schema.md`, `docs/features_delivered.md`, changelog.
 
 ---
 

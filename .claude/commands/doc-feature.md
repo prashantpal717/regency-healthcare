@@ -17,7 +17,9 @@ update to the **right scoped file** instead of the root monolith.
    - `git diff --stat` — file footprint
    - `git log -1 --name-only` — files in the last commit
    - Identify subsystems touched (`backend/` / `frontend/` / both / `docs/`)
-   - Identify route groups touched (`(public)` / `(portal)` / `(doctor)` / `(admin)`)
+   - Identify route groups touched (`(public)` / `(portal)` / `(doctor)` /
+     `(admin)` incl. `hr`/`inventory` sub-portals / `(frontdesk)` / `(lab)` /
+     `(blood-bank)` / `(employee)` / `(command-centre)` / `voice/` sidecar)
    - Note new endpoints, new models, new env vars, new pages
 
 2. **Route the updates to the right docs:**

@@ -28,12 +28,12 @@ This inventory lists the status, folder structure, and release state of all plat
 | Vendor / Supplier portal      | ⬜ Planned | — |
 | Blood Bank portal             | ✅ Live (Phases 0–3b) | `frontend/app/(blood-bank)/blood-bank/` — dashboard · donors `+[donorId]` · donations `+[donationId]` · screening · requests `+[requestId]` · camps · inventory · analytics. Public widget `(public)/blood-availability`; patient card `(portal)/portal/blood`. Backend: `routers/blood_bank.py` (`/api/blood-bank/*`); services `blood_donor_service` · `blood_inventory_service` · `blood_request_service` · `blood_analytics_service` · `blood_camp_service`; migrations `0038–0040` |
 | AI Voice Command Centre       | ✅ Live (Phases 1–3) | `frontend/app/(command-centre)/command-centre/` — Live Calls · Call History · Overview · Agent Health (light, aligned with the staff portals; `command_centre`/`admin`). Voice agent: Pipecat sidecar `voice/` (Exotel + Sarvam, port 8001). Backend: `routers/voice.py` (`/api/voice/*`); services `voice_service` · `voice_analytics_service`; job `voice_analytics_drain`; migration `0063`. Design `backend/ARCHITECTURE.md §16` |
-| Analytics / BI Dashboard      | ⬜ Planned | — |
+| Analytics / BI Dashboard      | ✅ Live | `frontend/app/(admin)/analytics/` (`leadership_analytics`/`admin`). Backend: `routers/analytics.py` + `app/analytics/` LangGraph. Runbook: [`docs/runbooks/ai-analytics-platform-mvp-demo-runbook.md`](./runbooks/ai-analytics-platform-mvp-demo-runbook.md) |
 | CSSD portal                   | ⬜ Planned | — |
 | Referral Management           | ⬜ Planned | — |
 | Dietitian / Nutrition portal  | ⬜ Planned | — |
-| OT Management portal          | ⬜ Planned | — |
-| IPD (Inpatient) portal        | ⬜ Planned (design locked) | Design: [`docs/ipd-portal-design.md`](./ipd-portal-design.md) — builds on the live ADT core (`models/ipd.py`, `/api/ipd/*`) |
+| OT Management portal          | 🟡 OT slate live inside IPD | `/ipd/ot` (theatres + surgery bookings, `routers/ot.py`, migration `0076`); a full standalone OT portal remains planned |
+| IPD (Inpatient) portal        | ✅ Live (through Phase 3 OT slate) | `frontend/app/(admin)/ipd/` — admissions · beds · transfers · discharges · housekeeping · reports · `ot` (slim OT slate: theatres + surgery bookings). Backend: `routers/ipd_admissions.py` (`/api/ipd/*`) + `routers/ot.py`; migrations incl. `0069`, `0074`, `0076`. Design: [`docs/ipd-portal-design.md`](./ipd-portal-design.md) |
 
 ---
 

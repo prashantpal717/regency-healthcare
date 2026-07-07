@@ -16,6 +16,7 @@ in the codebase and existing docs. Each is traceable to implementation.
 | [0005](./0005-caregiver-acting-for-header.md) | Caregiver context via `X-Acting-For` + cache-key suffix | Accepted |
 | [0006](./0006-aria-booking-consent-separation.md) | Keep formal booking out of Aria's consent gate | Accepted (reversed M13) |
 | [0007](./0007-polling-over-websocket.md) | Polling over WebSocket at MVP scale | Accepted |
+| [0008](./0008-documentation-architecture-refactor.md) | Tiered documentation / context architecture | Accepted |
 
 ## Writing a new ADR
 Copy [`template.md`](./template.md), number it sequentially, fill in

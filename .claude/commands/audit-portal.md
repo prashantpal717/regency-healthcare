@@ -1,6 +1,6 @@
 ---
 description: Verify a portal follows its own scoped CLAUDE.md (cache keys, AdminGuard wrap, i18n parity, HITL gates)
-argument-hint: <portal: public|portal|doctor|admin>
+argument-hint: <portal: public|portal|doctor|admin|frontdesk|lab|blood-bank|employee|command-centre>
 ---
 
 # /audit-portal
@@ -10,7 +10,9 @@ declared in that portal's `CLAUDE.md`. Use before merging a large
 portal PR or after a refactor.
 
 ## Argument
-- `$1` (portal) — `public` / `portal` / `doctor` / `admin`
+- `$1` (portal) — any live route group (`public` / `portal` / `doctor` /
+  `admin` / `frontdesk` / `lab` / `blood-bank` / `employee` /
+  `command-centre`) or an `(admin)` sub-portal (`hr`, `inventory`)
 
 ## Workflow
 
@@ -53,6 +55,12 @@ portal PR or after a refactor.
    - [ ] Uses `t.<portal>.*` namespace
    - [ ] Live-feel dashboards have `refetchInterval: 30_000`
    - [ ] Status badges use shadcn `<Badge>` variants (no inline colour hex)
+
+   ### Other groups (`frontdesk`, `lab`, `blood-bank`, `employee`,
+   `command-centre`, `hr`, `inventory`)
+   - Enforce the "Local Invariants" list in that group's own `CLAUDE.md`
+     verbatim — each declares its guard wrap, i18n namespace, polling
+     cadence, and HITL gates.
 
 4. **i18n parity check:**
    - For every `t.<portal>.<key>` referenced in pages, verify the same

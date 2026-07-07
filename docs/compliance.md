@@ -9,6 +9,14 @@ listed explicitly as **gaps** — they are not claimed as done.
 > disagree, the code wins — fix the doc (or the code) rather than leave a
 > false claim. Last verified: 2026-06-04.
 
+> **Standards scope (verified by repo-wide search, 2026-07-07):** this doc
+> covers DPDP + IT Act only. ABDM/ABHA is a consent flag + stubs (§6).
+> NABH has implemented *evidence surfaces* — the HR "NABH HRM evidence
+> pack" (`/hr/nabh`, `routers/nabh.py`) and the lab's NABL-style print
+> layout — but no compliance-mapping doc. **No NMC or CDSCO
+> implementation or mapping exists anywhere in this repo** — do not
+> assume one from older briefs.
+
 ---
 
 ## 1. At-a-glance status

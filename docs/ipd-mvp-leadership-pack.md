@@ -5,7 +5,7 @@
 > [`ipd-portal-design.md`](./ipd-portal-design.md) — this pack is the
 > *pitch*: what to show, the value story, and prepared answers to the
 > hard questions. Style precedent:
-> [`employee-hr-erp-demo-runbook.md`](./employee-hr-erp-demo-runbook.md).
+> [`employee-hr-erp-demo-runbook.md`](./runbooks/employee-hr-erp-demo-runbook.md).
 >
 > Author pass: 2026-07-02.
 

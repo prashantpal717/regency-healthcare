@@ -8,7 +8,7 @@ with no key; set `OPENAI_API_KEY` for the live LLM path (synthetic data only —
 the residency guard enforces it).
 
 > Status: milestone **M6** (final MVP milestone). Build plan:
-> [`ai-analytics-platform-phase2-build-plan.md`](./ai-analytics-platform-phase2-build-plan.md).
+> [`ai-analytics-platform-phase2-build-plan.md`](../ai-analytics-platform-phase2-build-plan.md).
 
 ---
 
@@ -113,4 +113,4 @@ thrown away:
 | Graph · agents · semantic layer · output filter | **identical** | **identical** |
 
 Full sequence: Part B (P1–P9) of the
-[build plan](./ai-analytics-platform-phase2-build-plan.md).
+[build plan](../ai-analytics-platform-phase2-build-plan.md).

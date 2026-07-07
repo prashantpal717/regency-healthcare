@@ -5,7 +5,9 @@ Refer to the `document-fullstack-codebase` skill (`references/backend-standards.
 ## Quick Invariants
 
 1. **Transport only:** Routers must not contain business logic. They validate schema input, delegate to a service, and translate errors (`ValueError` → 400, `PermissionError` → 403, `LookupError` → 404).
-2. **Caregiver context:** Patient endpoints under `/api/patients/me/*` must resolve via `Depends(get_active_patient_id)` rather than using JWT claims directly.
-3. **No PII:** Mask PII inside logging and responses.
+2. **No PII:** Mask PII inside logging and responses.
+
+Caregiver "acting-for" mechanics load automatically from
+[`.claude/rules/caregiver-context.md`](../../../.claude/rules/caregiver-context.md).
 
 When requested to update documentation, update [`backend/ARCHITECTURE.md`](../../ARCHITECTURE.md) §4 router table and [`docs/api_reference.md`](../../../docs/api_reference.md).

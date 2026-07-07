@@ -1,6 +1,6 @@
 ---
 description: Scaffold a new frontend portal page with all conventions baked in
-argument-hint: <portal: public|portal|doctor|admin> <page-name>
+argument-hint: <portal: public|portal|doctor|admin|frontdesk|lab|blood-bank|employee|command-centre> <page-name>
 ---
 
 # /add-portal-page
@@ -9,7 +9,10 @@ Scaffold a new page inside an existing portal, applying every
 convention from the portal's `CLAUDE.md` automatically.
 
 ## Arguments
-- `$1` (portal) — one of `public` / `portal` / `doctor` / `admin`
+- `$1` (portal) — any live route group: `public` / `portal` / `doctor` /
+  `admin` / `frontdesk` / `lab` / `blood-bank` / `employee` /
+  `command-centre` (for `(admin)` sub-portals like `hr` or `inventory`,
+  pass `admin` and say which sub-portal)
 - `$2` (page name) — folder name (e.g. `vitals`, `wards`, `inventory-stock`)
 
 ## Workflow
@@ -21,11 +24,14 @@ convention from the portal's `CLAUDE.md` automatically.
    - Backend endpoint exists, or stubbing with MSW today?
    - i18n namespace it slots into (e.g. `t.portal.<feature>`)?
 
-2. **Read the right scoped doc first** to confirm conventions:
-   - `frontend/app/(public)/CLAUDE.md` — for public site additions
-   - `frontend/app/(portal)/CLAUDE.md` — for patient portal additions (incl. caregiver cache-key rule)
-   - `frontend/app/(doctor)/CLAUDE.md` — for doctor portal (HITL gates, sticky sidebar)
-   - `frontend/app/(admin)/CLAUDE.md` — for staff portal additions (`AdminGuard`)
+2. **Read the right scoped doc first** to confirm conventions — every route
+   group has its own `frontend/app/(<group>)/CLAUDE.md` (public, portal,
+   doctor, admin, frontdesk, lab, blood-bank, employee, command-centre),
+   and `(admin)` sub-portals add `(admin)/hr/CLAUDE.md` /
+   `(admin)/inventory/CLAUDE.md`. Notable per-group rules:
+   - `(portal)` — caregiver cache-key rule (auto-loads from `.claude/rules/`)
+   - `(doctor)` — HITL gates, sticky sidebar
+   - `(admin)` and staff groups — `AdminGuard` + `StaffShell` registry
 
 3. **Scaffold the page** at `frontend/app/(<portal>)/<...>/<page-name>/page.tsx` with:
    - `"use client"` if interactive

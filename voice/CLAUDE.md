@@ -1,0 +1,35 @@
+# Aria-Voice Sidecar — Claude Code Context
+
+<!-- Added 2026-07-07 (ADR 0008) — this directory previously had no scoped
+     context. File-by-file map + integration diagram live in ./README.md;
+     don't duplicate them here. -->
+
+Pipecat telephony agent: Exotel inbound calls → `server.py` WebSocket
+(`/ws/exotel`) → Sarvam STT/LLM/TTS (Hindi/Hinglish). **Aria-Voice ≠
+Aria-Chat** — the web chatbot is `backend/app/aria/` (OpenAI-backed); they
+only share the persona.
+
+## Workflow Commands
+
+| Task | Command |
+|---|---|
+| Run full stack incl. sidecar (Docker) | `make voice` (repo root) |
+| Run sidecar alone against a running portal | `make voice-local` → uvicorn on **:8001** |
+| Ports | backend :8000 · frontend :3000 · **sidecar :8001** |
+
+## Local Invariants
+
+1. **DPDP sovereignty:** caller speech is **Sarvam-only** (India-hosted).
+   Never route voice audio/text through the OpenAI Aria-Chat pipeline; the
+   only portal call for grounding is `POST /api/aria/booking/search`.
+2. **Knowledge base is single-source:** `knowledge.py` reads
+   `../backend/knowledge_base/regency_knowledge.md` — never copy it here.
+3. **Reporting is best-effort:** call flow must survive the portal being
+   down; ingest goes to `/api/voice/*` with the `VOICE_INGEST_SECRET`
+   shared secret, off the latency-critical path.
+4. **Secrets** (`SARVAM_API_KEY`, `VOICE_INGEST_SECRET`) live in
+   `voice/.env` — never in code or docs.
+
+Deep reference: [`voice/README.md`](./README.md) ·
+[`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §16 ·
+dashboard [`frontend/app/(command-centre)/CLAUDE.md`](../frontend/app/(command-centre)/CLAUDE.md).

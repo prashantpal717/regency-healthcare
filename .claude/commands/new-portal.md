@@ -1,6 +1,6 @@
 ---
 description: Bootstrap a brand-new portal folder (frontend + scoped CLAUDE.md + sample page)
-argument-hint: <portal-name: employee|lab|inventory|front-desk|super-admin|...>
+argument-hint: <portal-name: super-admin|vendor|cssd|referral|dietitian|...>
 ---
 
 # /new-portal
@@ -8,13 +8,13 @@ argument-hint: <portal-name: employee|lab|inventory|front-desk|super-admin|...>
 Bootstrap a fresh portal — full folder, chrome, scoped `CLAUDE.md`,
 sample page, MSW handler stub, and all integration points.
 
-Use this for the planned-but-not-yet-built portals listed in
-`docs/portals.md` (employee, inventory, super-admin) or any future portal
-added later.
+Use this for the planned-but-not-yet-built portals — the ⬜ rows in
+`docs/portals.md` (e.g. super-admin, vendor/supplier, CSSD, referral,
+dietitian) — or any future portal added later.
 
 ## Argument
-- `$1` (portal name) — kebab-case (`employee`, `lab-diagnostic`,
-  `inventory`, `front-desk`, `super-admin`)
+- `$1` (portal name) — kebab-case (`super-admin`, `vendor`, `cssd`,
+  `referral`, `dietitian`)
 
 ## Workflow
 

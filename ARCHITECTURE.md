@@ -8,8 +8,8 @@ a 1,000-line monolith.
 For working rules Claude Code loads automatically, see
 [`CLAUDE.md`](./CLAUDE.md).
 For everything delivered to date + full API tables + env vars + scripts
-+ tests + TODOs, see
-[`CODE_DOCUMENTATION_REPORT.md`](./CODE_DOCUMENTATION_REPORT.md).
++ tests + TODOs, start at the docs index
+[`docs/README.md`](./docs/README.md).
 For quick-start + demo creds, see [`README.md`](./README.md).
 
 ---
@@ -18,22 +18,15 @@ For quick-start + demo creds, see [`README.md`](./README.md).
 
 A full-stack hospital + patient experience platform for Regency
 Healthcare (Kanpur / Lucknow / Gorakhpur). MVP-scope monorepo holding
-multiple portals that will be deployed independently in production:
+multiple portals that will be deployed independently in production.
 
-| Audience | Portal | Live? |
-|---|---|---|
-| Visitors  | Public marketing + appointment + grievance + in-chat Aria booking | ✅ |
-| Patients  | Patient portal (incl. caregiver subsystem + pharmacy order tracking + lab tracker) | ✅ |
-| Doctors   | Doctor portal (queue, canvas, SOAP, e-Rx, IPD, schedule) | ✅ |
-| Pharmacy  | 3-lane queue · validation pipeline · FEFO dispensing · emergency · inventory · substitution · token display · audit (MVP B1–B4) | ✅ |
-| Front desk| Reception dashboard, register/search, OPD/Teleconsult booking + walk-in, check-in, fee collection (M19.10) | ✅ |
-| Billing & Finance | Tariff/payer config · billing desk · IPD running bills + packages · insurance/TPA cashless claims (E1–E6) | ✅ |
-| Lab / Pathology | Worklist · collection · accession · result entry · validation/sign-out · QC · reagents · home-collection · histopath · NABL print · public display (L1–L3) | ✅ |
-| Admin     | Operations dashboard, grievance queue, staff hub | ✅ |
-| Nursing   | IPD ward board, vitals, MAR (5-rights), tasks, SBAR handover, care-plan/I-O/escalation (P0–P4) | ✅ |
-| Employee / Inventory / Super-admin | Planned | ⬜ |
-
-Single source of truth for portal status + paths: [`docs/portals.md`](./docs/portals.md).
+**Portal inventory (live + planned) is NOT duplicated here** — the single
+source of truth for portal status, paths, backend surfaces, and migrations
+is [`docs/portals.md`](./docs/portals.md). At a glance the platform spans:
+public site, patient (+ caregiver), doctor, pharmacy, front desk,
+billing & finance / TPA claims, lab & pathology, blood bank, nursing + IPD
+(ADT/OT), HR & workforce ERP + employee self-service, inventory supply
+chain, analytics, admin/operations, and the Aria-Voice command centre.
 
 Cross-cutting: AI features (Aria chatbot, doctor-portal HITL streaming,
 patient health-insights pipeline), DPDP-Act-2023-compliant consent
@@ -49,7 +42,7 @@ context.
 | Frontend | Next.js 14.2.4 (App Router) · TS 5 · Tailwind 3.4 · TanStack Query 5 · Zustand · MSW · shadcn/ui |
 | Backend  | FastAPI ≥ 0.111 · SQLAlchemy 2 async · Alembic · Pydantic 2 · structlog · APScheduler |
 | Data     | PostgreSQL 16 (prod) / SQLite (dev) · Redis 7 (optional, in-memory fallback) · Meilisearch v1.7 |
-| AI       | Anthropic Claude (doctor-portal HITL) · OpenAI GPT-4o-mini + LangChain + LangGraph (Aria + health insights) · BM25 vectorless RAG |
+| AI       | Anthropic Claude (doctor-portal HITL) · OpenAI `gpt-5` / `gpt-5-nano` + LangChain + LangGraph (Aria + health insights + analytics) · Sarvam (voice) · BM25 vectorless RAG |
 | Auth     | JWT HS256 · mobile OTP (patient) · username+password (staff) · `X-Acting-For` header for caregiver context |
 | Compliance | DPDP Act 2023 · IT Act 2000 · audit middleware · consent middleware |
 
@@ -90,6 +83,11 @@ context.
 | `frontend/app/(admin)/**`      | [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) | — |
 | `frontend/app/(frontdesk)/**`  | [`frontend/app/(frontdesk)/CLAUDE.md`](./frontend/app/(frontdesk)/CLAUDE.md) | — |
 | `frontend/app/(lab)/**`        | [`frontend/app/(lab)/CLAUDE.md`](./frontend/app/(lab)/CLAUDE.md) | — |
+| `frontend/app/(blood-bank)/**` | [`frontend/app/(blood-bank)/CLAUDE.md`](./frontend/app/(blood-bank)/CLAUDE.md) | — |
+| `frontend/app/(employee)/**`   | [`frontend/app/(employee)/CLAUDE.md`](./frontend/app/(employee)/CLAUDE.md) | — |
+| `frontend/app/(command-centre)/**` | [`frontend/app/(command-centre)/CLAUDE.md`](./frontend/app/(command-centre)/CLAUDE.md) | — |
+| `frontend/app/(admin)/hr/**`   | [`frontend/app/(admin)/hr/CLAUDE.md`](./frontend/app/(admin)/hr/CLAUDE.md) | — |
+| `frontend/app/(admin)/inventory/**` | [`frontend/app/(admin)/inventory/CLAUDE.md`](./frontend/app/(admin)/inventory/CLAUDE.md) | — |
 
 ### Backend
 | Working in… | Auto-loaded `CLAUDE.md` | Deep reference |
@@ -98,6 +96,12 @@ context.
 | `backend/app/routers/**`       | [`backend/app/routers/CLAUDE.md`](./backend/app/routers/CLAUDE.md) | — |
 | `backend/app/services/**`      | [`backend/app/services/CLAUDE.md`](./backend/app/services/CLAUDE.md) | — |
 | `backend/app/models/**`        | [`backend/app/models/CLAUDE.md`](./backend/app/models/CLAUDE.md) | — |
+| `voice/**` (Aria-Voice sidecar)| [`voice/CLAUDE.md`](./voice/CLAUDE.md) | [`voice/README.md`](./voice/README.md) |
+
+Cross-cutting mechanics (caregiver context · migrations portability ·
+i18n parity · HITL AI) live in path-scoped rules under
+[`.claude/rules/`](./.claude/rules/) and load only when matching files
+are touched.
 
 ---
 
@@ -119,7 +123,7 @@ context.
 |---|---|
 | Auth model + JWT contract + caregiver acting-for | [`backend/ARCHITECTURE.md §3`](./backend/ARCHITECTURE.md#3-authentication) |
 | Middleware stack (request-id / audit / consent) | [`backend/ARCHITECTURE.md §2`](./backend/ARCHITECTURE.md#2-middleware-stack) |
-| AI streaming protocol (SSE event types) | [`frontend/app/(doctor)/CLAUDE.md`](./frontend/app/(doctor)/CLAUDE.md) — "Streaming SSE" |
+| AI streaming protocol (SSE event types) | [`docs/domains/ai.md`](./docs/domains/ai.md) + `document-fullstack-codebase` skill refs |
 | Aria chatbot (LangGraph + BM25 RAG) | [`backend/ARCHITECTURE.md §7.2`](./backend/ARCHITECTURE.md#72-aria-chatbot-apparia) |
 | Patient health-insights pipeline | [`backend/ARCHITECTURE.md §7.3`](./backend/ARCHITECTURE.md#73-patient-health-insights-pipeline-appaihealth_insights) |
 | Background jobs + lifespan contract | [`backend/ARCHITECTURE.md §1`](./backend/ARCHITECTURE.md#1-lifespan--startup-contract) and `§8` |
@@ -129,7 +133,7 @@ context.
 | i18n parity rule | Root [`CLAUDE.md`](./CLAUDE.md) + [`frontend/CLAUDE.md`](./frontend/CLAUDE.md) |
 | Public site routes + transformers | [`frontend/app/(public)/CLAUDE.md`](./frontend/app/(public)/CLAUDE.md) |
 | Operations dashboard + metrics jitter | [`backend/ARCHITECTURE.md §8`](./backend/ARCHITECTURE.md#8-background-jobs-apptasks) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
-| Grievance system | [`backend/ARCHITECTURE.md §4`](./backend/ARCHITECTURE.md#4-routers-24-total-mounted-in-mainpy) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
+| Grievance system | [`backend/ARCHITECTURE.md §4`](./backend/ARCHITECTURE.md#4-routers-mounted-in-mainpy) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
 | Search backend (Meilisearch) | [`backend/ARCHITECTURE.md §9`](./backend/ARCHITECTURE.md#9-search-backend-meilisearch) |
 | Pharmacy MVP (3-lane queue · FEFO · validation · emergency · inventory · substitution · token display · audit) | [`backend/ARCHITECTURE.md §12`](./backend/ARCHITECTURE.md#12-pharmacy-mvp) + [`docs/features_delivered.md §1.16`](./docs/features_delivered.md) + [`frontend/app/(admin)/CLAUDE.md`](./frontend/app/(admin)/CLAUDE.md) |
 | Testing strategy | [`backend/ARCHITECTURE.md §10`](./backend/ARCHITECTURE.md#10-testing) + [`docs/testing_coverage.md`](./docs/testing_coverage.md) |
@@ -152,7 +156,7 @@ Knowledge layers (load only what the task needs):
   tables ("who owns what"). Read to locate code in a domain fast.
 - **L3 — `<subsystem>/ARCHITECTURE.md` + `docs/*-design.md` + `docs/api_reference.md`**
   deep system maps. Read on demand.
-- **L4 — `docs/changelog.md`, `knowledge_base/`, [`docs/adr/`](./docs/adr/)**
+- **L4 — `docs/changelog.md`, `docs/archive/`, [`docs/adr/`](./docs/adr/)**
   reference/history. Never auto-load; ADRs explain locked decisions.
 
 Per-file roles:
@@ -164,9 +168,10 @@ Per-file roles:
   `document-fullstack-codebase` skill.
 - **`<subsystem>/ARCHITECTURE.md`** — deep system maps. Read on demand.
   Re-organise as the subsystem grows.
-- **`CODE_DOCUMENTATION_REPORT.md`** — delivery state + API reference +
-  data models + env + scripts + tests + TODOs + changelog. One
-  comprehensive doc, updated as features land.
+- **[`docs/README.md`](./docs/README.md)** — index into the modular docs
+  set (delivery state, API reference, data models, env, scripts, tests,
+  TODOs, changelog — each its own file). `CODE_DOCUMENTATION_REPORT.md`
+  at root is a legacy pointer to it.
 - **`README.md`** — humans-onboarding-the-project doc. Quick-start +
   demo creds + cities + emergency phone + cross-links.
 
@@ -184,20 +189,23 @@ up. Run it before pushing doc changes.
 
 ---
 
-## Adding a new portal (the future-portals list)
+## Adding a new portal
 
-For each upcoming portal in `{employee, inventory, super_admin}`:
+For each planned portal (see the ⬜ rows in [`docs/portals.md`](./docs/portals.md)):
 
 1. Run `/new-portal <name>` (frontend scaffold + `CLAUDE.md`).
 2. Run `/add-endpoint <name>` for each backend route surface needed.
-3. Update root `CLAUDE.md` portal inventory table.
+3. Update [`docs/portals.md`](./docs/portals.md) (root `CLAUDE.md` no
+   longer carries a portal list).
 4. Update [`docs/features_delivered.md`](./docs/features_delivered.md) §1.
 5. Don't touch this index file unless cross-cutting plumbing changed.
 
 ---
 
-*Last refreshed: 2026-06-04 (Front Desk M19.10 + Billing & Finance E1–E6
-+ Lab & Pathology L1–L3 marked live; portal table, scoped-doc map, and
-cross-cutting index reconciled against implementation; migration head
-0027). This file is intentionally short — drift checks come from
-re-running `/audit-portal` and `/doc-feature`, not from re-reading.*
+*Last refreshed: 2026-07-07 (documentation-architecture refactor, ADR
+0008: portal table delegated to `docs/portals.md`; scoped-doc map
+completed — blood bank, employee, HR, inventory, command centre, voice;
+`.claude/rules/` introduced; docs index moved to `docs/README.md`;
+migration head 0076). This file is intentionally short — drift checks
+come from re-running `/audit-portal` and `/doc-feature`, not from
+re-reading.*

@@ -1,22 +1,20 @@
 ---
 name: document-fullstack-codebase
 description: >
-  Use this skill whenever work touches the Regency Healthcare full-stack
-  repository — adding a feature, implementing an API endpoint, creating a
-  component, service, portal page, or background job, running a documentation
-  or code-quality audit, or updating scoped architecture docs. Invoke before
-  coding any new feature (required by root CLAUDE.md). Trigger for partial
-  tasks too: "add an endpoint", "build a portal page", "write a service",
-  "document this module". When in doubt about whether to invoke it, invoke it —
-  the skill is lightweight and improves every output.
+  Regency Healthcare coding + documentation standards. Use when adding a
+  feature, endpoint, component, service, portal page, or background job in
+  this repo, or when running a documentation / code-quality audit. Invoke
+  before coding any new feature (required by root CLAUDE.md).
 allowed-tools: Read, Grep, Glob, Edit, MultiEdit, Write, Bash
 ---
 
 # Regency Healthcare — Full-Stack Documentation & Code Quality Skill
 
-> Root `CLAUDE.md` auto-loads on every turn — stack, portal inventory, hard
-> rules, and slash commands are already in context. This skill focuses on
-> **how to document** and **where to write it**.
+> Root `CLAUDE.md` auto-loads on every turn — stack, hard rules, and slash
+> commands are already in context. Cross-cutting mechanics (caregiver,
+> migrations portability, i18n parity, HITL) auto-load from
+> `.claude/rules/`. This skill covers **how to document** and **where to
+> write it**.
 
 ---
 
@@ -32,10 +30,12 @@ allowed-tools: Read, Grep, Glob, Edit, MultiEdit, Write, Bash
    Root `ARCHITECTURE.md` is a 1-page index. Route content to:
    - `backend/ARCHITECTURE.md` — routes, services, models, jobs, AI endpoints
    - `frontend/ARCHITECTURE.md` — portal pages, components, portals, SSE
-   - `CODE_DOCUMENTATION_REPORT.md` — delivered feature state, API tables,
-     env vars, tests, TODOs, changelog
+   - `docs/` modular set (index: `docs/README.md`) — delivered features,
+     API reference, schema, env vars, tests, TODOs, changelog
    See `references/architecture-update.md` for the per-change-type routing table.
-5. **Every new feature updates the right scoped doc in the same PR.**
+5. **Doc updates happen only when the user requests them** (root CLAUDE.md
+   workflow rule). During normal feature turns, document in the PR/commit
+   summary; run `/doc-feature` at milestone end when asked.
 6. **Preserve existing style.** Match repo formatting, naming, linting conventions.
 
 ---
@@ -47,7 +47,7 @@ allowed-tools: Read, Grep, Glob, Edit, MultiEdit, Write, Bash
 | Task type | Steps |
 |-----------|-------|
 | Document existing code | 2 → 3 → 4 → 5 → 6 |
-| Add new feature | 2 → 3 → 4 → 5 → **6 (scoped arch doc update required)** |
+| Add new feature | 2 → 3 → 4 → 5 → 6 (scoped arch docs only if user asked) |
 | Code quality audit | 2 → 3 (classify only) → 5 → 6 |
 | Onboarding / review | Read scoped `CLAUDE.md` + `ARCHITECTURE.md` for the area, run Step 2, produce report |
 
@@ -86,6 +86,7 @@ Load the matching reference — **load only what applies to the current task**:
 | `references/frontend-standards.md` | `.ts` / `.tsx`, components, hooks, stores, SSE consumers, MSW handlers |
 | `references/backend-standards.md` | `.py`, routers, services, models, schemas, AI clients, jobs |
 | `references/architecture-update.md` | Any new route · model · component · service · AI endpoint · background job · portal · config key |
+| `references/report-template.md` | Standalone documentation-audit runs (Step 6 output) |
 | `references/production-code-quality.md` | Every file you touch |
 
 ### Step 4 · Document
@@ -113,88 +114,9 @@ Confirm: no logic changed · comments accurate · formatting valid.
 
 ### Step 6 · Produce outputs
 
-**Always produce** → an update to `CODE_DOCUMENTATION_REPORT.md` or the
-standalone report template below (for documentation-audit runs).
-
-**If any new feature was added** → update the right scoped architecture docs
-per `references/architecture-update.md`.
-
----
-
-## `CODE_DOCUMENTATION_REPORT.md` template
-
-Use for standalone documentation audit runs. For feature work, update
-`CODE_DOCUMENTATION_REPORT.md` directly under its relevant section.
-
-```md
-# Code Documentation Report — Regency Healthcare
-
-Generated: <date>
-
-## 1. Executive Summary
-<What was documented/changed and why.>
-
-## 2. Areas Scanned
-| Area | Path | Role | Status |
-|------|------|------|--------|
-| Frontend | `<path>` | `<role>` | Updated / Reviewed / Skipped |
-| Backend  | `<path>` | `<role>` | Updated / Reviewed / Skipped |
-
-## 3. Frontend Changes
-### Components
-- `<file>` — <what was added>
-
-### Hooks & State
-- `<file>` — <what was added>
-
-### API, Streaming & Auth
-- `<file>` — <what was added>
-
-## 4. Backend Changes
-### Routers
-- `<file>` — <what was added>
-
-### Services
-- `<file>` — <what was added>
-
-### Models & Schemas
-- `<file>` — <what was added>
-
-### AI / Auth / Cache / Jobs
-- `<file>` — <what was added>
-
-## 5. Files Updated
-| File | Change | Notes |
-|------|--------|-------|
-| `<file>` | Comments / Docstrings / Module docs | <notes> |
-
-## 6. Assumptions Captured
-- <assumption>
-
-## 7. Security Areas Documented
-- JWT / OTP / role-gate
-- Sensitive logging restrictions
-- LLM HITL gate — no auto-save
-- Patient data minimisation
-- DPDP / IT Act consent capture
-
-## 8. Scoped Docs Updated
-- [ ] `backend/ARCHITECTURE.md` — sections updated: <list>
-- [ ] `frontend/ARCHITECTURE.md` — sections updated: <list>
-- [ ] `CODE_DOCUMENTATION_REPORT.md` — feature entry added / updated
-- [ ] Root `ARCHITECTURE.md` — only if cross-cutting plumbing changed
-
-## 9. Follow-Up Recommendations
-- <recommendation>
-
-## 10. Verification Checklist
-- [ ] No business logic changed
-- [ ] No secrets in comments
-- [ ] Comments explain intent (why, not what)
-- [ ] All public APIs and endpoints have contract comments
-- [ ] Auth + role checks documented
-- [ ] LLM streaming and HITL behaviour documented
-- [ ] i18n keys added in both en.ts and hi.ts
-- [ ] Scoped architecture docs updated (required for new features)
-- [ ] Report reflects actual files changed
-```
+- **Documentation-audit run** → produce the report from
+  `references/report-template.md`.
+- **Feature work, docs requested** → update the scoped docs per
+  `references/architecture-update.md`.
+- **Feature work, docs not requested** → summarise in the PR/commit message
+  only; touch no doc files (root CLAUDE.md workflow rule).

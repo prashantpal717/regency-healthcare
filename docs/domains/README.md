@@ -16,9 +16,14 @@ linked Layer-3 docs.
 | Pathology | [`pathology.md`](./pathology.md) | Lab orders, QC, NABL, histopath |
 | Blood Bank | [`blood_bank.md`](./blood_bank.md) | Donors, screening HITL, inventory, transfusion loop, camps |
 | EMR | [`emr.md`](./emr.md) | Encounters, SOAP notes, records, reports |
-| AI | [`ai.md`](./ai.md) | Aria, clinical AI, health insights, lab interpretation |
+| AI | [`ai.md`](./ai.md) | Aria (web/WhatsApp), clinical AI, health insights, lab interpretation, analytics |
 | Auth | [`auth.md`](./auth.md) | JWT, OTP, roles, consent/audit middleware |
 | Notifications | [`notifications.md`](./notifications.md) | Multi-channel notifications |
+| HR & Workforce | [`hr.md`](./hr.md) | Employee master, payroll, credentialing → attrition (HR ERP + ESS) |
+| Inventory | [`inventory.md`](./inventory.md) | General (non-drug) supply chain P1–P6 |
+| Nursing & IPD | [`nursing-ipd.md`](./nursing-ipd.md) | Ward board, MAR, ADT, admissions desk, OT slate |
+| Front Desk | [`frontdesk.md`](./frontdesk.md) | Reception, walk-in booking, check-in, fee collection |
+| Voice | [`voice.md`](./voice.md) | Aria-Voice telephony sidecar + Command Centre |
 
 > Keep these accurate against code. When a domain gains a router/service/
 > model/page, update its index here (the `/doc-feature` flow routes here).

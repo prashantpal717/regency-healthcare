@@ -2,7 +2,8 @@
 
 Deep reference for the Next.js app. Read on demand. Auto-loaded rules
 live in [`frontend/CLAUDE.md`](./CLAUDE.md). Delivery state + page
-inventory live in [`../CODE_DOCUMENTATION_REPORT.md`](../CODE_DOCUMENTATION_REPORT.md).
+inventory live in the modular docs set — index at
+[`../docs/README.md`](../docs/README.md).
 
 ---
 

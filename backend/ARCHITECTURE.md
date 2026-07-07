@@ -2,8 +2,8 @@
 
 Deep reference for the FastAPI service. Read on demand. For the
 auto-loaded rules see [`backend/CLAUDE.md`](./CLAUDE.md). For the
-delivery state + full API tables see
-[`../CODE_DOCUMENTATION_REPORT.md`](../CODE_DOCUMENTATION_REPORT.md).
+delivery state + full API tables see the modular docs set — index at
+[`../docs/README.md`](../docs/README.md).
 
 ---
 
@@ -98,7 +98,12 @@ for the full root-cause.
 
 ---
 
-## 4. Routers (37 total, mounted in `main.py`)
+## 4. Routers (mounted in `main.py`)
+
+<!-- Count deliberately dropped 2026-07-07 (ADR 0008): a hard number here was
+     stale within weeks (claimed 37; disk had 49). `ls backend/app/routers/`
+     is the source of truth. Table below may lag the newest routers
+     (whatsapp, ot, ipd, voice era) — Not Verified row-by-row this pass. -->
 
 | File | Prefix | Purpose |
 |---|---|---|
@@ -150,9 +155,12 @@ Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAU
 
 ---
 
-## 5. Services (69 total)
+## 5. Services
 
-Counts below cover the flat `app/services/*.py` set plus the
+<!-- Count deliberately dropped 2026-07-07 (ADR 0008): claimed 69; disk had
+     96. `ls backend/app/services/` is the source of truth. -->
+
+The table covers the flat `app/services/*.py` set plus the
 `app/services/billing/` package. Lab and billing clusters are summarised
 at the end of the table rather than enumerated row-by-row.
 

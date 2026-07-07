@@ -1,8 +1,13 @@
 # Regency Healthcare — Root Claude Code Context
 
+<!-- Tier 0 of the context architecture (ADR 0008, 2026-07-07). Loads every
+     session — keep under ~120 lines. Portal inventory lives in
+     docs/portals.md, NOT here, so this file doesn't rot as portals ship. -->
+
 This file is auto-loaded on every turn. Keep it small. Scope-specific
-rules live in the folder-level `CLAUDE.md` files Claude Code loads as
-you navigate into them.
+rules live in folder-level `CLAUDE.md` files (loaded when you work in
+that folder) and path-scoped `.claude/rules/*.md` (loaded when you touch
+matching files).
 
 ---
 
@@ -10,17 +15,19 @@ you navigate into them.
 
 Full-stack AI patient-experience + hospital platform for **Regency
 Healthcare** (Kanpur · Lucknow · Gorakhpur). Monorepo of independently
-deployable portals.
+deployable portals — patient, doctor, and a wide staff surface (pharmacy,
+lab, blood bank, HR/ESS, inventory, IPD/nursing, billing, front desk,
+voice command centre, …).
 
+- **Portal inventory (live + planned): [`docs/portals.md`](./docs/portals.md)
+  is the single source of truth.** Don't trust portal lists elsewhere.
 - **Stack:** FastAPI + SQLAlchemy 2 async + Alembic + Pydantic 2 (backend) ·
   Next.js 14 App Router + TS + Tailwind + TanStack Query + Zustand (frontend) ·
-  Postgres 16 / SQLite dev · Redis 7 · Meilisearch · Anthropic + OpenAI.
-- **Live portals:** Public · Patient (+ caregiver) · Doctor · Pharmacy ·
-  Operations/Admin · Front Desk · Billing & Finance · Lab & Pathology.
-  Planned: Employee · Inventory · Super-admin (see `docs/portals.md`).
+  Postgres 16 / SQLite dev · Redis 7 · Meilisearch · Anthropic + OpenAI ·
+  Pipecat + Sarvam voice sidecar (`voice/`).
 - **Compliance:** DPDP Act 2023 + IT Act 2000. See `docs/compliance.md`.
 - **Orientation in 60s:** [`ARCHITECTURE.md`](./ARCHITECTURE.md) (index) →
-  domain map in [`docs/portals.md`](./docs/portals.md).
+  [`docs/README.md`](./docs/README.md) (docs index) → [`docs/domains/`](./docs/domains/).
 
 ---
 
@@ -49,41 +56,48 @@ deployable portals.
    editing — the per-subsystem `CLAUDE.md` files only auto-load when
    you're working inside them.
 
+Concrete mechanics behind rules 2/4/5/6 auto-load from
+[`.claude/rules/`](./.claude/rules/) (caregiver context · migrations
+portability · i18n parity · HITL AI) when you touch matching files.
+
 ---
 
 ## Workflow rules
 
-- **Development turn:** Do NOT proactively read, load, or edit documentation files (like `CODE_DOCUMENTATION_REPORT.md`, `ARCHITECTURE.md`, or anything in the `docs/` folder) to document edits on every turn. Document features inside PR / commit summaries. Update documentation only at the end when explicitly requested.
-- **Documentation work** → use `/doc-feature <feature>` slash command (writes to the right scoped doc, not a root file).
-- **Coding standards** → the `document-fullstack-codebase` skill, vendored in-repo at [`.claude/skills/document-fullstack-codebase/`](./.claude/skills/document-fullstack-codebase/SKILL.md) (so it loads in Claude Code sandbox/web sessions, not just the desktop app). It holds the detailed backend + frontend standards the scoped `CLAUDE.md` files reference (`references/{backend,frontend}-standards.md`, plus `production-code-quality.md` + `architecture-update.md`).
+- **Development turn:** Do NOT proactively read, load, or edit documentation
+  files (`ARCHITECTURE.md`, anything in `docs/`) to document edits on every
+  turn. Document features inside PR / commit summaries. Update documentation
+  only at the end when explicitly requested.
+- **Documentation work** → use `/doc-feature <feature>` (writes to the right
+  scoped doc, not a root file).
+- **Coding standards** → the `document-fullstack-codebase` skill, vendored at
+  [`.claude/skills/document-fullstack-codebase/`](./.claude/skills/document-fullstack-codebase/SKILL.md)
+  (`references/{backend,frontend}-standards.md` + `production-code-quality.md`
+  + `architecture-update.md`).
 
 ---
 
-## Where to look (map of scoped docs)
+## Where to look (map of scoped context)
 
-Full table + cross-cutting topic index: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
-Per-domain ownership: [`docs/domains/`](./docs/domains/).
+Full topic index: [`ARCHITECTURE.md`](./ARCHITECTURE.md) · docs index:
+[`docs/README.md`](./docs/README.md) · per-domain ownership: [`docs/domains/`](./docs/domains/).
 
-| Working in… | Auto-loaded `CLAUDE.md` | Deep reference |
-|---|---|---|
-| `backend/**`                  | `backend/CLAUDE.md` | `backend/ARCHITECTURE.md` |
-| `backend/app/routers/**`      | `backend/app/routers/CLAUDE.md` | — |
-| `backend/app/services/**`     | `backend/app/services/CLAUDE.md` | — |
-| `backend/app/models/**`       | `backend/app/models/CLAUDE.md` | — |
-| `frontend/**`                 | `frontend/CLAUDE.md` | `frontend/ARCHITECTURE.md` |
-| `frontend/app/(public)/**`    | `frontend/app/(public)/CLAUDE.md` | — |
-| `frontend/app/(portal)/**`    | `frontend/app/(portal)/CLAUDE.md` | — |
-| `frontend/app/(doctor)/**`    | `frontend/app/(doctor)/CLAUDE.md` | — |
-| `frontend/app/(admin)/**`     | `frontend/app/(admin)/CLAUDE.md` | — |
-| `frontend/app/(frontdesk)/**` | `frontend/app/(frontdesk)/CLAUDE.md` | — |
-| `frontend/app/(lab)/**`       | `frontend/app/(lab)/CLAUDE.md` | — |
+| Working in… | Auto-loaded context |
+|---|---|
+| `backend/**`                    | `backend/CLAUDE.md` (deep: `backend/ARCHITECTURE.md`) |
+| `backend/app/{routers,services,models}/**` | that folder's `CLAUDE.md` |
+| `backend/alembic/**`            | `.claude/rules/migrations-portability.md` |
+| `frontend/**`                   | `frontend/CLAUDE.md` (deep: `frontend/ARCHITECTURE.md`) |
+| `frontend/app/(public|portal|doctor|frontdesk|lab|blood-bank|employee|command-centre)/**` | that group's `CLAUDE.md` |
+| `frontend/app/(admin)/**`       | `(admin)/CLAUDE.md` (+ `hr/` and `inventory/` have their own) |
+| `voice/**`                      | `voice/CLAUDE.md` (Aria-Voice sidecar) |
 
 ### Top-level reference docs (read ONLY on demand, not on every turn)
 
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — 1-page system index
-- [`CODE_DOCUMENTATION_REPORT.md`](./CODE_DOCUMENTATION_REPORT.md) — index into the modular `docs/` set
-- [`docs/portals.md`](./docs/portals.md) — portal status + paths (single source of truth for portal inventory)
-- [`docs/compliance.md`](./docs/compliance.md) — DPDP / audit / consent / RBAC, implementation-backed
+- [`docs/README.md`](./docs/README.md) — index into the modular `docs/` set
+- [`docs/portals.md`](./docs/portals.md) — portal status + paths (SSOT)
+- [`docs/compliance.md`](./docs/compliance.md) — DPDP / audit / consent / RBAC
 - [`README.md`](./README.md) — quick-start, demo credentials
 
 ---
@@ -102,7 +116,8 @@ Per-domain ownership: [`docs/domains/`](./docs/domains/).
 
 ## Never do
 
-- Skip the per-folder `CLAUDE.md` and rely on root context alone.
+- Skip the per-folder `CLAUDE.md` / path rules and rely on root context alone.
 - Inline cross-cutting docs into a feature's `CLAUDE.md` (link to the deep doc instead).
 - Add a TODO without an owner: `TODO(prashant): reason` not bare `TODO`.
-- Write to `ARCHITECTURE.md` directly for a feature change — write to the scoped `backend/ARCHITECTURE.md` or `frontend/ARCHITECTURE.md`.
+- Write to root `ARCHITECTURE.md` for a feature change — write to the scoped
+  `backend/ARCHITECTURE.md` or `frontend/ARCHITECTURE.md`.
