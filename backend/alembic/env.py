@@ -38,7 +38,32 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _ensure_wide_version_table(connection) -> None:  # type: ignore[no-untyped-def]
+    # Alembic's default alembic_version.version_num is VARCHAR(32), but several
+    # revision ids here exceed it (0067_whatsapp_outbound_dispatches = 33,
+    # 0075_insurance_claim_preauth_fields = 35). Postgres enforces the limit,
+    # so a fresh `alembic upgrade head` dies with StringDataRightTruncationError
+    # and rolls back the whole upgrade; SQLite ignores varchar lengths, which is
+    # why the test suite never catches it. Create/widen the table before Alembic
+    # does, so both fresh deploys and previously-patched DBs converge on 255.
+    if connection.dialect.name != "postgresql":
+        return
+    connection.exec_driver_sql(
+        "CREATE TABLE IF NOT EXISTS alembic_version ("
+        "version_num VARCHAR(255) NOT NULL, "
+        "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
+    )
+    connection.exec_driver_sql(
+        "ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(255)"
+    )
+    # Commit now: the DDL above autobegins a transaction on this connection,
+    # and when one is already open Alembic assumes it's externally managed and
+    # never commits — the whole run would silently roll back at close.
+    connection.commit()
+
+
 def do_run_migrations(connection):  # type: ignore[no-untyped-def]
+    _ensure_wide_version_table(connection)
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

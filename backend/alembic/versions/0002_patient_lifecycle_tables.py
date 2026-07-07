@@ -64,7 +64,7 @@ def upgrade() -> None:
         sa.Column("icd10_code", sa.String(10), nullable=True),
         sa.Column("description_en", sa.String(), nullable=False),
         sa.Column("description_hi", sa.String(), nullable=True),
-        sa.Column("is_primary", sa.Boolean(), server_default=sa.text("0"), nullable=False),
+        sa.Column("is_primary", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
@@ -83,7 +83,7 @@ def upgrade() -> None:
         sa.Column("report_date", sa.Date(), nullable=False, index=True),
         sa.Column("released_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("released_by", _UUID, sa.ForeignKey("doctors.id"), nullable=True),
-        sa.Column("has_critical", sa.Boolean(), server_default=sa.text("0"), nullable=False),
+        sa.Column("has_critical", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
@@ -147,7 +147,7 @@ def upgrade() -> None:
         sa.Column("frequency", sa.String(), nullable=False),
         sa.Column("duration_days", sa.Integer(), nullable=True),
         sa.Column("route", sa.String(30), nullable=True),
-        sa.Column("with_food", sa.Boolean(), server_default=sa.text("0"), nullable=False),
+        sa.Column("with_food", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("instructions_en", sa.Text(), nullable=True),
         sa.Column("instructions_hi", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
