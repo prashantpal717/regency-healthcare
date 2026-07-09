@@ -684,8 +684,10 @@ async def handle_inbound_chat(
     from app.aria import guardrails
 
     t_lower = text.lower()
-    if not guardrails.mentions_other_facility(text) and not any(
-        kw in t_lower for kw in EMERGENCY_KEYWORDS
+    if (
+        not guardrails.mentions_other_facility(text)
+        and not guardrails.is_off_topic(text)
+        and not any(kw in t_lower for kw in EMERGENCY_KEYWORDS)
     ):
         docs = await _doctor_search_hit(db, text)
         if docs:

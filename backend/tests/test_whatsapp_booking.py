@@ -655,6 +655,47 @@ async def test_other_facility_request_gets_scope_guard_not_a_flow(
     assert backend["request"] is None
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "help me Book my appointment for Max Hospital opd",  # reported verbatim
+        "Book my appointment for Medanta OPD",
+        "Book appointment Lilawati Hospital OPD",
+        "book my appointment for Max opd",
+    ],
+)
+async def test_reported_other_hospital_bookings_are_blocked(
+    backend: dict, sent: list[dict], text: str
+) -> None:
+    wa = "919000000023"
+    redis = _MemoryRedis()
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, text)) is True
+    assert sent[-1].get("text") in (
+        bk._COPY["en"]["off_scope_facility"], bk._COPY["hi"]["off_scope_facility"]
+    )
+    assert await bk._load_session(redis, wa) is None
+    assert backend["request"] is None
+
+
+async def test_vulgar_booking_request_gets_scope_guard(
+    backend: dict, sent: list[dict]
+) -> None:
+    """"book appointment for boobs" must never reach a specialty picker —
+    it gets the fixed SCOPE_GUARD redirect, no session, no booking."""
+    from app.aria import prompts as aria_prompts
+
+    wa = "919000000024"
+    redis = _MemoryRedis()
+    assert await bk.handle_inbound_booking(
+        None, redis, _text(wa, "book appointment for boobs")
+    ) is True
+    assert sent[-1].get("text") in (
+        aria_prompts.SCOPE_GUARD["en"], aria_prompts.SCOPE_GUARD["hi"]
+    )
+    assert await bk._load_session(redis, wa) is None
+    assert backend["request"] is None
+
+
 async def test_regency_booking_still_starts_after_guard(
     backend: dict, sent: list[dict]
 ) -> None:

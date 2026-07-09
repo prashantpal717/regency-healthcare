@@ -1257,18 +1257,27 @@ async def handle_inbound_booking(
         or _is_booking_trigger(message)
     )
     if triggered:
-        # Scope guardrail — "book appointment with Apollo hospital" must
-        # never start a *Regency* flow. Fixed redirect, then claim the
-        # message so Aria doesn't answer it a second time. Non-trigger
-        # mentions of other hospitals fall through to the Aria graph,
-        # whose classifier applies the same guard (→ SCOPE_GUARD reply).
-        from app.aria import guardrails
+        # Scope guardrails — "book appointment with Apollo hospital" must
+        # never start a *Regency* flow, and neither may a vulgar/off-topic
+        # request that happens to carry a booking verb ("book appointment
+        # for boobs"). Fixed redirects, then claim the message so Aria
+        # doesn't answer it a second time. Non-trigger texts fall through
+        # to the Aria graph, whose classifier applies the same guards.
+        from app.aria import guardrails, prompts as aria_prompts
 
         if guardrails.mentions_other_facility(text):
             wa_id = message.from_
             lang = await whatsapp_lang_service.resolve(redis, wa_id, text)
             await whatsapp_service.send_text(db, wa_id, _t(lang, "off_scope_facility"))
             log.info("whatsapp_off_scope_facility_blocked", wa_id_suffix=_redact(wa_id))
+            return True
+        if guardrails.is_off_topic(text):
+            wa_id = message.from_
+            lang = await whatsapp_lang_service.resolve(redis, wa_id, text)
+            await whatsapp_service.send_text(
+                db, wa_id, aria_prompts.template(aria_prompts.SCOPE_GUARD, lang)
+            )
+            log.info("whatsapp_off_topic_blocked", wa_id_suffix=_redact(wa_id))
             return True
         if _is_cancel_trigger(message):
             await start_cancellation(db, redis, message)

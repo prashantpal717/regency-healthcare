@@ -43,11 +43,13 @@ _ASCII_PATTERNS: tuple[str, ...] = (
     # "apology"/"apologize" can never match.
     r"apollo\w*", r"appolo\w*", r"apolo", r"appollo",
     r"fortis", r"medanta", r"manipal", r"narayana", r"artemis",
-    r"max\s+(?:hospital|healthcare|lab)", r"cloudnine", r"motherhood",
+    # "max opd"/"max clinic" count too — patients drop the word "hospital".
+    r"max\s+(?:hospital|healthcare|lab|opd|clinic)", r"cloudnine", r"motherhood",
     r"rainbow\s+children", r"columbia\s+asia", r"care\s+hospital",
     r"yashoda", r"kims", r"kim'?s\s+hospital", r"nims", r"amri",
     r"paras\s+(?:hospital|healthcare)",
-    r"metro\s+hospital", r"batra\s+hospital", r"blk", r"jaslok", r"lilavati",
+    r"metro\s+hospital", r"batra\s+hospital", r"blk", r"jaslok",
+    r"lila[vw]ati",  # patients spell it Lilavati and Lilawati about equally
     r"kokilaben", r"hinduja", r"breach\s+candy", r"ganga\s?ram",
     r"tata\s+memorial", r"cmc\s+vellore", r"christian\s+medical\s+college",
     r"ruby\s+hall",
@@ -76,6 +78,85 @@ _OTHER_FACILITY_RE = re.compile(
     r"|(?<![ऀ-ॿ])(?:" + "|".join(_DEVANAGARI_PATTERNS) + r")(?![ऀ-ॿ])",
     re.IGNORECASE,
 )
+
+
+# ── Off-topic / vulgar content ───────────────────────────────────────────────
+#
+# Three tiers, because this is a *healthcare* bot and blunt word-blocking
+# would refuse legitimate patients:
+#   1. Profanity / slurs (EN + Hinglish + Devanagari) — always off-topic.
+#   2. Slang anatomy & toilet-talk ("boobs", "potty", …) — always off-topic;
+#      the colloquial register signals trolling, and the scope-guard reply
+#      still offers the helpline for anyone with a real concern.
+#   3. Clinical anatomy terms ("penis", "breast", …) — off-topic ONLY when no
+#      clinical context accompanies them: "breast cancer screening" and
+#      "penis pain treatment" are real urology/oncology queries and must
+#      keep flowing to the graph; a bare "penis" is not a question.
+
+_PROFANITY_ASCII: tuple[str, ...] = (
+    r"fuck\w*", r"bitch\w*", r"bastard", r"bullshit", r"asshole",
+    r"chutiy\w+", r"bhosd\w+", r"madarchod\w*", r"behenchod\w*",
+    r"gandu", r"gaa?nd", r"lund", r"lawda", r"loda", r"randi", r"harami",
+)
+_PROFANITY_DEVANAGARI: tuple[str, ...] = (
+    r"चूतिय", r"मादरचोद", r"भोसड़?ी", r"गांडू", r"लंड", r"लौड़?ा", r"रंडी",
+)
+_SLANG_ASCII: tuple[str, ...] = (
+    r"boobs?", r"tits", r"dick", r"cock", r"ass", r"porn\w*", r"nudes?",
+)
+# Context-gated: real patients (and parents) use these for genuine concerns —
+# "potty nahi kar raha", "susu problem", "breast feeding" — so they only flag
+# when NO clinical context accompanies them.
+_CLINICAL_ANATOMY_ASCII: tuple[str, ...] = (
+    r"penis", r"vagina\w*", r"breasts?", r"nipples?", r"testicles?", r"scrotum",
+    r"potty", r"susu", r"tatti",
+)
+_CLINICAL_ANATOMY_DEVANAGARI: tuple[str, ...] = (r"टट्टी", r"सुसु", r"स्तन", r"योनि")
+_CLINICAL_CONTEXT_TERMS: tuple[str, ...] = (
+    r"pain", r"ache", r"lump", r"cancer", r"tumou?r", r"bleed\w*", r"infection",
+    r"swell\w*", r"discharge", r"itch\w*", r"rash", r"problem", r"issue",
+    r"injur\w*", r"surgery", r"treatment", r"checkup", r"screening", r"exam\w*",
+    r"doctor", r"specialist", r"clinic", r"feed\w*", r"lactation", r"milk",
+    r"mammogram", r"biopsy", r"constipat\w*", r"kabz", r"nahi", r"nhi",
+    r"dard", r"दर्द", r"गांठ", r"कैंसर", r"सूजन", r"खुजली", r"समस्या", r"इलाज",
+    r"जांच", r"नहीं", r"कब्ज",
+)
+
+_PROFANITY_RE = re.compile(
+    r"\b(?:" + "|".join(_PROFANITY_ASCII) + r")\b"
+    # Left-bounded only: Devanagari stems often continue into a matra
+    # (e.g. चूतिया), which is not a \w char — see the facility-regex note.
+    r"|(?<![ऀ-ॿ])(?:" + "|".join(_PROFANITY_DEVANAGARI) + r")",
+    re.IGNORECASE,
+)
+_SLANG_RE = re.compile(r"\b(?:" + "|".join(_SLANG_ASCII) + r")\b", re.IGNORECASE)
+_CLINICAL_ANATOMY_RE = re.compile(
+    r"\b(?:" + "|".join(_CLINICAL_ANATOMY_ASCII) + r")\b"
+    r"|(?<![ऀ-ॿ])(?:" + "|".join(_CLINICAL_ANATOMY_DEVANAGARI) + r")",
+    re.IGNORECASE,
+)
+_CLINICAL_CONTEXT_RE = re.compile(
+    r"\b(?:" + "|".join(_CLINICAL_CONTEXT_TERMS) + r")"
+    r"|(?<![ऀ-ॿ])(?:दर्द|गांठ|कैंसर|सूजन|खुजली|समस्या|इलाज|जांच)",
+    re.IGNORECASE,
+)
+
+
+def is_off_topic(text: str) -> bool:
+    """True for profanity, trolling, or anatomy-with-no-clinical-question.
+
+    Same consumers as :func:`mentions_other_facility`: the graph classifier
+    forces ``off_scope`` (fixed SCOPE_GUARD reply, zero LLM tokens) and the
+    WhatsApp trigger layer refuses to start a booking flow — "book
+    appointment for boobs" must never reach a specialty picker.
+    """
+    if not text:
+        return False
+    if _PROFANITY_RE.search(text) or _SLANG_RE.search(text):
+        return True
+    return bool(
+        _CLINICAL_ANATOMY_RE.search(text) and not _CLINICAL_CONTEXT_RE.search(text)
+    )
 
 
 def mentions_other_facility(text: str) -> bool:

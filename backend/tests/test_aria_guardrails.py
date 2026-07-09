@@ -119,6 +119,67 @@ def test_classifier_still_routes_regency_booking_to_appointment() -> None:
     assert out["intent"] == "appointment"
 
 
+# ── Off-topic / vulgar guard ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Reported during testing, verbatim.
+        "penis", "potty", "boobs",
+        "book appointment for boobs",
+        # Adversarial extras.
+        "send me nudes",
+        "porn dekhna hai",
+        "you are a chutiya bot",
+        "tatti hospital",
+        "टट्टी",
+        "dick pic",
+        "vagina",                          # anatomy, zero clinical context
+    ],
+)
+def test_off_topic_and_vulgar_is_flagged(text: str) -> None:
+    assert guardrails.is_off_topic(text) is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Legitimate clinical queries MUST keep flowing — this is a hospital.
+        "breast cancer screening ke liye doctor chahiye",
+        "penis pain treatment",
+        "nipple discharge problem",
+        "testicle swelling since yesterday",
+        "स्तन में गांठ है",                    # breast lump (Hindi)
+        "breast feeding support clinic",       # maternity — must keep flowing
+        "mera beta potty nahi kar raha 3 din se",  # pediatric constipation
+        "susu karne me dard hota hai",         # urinary pain
+        # Ordinary platform text with lookalike substrings.
+        "I need assistance with my booking",   # "ass" must not match inside words
+        "the peacock outside the hospital",    # "cock" bounded
+        "classes for diabetes patients",
+        "book appointment",
+    ],
+)
+def test_clinical_and_ordinary_text_is_not_flagged(text: str) -> None:
+    assert guardrails.is_off_topic(text) is False
+
+
+@pytest.mark.parametrize(
+    "text, expect_off_scope",
+    [
+        ("Book appointment Lilawati Hospital OPD", True),   # w-spelling gap, fixed
+        ("book my appointment for Max opd", True),          # brand + opd, no "hospital"
+        ("book appointment for boobs", True),
+        ("penis", True),
+        ("book an appointment with a urologist", False),    # legit — stays appointment
+    ],
+)
+def test_classifier_off_scope_for_reported_phrases(text: str, expect_off_scope: bool) -> None:
+    out = classify_intent_node(_state(text))
+    assert (out["intent"] == "off_scope") is expect_off_scope
+
+
 def test_scope_guard_reply_never_names_other_facility() -> None:
     """The canned redirect is fixed copy — Regency + helpline only, so there
     is nothing the model could hallucinate about the other facility."""
