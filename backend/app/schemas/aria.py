@@ -388,3 +388,92 @@ class AriaRescheduleRequest(BaseModel):
         if (self.slot_id is None) == (self.session_id is None):
             raise ValueError("Exactly one of slot_id or session_id is required")
         return self
+
+
+# ── Intelligent voice booking (Phase 5) ───────────────────────────────────
+#
+# Replaces the one-field-per-turn wizard feel with a single LLM turn that
+# extracts whatever slots a natural utterance ("cardiologist in Kanpur
+# tomorrow between 9 and 10") volunteers at once. The LLM's job stops at
+# extraction — matching a stated time range against real availability is a
+# deterministic DB query (`booking_agent.resolve_time_preference`), and the
+# booking decision itself is unchanged (still gated on the same explicit
+# confirm step). See `app/aria/booking_agent.py`.
+
+
+class AriaBookingConverseSlots(BaseModel):
+    """Slots known so far in a `gathering` conversation.
+
+    Sent by the frontend as its current state and returned (merged) by the
+    backend as `updated_slots` — the frontend does the merge, mirroring how
+    `useVoiceBooking` already treats `VoiceBookingSlots`. `date` is always
+    an ISO `YYYY-MM-DD` — the LLM only ever returns a raw phrase; resolving
+    it to a real date is deterministic (`booking_voice.extract_date`), never
+    trusted to the model's arithmetic.
+    """
+    mode: Optional[Literal["opd", "teleconsult"]] = None
+    specialty: Optional[str] = None
+    city: Optional[str] = None
+    doctor_id: Optional[UUID] = None
+    doctor_name: Optional[str] = None
+    date: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    complaint: Optional[str] = None
+
+
+class AriaBookingConverseRequest(BaseModel):
+    """One turn of the `gathering` step — ``POST /api/aria/booking/converse``."""
+    text: str = Field(..., min_length=1, max_length=500)
+    locale: Literal["en", "hi"] = "en"
+    state: AriaBookingConverseSlots = Field(default_factory=AriaBookingConverseSlots)
+
+
+# What the frontend should do next, driven off a closed set so rendering
+# stays deterministic (same discipline as `VoiceBookingStep`).
+AriaBookingConverseNeed = Literal[
+    "specialty", "city", "doctor_confirm", "mode", "time",
+    "complaint", "ready_to_confirm", "no_match",
+]
+
+
+class AriaBookingConverseResponse(BaseModel):
+    """Result of one `gathering` turn.
+
+    ``doctor_options`` is populated once specialty+city are known (mirrors
+    the existing chip-flow doctor picker). ``session_options`` /
+    ``slot_options`` populate once a doctor + mode are known — same shape as
+    ``list_doctor_sessions`` / ``list_slots_for_aria`` so the frontend can
+    feed them straight into the card/chip grids it already renders.
+    ``matched_target`` / ``alternatives`` are populated once a time
+    preference was stated and resolved against real availability
+    (`resolve_time_preference`) — a session dict (OPD) or slot dict
+    (Teleconsult) depending on ``updated_slots.mode``.
+    """
+    updated_slots: AriaBookingConverseSlots
+    reply_text: str
+    need: AriaBookingConverseNeed
+    doctor_options: list[AriaBookingDoctorOption] = Field(default_factory=list)
+    session_options: list[dict] = Field(default_factory=list)
+    slot_options: list[AriaBookingSlotOption] = Field(default_factory=list)
+    matched_target: Optional[dict] = None
+    alternatives: list[dict] = Field(default_factory=list)
+
+
+class AriaPatientHistoryRequest(BaseModel):
+    patient_id: UUID
+
+
+class AriaPatientHistoryResponse(BaseModel):
+    """Drives the `greeting_repeat` personalization step.
+
+    ``has_last_doctor`` lets the frontend render a single boolean check
+    without treating an all-``None`` payload as ambiguous.
+    """
+    has_last_doctor: bool = False
+    last_doctor_id: Optional[UUID] = None
+    last_doctor_name: Optional[str] = None
+    last_specialty: Optional[str] = None
+    last_mode: Optional[Literal["opd", "teleconsult"]] = None
+    last_city: Optional[str] = None
+    has_upcoming_appointment: bool = False

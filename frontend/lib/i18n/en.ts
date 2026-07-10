@@ -371,6 +371,12 @@ export const en = {
         // Phase 3 — voice OTP identification.
         notThem: "Someone else",
         whoIsThisFor: "Who is this booking for?",
+        // Phase 5 — personalization (`greeting_repeat`) + intelligent
+        // gathering ("nothing free in that window" alternatives).
+        greetingHint: "You've booked with {name} before.",
+        greetingYesLabel: "Book with {name} again",
+        greetingNoLabel: "Book someone else",
+        closestAlternatives: "Closest available — or tap below",
         slotLabels: {
           consent:     "Consent",
           mode:        "Consult mode",
@@ -398,6 +404,9 @@ export const en = {
           otp_verify:    "We've texted a 4-digit code to your number. Please say the code.",
           patient_confirm: "I found this number linked to {name}. Should I book this appointment for them? Say YES or NO.",
           patient_pick:  "Person {n} of {total}: {name}. Say YES to pick, NEXT for another, or say a number.",
+          greetingRepeat: "Would you like to book with {name} again, like last time?",
+          gatheringTime: "When would you like to come in? You can say a day and a time, like 'tomorrow between 9 and 10'.",
+          gatheringNoMatch: "Nothing free in that window — here are the closest options.",
           name:          "Please say your full name.",
           complaint:     "What is the reason for visit? Describe your problem in a few words.",
           confirm:       "{doctor} at {city} on {date} at {time}, for {name}, phone {phone}, reason {complaint}. Say YES to confirm or NO to start over.",
@@ -425,6 +434,8 @@ export const en = {
           noDoctors:  "No doctors found for that city + specialty. Please try a different combination.",
           noSlots:    "No slots available on that day. Try another day.",
           noSessions: "No OPD sessions available. Try another doctor or use video consultation.",
+          greeting:   "Please say YES or NO.",
+          gathering:  "Sorry, I had trouble with that. Could you say it again?",
         },
         ack: {
           consent:     "Thank you — consent recorded.",
@@ -451,6 +462,8 @@ export const en = {
           complaint:   "Got it — {value}.",
           restarted:   "Starting over from the top.",
           declined:    "No problem — I can't book without consent. Use the form below instead, or ask me anything else.",
+          greetingYes: "Great — let's find a time with {value}.",
+          greetingNo:  "No problem — let's start fresh.",
         },
         fallbackBanner: "Trouble hearing you. You can also fill the form below.",
       },

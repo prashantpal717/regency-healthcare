@@ -1,43 +1,48 @@
 "use client";
 
 /**
- * useVoiceBooking — turn-based voice-only appointment booking.
+ * useVoiceBooking — voice-first appointment booking, LLM-driven for the
+ * "what do you want" part, deterministic everywhere it matters.
  *
- * Lets a semi-literate patient complete a full appointment booking
- * through conversation alone, never touching a form field. Aria speaks
- * each prompt (TTS), listens for the answer (Whisper STT via the
- * backend, falling back to Web Speech when an `OPENAI_API_KEY` isn't
- * available), and runs the captured text through the backend's
- * stateless slot extractor (``/api/aria/booking/extract``).
- *
- * The state machine is deliberately client-side and stateless on the
- * server. The slots dict + step cursor lives in this hook; each turn
- * is a single round-trip extract call. That keeps the backend a pure
- * function over (field, text) → value, which makes it easy to test and
- * easy to swap in a smarter LLM extractor later without touching the
- * UI.
+ * Phase 5 rewrite (2026-07): live testing of the original one-field-per-turn
+ * wizard ("step 1, step 2, step 3") surfaced a real complaint — a patient
+ * saying "I need a cardiologist in Kanpur between 9 and 10 tomorrow" only
+ * ever got the ONE field the current step happened to be listening for.
+ * The `mode` → `specialty` → `city` → `doctor_pick` → `date`/`slot_pick`/
+ * `session_pick` chain is now a single flexible ``gathering`` step: every
+ * utterance goes through `POST /api/aria/booking/converse`, one GPT-5-nano
+ * call (with a deterministic offline fallback) that pulls whatever the
+ * sentence volunteers at once. The LLM's job stops at extraction — doctor
+ * search and time-window matching against real availability are
+ * deterministic backend queries (`aria_service.converse_for_aria`,
+ * `booking_agent.resolve_time_preference`), never a model guess, and the
+ * booking still only fires on the same explicit read-back "yes" at
+ * `confirm` as before. Tapping a doctor card / date chip / slot chip still
+ * works exactly as it did pre-Phase-5 and NEVER calls the LLM — taps are
+ * already unambiguous, so they resolve locally against whatever candidate
+ * list the last voice turn (or `greeting_repeat`) fetched.
  *
  * Steps
  * -----
- * ``consent`` → ``mode`` → ``specialty`` → ``city`` → ``doctor_pick`` →
- * (OPD: ``session_pick`` | Teleconsult: ``date`` → ``slot_pick``) →
- * ``phone`` → ``phone_confirm`` → ``otp_verify`` →
+ * ``consent`` → ``phone`` → ``phone_confirm`` → ``otp_verify`` →
  * (roster empty: ``name`` | roster of 1: ``patient_confirm`` |
- * roster of many: ``patient_pick``) → ``complaint`` →
- * ``confirm`` → ``booking`` → ``done``.
+ * roster of many: ``patient_pick``) →
+ * (has booking history: ``greeting_repeat`` | else straight to) →
+ * ``gathering`` → ``complaint`` → ``confirm`` → ``booking`` → ``done``.
+ *
+ * Identity moved BEFORE booking details (it used to be near the end) —
+ * this mirrors how a human receptionist actually opens a call ("can I get
+ * your number first?") and is what makes `greeting_repeat` ("book with
+ * Dr. Gupta again?") possible at all once the patient is recognised.
  *
  * Phase 1 fix (2026-07): ``consent`` used to not exist at all — the
  * machine fired every booking with ``consent_given: true`` hardcoded,
  * regardless of what the patient actually said. It's now a real first
  * step gated on a spoken "yes"/"haan", and the captured value (not a
- * constant) is what ships on `bookingConfirm`. ``mode`` used to not
- * exist either — every booking silently went through the Teleconsult
- * slot mechanism; OPD now books a real token via `session_pick`
- * (`opd_booking_service`), matching WhatsApp / front-desk.
+ * constant) is what ships on `bookingConfirm`.
  *
  * Phase 3 fix (2026-07): identity used to be free-text name + phone with
- * zero verification — anyone could book under any number. `phone` now
- * moves earlier (right after the doctor/session/slot pick) and is
+ * zero verification — anyone could book under any number. `phone` is
  * followed by a real OTP round-trip (`otp_verify`, reusing the same
  * `POST /api/auth/otp/send` + `POST /api/appointments/identify` the
  * formal booking flow already trusts) before any name is even asked —
@@ -48,7 +53,8 @@
  * After three consecutive failures on any step the machine signals
  * ``needsFallback = true``. The UI is expected to react by rendering
  * the manual ``<BookingFlow>`` form as an escape hatch — voice-first,
- * but not voice-only.
+ * but not voice-only. That manual form is completely untouched by this
+ * rewrite and remains available at any point via that same escape hatch.
  */
 
 import { useCallback, useRef, useState } from "react";
@@ -61,29 +67,29 @@ import {
   type AriaBookingAvailableDate,
   type AriaOpdSession,
   type AriaBookingResponse,
+  type AriaBookingConverseNeed,
+  type AriaPatientHistoryResponse,
   type VoiceBookingField,
   type PatientRosterEntry,
 } from "@/lib/api";
 
 export type ConsultMode = "opd" | "teleconsult";
 
-/** State machine cursor. Linear, but with retry-in-place semantics. */
+/** State machine cursor. Linear, but with retry-in-place semantics.
+ *  `gathering` covers what used to be 6 separate steps (mode/specialty/
+ *  city/doctor_pick/date-or-session_pick/slot_pick) — see `gatheringNeed`
+ *  for which sub-question is currently open. */
 export type VoiceBookingStep =
   | "idle"
   | "consent"
-  | "mode"
-  | "specialty"
-  | "city"
-  | "doctor_pick"
-  | "date"
-  | "slot_pick"
-  | "session_pick"
   | "phone"
   | "phone_confirm"
   | "otp_verify"
   | "patient_confirm"
   | "patient_pick"
   | "name"
+  | "greeting_repeat"
+  | "gathering"
   | "complaint"
   | "confirm"
   | "booking"
@@ -100,10 +106,10 @@ export interface VoiceBookingSlots {
   date: string | null;     // ISO YYYY-MM-DD — Teleconsult only
   slot: AriaBookingSlot | null;        // Teleconsult only
   session: AriaOpdSession | null;      // OPD only — token queue, not a clock time
-  // Phase 3 — identity. `phone` is OTP-verified before `bookingConfirm`
-  // ever fires (see `otp_verify`). `patientId` is set when the patient
-  // picked an existing family member from their phone's roster; `name`
-  // covers both that case (for read-back) and the "new patient" case.
+  // Identity. `phone` is OTP-verified before `bookingConfirm` ever fires
+  // (see `otp_verify`). `patientId` is set when the patient picked an
+  // existing family member from their phone's roster; `name` covers both
+  // that case (for read-back) and the "new patient" case.
   name: string | null;
   phone: string | null;
   patientId: string | null;
@@ -111,31 +117,32 @@ export interface VoiceBookingSlots {
 }
 
 /** Structured feedback emitted after each turn. The panel maps
- *  ``messageKey`` to an i18n string and speaks it via TTS. The bump
- *  counter ``id`` makes the panel's "speak this" effect trigger even
- *  when the message text doesn't change (e.g. two consecutive
- *  ``retry-date`` events) — without it the second "I didn't catch
- *  that" would be silent. */
+ *  ``messageKey`` to an i18n string and speaks it via TTS — EXCEPT
+ *  ``gathering-reply``, whose text comes verbatim from `vars.text` (the
+ *  LLM/offline-fallback's own localized acknowledgement, not a static
+ *  template — see `runGatheringTurn`). The bump counter ``id`` makes the
+ *  panel's "speak this" effect trigger even when the message text doesn't
+ *  change. */
 export type VoiceFeedbackKey =
-  | "ack-consent" | "ack-mode"
-  | "ack-specialty" | "ack-city" | "ack-doctor"
-  | "ack-date" | "ack-slot" | "ack-session"
+  | "ack-consent" | "ack-mode" | "ack-doctor" | "ack-date" | "ack-slot" | "ack-session"
   | "ack-name" | "ack-phone" | "ack-phone-redo" | "ack-complaint"
-  | "ack-otp" | "ack-patient"
+  | "ack-otp" | "ack-patient" | "ack-greeting-yes" | "ack-greeting-no"
+  | "gathering-reply"
   | "next-doctor" | "prev-doctor" | "next-slot" | "prev-slot"
   | "next-session" | "prev-session" | "next-patient" | "prev-patient"
   | "restarted" | "declined"
-  | "retry-consent" | "retry-mode"
-  | "retry-specialty" | "retry-city" | "retry-doctor"
-  | "retry-date" | "retry-slot" | "retry-session"
+  | "retry-consent" | "retry-doctor" | "retry-date" | "retry-slot" | "retry-session"
   | "retry-name" | "retry-phone" | "retry-yesno" | "retry-complaint"
-  | "retry-otp" | "retry-patient"
+  | "retry-otp" | "retry-patient" | "retry-greeting" | "retry-gathering"
   | "no-doctors" | "no-slots" | "no-sessions";
 
 export interface VoiceBookingFeedback {
-  /** Key into ``t.aria.booking.voice.{ack|retry}`` — panel does the i18n. */
+  /** Key into ``t.aria.booking.voice.{ack|retry}`` — panel does the i18n.
+   *  ``gathering-reply`` is special-cased by the panel to speak
+   *  ``vars.text`` directly instead of a lookup. */
   messageKey: VoiceFeedbackKey;
-  /** Substitution variables (e.g. ``{value: "Cardiology"}``). */
+  /** Substitution variables (e.g. ``{value: "Cardiology"}``), or the raw
+   *  text to speak for ``gathering-reply``. */
   vars?: Record<string, string>;
   /** Drives the colour of the visible chip. */
   tone: "ok" | "retry" | "warn";
@@ -184,10 +191,9 @@ export interface UseVoiceBookingReturn {
   /** Phase 3 — the phone's patient roster once OTP-verified (0, 1, or
    *  many — drives `patient_confirm` vs `patient_pick`). */
   patientCandidates: PatientRosterEntry[];
-  /** M19.6 — calendar projection for the currently-picked doctor.
-   *  Only days within the next 14 with at least one bookable slot
-   *  are returned (sorted chronologically). Populated when the date
-   *  step is entered + cleared when the panel resets / cancels. */
+  /** Calendar projection for the currently-picked doctor (Teleconsult
+   *  tap path). Only days within the next 14 with at least one bookable
+   *  slot are returned (sorted chronologically). */
   availableDates: AriaBookingAvailableDate[];
   isLoadingDates: boolean;
   isLoadingSessions: boolean;
@@ -200,6 +206,16 @@ export interface UseVoiceBookingReturn {
   isProcessing: boolean;
   isBooking: boolean;
   bookingResult: AriaBookingResponse | null;
+  /** Phase 5 — which sub-question `gathering` currently needs an answer
+   *  to. `null` outside the `gathering` step. */
+  gatheringNeed: AriaBookingConverseNeed | null;
+  /** Closest alternatives when a stated time preference didn't match
+   *  anything (`gatheringNeed === "no_match"`) — a session or slot list
+   *  depending on `slots.mode`, tappable via `pickAlternative`. */
+  alternativeOptions: (AriaOpdSession | AriaBookingSlot)[];
+  /** Set once identity resolves, when the patient has prior booking
+   *  history — powers `greeting_repeat`. `null` for first-time callers. */
+  greetingHistory: AriaPatientHistoryResponse | null;
   /** Begin a new voice booking conversation. */
   start: () => void;
   /** Feed one voice turn through the machine — text is the STT output. */
@@ -212,20 +228,23 @@ export interface UseVoiceBookingReturn {
   resetFailures: () => void;
   /** Retry the final booking after a `failed` terminal state. */
   retryBooking: () => void;
-  /** M19.6 — tap-to-pick paths bypass the STT + extractor round-trip.
-   *  Patient taps a doctor card / date chip / slot chip directly.
-   *  Voice still works in parallel via ``submitVoice``. */
-  pickDoctor: (index: number) => Promise<void>;
+  /** Tap-to-pick paths bypass the STT + extractor/LLM round-trip entirely
+   *  — they resolve locally against whatever candidate list is already
+   *  loaded. Voice still works in parallel via ``submitVoice``. */
+  pickDoctor: (index: number) => void;
   pickDate:   (isoDate: string) => Promise<void>;
   pickSlot:   (index: number) => void;
   /** Tap-to-pick for the consent step (accept / decline buttons). */
   pickConsent: (accepted: boolean) => void;
-  /** Tap-to-pick for the mode step (In-person / Video buttons). */
-  pickMode: (mode: ConsultMode) => Promise<void>;
+  /** Tap-to-pick for the `gathering` mode sub-step (In-person / Video buttons). */
+  pickMode: (mode: ConsultMode) => void;
   /** Tap-to-pick for an OPD session chip. */
   pickSession: (index: number) => void;
   /** Tap-to-pick for a roster entry at `patient_pick`. */
   pickPatient: (index: number) => void;
+  /** Tap-to-pick one of the closest alternatives when a time preference
+   *  didn't match (`gatheringNeed === "no_match"`). */
+  pickAlternative: (index: number) => void;
 }
 
 export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingReturn {
@@ -238,8 +257,6 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
   const [slotCandidates, setSlotCandidates] = useState<AriaBookingSlot[]>([]);
   const [sessionCandidates, setSessionCandidates] = useState<AriaOpdSession[]>([]);
   const [patientCandidates, setPatientCandidates] = useState<PatientRosterEntry[]>([]);
-  // M19.6 — available-dates projection. Fetched when the date step is
-  // entered so the panel can render a chip grid of valid days.
   const [availableDates, setAvailableDates] = useState<AriaBookingAvailableDate[]>([]);
   const [isLoadingDates, setIsLoadingDates] = useState(false);
   const [isLoadingSessions, setIsLoadingSessions] = useState(false);
@@ -249,6 +266,9 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
   const [isProcessing, setIsProcessing] = useState(false);
   const [isBooking, setIsBooking] = useState(false);
   const [bookingResult, setBookingResult] = useState<AriaBookingResponse | null>(null);
+  const [gatheringNeed, setGatheringNeed] = useState<AriaBookingConverseNeed | null>(null);
+  const [alternativeOptions, setAlternativeOptions] = useState<(AriaOpdSession | AriaBookingSlot)[]>([]);
+  const [greetingHistory, setGreetingHistory] = useState<AriaPatientHistoryResponse | null>(null);
 
   // Pending phone digits awaiting verbal confirmation. Held outside
   // `slots` so a "no, that's wrong" turn doesn't accidentally re-trigger
@@ -276,7 +296,7 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
 
   /** Record a retry, bump the failure counter, emit warn feedback. The
    *  panel speaks the localized retry string so the patient knows what
-   *  to do (the M19.1 fix — previously retries were silent). */
+   *  to do. */
   const retry = useCallback((key: VoiceFeedbackKey) => {
     setFailures((n) => n + 1);
     feedbackIdRef.current += 1;
@@ -292,7 +312,6 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
   }, []);
 
   const start = useCallback(() => {
-    // Phase 1 fix — consent is now the real first step, not skipped.
     setStep("consent");
     setSlots(INITIAL_SLOTS);
     setConsentGiven(false);
@@ -307,6 +326,9 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
     setIsBooking(false);
     setBookingResult(null);
     setPendingPhone(null);
+    setGatheringNeed(null);
+    setAlternativeOptions([]);
+    setGreetingHistory(null);
   }, []);
 
   const cancel = useCallback(() => {
@@ -322,13 +344,11 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
     setFeedback(null);
     setFailures(0);
     setPendingPhone(null);
+    setGatheringNeed(null);
+    setAlternativeOptions([]);
   }, []);
 
-  /** M19.6 — Fetch the calendar projection for a doctor. Called when
-   *  the patient picks a doctor (either by voice "yes" or by tapping a
-   *  card) so the date-step UI can render only valid days. Stays a
-   *  best-effort call: if the fetch fails, the patient can still type
-   *  a date via voice and the existing retry path handles "no slots". */
+  /** Fetch the calendar projection for a doctor (Teleconsult tap path). */
   const fetchAvailableDates = useCallback(async (doctorId: string) => {
     setIsLoadingDates(true);
     try {
@@ -342,8 +362,7 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
   }, []);
 
   /** OPD counterpart of `fetchAvailableDates` — fetches bookable
-   *  sessions (token queue) instead of clock-time slots. Called once a
-   *  doctor is picked in OPD mode. */
+   *  sessions (token queue) instead of clock-time slots. */
   const fetchSessions = useCallback(async (doctorId: string) => {
     setIsLoadingSessions(true);
     try {
@@ -358,12 +377,6 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
 
   const resetFailures = useCallback(() => setFailures(0), []);
 
-  /** M19.2 — retry after a `failed` terminal state without rewinding
-   *  the entire conversation. Used by the "Try again" button on the
-   *  failure card. Pulls the patient back to `confirm` so they can
-   *  hear the readback and say "yes" again. If the underlying slot
-   *  was lost to another booking, the second attempt will also fail
-   *  but at least the patient gets a clear retry affordance. */
   const retryBooking = useCallback(() => {
     setBookingResult(null);
     setIsBooking(false);
@@ -376,15 +389,133 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
   const cycleCandidate = useCallback(
     (delta: number) => {
       const list =
-        step === "doctor_pick" ? doctorCandidates
-        : step === "slot_pick" ? slotCandidates
-        : step === "session_pick" ? sessionCandidates
+        step === "gathering" && gatheringNeed === "doctor_confirm" ? doctorCandidates
+        : step === "gathering" && gatheringNeed === "time" && slots.mode === "teleconsult" ? slotCandidates
+        : step === "gathering" && gatheringNeed === "time" && slots.mode === "opd" ? sessionCandidates
         : step === "patient_pick" ? patientCandidates
         : [];
       if (list.length === 0) return;
       setCandidateIndex((i) => ((i + delta) % list.length + list.length) % list.length);
     },
-    [step, doctorCandidates, slotCandidates, sessionCandidates, patientCandidates],
+    [step, gatheringNeed, slots.mode, doctorCandidates, slotCandidates, sessionCandidates, patientCandidates],
+  );
+
+  /** Once a time preference resolves (session or slot picked, whether by
+   *  voice/LLM or by tap), decide the next step exactly like the backend
+   *  precedence does: complaint if not yet known, else straight to the
+   *  read-back confirm. */
+  const afterTimeResolved = useCallback(
+    (ackKey: VoiceFeedbackKey, vars?: Record<string, string>) => {
+      setGatheringNeed(null);
+      setAlternativeOptions([]);
+      if (slots.complaint) {
+        advance("confirm", ackKey, vars);
+      } else {
+        advance("complaint", ackKey, vars);
+      }
+    },
+    [slots.complaint, advance],
+  );
+
+  /** Once identity resolves (new name, or an existing/confirmed roster
+   *  pick), decide whether to offer `greeting_repeat` (patient has prior
+   *  booking history) or go straight to `gathering`. */
+  const proceedAfterIdentity = useCallback(
+    async (patientId: string | null, displayName: string) => {
+      if (patientId) {
+        try {
+          const hist = await ariaApi.bookingHistory(patientId);
+          if (hist.has_last_doctor) {
+            setGreetingHistory(hist);
+            advance("greeting_repeat", "ack-patient", { value: displayName });
+            return;
+          }
+        } catch {
+          /* soft-fail — fall through to gathering, voice flow still works */
+        }
+      }
+      setGatheringNeed("mode");
+      advance("gathering", "ack-patient", { value: displayName });
+    },
+    [advance],
+  );
+
+  /** The one LLM-driven turn — replaces the old one-field-per-turn
+   *  extractors for mode/specialty/city/doctor/time. Never decides
+   *  whether to book; only ever narrows what's still missing
+   *  (`gatheringNeed`) or resolves a match, exactly mirroring
+   *  `aria_service.converse_for_aria`'s deterministic precedence. */
+  const runGatheringTurn = useCallback(
+    async (text: string) => {
+      const r = await ariaApi.bookingConverse({
+        text,
+        locale: opts.locale,
+        state: {
+          mode: slots.mode,
+          specialty: slots.specialty,
+          city: slots.city,
+          doctor_id: slots.doctor?.id ?? null,
+          doctor_name: slots.doctor?.full_name ?? null,
+          date: slots.date,
+          start_time: null,
+          end_time: null,
+          complaint: null,
+        },
+      });
+
+      setSlots((s) => ({
+        ...s,
+        mode: (r.updated_slots.mode as ConsultMode | null | undefined) ?? s.mode,
+        specialty: r.updated_slots.specialty ?? s.specialty,
+        city: r.updated_slots.city ?? s.city,
+        date: r.updated_slots.date ?? s.date,
+      }));
+
+      if (r.doctor_options.length > 0) {
+        setDoctorCandidates(r.doctor_options);
+        const auto = r.updated_slots.doctor_id
+          ? r.doctor_options.find((d) => d.id === r.updated_slots.doctor_id)
+          : undefined;
+        if (auto) {
+          setSlots((s) => ({ ...s, doctor: auto }));
+          if (r.updated_slots.mode === "opd") void fetchSessions(auto.id);
+          else if (r.updated_slots.mode === "teleconsult") void fetchAvailableDates(auto.id);
+        }
+      }
+      if (r.session_options.length > 0) {
+        setSessionCandidates(r.session_options);
+        if (r.matched_target) setSlots((s) => ({ ...s, session: r.session_options[0] }));
+      }
+      if (r.slot_options.length > 0) {
+        setSlotCandidates(r.slot_options);
+        if (r.matched_target) setSlots((s) => ({ ...s, slot: r.slot_options[0] }));
+      }
+      setAlternativeOptions(r.alternatives);
+      setCandidateIndex(0);
+
+      feedbackIdRef.current += 1;
+      setFeedback({
+        messageKey: "gathering-reply",
+        vars: { text: r.reply_text },
+        tone: r.need === "no_match" ? "warn" : "ok",
+        id: feedbackIdRef.current,
+      });
+
+      if (r.need === "complaint") {
+        setGatheringNeed(null);
+        setStep("complaint");
+        setFailures(0);
+      } else if (r.need === "ready_to_confirm") {
+        setGatheringNeed(null);
+        setStep("confirm");
+        setFailures(0);
+      } else {
+        setGatheringNeed(r.need);
+        setStep("gathering");
+        setFailures(0);
+      }
+    },
+    [slots.mode, slots.specialty, slots.city, slots.doctor, slots.date, opts.locale, fetchSessions, fetchAvailableDates],
   );
 
   // ── Core: one voice turn → state advance ─────────────────────────────
@@ -401,7 +532,7 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
             const r = await ariaApi.bookingExtract({ field: "yes_no", text, locale: opts.locale });
             if (r.value === "yes") {
               setConsentGiven(true);
-              advance("mode", "ack-consent");
+              advance("phone", "ack-consent");
             } else if (r.value === "no") {
               setConsentGiven(false);
               feedbackIdRef.current += 1;
@@ -412,221 +543,17 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
             }
             break;
           }
-          case "mode": {
-            // Binary choice reuses the existing yes_no extractor — "yes"
-            // means in-person OPD, "no" means video Teleconsult. Keeps
-            // this on-budget (no new backend extractor field needed).
-            const r = await ariaApi.bookingExtract({ field: "yes_no", text, locale: opts.locale });
-            if (r.value === "yes") {
-              setSlots((s) => ({ ...s, mode: "opd" }));
-              advance("specialty", "ack-mode", { value: "OPD" });
-            } else if (r.value === "no") {
-              setSlots((s) => ({ ...s, mode: "teleconsult" }));
-              advance("specialty", "ack-mode", { value: "video consultation" });
-            } else {
-              retry("retry-mode");
-            }
-            break;
-          }
-          case "specialty": {
-            const r = await ariaApi.bookingExtract({ field: "specialty", text, locale: opts.locale });
-            if (r.value) {
-              setSlots((s) => ({ ...s, specialty: r.value }));
-              advance("city", "ack-specialty", { value: r.value });
-            } else {
-              retry("retry-specialty");
-            }
-            break;
-          }
-          case "city": {
-            const r = await ariaApi.bookingExtract({ field: "city", text, locale: opts.locale });
-            if (r.value) {
-              setSlots((s) => ({ ...s, city: r.value }));
-              // Kick off doctor search — we land on doctor_pick once
-              // the candidates arrive.
-              const res = await ariaApi.bookingSearch({
-                specialty: slots.specialty ?? undefined,
-                city: r.value,
-              });
-              if (res.doctors.length === 0) {
-                retry("no-doctors");
-              } else {
-                setDoctorCandidates(res.doctors);
-                advance("doctor_pick", "ack-city", { value: r.value });
-              }
-            } else {
-              retry("retry-city");
-            }
-            break;
-          }
-          case "doctor_pick": {
-            // OPD goes to session_pick (token queue); Teleconsult keeps
-            // the existing date → slot_pick path.
-            const goNext = (doctorId: string, doctorName: string) => {
-              if (slots.mode === "opd") {
-                advance("session_pick", "ack-doctor", { value: doctorName });
-                void fetchSessions(doctorId);
-              } else {
-                advance("date", "ack-doctor", { value: doctorName });
-                // M19.6 — kick off the available-dates fetch so the
-                // date-step UI can render valid days when it mounts.
-                void fetchAvailableDates(doctorId);
-              }
-            };
-            // First try yes/no — quickest path.
-            const yn = await ariaApi.bookingExtract({ field: "yes_no", text, locale: opts.locale });
-            if (yn.value === "yes") {
-              const picked = doctorCandidates[candidateIndex];
-              if (picked) {
-                setSlots((s) => ({ ...s, doctor: picked }));
-                goNext(picked.id, picked.full_name);
-              }
-              break;
-            }
-            if (yn.value === "no") {
-              // "no" with no further info just cycles to next candidate.
-              cycleCandidate(1);
-              sideStep("next-doctor");
-              break;
-            }
-            // Else try index extraction (with doctor names as candidates
-            // so "Dr. Sharma" resolves correctly).
-            const idx = await ariaApi.bookingExtract({
-              field: "index",
-              text,
-              locale: opts.locale,
-              candidates: doctorCandidates.map((d) => d.full_name),
-            });
-            if (idx.value === "+1") { cycleCandidate(1); sideStep("next-doctor"); break; }
-            if (idx.value === "-1") { cycleCandidate(-1); sideStep("prev-doctor"); break; }
-            if (idx.value !== null) {
-              const i = parseInt(idx.value, 10);
-              if (Number.isFinite(i) && doctorCandidates[i]) {
-                setCandidateIndex(i);
-                setSlots((s) => ({ ...s, doctor: doctorCandidates[i] }));
-                goNext(doctorCandidates[i].id, doctorCandidates[i].full_name);
-                break;
-              }
-            }
-            retry("retry-doctor");
-            break;
-          }
-          case "date": {
-            const r = await ariaApi.bookingExtract({ field: "date", text, locale: opts.locale });
-            if (!r.value) {
-              retry("retry-date");
-              break;
-            }
-            // M19.1: use the FRESH doctor selection captured in
-            // `doctorCandidates[candidateIndex]` rather than reading
-            // `slots.doctor` from the closure. When the doctor was
-            // picked just one turn ago via "yes", `slots.doctor` IS the
-            // picked doctor — but if there's any chance of a race where
-            // the user fires a date utterance immediately after picking
-            // (e.g. their STT engine fired a queued event), the closure
-            // could still hold the previous render's slots.
-            const doc = slots.doctor ?? doctorCandidates[candidateIndex];
-            if (!doc) {
-              // Genuinely no doctor — kick the patient back to
-              // doctor_pick rather than silently hanging.
-              retry("retry-doctor");
-              break;
-            }
-            setSlots((s) => ({ ...s, date: r.value }));
-            try {
-              const res = await ariaApi.bookingSlots(doc.id, r.value);
-              if (res.slots.length === 0) {
-                retry("no-slots");
-              } else {
-                setSlotCandidates(res.slots);
-                advance("slot_pick", "ack-date", { value: r.value });
-              }
-            } catch (err) {
-              // Network or 4xx fetching slots — surface as retry so the
-              // patient can pick a different day instead of staring at a
-              // dead panel.
-              // eslint-disable-next-line no-console
-              console.warn("voice booking: slots fetch failed", err);
-              retry("no-slots");
-            }
-            break;
-          }
-          case "slot_pick": {
-            const yn = await ariaApi.bookingExtract({ field: "yes_no", text, locale: opts.locale });
-            if (yn.value === "yes") {
-              const picked = slotCandidates[candidateIndex];
-              if (picked) {
-                setSlots((s) => ({ ...s, slot: picked }));
-                advance("phone", "ack-slot", { value: picked.start_time });
-              }
-              break;
-            }
-            if (yn.value === "no") {
-              cycleCandidate(1);
-              sideStep("next-slot");
-              break;
-            }
-            const idx = await ariaApi.bookingExtract({
-              field: "index",
-              text,
-              locale: opts.locale,
-              candidates: slotCandidates.map((s) => s.start_time),
-            });
-            if (idx.value === "+1") { cycleCandidate(1); sideStep("next-slot"); break; }
-            if (idx.value === "-1") { cycleCandidate(-1); sideStep("prev-slot"); break; }
-            if (idx.value !== null) {
-              const i = parseInt(idx.value, 10);
-              if (Number.isFinite(i) && slotCandidates[i]) {
-                setCandidateIndex(i);
-                setSlots((s) => ({ ...s, slot: slotCandidates[i] }));
-                advance("phone", "ack-slot", { value: slotCandidates[i].start_time });
-                break;
-              }
-            }
-            retry("retry-slot");
-            break;
-          }
-          case "session_pick": {
-            // OPD counterpart of slot_pick — picks an opd_session (token
-            // queue) instead of a clock-time slot.
-            const yn = await ariaApi.bookingExtract({ field: "yes_no", text, locale: opts.locale });
-            if (yn.value === "yes") {
-              const picked = sessionCandidates[candidateIndex];
-              if (picked) {
-                setSlots((s) => ({ ...s, session: picked }));
-                advance("phone", "ack-session", { value: `${picked.session_date} ${picked.start_time}` });
-              }
-              break;
-            }
-            if (yn.value === "no") {
-              cycleCandidate(1);
-              sideStep("next-session");
-              break;
-            }
-            const idx = await ariaApi.bookingExtract({
-              field: "index",
-              text,
-              locale: opts.locale,
-              candidates: sessionCandidates.map((s) => s.start_time),
-            });
-            if (idx.value === "+1") { cycleCandidate(1); sideStep("next-session"); break; }
-            if (idx.value === "-1") { cycleCandidate(-1); sideStep("prev-session"); break; }
-            if (idx.value !== null) {
-              const i = parseInt(idx.value, 10);
-              if (Number.isFinite(i) && sessionCandidates[i]) {
-                setCandidateIndex(i);
-                setSlots((s) => ({ ...s, session: sessionCandidates[i] }));
-                advance("phone", "ack-session", { value: `${sessionCandidates[i].session_date} ${sessionCandidates[i].start_time}` });
-                break;
-              }
-            }
-            retry("retry-session");
-            break;
-          }
           case "phone": {
             const r = await ariaApi.bookingExtract({ field: "phone", text, locale: opts.locale });
             if (r.value) {
               setPendingPhone(r.value);
+              // Also set it (tentatively) on `slots` so the `phone_confirm`
+              // prompt's readback ("I heard {phone}") has something to
+              // show — it was previously reading `slots.phone`, which
+              // stayed null until "yes" confirmed it, so the readback
+              // rendered as "I heard ." until the confirm branch below
+              // fixes it up (or clears it on "no").
+              setSlots((s) => ({ ...s, phone: r.value }));
               advance("phone_confirm", "ack-phone", { value: r.value });
             } else {
               retry("retry-phone");
@@ -639,14 +566,15 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
               const phone = pendingPhone;
               setSlots((s) => ({ ...s, phone }));
               setPendingPhone(null);
-              // Phase 3 — fire the OTP send best-effort (dev OTP is always
-              // "1234"; a transient SMS failure shouldn't strand the
-              // patient on a dead step since the code may still arrive).
+              // Fire the OTP send best-effort (dev OTP is always "1234"; a
+              // transient SMS failure shouldn't strand the patient on a
+              // dead step since the code may still arrive).
               try { await authApi.sendOtp(phone); } catch { /* best-effort */ }
               advance("otp_verify", "ack-phone", { value: phone });
             } else if (r.value === "no") {
               // User says the number is wrong — go back a step.
               setPendingPhone(null);
+              setSlots((s) => ({ ...s, phone: null }));
               setStep("phone");
               setFailures(0);
               feedbackIdRef.current += 1;
@@ -687,7 +615,7 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
             const candidate = patientCandidates[0];
             if (r.value === "yes" && candidate) {
               setSlots((s) => ({ ...s, patientId: candidate.id, name: candidate.name }));
-              advance("complaint", "ack-patient", { value: candidate.name });
+              void proceedAfterIdentity(candidate.id, candidate.name);
             } else if (r.value === "no") {
               // Not this person — must be a new family member under the
               // same (already-verified) phone.
@@ -703,7 +631,7 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
               const picked = patientCandidates[candidateIndex];
               if (picked) {
                 setSlots((s) => ({ ...s, patientId: picked.id, name: picked.name }));
-                advance("complaint", "ack-patient", { value: picked.name });
+                void proceedAfterIdentity(picked.id, picked.name);
               }
               break;
             }
@@ -725,7 +653,7 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
               if (Number.isFinite(i) && patientCandidates[i]) {
                 setCandidateIndex(i);
                 setSlots((s) => ({ ...s, patientId: patientCandidates[i].id, name: patientCandidates[i].name }));
-                advance("complaint", "ack-patient", { value: patientCandidates[i].name });
+                void proceedAfterIdentity(patientCandidates[i].id, patientCandidates[i].name);
                 break;
               }
             }
@@ -736,9 +664,63 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
             const r = await ariaApi.bookingExtract({ field: "name", text, locale: opts.locale });
             if (r.value) {
               setSlots((s) => ({ ...s, name: r.value, patientId: null }));
-              advance("complaint", "ack-name", { value: r.value });
+              void proceedAfterIdentity(null, r.value);
             } else {
               retry("retry-name");
+            }
+            break;
+          }
+          case "greeting_repeat": {
+            const r = await ariaApi.bookingExtract({ field: "yes_no", text, locale: opts.locale });
+            if (r.value === "yes" && greetingHistory?.has_last_doctor) {
+              const doctor: AriaBookingDoctor | null =
+                greetingHistory.last_doctor_id && greetingHistory.last_doctor_name
+                  ? {
+                      id: greetingHistory.last_doctor_id,
+                      full_name: greetingHistory.last_doctor_name,
+                      specialty: greetingHistory.last_specialty ?? "",
+                      hospital: "",
+                      city: greetingHistory.last_city ?? "",
+                      consultation_fee: 0,
+                      rating: 0,
+                      languages: [],
+                    }
+                  : null;
+              setSlots((s) => ({
+                ...s,
+                mode: greetingHistory.last_mode ?? s.mode,
+                specialty: greetingHistory.last_specialty ?? s.specialty,
+                city: greetingHistory.last_city ?? s.city,
+                doctor,
+              }));
+              setGatheringNeed("time");
+              setStep("gathering");
+              setFailures(0);
+              setCandidateIndex(0);
+              feedbackIdRef.current += 1;
+              setFeedback({
+                messageKey: "ack-greeting-yes",
+                vars: { value: greetingHistory.last_doctor_name ?? "" },
+                tone: "ok",
+                id: feedbackIdRef.current,
+              });
+              if (doctor) {
+                if (greetingHistory.last_mode === "opd") void fetchSessions(doctor.id);
+                else void fetchAvailableDates(doctor.id);
+              }
+            } else if (r.value === "no") {
+              setGatheringNeed("mode");
+              advance("gathering", "ack-greeting-no");
+            } else {
+              retry("retry-greeting");
+            }
+            break;
+          }
+          case "gathering": {
+            try {
+              await runGatheringTurn(text);
+            } catch {
+              retry("retry-gathering");
             }
             break;
           }
@@ -755,10 +737,9 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
           case "confirm": {
             const r = await ariaApi.bookingExtract({ field: "yes_no", text, locale: opts.locale });
             if (r.value === "yes") {
-              // M19.2 — guard against double-submit: if we're already in
-              // the booking transition (e.g. the patient said "yes" twice
-              // quickly), don't fire another bookingConfirm. The first
-              // one will succeed (or fail) and update step.
+              // Guard against double-submit: if we're already in the
+              // booking transition (e.g. the patient said "yes" twice
+              // quickly), don't fire another bookingConfirm.
               if (isBooking) break;
               // Defensive: every slot must be present before we POST —
               // OPD needs a session, Teleconsult needs a slot.
@@ -776,9 +757,9 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
                   ...(slots.mode === "opd"
                     ? { session_id: slots.session!.id }
                     : { slot_id: slots.slot!.id }),
-                  // Phase 3 — voice always OTP-verifies the phone before
-                  // reaching this step. Exactly one of patient_id (picked
-                  // from the roster) / patient_name (new family member).
+                  // Voice always OTP-verifies the phone before reaching
+                  // this step. Exactly one of patient_id (picked from the
+                  // roster) / patient_name (new family member).
                   appt_source: "voice",
                   ...(slots.patientId
                     ? { patient_id: slots.patientId }
@@ -787,8 +768,7 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
                   chief_complaint: slots.complaint,
                   language: opts.locale,
                   // Phase 1 fix — the real captured consent, not a
-                  // hardcoded `true`. `confirm` can only be reached after
-                  // the `consent` step set this, but re-assert defensively.
+                  // hardcoded `true`.
                   consent_given: consentGiven,
                 });
                 setBookingResult(res);
@@ -817,7 +797,7 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
                 setIsBooking(false);
               }
             } else if (r.value === "no") {
-              // Bail — restart from specialty.
+              // Bail — restart from the top.
               start();
               feedbackIdRef.current += 1;
               setFeedback({ messageKey: "restarted", tone: "warn", id: feedbackIdRef.current });
@@ -836,26 +816,25 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
     // We intentionally read from slots/doctorCandidates/etc directly (not
     // refs) — every transition re-reads them and the state is small.
     [
-      step, slots, consentGiven, doctorCandidates, slotCandidates, sessionCandidates,
-      patientCandidates, candidateIndex,
-      pendingPhone, advance, retry, sideStep, cycleCandidate, opts.locale, start,
-      fetchAvailableDates, fetchSessions,
+      step, slots, consentGiven, patientCandidates, candidateIndex,
+      pendingPhone, greetingHistory, advance, retry, sideStep, cycleCandidate,
+      opts.locale, start, proceedAfterIdentity, runGatheringTurn,
+      fetchAvailableDates, fetchSessions, isBooking,
     ],
   );
 
-  // ── M19.6 — Tap-to-pick paths ────────────────────────────────────────
-  // Bypass the STT + extractor round-trip when the patient taps a card
-  // / chip on the panel. Each path mirrors the corresponding voice
-  // success branch — same state mutations, same ack feedback — so the
-  // patient can fluidly mix voice and tap without the state machine
-  // noticing the difference.
+  // ── Tap-to-pick paths ──────────────────────────────────────────────
+  // Bypass the STT + extractor/LLM round-trip when the patient taps a
+  // card / chip on the panel. Each path resolves locally against
+  // whatever candidate list is already loaded — never calls
+  // `/booking/converse`, since a tap is already unambiguous.
 
   const pickConsent = useCallback(
     (accepted: boolean) => {
       if (step !== "consent") return;
       if (accepted) {
         setConsentGiven(true);
-        advance("mode", "ack-consent");
+        advance("phone", "ack-consent");
       } else {
         setConsentGiven(false);
         feedbackIdRef.current += 1;
@@ -867,51 +846,53 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
   );
 
   const pickMode = useCallback(
-    async (mode: ConsultMode) => {
-      if (step !== "mode") return;
+    (mode: ConsultMode) => {
+      if (step !== "gathering" || gatheringNeed !== "mode") return;
       setSlots((s) => ({ ...s, mode }));
-      advance("specialty", "ack-mode", { value: mode === "opd" ? "OPD" : "video consultation" });
+      setGatheringNeed("specialty");
+      setCandidateIndex(0);
+      feedbackIdRef.current += 1;
+      setFeedback({
+        messageKey: "ack-mode",
+        vars: { value: mode === "opd" ? "OPD" : "video consultation" },
+        tone: "ok",
+        id: feedbackIdRef.current,
+      });
     },
-    [step, advance],
+    [step, gatheringNeed],
   );
 
   const pickDoctor = useCallback(
-    async (index: number) => {
+    (index: number) => {
       const picked = doctorCandidates[index];
-      if (!picked || step !== "doctor_pick") return;
+      if (!picked || step !== "gathering" || gatheringNeed !== "doctor_confirm") return;
       setCandidateIndex(index);
       setSlots((s) => ({ ...s, doctor: picked }));
-      if (slots.mode === "opd") {
-        advance("session_pick", "ack-doctor", { value: picked.full_name });
-        void fetchSessions(picked.id);
-      } else {
-        advance("date", "ack-doctor", { value: picked.full_name });
-        void fetchAvailableDates(picked.id);
-      }
+      setGatheringNeed("time");
+      feedbackIdRef.current += 1;
+      setFeedback({ messageKey: "ack-doctor", vars: { value: picked.full_name }, tone: "ok", id: feedbackIdRef.current });
+      if (slots.mode === "opd") void fetchSessions(picked.id);
+      else void fetchAvailableDates(picked.id);
     },
-    [doctorCandidates, step, slots.mode, advance, fetchAvailableDates, fetchSessions],
+    [doctorCandidates, step, gatheringNeed, slots.mode, fetchSessions, fetchAvailableDates],
   );
 
   const pickDate = useCallback(
     async (isoDate: string) => {
-      if (step !== "date") return;
-      const doc = slots.doctor ?? doctorCandidates[candidateIndex];
-      if (!doc) {
-        retry("retry-doctor");
-        return;
-      }
+      if (step !== "gathering" || gatheringNeed !== "time" || slots.mode !== "teleconsult") return;
+      const doc = slots.doctor;
+      if (!doc) return;
       setSlots((s) => ({ ...s, date: isoDate }));
       setIsProcessing(true);
       try {
         const res = await ariaApi.bookingSlots(doc.id, isoDate);
         if (res.slots.length === 0) {
-          // Should be rare — the date came from `availableDates` which
-          // already filters to days with slots — but a race-condition
-          // could empty the day between the projection and the pick.
           retry("no-slots");
         } else {
           setSlotCandidates(res.slots);
-          advance("slot_pick", "ack-date", { value: isoDate });
+          setCandidateIndex(0);
+          feedbackIdRef.current += 1;
+          setFeedback({ messageKey: "ack-date", vars: { value: isoDate }, tone: "ok", id: feedbackIdRef.current });
         }
       } catch {
         retry("no-slots");
@@ -919,29 +900,44 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
         setIsProcessing(false);
       }
     },
-    [step, slots.doctor, doctorCandidates, candidateIndex, advance, retry],
+    [step, gatheringNeed, slots.mode, slots.doctor, retry],
   );
 
   const pickSlot = useCallback(
     (index: number) => {
       const picked = slotCandidates[index];
-      if (!picked || step !== "slot_pick") return;
+      if (!picked || step !== "gathering" || gatheringNeed !== "time") return;
       setCandidateIndex(index);
       setSlots((s) => ({ ...s, slot: picked }));
-      advance("phone", "ack-slot", { value: picked.start_time });
+      afterTimeResolved("ack-slot", { value: picked.start_time });
     },
-    [slotCandidates, step, advance],
+    [slotCandidates, step, gatheringNeed, afterTimeResolved],
   );
 
   const pickSession = useCallback(
     (index: number) => {
       const picked = sessionCandidates[index];
-      if (!picked || step !== "session_pick") return;
+      if (!picked || step !== "gathering" || gatheringNeed !== "time") return;
       setCandidateIndex(index);
       setSlots((s) => ({ ...s, session: picked }));
-      advance("phone", "ack-session", { value: `${picked.session_date} ${picked.start_time}` });
+      afterTimeResolved("ack-session", { value: `${picked.session_date} ${picked.start_time}` });
     },
-    [sessionCandidates, step, advance],
+    [sessionCandidates, step, gatheringNeed, afterTimeResolved],
+  );
+
+  const pickAlternative = useCallback(
+    (index: number) => {
+      const picked = alternativeOptions[index];
+      if (!picked || step !== "gathering" || gatheringNeed !== "no_match") return;
+      if (slots.mode === "opd") {
+        setSlots((s) => ({ ...s, session: picked as AriaOpdSession }));
+        afterTimeResolved("ack-session", { value: `${(picked as AriaOpdSession).session_date} ${(picked as AriaOpdSession).start_time}` });
+      } else {
+        setSlots((s) => ({ ...s, slot: picked as AriaBookingSlot }));
+        afterTimeResolved("ack-slot", { value: (picked as AriaBookingSlot).start_time });
+      }
+    },
+    [alternativeOptions, step, gatheringNeed, slots.mode, afterTimeResolved],
   );
 
   const pickPatient = useCallback(
@@ -950,9 +946,9 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
       if (!picked || step !== "patient_pick") return;
       setCandidateIndex(index);
       setSlots((s) => ({ ...s, patientId: picked.id, name: picked.name }));
-      advance("complaint", "ack-patient", { value: picked.name });
+      void proceedAfterIdentity(picked.id, picked.name);
     },
-    [patientCandidates, step, advance],
+    [patientCandidates, step, proceedAfterIdentity],
   );
 
   return {
@@ -973,6 +969,9 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
     isProcessing,
     isBooking,
     bookingResult,
+    gatheringNeed,
+    alternativeOptions,
+    greetingHistory,
     start,
     submitVoice,
     cycleCandidate,
@@ -986,5 +985,6 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
     pickMode,
     pickSession,
     pickPatient,
+    pickAlternative,
   };
 }

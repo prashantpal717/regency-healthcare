@@ -8,10 +8,14 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.aria import booking_agent
+from app.aria import nodes as aria_nodes
 from app.models.consent import Consent
 from app.models.doctor_availability import AvailabilityMode
 from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.models.slot import Slot
+from app.schemas.aria import AriaBookingConverseRequest, AriaBookingConverseSlots
+from app.services import aria_service
 
 
 async def test_aria_chat_streams_text(client: httpx.AsyncClient) -> None:
@@ -606,3 +610,275 @@ async def test_booking_extract_otp_field_parses_four_digits(
     )
     assert r.status_code == 200
     assert r.json()["value"] == "1234"
+
+
+# ── Phase 5 — intelligent voice booking (LLM-driven `gathering` turn) ─────
+#
+# `resolve_time_preference` / `get_patient_booking_history` are pure DB
+# queries — tested directly against `booking_agent`, matching the existing
+# `test_opd_booking_service.py` convention of calling the service layer
+# rather than going through HTTP for logic that doesn't need router
+# plumbing. The `converse` orchestration tests force the offline-stub path
+# (`monkeypatch` on `nodes._openai_client`) so they're deterministic and
+# don't spend a real OpenAI call in CI — same discipline the plan asked
+# for ("extract_booking_intent's offline-stub fallback path ... returns
+# something sane rather than erroring").
+
+
+async def test_resolve_time_preference_matches_earliest_in_window(
+    db: AsyncSession, doctor,
+) -> None:
+    early = OpdSession(
+        doctor_id=doctor.id, session_date=date.today(),
+        start_time=time(9, 0), end_time=time(10, 0),
+        max_capacity=5, tokens_issued=0, tokens_completed=0,
+        status=OpdSessionStatus.SCHEDULED,
+    )
+    late = OpdSession(
+        doctor_id=doctor.id, session_date=date.today(),
+        start_time=time(11, 0), end_time=time(12, 0),
+        max_capacity=5, tokens_issued=0, tokens_completed=0,
+        status=OpdSessionStatus.SCHEDULED,
+    )
+    db.add_all([early, late])
+    await db.commit()
+
+    result = await booking_agent.resolve_time_preference(
+        db, doctor_id=doctor.id, mode="opd",
+        date_iso=date.today().isoformat(), start_time="09:00", end_time="10:00",
+    )
+    assert result["matched"] is not None
+    assert result["matched"]["start_time"] == "09:00"
+    assert result["alternatives"] == []
+
+
+async def test_resolve_time_preference_returns_ranked_alternatives_when_out_of_window(
+    db: AsyncSession, doctor,
+) -> None:
+    session = OpdSession(
+        doctor_id=doctor.id, session_date=date.today(),
+        start_time=time(14, 0), end_time=time(15, 0),
+        max_capacity=5, tokens_issued=0, tokens_completed=0,
+        status=OpdSessionStatus.SCHEDULED,
+    )
+    db.add(session)
+    await db.commit()
+
+    result = await booking_agent.resolve_time_preference(
+        db, doctor_id=doctor.id, mode="opd",
+        date_iso=date.today().isoformat(), start_time="09:00", end_time="10:00",
+    )
+    assert result["matched"] is None
+    assert len(result["alternatives"]) == 1
+    assert result["alternatives"][0]["start_time"] == "14:00"
+
+
+async def test_resolve_time_preference_skips_full_opd_session(
+    db: AsyncSession, doctor,
+) -> None:
+    full = OpdSession(
+        doctor_id=doctor.id, session_date=date.today(),
+        start_time=time(9, 0), end_time=time(10, 0),
+        max_capacity=1, tokens_issued=1, tokens_completed=0,
+        status=OpdSessionStatus.SCHEDULED,
+    )
+    open_session = OpdSession(
+        doctor_id=doctor.id, session_date=date.today(),
+        start_time=time(9, 30), end_time=time(10, 30),
+        max_capacity=1, tokens_issued=0, tokens_completed=0,
+        status=OpdSessionStatus.SCHEDULED,
+    )
+    db.add_all([full, open_session])
+    await db.commit()
+
+    result = await booking_agent.resolve_time_preference(
+        db, doctor_id=doctor.id, mode="opd",
+        date_iso=date.today().isoformat(), start_time=None, end_time=None,
+    )
+    assert result["matched"] is not None
+    assert result["matched"]["start_time"] == "09:30"
+
+
+async def test_resolve_time_preference_teleconsult_matches_slot_in_window(
+    db: AsyncSession, doctor,
+) -> None:
+    slot = Slot(
+        doctor_id=doctor.id, date=date.today(),
+        start_time=time(16, 0), end_time=time(16, 15),
+        is_booked=False, mode=AvailabilityMode.TELECONSULT,
+    )
+    db.add(slot)
+    await db.commit()
+
+    result = await booking_agent.resolve_time_preference(
+        db, doctor_id=doctor.id, mode="teleconsult",
+        date_iso=date.today().isoformat(), start_time="15:00", end_time="17:00",
+    )
+    assert result["matched"] is not None
+    assert result["matched"]["start_time"] == "16:00"
+
+
+async def test_get_patient_booking_history_returns_last_doctor(
+    db: AsyncSession, doctor, opd_session, patient_with_consent,
+) -> None:
+    from app.services import opd_booking_service
+
+    patient, _user = patient_with_consent
+    await opd_booking_service.book_opd_token(
+        db, opd_session.id, patient_id=patient.id, chief_complaint="checkup",
+    )
+
+    history = await booking_agent.get_patient_booking_history(db, patient.id)
+    assert history is not None
+    assert history["last_doctor_id"] == doctor.id
+    assert history["last_doctor_name"] == doctor.full_name
+    assert history["has_upcoming_appointment"] is True
+
+
+async def test_get_patient_booking_history_none_for_new_patient(
+    db: AsyncSession, patient_with_consent,
+) -> None:
+    patient, _user = patient_with_consent
+    history = await booking_agent.get_patient_booking_history(db, patient.id)
+    assert history is None
+
+
+async def test_extract_booking_intent_offline_fallback_returns_sane_dict(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No API key configured → deterministic single-field extractors run
+    instead of erroring (same offline-stub discipline as `aria/nodes.py`)."""
+    monkeypatch.setattr(aria_nodes, "_openai_client", lambda: None)
+    result = await booking_agent.extract_booking_intent(
+        "I want a video consultation tomorrow", "en", {}, db,
+    )
+    assert result["mode"] == "teleconsult"
+    assert result["reply_text"]
+
+
+async def test_converse_offline_asks_for_mode_first(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(aria_nodes, "_openai_client", lambda: None)
+    body = AriaBookingConverseRequest(text="cardiology", locale="en", state=AriaBookingConverseSlots())
+    resp = await aria_service.converse_for_aria(db, body)
+    assert resp.need == "mode"
+
+
+async def test_converse_offline_asks_for_city_once_specialty_resolved(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, specialty,
+) -> None:
+    monkeypatch.setattr(aria_nodes, "_openai_client", lambda: None)
+    body = AriaBookingConverseRequest(
+        text="cardiology", locale="en",
+        state=AriaBookingConverseSlots(mode="teleconsult"),
+    )
+    resp = await aria_service.converse_for_aria(db, body)
+    assert resp.updated_slots.mode == "teleconsult"
+    assert resp.updated_slots.specialty == specialty.name_en
+    assert resp.need == "city"
+
+
+async def test_converse_offline_offers_doctor_options_when_doctor_unknown(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, doctor, specialty, hospital,
+) -> None:
+    monkeypatch.setattr(aria_nodes, "_openai_client", lambda: None)
+    body = AriaBookingConverseRequest(
+        text="any doctor is fine", locale="en",
+        state=AriaBookingConverseSlots(mode="opd", specialty=specialty.name_en, city=hospital.city),
+    )
+    resp = await aria_service.converse_for_aria(db, body)
+    assert resp.need == "doctor_confirm"
+    assert len(resp.doctor_options) == 1
+    assert resp.doctor_options[0].id == doctor.id
+
+
+async def test_converse_offline_resolves_session_and_still_needs_complaint(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, doctor, specialty, hospital, opd_session,
+) -> None:
+    monkeypatch.setattr(aria_nodes, "_openai_client", lambda: None)
+    body = AriaBookingConverseRequest(
+        text="book it", locale="en",
+        state=AriaBookingConverseSlots(
+            mode="opd", specialty=specialty.name_en, city=hospital.city,
+            doctor_id=doctor.id, date=date.today().isoformat(),
+        ),
+    )
+    resp = await aria_service.converse_for_aria(db, body)
+    assert resp.need == "complaint"
+    assert len(resp.session_options) == 1
+
+
+async def test_converse_offline_reports_no_match_with_alternatives(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, doctor, specialty, hospital,
+) -> None:
+    """The exact behavior asked for after live testing: state a time
+    window with nothing free in it, get alternatives back, not a dead end."""
+    monkeypatch.setattr(aria_nodes, "_openai_client", lambda: None)
+    late = OpdSession(
+        doctor_id=doctor.id, session_date=date.today(),
+        start_time=time(16, 0), end_time=time(17, 0),
+        max_capacity=5, tokens_issued=0, tokens_completed=0,
+        status=OpdSessionStatus.SCHEDULED,
+    )
+    db.add(late)
+    await db.commit()
+
+    body = AriaBookingConverseRequest(
+        text="book it", locale="en",
+        state=AriaBookingConverseSlots(
+            mode="opd", specialty=specialty.name_en, city=hospital.city,
+            doctor_id=doctor.id, date=date.today().isoformat(),
+            start_time="09:00", end_time="10:00",
+        ),
+    )
+    resp = await aria_service.converse_for_aria(db, body)
+    assert resp.need == "no_match"
+    assert len(resp.alternatives) == 1
+    assert resp.alternatives[0]["start_time"] == "16:00"
+
+
+async def test_resolve_time_preference_widens_search_when_doctor_has_no_session_that_day(
+    db: AsyncSession, doctor,
+) -> None:
+    """Live smoke-test finding: a doctor with zero sessions on the exact
+    requested day (not just an out-of-window one) used to come back with
+    empty `alternatives` too — a real dead end, since the old query only
+    ever looked at the single stated date. `resolve_time_preference` now
+    widens to a 14-day rolling window so "doctor doesn't work that day"
+    still surfaces the next real session instead of silence."""
+    requested_date = date.today()
+    next_session_date = date.fromordinal(requested_date.toordinal() + 3)
+    session = OpdSession(
+        doctor_id=doctor.id, session_date=next_session_date,
+        start_time=time(9, 0), end_time=time(11, 0),
+        max_capacity=5, tokens_issued=0, tokens_completed=0,
+        status=OpdSessionStatus.SCHEDULED,
+    )
+    db.add(session)
+    await db.commit()
+
+    result = await booking_agent.resolve_time_preference(
+        db, doctor_id=doctor.id, mode="opd",
+        date_iso=requested_date.isoformat(), start_time="09:00", end_time="10:00",
+    )
+    assert result["matched"] is None
+    assert len(result["alternatives"]) == 1
+    assert result["alternatives"][0]["session_date"] == next_session_date.isoformat()
+
+
+async def test_booking_history_endpoint_reflects_last_booking(
+    client: httpx.AsyncClient, db: AsyncSession, doctor, opd_session, patient_with_consent,
+) -> None:
+    from app.services import opd_booking_service
+
+    patient, _user = patient_with_consent
+    await opd_booking_service.book_opd_token(
+        db, opd_session.id, patient_id=patient.id, chief_complaint="checkup",
+    )
+
+    r = await client.get(f"/api/aria/booking/history?patient_id={patient.id}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["has_last_doctor"] is True
+    assert body["last_doctor_name"] == doctor.full_name

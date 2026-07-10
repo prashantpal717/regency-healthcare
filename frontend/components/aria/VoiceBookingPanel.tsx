@@ -23,7 +23,7 @@ import { useCallback, useEffect, useRef } from "react";
 import {
   Mic, MicOff, Sparkles, X, FormInput, Loader2, CheckCircle2,
   XCircle, ChevronRight, RotateCcw, Stethoscope, Calendar, Clock,
-  Star, Building2, Shield, Check, Hospital, Video, Ticket,
+  Star, Building2, Shield, Check, Hospital, Video, Ticket, History,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,7 @@ import { useI18n } from "@/lib/hooks/useI18n";
 import { useAriaVoice } from "./useAriaVoice";
 import { useVoiceBooking } from "./useVoiceBooking";
 import { cn } from "@/lib/utils";
+import type { AriaOpdSession, AriaBookingSlot } from "@/lib/api";
 
 interface VoiceBookingPanelProps {
   language: "en" | "hi";
@@ -71,13 +72,6 @@ export function VoiceBookingPanel({
   // also speak our prompt.
   const voice = useAriaVoice({
     language,
-    // Phase 3 — hands-free: the recogniser auto-stops after a real
-    // silence gap instead of waiting for a mic tap. Paired with
-    // `restartListeningIfHandsFree` below (called once each TTS prompt
-    // finishes) so the whole booking flow needs zero taps end to end.
-    // `AriaChat.tsx`'s own chat mic never sets this — this panel is the
-    // only hands-free surface.
-    handsFree: true,
     onTranscriptComplete: async (text) => {
       // Stop here if the machine is mid-process — the next user turn
       // shouldn't queue if the last one is still being extracted.
@@ -125,7 +119,15 @@ export function VoiceBookingPanel({
     // fire this pass gets the auto-restart callback — restarting after
     // an ack that's immediately followed by a step prompt would start
     // listening while Aria is still about to speak again.
-    const stepKey = `${machine.step}:${machine.candidateIndex}`;
+    //
+    // Phase 5 — `gathering` covers 6 old steps' worth of ground in one
+    // step value, so `gatheringNeed` (+ candidateIndex, for cycling
+    // through doctor/slot/session candidates) has to be part of the key
+    // too, or a needs-change mid-`gathering` would never re-trigger the
+    // "speak the next prompt" branch below.
+    const stepKey = machine.step === "gathering"
+      ? `gathering:${machine.gatheringNeed}:${machine.candidateIndex}`
+      : `${machine.step}:${machine.candidateIndex}`;
     const stepChanged = stepKey !== lastStepKeyRef.current;
     const isTerminal = machine.step === "booking" || machine.step === "done" || machine.step === "failed";
     const willSpeakPrompt = stepChanged && !isTerminal && Boolean(buildPromptForStep(machine));
@@ -159,10 +161,17 @@ export function VoiceBookingPanel({
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [machine.step, machine.candidateIndex, machine.feedback?.id]);
+  }, [machine.step, machine.gatheringNeed, machine.candidateIndex, machine.feedback?.id]);
 
   /** Map a structured feedback event to a spoken string. */
   function buildFeedbackText(fb: NonNullable<typeof machine.feedback>): string {
+    // Phase 5 — `gathering-reply` carries the LLM's (or offline-fallback's)
+    // own localized acknowledgement verbatim in `vars.text`, not a static
+    // template key — this is what makes the "step 1, step 2" feel go away:
+    // Aria's ack actually reflects what the patient said, every turn.
+    if (fb.messageKey === "gathering-reply") {
+      return fb.vars?.text ?? "";
+    }
     const key = fb.messageKey;
     const vars = fb.vars ?? {};
     // Ack messages live under v.ack.*; retry messages under v.retry.*.
@@ -170,8 +179,6 @@ export function VoiceBookingPanel({
     const ackMap: Record<string, string | undefined> = {
       "ack-consent":     v.ack.consent,
       "ack-mode":        v.ack.mode,
-      "ack-specialty":   v.ack.specialty,
-      "ack-city":        v.ack.city,
       "ack-doctor":      v.ack.doctor,
       "ack-date":        v.ack.date,
       "ack-slot":        v.ack.slot,
@@ -190,14 +197,13 @@ export function VoiceBookingPanel({
       "prev-patient":    v.ack.prevPatient,
       "ack-otp":         v.ack.otp,
       "ack-patient":     v.ack.patient,
+      "ack-greeting-yes": v.ack.greetingYes,
+      "ack-greeting-no":  v.ack.greetingNo,
       "restarted":       v.ack.restarted,
       "declined":        v.ack.declined,
     };
     const retryMap: Record<string, string | undefined> = {
       "retry-consent":   v.retry.consent,
-      "retry-mode":      v.retry.mode,
-      "retry-specialty": v.retry.specialty,
-      "retry-city":      v.retry.city,
       "retry-doctor":    v.retry.doctor,
       "retry-date":      v.retry.date,
       "retry-slot":      v.retry.slot,
@@ -208,6 +214,8 @@ export function VoiceBookingPanel({
       "retry-complaint": v.retry.complaint,
       "retry-otp":       v.retry.otp,
       "retry-patient":   v.retry.patient,
+      "retry-greeting":  v.retry.greeting,
+      "retry-gathering": v.retry.gathering,
       "no-doctors":      v.retry.noDoctors,
       "no-slots":        v.retry.noSlots,
       "no-sessions":     v.retry.noSessions,
@@ -224,30 +232,32 @@ export function VoiceBookingPanel({
     const s = m.slots;
     switch (m.step) {
       case "consent":       return p.consent;
-      case "mode":          return p.mode;
-      case "specialty":     return p.specialty;
-      case "city":          return p.city;
-      case "doctor_pick": {
-        const list = m.doctorCandidates;
-        const doc = list[m.candidateIndex];
-        if (!doc) return "";
-        return fill(p.doctor_pick, { n: m.candidateIndex + 1, total: list.length, name: doc.full_name });
+      // Phase 5 — `gathering` replaces the old mode/specialty/city/
+      // doctor_pick/date/slot_pick/session_pick chain with one flexible
+      // step; `gatheringNeed` says which sub-question is still open. The
+      // LLM's own natural reply (`gathering-reply` feedback, spoken just
+      // before this) already acknowledges what was understood — this is
+      // only the fallback "ask for the next thing" prompt, reused
+      // verbatim from the pre-Phase-5 step prompts.
+      case "gathering": {
+        switch (m.gatheringNeed) {
+          case "mode":      return p.mode;
+          case "specialty": return p.specialty;
+          case "city":      return p.city;
+          case "doctor_confirm": {
+            const list = m.doctorCandidates;
+            const doc = list[m.candidateIndex];
+            if (!doc) return "";
+            return fill(p.doctor_pick, { n: m.candidateIndex + 1, total: list.length, name: doc.full_name });
+          }
+          case "time":      return p.gatheringTime;
+          case "no_match":  return p.gatheringNoMatch;
+          default:          return "";
+        }
       }
-      case "date":          return p.date;
-      case "slot_pick": {
-        const list = m.slotCandidates;
-        const slot = list[m.candidateIndex];
-        if (!slot) return "";
-        return fill(p.slot_pick, { n: m.candidateIndex + 1, total: list.length, time: slot.start_time });
-      }
-      case "session_pick": {
-        const list = m.sessionCandidates;
-        const session = list[m.candidateIndex];
-        if (!session) return "";
-        return fill(p.session_pick, {
-          n: m.candidateIndex + 1, total: list.length,
-          day: session.weekday, date: session.session_date, time: session.start_time,
-        });
+      case "greeting_repeat": {
+        const name = m.greetingHistory?.last_doctor_name;
+        return name ? fill(p.greetingRepeat, { name }) : "";
       }
       case "phone":         return p.phone;
       case "phone_confirm": return fill(p.phone_confirm, { phone: s.phone ?? "" });
@@ -428,10 +438,46 @@ export function VoiceBookingPanel({
           </div>
         )}
 
+        {/* Phase 5 — personalization. Only shown when identity resolved to
+            a patient with prior booking history; "yes" prefills mode +
+            specialty + city + doctor and jumps straight to the time
+            question, "no" starts `gathering` fresh. */}
+        {machine.step === "greeting_repeat" && machine.greetingHistory?.last_doctor_name && (
+          <div className="space-y-1.5">
+            <div className="flex items-start gap-1.5 rounded-lg border border-violet-200/50 bg-violet-50/60 dark:bg-violet-950/20 px-2 py-1.5">
+              <History className="h-3 w-3 text-violet-600 shrink-0 mt-0.5" aria-hidden />
+              <p className="text-[9px] leading-snug text-muted-foreground">
+                {fill(v.greetingHint, { name: machine.greetingHistory.last_doctor_name })}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => void machine.submitVoice("yes")}
+                disabled={machine.isProcessing}
+                className="flex-1 h-9 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white text-[11px]"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden />
+                {fill(v.greetingYesLabel, { name: machine.greetingHistory.last_doctor_name })}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={machine.isProcessing}
+                onClick={() => void machine.submitVoice("no")}
+                className="flex-1 h-9 text-[11px]"
+              >
+                {v.greetingNoLabel}
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Mode step — In-person (OPD, token queue) vs Video (Teleconsult
             slot). Genuinely different booking mechanisms, not cosmetic —
-            see `AriaBookingRequest` in lib/api.ts. */}
-        {machine.step === "mode" && (
+            see `AriaBookingRequest` in lib/api.ts. Now a `gathering`
+            sub-question rather than its own step. */}
+        {machine.step === "gathering" && machine.gatheringNeed === "mode" && (
           <div className="space-y-1.5">
             <button
               type="button"
@@ -462,15 +508,16 @@ export function VoiceBookingPanel({
           </div>
         )}
 
-        {/* ── M19.6 — Tap-OR-speak pickers ──────────────────────────────
-            On doctor_pick / date / slot_pick / session_pick steps, render
-            the available options as tappable cards. The patient can
-            still use voice via the mic below ("yes" / "next" / "first" /
-            speak the date) — the two paths share state, so a tap and a
-            voice command are interchangeable at every step. */}
+        {/* ── Tap-OR-speak pickers ──────────────────────────────────────
+            All of these are `gathering` sub-questions now (Phase 5), not
+            standalone steps — gated on `gatheringNeed` instead of `step`.
+            The patient can still say a full sentence into the mic below
+            ("cardiologist in Kanpur tomorrow morning") and the LLM turn
+            resolves everything at once; these cards are the fast tap
+            path for the same data, never routed through the LLM. */}
 
         {/* Doctor card grid */}
-        {machine.step === "doctor_pick" && machine.doctorCandidates.length > 0 && (
+        {machine.step === "gathering" && machine.gatheringNeed === "doctor_confirm" && machine.doctorCandidates.length > 0 && (
           <div className="space-y-1.5">
             <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
               <Stethoscope className="h-2.5 w-2.5" aria-hidden />
@@ -523,8 +570,10 @@ export function VoiceBookingPanel({
           </div>
         )}
 
-        {/* Available-dates chip grid */}
-        {machine.step === "date" && (
+        {/* Available-dates chip grid — Teleconsult only, shown until a
+            date is picked (then the slot grid below takes over). */}
+        {machine.step === "gathering" && machine.gatheringNeed === "time"
+          && machine.slots.mode === "teleconsult" && !machine.slots.date && (
           <div className="space-y-1.5">
             <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
               <Calendar className="h-2.5 w-2.5" aria-hidden />
@@ -572,8 +621,10 @@ export function VoiceBookingPanel({
           </div>
         )}
 
-        {/* Time-slot chip grid */}
-        {machine.step === "slot_pick" && machine.slotCandidates.length > 0 && (
+        {/* Time-slot chip grid — Teleconsult, once a date is picked. */}
+        {machine.step === "gathering" && machine.gatheringNeed === "time"
+          && machine.slots.mode === "teleconsult" && machine.slots.date
+          && machine.slotCandidates.length > 0 && (
           <div className="space-y-1.5">
             <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
               <Clock className="h-2.5 w-2.5" aria-hidden />
@@ -609,7 +660,7 @@ export function VoiceBookingPanel({
             Full sessions are disabled rather than hidden so the patient
             can see the doctor's schedule even when a given session is
             already full. */}
-        {machine.step === "session_pick" && (
+        {machine.step === "gathering" && machine.gatheringNeed === "time" && machine.slots.mode === "opd" && (
           <div className="space-y-1.5">
             <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
               <Ticket className="h-2.5 w-2.5" aria-hidden />
@@ -649,6 +700,42 @@ export function VoiceBookingPanel({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Phase 5 — "nothing free in that window" alternatives chip grid.
+            The exact behavior asked for after live testing: don't just say
+            "no slots" and stop — offer the 2-3 closest real alternatives,
+            tappable (or speakable) instead of a dead end. */}
+        {machine.step === "gathering" && machine.gatheringNeed === "no_match" && machine.alternativeOptions.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
+              <Clock className="h-2.5 w-2.5" aria-hidden />
+              {v.closestAlternatives}
+            </p>
+            <div className="grid grid-cols-1 gap-1.5">
+              {machine.alternativeOptions.map((opt, i) => {
+                const isSession = machine.slots.mode === "opd";
+                const label = isSession
+                  ? `${(opt as AriaOpdSession).weekday} ${(opt as AriaOpdSession).session_date} · ${(opt as AriaOpdSession).start_time}–${(opt as AriaOpdSession).end_time}`
+                  : `${(opt as AriaBookingSlot).date} · ${(opt as AriaBookingSlot).start_time}–${(opt as AriaBookingSlot).end_time}`;
+                return (
+                  <button
+                    key={isSession ? (opt as AriaOpdSession).id : (opt as AriaBookingSlot).id}
+                    type="button"
+                    onClick={() => machine.pickAlternative(i)}
+                    disabled={machine.isProcessing}
+                    className={cn(
+                      "w-full text-left rounded-lg border px-2 py-1.5 transition-all",
+                      "bg-white/70 hover:bg-cyan-50/80 hover:border-cyan-400 border-cyan-200/50",
+                      "disabled:opacity-50 disabled:cursor-not-allowed",
+                    )}
+                  >
+                    <span className="text-[11px] font-semibold">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

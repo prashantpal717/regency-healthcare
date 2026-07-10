@@ -41,12 +41,16 @@ from app.aria.tts import transcribe as tts_transcribe
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.schemas.aria import (
+    AriaBookingConverseRequest,
+    AriaBookingConverseResponse,
+    AriaBookingConverseSlots,
     AriaBookingDoctorOption,
     AriaBookingRequest,
     AriaBookingResponse,
     AriaBookingSlotOption,
     AriaChatRequest,
     AriaChatResponse,
+    AriaPatientHistoryResponse,
     AriaRescheduleRequest,
 )
 
@@ -835,6 +839,147 @@ async def reschedule_via_aria(
         success=True, appointment_id=new_appt_id, booking_reference=reference, message=msg,
         token_number=token_number, estimated_visit_time=estimated_visit_time,
         queue_position=queue_position,
+    )
+
+
+# ── Intelligent voice booking — the `gathering` turn (Phase 5) ────────────
+
+
+async def converse_for_aria(
+    db: AsyncSession,
+    body: AriaBookingConverseRequest,
+) -> AriaBookingConverseResponse:
+    """One `gathering` turn. Orchestrates the LLM extraction against real
+    data — the LLM never decides what's still missing or picks a booking
+    target itself; this function does, deterministically, the same way
+    ``confirm``/``booking`` already gate the final step. See
+    ``app/aria/booking_agent.py``'s module docstring for the full design
+    rationale.
+
+    Flow: run :func:`booking_agent.extract_booking_intent` for whatever the
+    utterance volunteered, merge it into the known slots, then walk the
+    fixed precedence mode → specialty → city → doctor → time → complaint →
+    ready, resolving doctor search / time-window matching against the DB at
+    the first gap found. Everything after that gap is left for a later
+    turn — we never guess two levels deep.
+    """
+    from app.aria import booking_agent
+
+    extracted = await booking_agent.extract_booking_intent(
+        body.text,
+        body.locale,
+        body.state.model_dump(mode="json", exclude_none=True),
+        db,
+    )
+
+    slots = body.state.model_dump()
+    for key in ("mode", "specialty", "city", "date", "start_time", "end_time", "complaint"):
+        if extracted.get(key):
+            slots[key] = extracted[key]
+
+    doctor_options: list[AriaBookingDoctorOption] = []
+    session_options: list[dict] = []
+    slot_options: list[AriaBookingSlotOption] = []
+    matched_target: Optional[dict] = None
+    alternatives: list[dict] = []
+    need: Optional[str] = None
+    # Overrides the LLM's generic ack for the one case where the DB search
+    # (which runs AFTER the LLM turn) surfaces something the model couldn't
+    # have known — no doctors at all for that specialty/city combination.
+    reply_override: Optional[str] = None
+
+    if not slots.get("mode"):
+        need = "mode"
+    elif not slots.get("specialty"):
+        need = "specialty"
+    elif not slots.get("city"):
+        need = "city"
+    elif not slots.get("doctor_id"):
+        candidates = await search_doctors_for_aria(
+            db, specialty=slots["specialty"], city=slots["city"], query=None,
+        )
+        hint = (extracted.get("doctor_name_mentioned") or "").strip().lower()
+        picked = None
+        if hint:
+            for cand in candidates:
+                cand_lower = cand.full_name.lower()
+                if hint in cand_lower or cand_lower in hint:
+                    picked = cand
+                    break
+        if picked:
+            slots["doctor_id"] = picked.id
+            slots["doctor_name"] = picked.full_name
+            # Surface the resolved doctor as a (single-item) option too, not
+            # just its id/name — the frontend needs the full projection
+            # (hospital, city, fee, rating) to build its `slots.doctor`
+            # object for the read-back + booking payload, whether the
+            # doctor was auto-matched by name or explicitly confirmed.
+            doctor_options = [picked]
+        elif candidates:
+            doctor_options = candidates
+            need = "doctor_confirm"
+        else:
+            need = "no_match"
+            reply_override = (
+                f"माफ़ कीजिए, {slots['city']} में {slots['specialty']} के लिए अभी कोई डॉक्टर उपलब्ध नहीं है।"
+                if body.locale == "hi"
+                else f"Sorry, I couldn't find a {slots['specialty']} doctor in {slots['city']} right now."
+            )
+
+    if need is None and not slots.get("date"):
+        need = "time"
+
+    if need is None:
+        result = await booking_agent.resolve_time_preference(
+            db,
+            doctor_id=slots["doctor_id"],
+            mode=slots["mode"],
+            date_iso=slots.get("date"),
+            start_time=slots.get("start_time"),
+            end_time=slots.get("end_time"),
+        )
+        if result["matched"]:
+            matched_target = result["matched"]
+            if slots["mode"] == "opd":
+                session_options = [matched_target]
+            else:
+                slot_options = [AriaBookingSlotOption(**matched_target)]
+            need = "complaint" if not slots.get("complaint") else "ready_to_confirm"
+        else:
+            alternatives = result["alternatives"]
+            need = "no_match"
+
+    reply_text = reply_override or extracted.get("reply_text") or (
+        "ठीक है।" if body.locale == "hi" else "Okay."
+    )
+
+    return AriaBookingConverseResponse(
+        updated_slots=AriaBookingConverseSlots(**slots),
+        reply_text=reply_text,
+        need=need,  # type: ignore[arg-type]
+        doctor_options=doctor_options,
+        session_options=session_options,
+        slot_options=slot_options,
+        matched_target=matched_target,
+        alternatives=alternatives,
+    )
+
+
+async def patient_history_for_aria(db: AsyncSession, patient_id: UUID) -> AriaPatientHistoryResponse:
+    """Powers the `greeting_repeat` personalization step."""
+    from app.aria import booking_agent
+
+    history = await booking_agent.get_patient_booking_history(db, patient_id)
+    if history is None:
+        return AriaPatientHistoryResponse(has_last_doctor=False)
+    return AriaPatientHistoryResponse(
+        has_last_doctor=True,
+        last_doctor_id=history["last_doctor_id"],
+        last_doctor_name=history["last_doctor_name"],
+        last_specialty=history["last_specialty"],
+        last_mode=history["last_mode"],
+        last_city=history["last_city"],
+        has_upcoming_appointment=history["has_upcoming_appointment"],
     )
 
 

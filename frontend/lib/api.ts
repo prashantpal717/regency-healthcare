@@ -2829,6 +2829,12 @@ export const ariaApi = {
     post<AriaBookingResponse>("/aria/booking/cancel", body),
   bookingReschedule: (body: AriaRescheduleRequest) =>
     post<AriaBookingResponse>("/aria/booking/reschedule", body),
+  /** Phase 5 — one LLM-driven `gathering` turn. */
+  bookingConverse: (body: AriaBookingConverseRequest) =>
+    post<AriaBookingConverseResponse>("/aria/booking/converse", body),
+  /** Phase 5 — powers the `greeting_repeat` personalization step. */
+  bookingHistory: (patientId: string) =>
+    get<AriaPatientHistoryResponse>(`/aria/booking/history?patient_id=${patientId}`),
 };
 
 export interface AriaManageLookupRequest {
@@ -2863,6 +2869,60 @@ export interface AriaRescheduleRequest {
   slot_id?: string;
   session_id?: string;
   language: string;
+}
+
+// ── Phase 5 — LLM-driven `gathering` turn ─────────────────────────────────
+//
+// Replaces the one-field-per-turn wizard feel: one call understands
+// whatever a natural utterance volunteers at once ("cardiologist in Kanpur
+// tomorrow between 9 and 10"). The LLM only extracts slots — matching a
+// stated time preference against real availability and deciding what's
+// still missing (`need`) is deterministic backend logic, never a model
+// guess. See `useVoiceBooking.ts`'s `gathering` step.
+
+export interface AriaBookingConverseSlots {
+  mode?: "opd" | "teleconsult" | null;
+  specialty?: string | null;
+  city?: string | null;
+  doctor_id?: string | null;
+  doctor_name?: string | null;
+  date?: string | null;         // ISO YYYY-MM-DD
+  start_time?: string | null;   // HH:MM
+  end_time?: string | null;     // HH:MM
+  complaint?: string | null;
+}
+
+export interface AriaBookingConverseRequest {
+  text: string;
+  locale: "en" | "hi";
+  state: AriaBookingConverseSlots;
+}
+
+export type AriaBookingConverseNeed =
+  | "specialty" | "city" | "doctor_confirm" | "mode" | "time"
+  | "complaint" | "ready_to_confirm" | "no_match";
+
+export interface AriaBookingConverseResponse {
+  updated_slots: AriaBookingConverseSlots;
+  reply_text: string;
+  need: AriaBookingConverseNeed;
+  doctor_options: AriaBookingDoctor[];
+  /** Same shape as `AriaOpdSession` — populated once a doctor + OPD mode are known. */
+  session_options: AriaOpdSession[];
+  slot_options: AriaBookingSlot[];
+  /** A session dict (OPD) or slot dict (Teleconsult) once a time preference resolved. */
+  matched_target: (AriaOpdSession | AriaBookingSlot) | null;
+  alternatives: (AriaOpdSession | AriaBookingSlot)[];
+}
+
+export interface AriaPatientHistoryResponse {
+  has_last_doctor: boolean;
+  last_doctor_id?: string | null;
+  last_doctor_name?: string | null;
+  last_specialty?: string | null;
+  last_mode?: "opd" | "teleconsult" | null;
+  last_city?: string | null;
+  has_upcoming_appointment: boolean;
 }
 
 export type VoiceBookingField =

@@ -96,16 +96,47 @@ services:
     restart: unless-stopped
     ports:
       - "8001:8001"
-    env_file: .env
+    # Root .env for shared secrets, voice/.env for voice-specific keys
+    # (VOICE_LLM_PROVIDER, VOICE_OPENAI_MODEL, SARVAM_VOICE_ID, …).
+    env_file:
+      - .env
+      - voice/.env
     environment:
       PORTAL_BASE_URL: http://backend:8000
       ARIA_BOOKING_SEARCH_URL: http://backend:8000/api/aria/booking/search
       REGENCY_KNOWLEDGE_PATH: /portal_kb/regency_knowledge.md
+      # Must equal the backend's so call reports aren't rejected (503).
+      VOICE_INGEST_SECRET: ${VOICE_INGEST_SECRET}
     depends_on:
       - backend
     volumes:
       - ./voice:/app
       - ./backend/knowledge_base:/portal_kb:ro
+
+  # ── Public tunnels (run in Docker so nothing needs a terminal) ────────────
+  # WhatsApp: Meta webhook → this ngrok reserved domain → backend:8000.
+  # Uses ngrok account #1 (NGROK_AUTHTOKEN_WHATSAPP in .env).
+  ngrok-whatsapp:
+    image: ngrok/ngrok:latest
+    restart: unless-stopped
+    command: ["http", "backend:8000", "--domain=${NGROK_WHATSAPP_DOMAIN}", "--log=stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN_WHATSAPP}
+    depends_on:
+      - backend
+
+  # Voice: Exotel Voicebot applet → wss://<domain>/ws/exotel → voice:8001.
+  # Uses ngrok account #2 (NGROK_AUTHTOKEN_VOICE + NGROK_VOICE_DOMAIN in .env).
+  # Same "voice" profile as the sidecar, so it only starts with --profile voice.
+  ngrok-voice:
+    image: ngrok/ngrok:latest
+    profiles: ["voice"]
+    restart: unless-stopped
+    command: ["http", "voice:8001", "--domain=${NGROK_VOICE_DOMAIN}", "--log=stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN_VOICE}
+    depends_on:
+      - voice
 
 volumes:
   pgdata:

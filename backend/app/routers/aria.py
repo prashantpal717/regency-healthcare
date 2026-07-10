@@ -15,6 +15,8 @@ In-chat booking flow (Aria appointment workflow)
 * ``POST /api/aria/booking/lookup``     — a patient's own active bookings, by phone.
 * ``POST /api/aria/booking/cancel``     — cancel one of them.
 * ``POST /api/aria/booking/reschedule`` — cancel + rebook against a new slot/session.
+* ``POST /api/aria/booking/converse``   — one LLM-driven `gathering` turn (Phase 5).
+* ``GET  /api/aria/booking/history``    — patient's last-booked doctor (personalization).
 
 Legacy endpoints (kept for backwards compatibility)
 ---------------------------------------------------
@@ -39,6 +41,8 @@ from app.redis_client import get_redis
 from app.schemas.aria import (
     AriaBookingAvailableDate,
     AriaBookingAvailableDatesResponse,
+    AriaBookingConverseRequest,
+    AriaBookingConverseResponse,
     AriaBookingRequest,
     AriaBookingResponse,
     AriaBookingSearchRequest,
@@ -51,6 +55,7 @@ from app.schemas.aria import (
     AriaManagedAppointment,
     AriaManageLookupRequest,
     AriaManageLookupResponse,
+    AriaPatientHistoryResponse,
     AriaRescheduleRequest,
     AriaTranscribeResponse,
     BookingExtractRequest,
@@ -245,6 +250,34 @@ async def booking_reschedule(
 ) -> AriaBookingResponse:
     """Cancel + rebook against a new slot/session in one call."""
     return await aria_service.reschedule_via_aria(db, body)
+
+
+# ── Intelligent voice booking — the `gathering` turn (Phase 5) ────────────
+
+
+@router.post("/booking/converse", response_model=AriaBookingConverseResponse)
+async def booking_converse(
+    body: AriaBookingConverseRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AriaBookingConverseResponse:
+    """One turn of the LLM-driven `gathering` step.
+
+    Replaces the one-field-per-turn wizard feel with a single call that
+    understands whatever a natural utterance volunteers ("cardiologist in
+    Kanpur tomorrow between 9 and 10"). See ``aria_service.converse_for_aria``
+    for the deterministic orchestration around the LLM extraction.
+    """
+    return await aria_service.converse_for_aria(db, body)
+
+
+@router.get("/booking/history", response_model=AriaPatientHistoryResponse)
+async def booking_history(
+    patient_id: UUID = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> AriaPatientHistoryResponse:
+    """Powers the `greeting_repeat` personalization step — "book with
+    Dr. Gupta again?" — once voice identity resolves."""
+    return await aria_service.patient_history_for_aria(db, patient_id)
 
 
 # ── Legacy endpoints (deprecated; kept for the doctor portal) ─────────────
