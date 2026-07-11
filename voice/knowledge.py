@@ -40,10 +40,13 @@ KNOWLEDGE_PATH = os.getenv(
     "REGENCY_KNOWLEDGE_PATH",
     str(Path(__file__).parents[1] / "backend" / "knowledge_base" / "regency_knowledge.md"),
 )
-BOOKING_SEARCH_URL = os.getenv(
-    "ARIA_BOOKING_SEARCH_URL",
-    "http://localhost:8000/api/aria/booking/search",
-)
+def _booking_search_url() -> str:
+    """Resolved per call, not at import — import order vs load_dotenv made
+    the captured value environment-dependent (host vs container)."""
+    return os.getenv(
+        "ARIA_BOOKING_SEARCH_URL",
+        "http://localhost:8000/api/aria/booking/search",
+    )
 MAX_TOTAL_CONTEXT_CHARS = 2200  # combined cap across all returned chunks
 MAX_CHUNKS_RETURNED = 3
 HTTP_TIMEOUT_SECS = 1.5  # never let a slow/dead sibling service stall a turn
@@ -523,7 +526,7 @@ async def search_doctors(
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post(
-                BOOKING_SEARCH_URL,
+                _booking_search_url(),
                 json=payload,
                 timeout=aiohttp.ClientTimeout(total=HTTP_TIMEOUT_SECS),
             ) as resp:

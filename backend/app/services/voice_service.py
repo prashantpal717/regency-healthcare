@@ -352,6 +352,99 @@ async def lookup_patient_by_phone(db: AsyncSession, phone: str) -> dict[str, Any
     return {"registered": True, "first_name": first}
 
 
+async def _patients_for_phone(db: AsyncSession, phone: str) -> list:
+    """All Patient rows on the caller's User (self + caregiver dependents)."""
+    from app.models.patient import Patient
+    from app.models.user import User
+
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())[-10:]
+    if len(digits) != 10:
+        return []
+    user = (
+        await db.execute(select(User).where(User.mobile == digits))
+    ).scalar_one_or_none()
+    if user is None:
+        return []
+    return list(
+        (
+            await db.execute(select(Patient).where(Patient.user_id == user.id))
+        ).scalars().all()
+    )
+
+
+async def list_appointments_by_phone(db: AsyncSession, phone: str) -> list[dict[str, Any]]:
+    """Upcoming appointments for the caller's own number (voice self-service).
+
+    The caller's phone IS the identity (same trust model as booking): only
+    appointments belonging to Patient rows on that number's User are visible.
+    Projection is what the agent needs to SPEAK — no clinical fields.
+    """
+    from datetime import date as date_cls
+
+    from app.models.appointment import Appointment, AppointmentStatus
+    from app.models.doctor import Doctor
+
+    patients = await _patients_for_phone(db, phone)
+    if not patients:
+        return []
+    rows = (
+        await db.execute(
+            select(Appointment, Doctor.full_name)
+            .join(Doctor, Doctor.id == Appointment.doctor_id)
+            .where(
+                Appointment.patient_id.in_([p.id for p in patients]),
+                Appointment.status.in_(
+                    [AppointmentStatus.confirmed, AppointmentStatus.waiting]
+                ),
+                Appointment.appointment_date >= date_cls.today(),
+            )
+            .order_by(Appointment.appointment_date.asc())
+            .limit(10)
+        )
+    ).all()
+    name_by_id = {p.id: p.full_name for p in patients}
+    return [
+        {
+            "id": appt.id,
+            "type": appt.type.value if hasattr(appt.type, "value") else str(appt.type),
+            "status": appt.status.value if hasattr(appt.status, "value") else str(appt.status),
+            "doctor_id": appt.doctor_id,
+            "doctor_name": doctor_name,
+            "patient_name": name_by_id.get(appt.patient_id),
+            "date": appt.appointment_date.isoformat() if appt.appointment_date else None,
+            "time": appt.appointment_time.strftime("%H:%M") if appt.appointment_time else None,
+            "token_number": appt.token_number,
+        }
+        for appt, doctor_name in rows
+    ]
+
+
+async def cancel_appointment_by_phone(
+    db: AsyncSession, phone: str, appointment_id: UUID
+) -> dict[str, Any]:
+    """Cancel one of the caller's own appointments (ownership enforced).
+
+    Raises LookupError both for unknown ids and for appointments that belong
+    to someone else — indistinguishable on purpose, so the endpoint can't be
+    used to probe other patients' bookings. Delegates the actual state change
+    to appointment_service.cancel_appointment (frees the slot).
+    """
+    from app.models.appointment import Appointment
+    from app.services import appointment_service
+
+    patients = await _patients_for_phone(db, phone)
+    appt = (
+        await db.execute(select(Appointment).where(Appointment.id == appointment_id))
+    ).scalar_one_or_none()
+    if appt is None or appt.patient_id not in {p.id for p in patients}:
+        raise LookupError("Appointment not found")
+    await appointment_service.cancel_appointment(
+        appointment_id, "Cancelled by patient via Aria-Voice", db
+    )
+    log.info("voice_appointment_cancelled", appointment_id=str(appointment_id))
+    return {"cancelled": True, "id": appointment_id}
+
+
 async def record_health(db: AsyncSession, payload: Any) -> VoiceAgentHealth:
     """Persist one agent-health snapshot (append-only time series)."""
     snap = VoiceAgentHealth(

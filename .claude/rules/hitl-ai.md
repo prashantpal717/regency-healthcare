@@ -24,6 +24,7 @@ paths:
 - **OpenAI params are model-specific** — use `app/ai/openai_params.py`, don't
   hand-roll (wrong params fail silently, e.g. `max_tokens` vs
   `max_completion_tokens`).
-- **Voice sovereignty (DPDP):** caller speech is Sarvam-only — never route
-  Aria-Voice audio/text through the OpenAI-backed Aria-Chat pipeline (see
-  `voice/README.md`).
+- **Voice provider split (owner decision 2026-07-05):** caller *audio* is
+  Sarvam-only (STT/TTS, India-hosted); the voice *brain* is OpenAI
+  (gpt-4o-mini via `VOICE_LLM_PROVIDER`), consistent with Aria-Chat
+  web/WhatsApp using OpenAI for caller text (see `voice/bot.py` docstring).

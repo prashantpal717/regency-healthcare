@@ -126,6 +126,33 @@ class VoiceOpdBookIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 
+class VoiceAppointmentOut(BaseModel):
+    """One upcoming appointment, projected for speech (no clinical fields)."""
+
+    id: UUID
+    type: str
+    status: str
+    doctor_id: UUID | None = None
+    doctor_name: str
+    patient_name: str | None = None
+    date: str | None = None          # YYYY-MM-DD
+    time: str | None = None          # HH:MM (tele slots; None for OPD tokens)
+    token_number: int | None = None  # OPD queue token (None for tele)
+
+
+class VoiceAppointmentsOut(BaseModel):
+    appointments: list[VoiceAppointmentOut] = Field(default_factory=list)
+
+
+class VoiceCancelIn(BaseModel):
+    """Body for ``POST /api/voice/appointments/{id}/cancel`` — the caller's
+    phone must own the appointment (verified server-side)."""
+
+    phone: str = Field(min_length=10, max_length=15)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
 class VoicePatientLookupOut(BaseModel):
     """Registered-caller check for the voice booking flow.
 

@@ -19,9 +19,11 @@ only share the persona.
 
 ## Local Invariants
 
-1. **DPDP sovereignty:** caller speech is **Sarvam-only** (India-hosted).
-   Never route voice audio/text through the OpenAI Aria-Chat pipeline; the
-   only portal call for grounding is `POST /api/aria/booking/search`.
+1. **Provider split (owner decision 2026-07-05):** caller **audio** stays
+   Sarvam-only (STT saaras:v3 + TTS bulbul:v3, India-hosted); the reasoning
+   **brain is OpenAI** (`VOICE_LLM_PROVIDER=openai`, default gpt-4o-mini) —
+   same provider as Aria-Chat web/WhatsApp. `VOICE_LLM_PROVIDER=sarvam`
+   reverts. Grounding calls the portal's `POST /api/aria/booking/search`.
 2. **Knowledge base is single-source:** `knowledge.py` reads
    `../backend/knowledge_base/regency_knowledge.md` — never copy it here.
 3. **Reporting is best-effort:** call flow must survive the portal being

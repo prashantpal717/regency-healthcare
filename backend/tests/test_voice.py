@@ -206,3 +206,40 @@ async def test_voice_opd_booking_auth_and_unknown_session(client) -> None:
     # unknown session → 404 (LookupError mapping)
     r = await client.post("/api/voice/booking/opd", json=body, headers=_ing())
     assert r.status_code == 404
+
+
+async def test_voice_appointments_list_and_cancel(client, patient_with_consent, doctor, db) -> None:
+    import datetime as dt
+    from app.models.appointment import Appointment, AppointmentStatus, AppointmentType
+
+    patient, _user = patient_with_consent
+    appt = Appointment(
+        patient_id=patient.id, doctor_id=doctor.id, hospital_id=doctor.hospital_id,
+        type=AppointmentType.teleconsult, status=AppointmentStatus.confirmed,
+        appointment_date=dt.date.today() + dt.timedelta(days=2),
+        appointment_time=dt.time(11, 0), chief_complaint="t",
+    )
+    db.add(appt)
+    await db.commit()
+
+    # list — matches +91-prefixed caller id, speech-ready fields only
+    r = await client.get(
+        "/api/voice/appointments", params={"phone": "+919999900001"}, headers=_ing()
+    )
+    assert r.status_code == 200
+    items = r.json()["appointments"]
+    assert any(a["doctor_name"] == "Dr. Test Doctor" and a["time"] == "11:00" for a in items)
+
+    # cancel: wrong phone → 404 (no ownership probe), right phone → 200 then 404 on repeat... 
+    aid = next(a["id"] for a in items if a["doctor_name"] == "Dr. Test Doctor")
+    r = await client.post(f"/api/voice/appointments/{aid}/cancel",
+                          json={"phone": "9000000000"}, headers=_ing())
+    assert r.status_code == 404
+    r = await client.post(f"/api/voice/appointments/{aid}/cancel",
+                          json={"phone": "9999900001"}, headers=_ing())
+    assert r.status_code == 200
+    # gone from the upcoming list
+    r = await client.get(
+        "/api/voice/appointments", params={"phone": "9999900001"}, headers=_ing()
+    )
+    assert all(a["id"] != aid for a in r.json()["appointments"])

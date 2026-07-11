@@ -65,7 +65,14 @@ from pipecat.transports.websocket.fastapi import (
 )
 from pipecat.workers.runner import WorkerRunner
 
-load_dotenv(override=True)
+# override=False: the REAL environment wins over voice/.env. In Docker the
+# compose file injects in-network URLs (http://backend:8000) which the bind-
+# mounted voice/.env — written for host runs — must never stomp: on a live
+# call override=True rewrote PORTAL_BASE_URL to 127.0.0.1:8000 inside the
+# container and every portal call (booking, ingest, availability, patient
+# lookup) died with connection-refused. Host runs are unaffected: nothing
+# exports these vars there, so .env still fills them.
+load_dotenv(override=False)
 
 logger.remove()
 logger.add(sys.stderr, level="DEBUG")
@@ -123,7 +130,10 @@ async def _flush_transcript(call_sid, messages_snapshot, state, grounding_source
 #: audio lands ~0.7s after the caller stops instead of ~1.2-1.7s. Kept to 1-2
 #: syllables so they read as natural back-channel, not a canned phrase.
 #: Disable instantly with VOICE_INSTANT_ACK=0 (no redeploy).
-_ACK_PHRASES = ["जी,", "ज़रूर,", "हाँ जी,"]
+_ACK_PHRASES = {
+    "hi": ["जी,", "ज़रूर,", "हाँ जी,"],
+    "en": ["Sure,", "Okay,", "Alright,"],
+}
 
 
 class KnowledgeGroundingProcessor(FrameProcessor):
@@ -147,6 +157,10 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         self._report_state = report_state
         self._ack_enabled = os.getenv("VOICE_INSTANT_ACK", "1") != "0"
         self._ack_index = 0
+        #: Sticky call language (hi default). Flips to English only when the
+        #: caller speaks whole English sentences (see detect_language) — a few
+        #: English words inside Hindi/Hinglish never flip it.
+        self._lang = "hi"
         self._booking = booking_flow.BookingFlow(caller_number)
         #: Set when an emergency phrase preempted the call; read at disconnect
         #: so the portal record carries escalated=True for the Command Centre.
@@ -185,7 +199,8 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         self.escalated = True
         self._booking.session.state = "idle"
         await self.push_frame(
-            TTSSpeakFrame(booking_flow.EMERGENCY_REPLY), FrameDirection.DOWNSTREAM
+            TTSSpeakFrame(booking_flow.EMERGENCY_REPLY.get(self._lang, booking_flow.EMERGENCY_REPLY["hi"])),
+            FrameDirection.DOWNSTREAM,
         )
         snapshot = list(frame.context.messages)
         asyncio.create_task(
@@ -224,7 +239,7 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         समझ सकती हूँ।") instead of answering. The portal transcript keeps
         them (reported before this runs) — only the LLM stops seeing them.
         """
-        fillers = {p.strip(" ,।") for p in _ACK_PHRASES}
+        fillers = {p.strip(" ,।") for phrases in _ACK_PHRASES.values() for p in phrases}
 
         def is_filler(msg) -> bool:
             role, content = _extract_role_content(msg)
@@ -242,6 +257,9 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         if isinstance(frame, LLMContextFrame):
             user_text = _last_user_text(frame.context.messages)
             grounding_source = "none"
+            if user_text:
+                self._lang = booking_flow.detect_language(user_text, self._lang)
+                self._booking.session.lang = self._lang
             if user_text and booking_flow.detect_emergency(user_text):
                 await self._handle_emergency(frame)
                 return  # red flag preempts booking AND the LLM
@@ -257,7 +275,8 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                 # the LLM processor untouched. Trade-off: the assistant
                 # aggregator records the ack as a (tiny) assistant turn.
                 if self._ack_enabled:
-                    ack = _ACK_PHRASES[self._ack_index % len(_ACK_PHRASES)]
+                    phrases = _ACK_PHRASES.get(self._lang, _ACK_PHRASES["hi"])
+                    ack = phrases[self._ack_index % len(phrases)]
                     self._ack_index += 1
                     await self.push_frame(TTSSpeakFrame(ack), direction)
                 grounding, grounding_source, doctor_rows = await knowledge.get_grounding_detailed(
@@ -400,7 +419,7 @@ Hard rules, never break these:
 # longer) context. A TTSSpeakFrame skips the LLM hop entirely.
 GREETING_TEXT = (
     "Namaste! मैं Regency Healthcare से Aria बोल रही हूँ। "
-    "मैं आपकी कैसे मदद कर सकती हूँ?"
+    "आप हिंदी या English, दोनों में बात कर सकते हैं — मैं आपकी कैसे मदद कर सकती हूँ?"
 )
 
 

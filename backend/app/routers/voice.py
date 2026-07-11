@@ -43,6 +43,9 @@ from app.dependencies import (
 from app.schemas.opd_booking import OpdBookingResponse
 from app.schemas.voice import (
     IngestAck,
+    VoiceAppointmentOut,
+    VoiceAppointmentsOut,
+    VoiceCancelIn,
     VoiceOpdBookIn,
     VoiceAgentHealthIn,
     VoiceAnalyticsOverview,
@@ -145,6 +148,51 @@ async def patient_lookup(
     """
     data = await voice_service.lookup_patient_by_phone(db, phone)
     return VoicePatientLookupOut(**data)
+
+
+@router.get(
+    "/appointments",
+    response_model=VoiceAppointmentsOut,
+    dependencies=[Depends(require_voice_ingest_secret)],
+)
+async def voice_list_appointments(
+    phone: str = Query(..., min_length=7, max_length=20),
+    db: AsyncSession = Depends(get_db),
+) -> VoiceAppointmentsOut:
+    """Caller's own upcoming appointments (voice self-service).
+
+    Auth: shared secret (internal sidecar hop); ownership by caller phone —
+    the same trust model as voice booking. Speech-ready projection only.
+    """
+    rows = await voice_service.list_appointments_by_phone(db, phone)
+    return VoiceAppointmentsOut(appointments=[VoiceAppointmentOut(**r) for r in rows])
+
+
+@router.post(
+    "/appointments/{appointment_id}/cancel",
+    response_model=IngestAck,
+    dependencies=[Depends(require_voice_ingest_secret)],
+)
+async def voice_cancel_appointment(
+    appointment_id: UUID,
+    body: VoiceCancelIn,
+    db: AsyncSession = Depends(get_db),
+) -> IngestAck:
+    """Cancel one of the caller's own appointments.
+
+    The caller's spoken confirmation upstream is the HITL gate. Ownership is
+    enforced server-side; a foreign or unknown id 404s identically so the
+    endpoint cannot probe other patients' bookings.
+
+    Raises:
+        HTTP 404: unknown id or not owned by this phone.
+        HTTP 409: already cancelled.
+    """
+    try:
+        await voice_service.cancel_appointment_by_phone(db, body.phone, appointment_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return IngestAck(id=appointment_id)
 
 
 @router.post(
