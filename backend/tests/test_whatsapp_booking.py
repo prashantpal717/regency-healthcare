@@ -477,6 +477,33 @@ async def test_reschedule_trigger_beats_booking_trigger(backend: dict, sent: lis
     assert sent[-1]["rows"][0]["id"].startswith("bk:rs:")
 
 
+async def test_reschedule_wins_over_a_stale_live_booking_session(
+    backend: dict, sent: list[dict]
+) -> None:
+    """A patient who started (and abandoned) a fresh booking earlier must
+    still be able to reschedule/cancel later — the leftover session must not
+    swallow the request as a stray nudge instead of routing to reschedule."""
+    wa = "919000000013"
+    redis = _MemoryRedis()
+    await bk.start_booking(None, redis, _text(wa, "book"), None)  # stale session
+    assert (await bk._load_session(redis, wa))["step"] == bk.STEP_SPECIALTY
+
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "reschedule my appointment")) is True
+    assert sent[-1]["rows"][0]["id"].startswith("bk:rs:")
+    assert (await bk._load_session(redis, wa))["step"] == bk.STEP_RESCH_PICK
+
+
+async def test_cancel_wins_over_a_stale_live_booking_session(
+    backend: dict, sent: list[dict]
+) -> None:
+    wa = "919000000014"
+    redis = _MemoryRedis()
+    await bk.start_booking(None, redis, _text(wa, "book"), None)  # stale session
+
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "cancel my appointment")) is True
+    assert sent[-1]["rows"][0]["id"].startswith("bk:cxl:")
+
+
 async def test_full_teleconsult_reschedule_walkthrough(backend: dict, sent: list[dict]) -> None:
     """Tele appointment → pick → date → slot → Confirm → ``reschedule_via_aria``
     with the old appointment id and the new slot (never a session)."""

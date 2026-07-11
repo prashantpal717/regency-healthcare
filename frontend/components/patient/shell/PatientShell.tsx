@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Users, X } from "lucide-react";
 
@@ -10,6 +10,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PatientSidebar } from "./PatientSidebar";
 import { PatientHeader } from "./PatientHeader";
 import { PatientMobileNav } from "./PatientMobileNav";
+
+// Persists the desktop sidebar's collapsed/expanded preference across visits
+// (mirrors the staff shell's rh-staff-sidebar-collapsed key).
+const COLLAPSE_KEY = "rh-patient-sidebar-collapsed";
 
 /**
  * Layout chrome for the entire (portal) route group.
@@ -54,6 +58,20 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
   // become near-zero-cost since the hook just reads a Zustand selector.
   const { isAuthenticated } = useRequireAuth();
 
+  const [collapsed, setCollapsed] = useState(false);
+
+  // Rehydrate the collapse preference after mount (avoids SSR mismatch).
+  useEffect(() => {
+    setCollapsed(window.localStorage.getItem(COLLAPSE_KEY) === "1");
+  }, []);
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((c) => {
+      window.localStorage.setItem(COLLAPSE_KEY, c ? "0" : "1");
+      return !c;
+    });
+  }, []);
+
   useEffect(() => {
     if (!isAuthenticated) return;
     // Fire-and-forget — prefetch is non-blocking and idempotent. Wrapped in
@@ -70,7 +88,7 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex w-full max-w-[100rem] mx-auto">
-      <PatientSidebar />
+      <PatientSidebar collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />
       <div className="flex-1 flex flex-col min-w-0">
         <PatientHeader />
         <ManagingBanner />

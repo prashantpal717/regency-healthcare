@@ -627,6 +627,10 @@ export const hi: Translations = {
   },
 
   portal: {
+    sidebar: {
+      collapse: "साइडबार संक्षिप्त करें",
+      expand: "साइडबार विस्तृत करें",
+    },
     blood: {
       title: "ब्लड बैंक",
       subtitle: "आपका दाता कार्ड और रक्त अनुरोध।",

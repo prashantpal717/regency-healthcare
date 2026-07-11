@@ -655,6 +655,10 @@ export const en = {
 
   // ── Patient portal ────────────────────────────────────────────────────────
   portal: {
+    sidebar: {
+      collapse: "Collapse sidebar",
+      expand: "Expand sidebar",
+    },
     blood: {
       title: "Blood Bank",
       subtitle: "Your donor card and blood requests.",

@@ -141,10 +141,19 @@ async def test_book_opd_token_raises_for_closed_session(db, opd_session):
         )
 
 
+async def _fill_session(db, session_id, *, count, phone_prefix="90000001"):
+    """Book real tokens (not a mutated counter) so capacity checks — which
+    now count active appointments, not ``tokens_issued`` — see a genuinely
+    full session."""
+    for i in range(count):
+        await opd_booking_service.book_opd_token(
+            db, session_id, patient_name=f"Filler {i}", patient_phone=f"{phone_prefix}{i}",
+        )
+
+
 @pytest.mark.asyncio
 async def test_book_opd_token_raises_permission_error_when_full(db, opd_session):
-    opd_session.tokens_issued = opd_session.max_capacity
-    await db.commit()
+    await _fill_session(db, opd_session.id, count=opd_session.max_capacity)
 
     with pytest.raises(PermissionError):
         await opd_booking_service.book_opd_token(
@@ -154,11 +163,37 @@ async def test_book_opd_token_raises_permission_error_when_full(db, opd_session)
 
 @pytest.mark.asyncio
 async def test_book_opd_token_walk_in_bypasses_full_capacity(db, opd_session):
-    opd_session.tokens_issued = opd_session.max_capacity
-    await db.commit()
+    await _fill_session(db, opd_session.id, count=opd_session.max_capacity)
+    await db.refresh(opd_session)
 
     result = await opd_booking_service.book_opd_token(
         db, opd_session.id, patient_name="Walk In", patient_phone="9000000003",
         is_walk_in=True,
     )
     assert result["token_number"] == opd_session.max_capacity + 1
+
+
+@pytest.mark.asyncio
+async def test_book_opd_token_reopens_capacity_after_cancellation(db, opd_session):
+    """The real-world bug report: cancelling a token must free the slot for
+    the next patient, not leave the session permanently "full"."""
+    from app.services import appointment_service
+
+    await _fill_session(db, opd_session.id, count=opd_session.max_capacity)
+
+    with pytest.raises(PermissionError):
+        await opd_booking_service.book_opd_token(
+            db, opd_session.id, patient_name="Blocked", patient_phone="9000000009",
+        )
+
+    first_active = (
+        await db.execute(
+            select(Appointment).where(Appointment.session_id == opd_session.id)
+        )
+    ).scalars().first()
+    await appointment_service.cancel_appointment(first_active.id, "patient request", db)
+
+    result = await opd_booking_service.book_opd_token(
+        db, opd_session.id, patient_name="Next In Line", patient_phone="9000000010",
+    )
+    assert result["appointment_id"]

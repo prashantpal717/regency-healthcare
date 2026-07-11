@@ -180,8 +180,24 @@ async def test_aria_booking_confirm_opd_session_full_returns_friendly_message(
     doctor,
     opd_session,
 ) -> None:
-    opd_session.tokens_issued = opd_session.max_capacity
-    await db.commit()
+    # opd_session.max_capacity == 1 — one real booking fills it. Capacity is
+    # now derived from active appointments, not a mutated counter, so the
+    # session must actually be filled to exercise the "full" branch.
+    first = await client.post(
+        "/api/aria/booking/confirm",
+        json={
+            "doctor_id": str(doctor.id),
+            "session_id": str(opd_session.id),
+            "appt_type": "opd",
+            "chief_complaint": "fever",
+            "patient_name": "Filler Patient",
+            "patient_phone": "9812345699",
+            "language": "en",
+            "consent_given": True,
+        },
+    )
+    assert first.status_code == 200
+    assert first.json()["success"] is True
 
     r = await client.post(
         "/api/aria/booking/confirm",
@@ -676,10 +692,12 @@ async def test_resolve_time_preference_returns_ranked_alternatives_when_out_of_w
 async def test_resolve_time_preference_skips_full_opd_session(
     db: AsyncSession, doctor,
 ) -> None:
+    from app.services import opd_booking_service
+
     full = OpdSession(
         doctor_id=doctor.id, session_date=date.today(),
         start_time=time(9, 0), end_time=time(10, 0),
-        max_capacity=1, tokens_issued=1, tokens_completed=0,
+        max_capacity=1, tokens_issued=0, tokens_completed=0,
         status=OpdSessionStatus.SCHEDULED,
     )
     open_session = OpdSession(
@@ -690,6 +708,12 @@ async def test_resolve_time_preference_skips_full_opd_session(
     )
     db.add_all([full, open_session])
     await db.commit()
+    await db.refresh(full)
+    # Capacity is now derived from active appointments, not a mutated
+    # counter — book a real token so ``full`` is genuinely full.
+    await opd_booking_service.book_opd_token(
+        db, full.id, patient_name="Filler", patient_phone="9000000021",
+    )
 
     result = await booking_agent.resolve_time_preference(
         db, doctor_id=doctor.id, mode="opd",

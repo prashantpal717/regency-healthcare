@@ -91,6 +91,40 @@ def _eta_for_token(
     return anchor + timedelta(minutes=(token_number - 1) * avg_minutes)
 
 
+# ── Capacity — active (non-cancelled) tokens, not the monotonic counter ──
+
+
+async def count_active_tokens(
+    db: AsyncSession, session_ids: list[UUID]
+) -> dict[UUID, int]:
+    """Live count of non-cancelled appointments per OPD session.
+
+    ``OpdSession.tokens_issued`` is a monotonic "last token number assigned"
+    counter — it must never decrease, since token numbers are never reused
+    (a doctor's queue display would otherwise show two patients holding the
+    same number). That makes it the wrong source for "is this session full,"
+    because a cancellation never lowers it: once ``tokens_issued`` reaches
+    ``max_capacity`` the session stays permanently full even after patients
+    cancel. Capacity checks (``is_full`` / ``tokens_remaining`` / the booking
+    guard below) count active appointments instead, so a cancellation — which
+    just flips ``Appointment.status`` to ``cancelled`` — immediately reopens
+    a slot with no counter to maintain.
+    """
+    if not session_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(Appointment.session_id, func.count(Appointment.id))
+            .where(
+                Appointment.session_id.in_(session_ids),
+                Appointment.status != AppointmentStatus.cancelled,
+            )
+            .group_by(Appointment.session_id)
+        )
+    ).all()
+    return {row[0]: row[1] for row in rows}
+
+
 # ── Reads — what the patient picks from ─────────────────────────────
 
 
@@ -122,6 +156,8 @@ async def list_doctor_sessions(
         )
     ).scalars().all()
 
+    active_counts = await count_active_tokens(db, [s.id for s in sessions])
+
     opd_sessions = [
         {
             "id": str(s.id),
@@ -131,8 +167,8 @@ async def list_doctor_sessions(
             "end_time": s.end_time.strftime("%H:%M"),
             "max_capacity": s.max_capacity,
             "tokens_issued": s.tokens_issued,
-            "tokens_remaining": max(0, s.max_capacity - s.tokens_issued),
-            "is_full": s.tokens_issued >= s.max_capacity,
+            "tokens_remaining": max(0, s.max_capacity - active_counts.get(s.id, 0)),
+            "is_full": active_counts.get(s.id, 0) >= s.max_capacity,
             "status": s.status.value,
         }
         for s in sessions
@@ -266,9 +302,11 @@ async def book_opd_token(
     if session.status == OpdSessionStatus.CLOSED:
         raise ValueError("This session is closed for booking.")
 
-    if not is_walk_in and session.tokens_issued >= session.max_capacity:
-        # PermissionError → 409 Conflict ("session full") at the router.
-        raise PermissionError("This session is full. Please pick another day.")
+    if not is_walk_in:
+        active = (await count_active_tokens(db, [session.id])).get(session.id, 0)
+        if active >= session.max_capacity:
+            # PermissionError → 409 Conflict ("session full") at the router.
+            raise PermissionError("This session is full. Please pick another day.")
 
     patient = await _resolve_patient(db, patient_id, patient_name, patient_phone)
 

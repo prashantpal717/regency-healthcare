@@ -1235,6 +1235,21 @@ async def handle_inbound_booking(
             await _clear_session(redis, wa_id)
             await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "cancelled"))
             return True
+        # An explicit "cancel/reschedule my appointment" always wins over
+        # whatever flow is currently live — most often a booking session the
+        # patient started earlier and abandoned (still inside its ~1h TTL).
+        # Without this, that stale session swallows the request as a stray
+        # nudge instead of ever reaching the trigger checks in step 3 below,
+        # which looks to the patient like the bot ignored a reschedule/cancel
+        # and left them stuck in an old booking flow.
+        if _is_cancel_trigger(message):
+            await _clear_session(redis, wa_id)
+            await start_cancellation(db, redis, message)
+            return True
+        if _is_reschedule_trigger(message):
+            await _clear_session(redis, wa_id)
+            await start_reschedule(db, redis, message)
+            return True
         session["strays"] = int(session.get("strays", 0)) + 1
         if session["strays"] >= _MAX_STRAYS:
             # Patient clearly wants to talk, not tap — hand back to Aria.

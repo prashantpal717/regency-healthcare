@@ -51,6 +51,7 @@ from app.config import settings
 from app.models.doctor_availability import AvailabilityMode
 from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.models.slot import Slot
+from app.services import opd_booking_service
 
 log = structlog.get_logger()
 
@@ -319,6 +320,13 @@ async def resolve_time_preference(
                 .order_by(OpdSession.session_date.asc(), OpdSession.start_time.asc())
             )
         ).scalars().all()
+        # ``tokens_issued`` is a monotonic counter (never reused, so it never
+        # decreases on cancel) — active-appointment counts are the correct
+        # "is this session actually full" signal. See
+        # ``opd_booking_service.count_active_tokens`` for why.
+        active_counts = await opd_booking_service.count_active_tokens(
+            db, [s.id for s in rows]
+        )
         candidates = [
             {
                 "id": str(s.id),
@@ -328,13 +336,13 @@ async def resolve_time_preference(
                 "end_time": s.end_time.strftime("%H:%M"),
                 "max_capacity": s.max_capacity,
                 "tokens_issued": s.tokens_issued,
-                "tokens_remaining": max(0, s.max_capacity - s.tokens_issued),
-                "is_full": s.tokens_issued >= s.max_capacity,
+                "tokens_remaining": max(0, s.max_capacity - active_counts.get(s.id, 0)),
+                "is_full": active_counts.get(s.id, 0) >= s.max_capacity,
                 "status": s.status.value,
                 "_date": s.session_date,
             }
             for s in rows
-            if s.tokens_issued < s.max_capacity  # full sessions are never a candidate
+            if active_counts.get(s.id, 0) < s.max_capacity  # full sessions are never a candidate
         ]
     else:
         rows = (

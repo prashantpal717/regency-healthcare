@@ -718,12 +718,11 @@ async def cancel_via_aria(
     too) and has no ownership check today; this wrapper doesn't add one
     either (a pre-existing gap tracked separately, not introduced here).
 
-    Known limitation: ``cancel_appointment`` only frees a Teleconsult
-    ``Slot`` — it does not decrement an OPD ``opd_session``'s
-    ``tokens_issued``, so cancelling an OPD token today does not free
-    capacity for another patient. That's a gap in the shared cancellation
-    path itself (affects front-desk/WhatsApp cancellations too), out of
-    scope for this Aria-facing change.
+    ``cancel_appointment`` frees a Teleconsult ``Slot`` directly; an OPD
+    token needs no explicit release — capacity is derived live from active
+    (non-cancelled) appointments (``opd_booking_service.count_active_tokens``),
+    so flipping this appointment's status to ``cancelled`` is itself what
+    reopens the session for another patient.
     """
     from app.services.appointment_service import cancel_appointment
 
