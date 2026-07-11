@@ -65,6 +65,19 @@ class FakeRedis:
         for k in keys:
             self._store.pop(k, None)
 
+    async def incr(self, key: str) -> int:
+        current = await self.get(key)
+        value = (int(current) if current is not None else 0) + 1
+        # Preserve any existing TTL (mirrors app.redis_client._MemoryRedis.incr).
+        exp = self._store.get(key, (None, None))[1]
+        self._store[key] = (str(value), exp)
+        return value
+
+    async def expire(self, key: str, ttl: int) -> None:
+        entry = self._store.get(key)
+        if entry is not None:
+            self._store[key] = (entry[0], datetime.now(timezone.utc) + timedelta(seconds=ttl))
+
     async def ping(self) -> bool:
         return True
 

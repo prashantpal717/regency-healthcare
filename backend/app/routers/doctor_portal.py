@@ -627,6 +627,14 @@ async def _fallback_canvas(pid: str, db: _AsyncSession) -> PatientCanvas:
       2. IPD admissions (real) — ``ipd_service`` (G11: the DB is the source
          of truth for real patients; ``_IPD`` is only a demo-seed fallback
          for ids that were never real DB rows, e.g. ``"p-200"``)
+      3. The real ``Patient`` table — any non-admitted OPD/teleconsult
+         patient (checked *after* the IPD lookup above, since an admitted
+         patient is also a real ``Patient`` row and must still get the
+         admission-flavoured canvas, not this one). The live queue's
+         "Write prescription" link passes a real ``Patient.id`` UUID;
+         before this branch existed, every ordinary (non-IPD) real patient
+         fell straight through to the "Unknown Patient" stub at the
+         bottom, because nothing here ever queried ``patients`` directly.
 
     If found, we synthesize the canvas using the real name, age, gender,
     and MRN. Vitals/meds/history start empty — which legitimately matches
@@ -636,6 +644,8 @@ async def _fallback_canvas(pid: str, db: _AsyncSession) -> PatientCanvas:
     we return an "Unknown Patient" stub. This makes stale data easy to
     spot during development.
     """
+    uuid_pid = _try_uuid(pid)
+
     # 1) OPD queue lookup
     apt = next((a for a in _QUEUE if a.patient_id == pid), None)
     if apt is not None:
@@ -655,7 +665,6 @@ async def _fallback_canvas(pid: str, db: _AsyncSession) -> PatientCanvas:
         )
 
     # 2) IPD admission lookup — real DB admissions first (G11 rewire).
-    uuid_pid = _try_uuid(pid)
     if uuid_pid is not None:
         db_rows = await _ipd_service.list_admissions(db, status="admitted")
         db_adm = next((r for r in db_rows if r["patient_id"] == uuid_pid), None)
@@ -685,7 +694,98 @@ async def _fallback_canvas(pid: str, db: _AsyncSession) -> PatientCanvas:
                 ],
             )
 
-    # 3) Legacy in-memory demo seed — only reached for ids that were never
+    # 3) Real Patient row, not (currently) admitted — e.g. an ordinary
+    #    OPD/teleconsult patient reached via the live doctor queue.
+    if uuid_pid is not None:
+        patient = (
+            await db.execute(_select(_Patient).where(_Patient.id == uuid_pid))
+        ).scalar_one_or_none()
+        if patient is not None:
+            today = _date.today()
+            age = 0
+            if patient.date_of_birth:
+                age = today.year - patient.date_of_birth.year - (
+                    (today.month, today.day) < (patient.date_of_birth.month, patient.date_of_birth.day)
+                )
+            gender_map: dict[str, Gender] = {"male": "M", "female": "F", "other": "O"}
+            gender: Gender = gender_map.get(
+                patient.gender.value if patient.gender else "other", "O"
+            )
+
+            vitals_rows = (
+                await db.execute(
+                    _select(_Vital).where(_Vital.patient_id == patient.id)
+                    .order_by(_Vital.recorded_at.desc()).limit(5)
+                )
+            ).scalars().all()
+            recent_vitals = [
+                CanvasVital(
+                    id=str(v.id), recorded_at=v.recorded_at,
+                    bp_systolic=v.bp_systolic or 0, bp_diastolic=v.bp_diastolic or 0,
+                    heart_rate=v.heart_rate or 0, spo2=v.spo2 or 0,
+                    weight_kg=float(v.weight_kg) if v.weight_kg is not None else None,
+                    temp_c=float(v.temperature_c) if v.temperature_c is not None else None,
+                    blood_sugar=v.blood_sugar,
+                )
+                for v in vitals_rows
+            ]
+
+            med_rows = (
+                await db.execute(
+                    _select(_Medication).where(
+                        _Medication.patient_id == patient.id,
+                        _Medication.status == _MedicationStatus.active,
+                    )
+                )
+            ).scalars().all()
+            active_medications = [
+                CanvasMedication(
+                    id=str(m.id), name=m.name, dose=m.dose, frequency=m.frequency,
+                    start_date=m.prescribed_at.isoformat(), with_food=m.with_food,
+                )
+                for m in med_rows
+            ]
+
+            visit_rows = (
+                await db.execute(
+                    _select(_Appointment, _Doctor)
+                    .join(_Doctor, _Appointment.doctor_id == _Doctor.id)
+                    .where(
+                        _Appointment.patient_id == patient.id,
+                        _Appointment.status == _AppointmentStatus.completed,
+                    )
+                    .order_by(_Appointment.appointment_date.desc()).limit(5)
+                )
+            ).all()
+            visit_history = [
+                CanvasVisit(
+                    id=str(appt.id),
+                    date=datetime.combine(appt.appointment_date, appt.appointment_time, tzinfo=timezone.utc),
+                    encounter_type="EMERGENCY" if appt.type.value == "emergency" else "OPD",
+                    doctor=doc.full_name,
+                    chief_complaint=appt.chief_complaint or "—",
+                    diagnosis=appt.notes or appt.chief_complaint or "—",
+                    notes_count=1 if appt.notes else 0,
+                )
+                for appt, doc in visit_rows
+            ]
+
+            return PatientCanvas(
+                id=pid,
+                name=patient.full_name,
+                age=age,
+                gender=gender,
+                dob=patient.date_of_birth.isoformat() if patient.date_of_birth else "1900-01-01",
+                mrn=_mrn_for(pid),
+                blood_group=patient.blood_group or "—",
+                phone="—",
+                allergies=list(patient.allergies or []),
+                active_medications=active_medications,
+                recent_vitals=recent_vitals,
+                visit_history=visit_history,
+            )
+
+    # 4) Legacy in-memory demo seed — only reached for ids that were never
     #    real DB rows (e.g. "p-200" on a fresh/empty database).
     adm = next((a for a in _IPD if a.patient_id == pid), None)
     if adm is not None:
@@ -714,7 +814,7 @@ async def _fallback_canvas(pid: str, db: _AsyncSession) -> PatientCanvas:
             ],
         )
 
-    # 4) Truly unknown id — make this visible rather than masquerading as
+    # 5) Truly unknown id — make this visible rather than masquerading as
     #    a real patient.
     return PatientCanvas(
         id=pid, name="Unknown Patient", age=0, gender="O",

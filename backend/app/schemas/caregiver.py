@@ -13,6 +13,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.utils.validators import normalize_indian_mobile, validate_human_name
+
 
 # ── Shared ────────────────────────────────────────────────────────────────
 
@@ -134,15 +136,17 @@ class DependentCoreFields(BaseModel):
     blood_group:   str | None = None
     dependent_phone: str | None = Field(default=None, description="Dependent's own mobile, optional for minors")
 
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _validate_name_part(cls, v: str) -> str:
+        return validate_human_name(v)
+
     @field_validator("dependent_phone")
     @classmethod
     def _strip_phone(cls, v: str | None) -> str | None:
         if v is None or v == "":
             return None
-        digits = "".join(ch for ch in v if ch.isdigit())
-        if len(digits) < 10:
-            raise ValueError("dependent_phone must contain at least 10 digits")
-        return digits[-10:]
+        return normalize_indian_mobile(v)
 
 
 class AddDependentRequest(BaseModel):
@@ -238,10 +242,7 @@ class AddDeviceRequest(BaseModel):
     @field_validator("phone_number")
     @classmethod
     def _strip(cls, v: str) -> str:
-        digits = "".join(ch for ch in v if ch.isdigit())
-        if len(digits) < 10:
-            raise ValueError("phone_number must contain at least 10 digits")
-        return digits[-10:]
+        return normalize_indian_mobile(v)
 
 
 class VerifyDeviceRequest(BaseModel):

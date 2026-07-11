@@ -12,7 +12,9 @@ import { PatientShell } from "@/components/patient/shell/PatientShell";
  * render without chrome so newcomers see a focused, full-screen auth flow
  * instead of an empty sidebar full of routes they can't reach yet.
  */
-const SHELL_LESS_PATHS = new Set<string>(["/portal/login", "/portal/register"]);
+const SHELL_LESS_PATHS = new Set<string>([
+  "/portal/login", "/portal/register", "/portal/forgot-password",
+]);
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

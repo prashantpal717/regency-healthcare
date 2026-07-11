@@ -54,8 +54,8 @@ export default function PortalLoginPage() {
 
   async function handleVerifyPassword(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^\d{10}$/.test(mobile)) {
-      setError("Please enter a valid 10-digit mobile number.");
+    if (!/^[6-9]\d{9}$/.test(mobile)) {
+      setError("Please enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.");
       return;
     }
     if (password.length < 4) {
@@ -181,9 +181,17 @@ export default function PortalLoginPage() {
 
                 {/* Password */}
                 <div className="space-y-2">
-                  <label htmlFor="password" className="text-sm font-medium">
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="password" className="text-sm font-medium">
+                      Password
+                    </label>
+                    <Link
+                      href="/portal/forgot-password"
+                      className="text-xs text-blue-600 hover:text-blue-700"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
                     <Input
@@ -264,14 +272,19 @@ export default function PortalLoginPage() {
               </form>
             )}
 
-            {/* Dev hint — OTP is always 1234 in development. */}
-            <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
-              <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden />
-              <span>
-                Default password for seeded patients is <strong>1234</strong>.
-                In dev the OTP is always <strong>1234</strong> (also printed in the backend console).
-              </span>
-            </div>
+            {/* Dev hint — OTP is always 1234 in development. Gated to
+                non-production builds only: showing default credentials in
+                the UI is a real disclosure risk if this ever ships as-is
+                (QA audit 2026-07). */}
+            {process.env.NODE_ENV !== "production" && (
+              <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
+                <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden />
+                <span>
+                  Default password for seeded patients is <strong>1234</strong>.
+                  In dev the OTP is always <strong>1234</strong> (also printed in the backend console).
+                </span>
+              </div>
+            )}
           </CardContent>
         </Card>
 

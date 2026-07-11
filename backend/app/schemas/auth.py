@@ -24,9 +24,24 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.schemas.patient import EmergencyContact
+from app.utils.validators import (
+    calc_age,
+    normalize_indian_mobile,
+    reject_future_or_unrealistic_dob,
+    validate_human_name,
+)
+
+MIN_SELF_REGISTRATION_AGE = 18
+
 
 class OTPSendRequest(BaseModel):
     mobile: str = Field(..., min_length=10, max_length=15)
+
+    @field_validator("mobile")
+    @classmethod
+    def _validate_mobile(cls, v: str) -> str:
+        return normalize_indian_mobile(v)
 
 
 class OTPSendResponse(BaseModel):
@@ -37,6 +52,11 @@ class OTPSendResponse(BaseModel):
 class OTPVerifyRequest(BaseModel):
     mobile: str
     otp: str = Field(..., min_length=4, max_length=6)
+
+    @field_validator("mobile")
+    @classmethod
+    def _validate_mobile(cls, v: str) -> str:
+        return normalize_indian_mobile(v)
 
 
 class TokenResponse(BaseModel):
@@ -69,6 +89,11 @@ class PatientLoginRequest(BaseModel):
 
     mobile: str = Field(..., min_length=10, max_length=15)
     password: str = Field(..., min_length=4, max_length=128)
+
+    @field_validator("mobile")
+    @classmethod
+    def _validate_mobile(cls, v: str) -> str:
+        return normalize_indian_mobile(v)
 
 
 class PatientLoginResponse(BaseModel):
@@ -132,18 +157,25 @@ class PatientRegisterRequest(BaseModel):
     Mirrors the seed-data shape so the resulting Patient row carries all the
     clinical context the dashboard relies on (conditions, allergies, blood
     group, DOB). The OTP step still runs on first login afterwards.
+
+    ``date_of_birth`` is REQUIRED (not just collected) because self-service
+    registration is gated at >= 18 (QA audit 2026-07 — "minor account
+    creation" finding). A minor's care must go through the caregiver
+    "add dependent" flow (``AddDependentRequest`` in ``schemas/caregiver.py``),
+    which has its own age/consent checks and doesn't grant the minor their
+    own login.
     """
 
     mobile: str = Field(..., min_length=10, max_length=15)
     password: str = Field(..., min_length=4, max_length=128)
     full_name: str = Field(..., min_length=2, max_length=120)
-    date_of_birth: Optional[date] = None
+    date_of_birth: date
     gender: Optional[str] = Field(default=None, description="male | female | other")
     blood_group: Optional[str] = Field(default=None, max_length=5)
     email: Optional[EmailStr] = None
     conditions: List[str] = Field(default_factory=list)
     allergies: List[str] = Field(default_factory=list)
-    emergency_contact: Optional[dict[str, Any]] = None
+    emergency_contact: Optional[EmergencyContact] = None
 
     # ── Indian postal address (May 2026) ──────────────────────────────
     # All address fields optional at the schema layer; the registration
@@ -157,7 +189,7 @@ class PatientRegisterRequest(BaseModel):
     district:      Optional[str] = Field(default=None, max_length=100)
     state:         Optional[str] = Field(default=None, max_length=100)
     country:       Optional[str] = Field(default="India", max_length=100)
-    pincode:       Optional[str] = Field(default=None, min_length=4, max_length=10)
+    pincode:       Optional[str] = Field(default=None, min_length=6, max_length=6)
 
     # ── DPDP Act 2023 consents (May 2026) ─────────────────────────────
     # `consent_data_processing` is REQUIRED — the registration endpoint
@@ -179,18 +211,84 @@ class PatientRegisterRequest(BaseModel):
     @field_validator("mobile")
     @classmethod
     def _strip_mobile(cls, v: str) -> str:
-        digits = "".join(ch for ch in v if ch.isdigit())
-        if len(digits) < 10:
-            raise ValueError("Mobile must contain at least 10 digits")
-        return digits[-10:]
+        return normalize_indian_mobile(v)
+
+    @field_validator("full_name")
+    @classmethod
+    def _validate_full_name(cls, v: str) -> str:
+        return validate_human_name(v)
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def _validate_dob(cls, v: date) -> date:
+        v = reject_future_or_unrealistic_dob(v)
+        age = calc_age(v)
+        if age < MIN_SELF_REGISTRATION_AGE:
+            raise ValueError(
+                f"You must be {MIN_SELF_REGISTRATION_AGE} or older to create your own "
+                "account. To manage care for someone younger, please register your "
+                "own account first and add them as a dependent."
+            )
+        return v
 
     @field_validator("pincode")
     @classmethod
     def _validate_pincode(cls, v: Optional[str]) -> Optional[str]:
-        """Indian PINs are 6 digits — strip whitespace, allow None."""
+        """Indian PINs are exactly 6 digits — strip whitespace, allow None."""
         if v is None or v == "":
             return None
         digits = "".join(ch for ch in v if ch.isdigit())
-        if len(digits) < 4 or len(digits) > 10:
-            raise ValueError("Pincode must be 4–10 digits")
+        if len(digits) != 6:
+            raise ValueError("Pincode must be exactly 6 digits")
         return digits
+
+
+# ── Forgot / reset password ─────────────────────────────────────────────────
+#
+# Mirrors the existing OTP-login mechanics (same Redis-backed 4-digit OTP,
+# same dev-mode "always 1234" behaviour) but keyed under a distinct
+# namespace so a pending login OTP and a pending reset OTP never collide,
+# and exchanges the OTP for a short-lived, single-use reset token rather
+# than a session — a password reset must never itself mint a JWT.
+
+
+class ForgotPasswordRequest(BaseModel):
+    mobile: str = Field(..., min_length=10, max_length=15)
+
+    @field_validator("mobile")
+    @classmethod
+    def _validate_mobile(cls, v: str) -> str:
+        return normalize_indian_mobile(v)
+
+
+class ForgotPasswordRequestResponse(BaseModel):
+    """Deliberately identical whether or not the mobile is registered — see
+    ``auth_service.request_password_reset`` — so this endpoint can't be used
+    to enumerate accounts."""
+
+    message: str = "If this mobile is registered, an OTP has been sent."
+    expires_in: int = 300
+
+
+class ForgotPasswordVerifyRequest(BaseModel):
+    mobile: str = Field(..., min_length=10, max_length=15)
+    otp: str = Field(..., min_length=4, max_length=6)
+
+    @field_validator("mobile")
+    @classmethod
+    def _validate_mobile(cls, v: str) -> str:
+        return normalize_indian_mobile(v)
+
+
+class ForgotPasswordVerifyResponse(BaseModel):
+    reset_token: str
+    expires_in: int = 600
+
+
+class ResetPasswordRequest(BaseModel):
+    reset_token: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=4, max_length=128)
+
+
+class ResetPasswordResponse(BaseModel):
+    message: str = "Password has been reset. Please log in."

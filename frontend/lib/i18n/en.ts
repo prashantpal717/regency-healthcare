@@ -75,7 +75,7 @@ export const en = {
         },
         sameDay: {
           title: "Same-day appointments",
-          description: "Live slot inventory across 21 doctors and 3 hospitals — book in under a minute.",
+          description: "Live slot inventory across 245 doctors and 7 hospitals — book in under a minute.",
         },
         records: {
           title: "Unified health record",
@@ -959,6 +959,42 @@ export const en = {
       otpSent: "OTP sent to your mobile",
       verify: "Verify & Login",
       devNote: "Development: OTP is always 1234",
+    },
+    forgotPassword: {
+      title: "Reset your password",
+      stepMobile: {
+        subtitle: "Enter your registered mobile number and we'll send you an OTP.",
+        mobileLabel: "Mobile Number",
+        mobilePlaceholder: "Enter 10-digit mobile number",
+        sendOtp: "Send OTP",
+      },
+      stepOtp: {
+        subtitle: "Enter the 4-digit code sent to +91 {{mobile}}.",
+        otpLabel: "Enter OTP",
+        otpPlaceholder: "4-digit OTP",
+        verify: "Verify OTP",
+        resend: "Resend OTP",
+      },
+      stepNewPassword: {
+        subtitle: "Choose a new password for your account.",
+        newPasswordLabel: "New password",
+        confirmPasswordLabel: "Confirm new password",
+        submit: "Reset password",
+      },
+      stepDone: {
+        title: "Password reset",
+        subtitle: "Your password has been updated. Please sign in with your new password.",
+        backToLogin: "Back to login",
+      },
+      backToLogin: "Back to login",
+      errors: {
+        invalidMobile: "Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.",
+        invalidOtp: "Please enter the 4-digit OTP.",
+        passwordTooShort: "Password must be at least 4 characters.",
+        passwordMismatch: "Passwords don't match — re-enter to confirm.",
+        otpFailed: "Invalid or expired OTP. Please try again.",
+        resetFailed: "Could not reset your password. Please try again.",
+      },
     },
   },
 

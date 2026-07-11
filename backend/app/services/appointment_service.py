@@ -58,9 +58,14 @@ async def book_appointment(
     *,
     is_walk_in: bool = False,
 ) -> dict[str, Any]:
-    # Load slot and verify it's free
+    # Load slot and verify it's free. ``with_for_update()`` row-locks the
+    # slot for the rest of this transaction so two concurrent requests for
+    # the same slot can't both pass the ``is_booked`` check before either
+    # commits (QA audit 2026-07 — the OPD token path already row-locks its
+    # session; this closes the same TOCTOU gap on the teleconsult path).
+    # SQLite (pytest) silently ignores FOR UPDATE — no cross-DB issue.
     slot = (
-        await db.execute(select(Slot).where(Slot.id == slot_id))
+        await db.execute(select(Slot).where(Slot.id == slot_id).with_for_update())
     ).scalar_one_or_none()
     if not slot:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Slot not found")

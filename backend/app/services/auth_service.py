@@ -16,6 +16,9 @@ Redis keys
 Key                               Meaning
 ================================  ====================================
 ``otp:{mobile}``                  Pending OTP for that mobile (TTL 5m)
+``pwreset_otp:{mobile}``           Pending password-reset OTP (TTL 5m) — separate
+                                   namespace so a login OTP can't be replayed here
+``pwreset_token:{token}``          Single-use reset token → mobile (TTL 10m)
 ``refresh:{token}``               Allow-listed refresh token → user_id
 ``blacklist:{token}``             Revoked refresh token (TTL = remaining lifetime)
 ================================  ====================================
@@ -24,6 +27,7 @@ Key                               Meaning
 from __future__ import annotations
 
 import random
+import secrets
 import string
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
@@ -512,6 +516,92 @@ async def change_password(
     log.info("password_changed", user_id=str(user.id))
 
 
+# ── Forgot / reset password (self-service, unauthenticated) ────────────────
+
+
+async def request_password_reset(
+    mobile: str, redis_client: object, db: AsyncSession
+) -> dict:
+    """Send a password-reset OTP to ``mobile``, if an account exists.
+
+    Deliberately returns the **same** message/timing whether or not the
+    mobile is registered — the router must never let this endpoint be used
+    to enumerate accounts (same rationale as ``verify_password_and_dispatch_otp``).
+
+    Args:
+        mobile: 10-digit Indian mobile (already normalized by the schema).
+        redis_client: Redis-compatible async client.
+        db: Active SQLAlchemy session (read-only here).
+
+    Returns:
+        ``{"message": ..., "expires_in": 300}`` regardless of outcome.
+    """
+    user = (
+        await db.execute(select(User).where(User.mobile == mobile))
+    ).scalar_one_or_none()
+
+    if user is not None and user.is_active:
+        otp = _make_otp()
+        await redis_client.setex(f"pwreset_otp:{mobile}", 300, otp)  # type: ignore[attr-defined]
+        # Dev-only — replace with SMS provider integration in production.
+        print(
+            f"\n{'=' * 50}\n[PASSWORD RESET OTP] Mobile: {mobile}  |  Code: {otp}  |  Expires: 5 min\n{'=' * 50}\n",
+            flush=True,
+        )
+        log.info("password_reset_otp_sent", mobile=mobile[-4:].rjust(len(mobile), "*"))
+
+    return {"message": "If this mobile is registered, an OTP has been sent.", "expires_in": 300}
+
+
+async def verify_password_reset_otp(mobile: str, otp: str, redis_client: object) -> str:
+    """Consume the reset OTP and mint a single-use reset token.
+
+    Raises:
+        ValueError: OTP missing/wrong/expired. Router maps this to HTTP 401.
+
+    Returns:
+        A random URL-safe reset token, valid for 10 minutes, that
+        :func:`reset_password` will exchange for an actual password change.
+    """
+    stored: str | None = await redis_client.get(f"pwreset_otp:{mobile}")  # type: ignore[attr-defined]
+    if not otp or stored is None or stored != otp:
+        raise ValueError("Invalid or expired OTP")
+    await redis_client.delete(f"pwreset_otp:{mobile}")  # type: ignore[attr-defined]
+
+    reset_token = secrets.token_urlsafe(32)
+    await redis_client.setex(f"pwreset_token:{reset_token}", 600, mobile)  # type: ignore[attr-defined]
+    return reset_token
+
+
+async def reset_password(
+    reset_token: str, new_password: str, redis_client: object, db: AsyncSession
+) -> None:
+    """Exchange a reset token (from :func:`verify_password_reset_otp`) for a new password.
+
+    The token is single-use — deleted immediately after lookup, whether or
+    not the subsequent account lookup succeeds, so a stolen token can't be
+    replayed.
+
+    Raises:
+        ValueError: Token unknown/expired, or the account no longer exists.
+            Router maps this to HTTP 401.
+    """
+    mobile: str | None = await redis_client.get(f"pwreset_token:{reset_token}")  # type: ignore[attr-defined]
+    if not mobile:
+        raise ValueError("Invalid or expired reset token")
+    await redis_client.delete(f"pwreset_token:{reset_token}")  # type: ignore[attr-defined]
+
+    user = (
+        await db.execute(select(User).where(User.mobile == mobile))
+    ).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise ValueError("Account not found")
+
+    user.password_hash = hash_password(new_password)
+    await db.commit()
+    log.info("password_reset_completed", user_id=str(user.id))
+
+
 async def register_patient(
     payload: Any,  # PatientRegisterRequest — typed via schema, kept generic to avoid circular import
     db: AsyncSession,
@@ -570,6 +660,16 @@ async def register_patient(
     # later starts importing auth_service.
     from app.schemas.patient import DPDP_POLICY_VERSION
 
+    # ``emergency_contact`` is a validated ``EmergencyContact`` model (or
+    # None) — dump it to a plain, JSON-safe dict before handing it to the
+    # ``Patient.emergency_contact`` JSON column (a raw ``date`` inside the
+    # dict isn't JSON-serializable).
+    emergency_contact_data = (
+        payload.emergency_contact.model_dump(mode="json")
+        if payload.emergency_contact is not None
+        else None
+    )
+
     now = datetime.now(timezone.utc)
     patient = Patient(
         user_id=user.id,
@@ -579,7 +679,7 @@ async def register_patient(
         blood_group=payload.blood_group,
         conditions=payload.conditions or [],
         allergies=payload.allergies or [],
-        emergency_contact=payload.emergency_contact,
+        emergency_contact=emergency_contact_data,
         # Sensible starting score so the dashboard's risk widget has something
         # to render before the AI summary task ever runs.
         ai_health_score=75,

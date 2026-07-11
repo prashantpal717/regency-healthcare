@@ -94,6 +94,17 @@ function splitCSV(raw: string): string[] {
   return raw.split(",").map((s) => s.trim()).filter(Boolean);
 }
 
+function calcAge(isoDate: string): number {
+  const dob = new Date(isoDate);
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const hasHadBirthdayThisYear =
+    today.getMonth() > dob.getMonth() ||
+    (today.getMonth() === dob.getMonth() && today.getDate() >= dob.getDate());
+  if (!hasHadBirthdayThisYear) age -= 1;
+  return age;
+}
+
 
 // ── Step definitions ──────────────────────────────────────────────────────
 //
@@ -154,15 +165,31 @@ export default function PatientRegisterPage() {
   function validateStep(idx: number): string | null {
     const s = STEPS[idx];
     if (s === "account") {
-      if (!/^\d{10}$/.test(form.mobile)) return "Mobile must be a 10-digit number.";
+      if (!/^[6-9]\d{9}$/.test(form.mobile)) {
+        return "Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.";
+      }
       if (form.password.length < 4) return "Password must be at least 4 characters.";
       if (form.password !== form.confirmPassword) return "Passwords don't match — re-enter to confirm.";
     }
     if (s === "identity") {
-      if (form.fullName.trim().length < 2) return "Please enter your full name.";
+      if (!/^[A-Za-z][A-Za-z .'-]{1,119}$/.test(form.fullName.trim())) {
+        return "Name must contain only letters, spaces, and . ' - characters.";
+      }
+      if (!form.dateOfBirth) return "Please enter your date of birth.";
+      if (calcAge(form.dateOfBirth) < 18) {
+        return "You must be 18 or older to create your own account. To manage care for someone younger, add them as a dependent after signing up.";
+      }
     }
     if (s === "address") {
       if (form.pincode && !/^\d{6}$/.test(form.pincode)) return t.portal.address.invalidPincode;
+    }
+    if (s === "medical") {
+      if (form.emergencyPhone && !/^[6-9]\d{9}$/.test(form.emergencyPhone)) {
+        return "Emergency contact phone must be a valid 10-digit mobile number starting with 6, 7, 8, or 9.";
+      }
+      if (form.emergencyName && !/^[A-Za-z][A-Za-z .'-]{1,119}$/.test(form.emergencyName.trim())) {
+        return "Emergency contact name must contain only letters, spaces, and . ' - characters.";
+      }
     }
     if (s === "consent") {
       if (!form.consentDataProcessing) return t.portal.consent.mustAgree;
@@ -205,7 +232,7 @@ export default function PatientRegisterPage() {
       mobile: form.mobile,
       password: form.password,
       full_name: form.fullName.trim(),
-      date_of_birth: form.dateOfBirth || null,
+      date_of_birth: form.dateOfBirth,
       gender: (form.gender || null) as Gender | null,
       blood_group: form.bloodGroup || null,
       email: form.email || null,
@@ -510,7 +537,7 @@ function StepIdentity({ form, update }: StepProps) {
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <FieldLabel htmlFor="dob">Date of birth</FieldLabel>
+          <FieldLabel htmlFor="dob" hint="You must be 18+ to sign up">Date of birth</FieldLabel>
           <div className="relative mt-1">
             <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
             <Input
@@ -518,6 +545,7 @@ function StepIdentity({ form, update }: StepProps) {
               value={form.dateOfBirth}
               onChange={(e) => update("dateOfBirth", e.target.value)}
               className="pl-9"
+              required
             />
           </div>
         </div>

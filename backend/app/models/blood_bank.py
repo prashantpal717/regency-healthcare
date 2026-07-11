@@ -71,6 +71,23 @@ class BloodGroup(str, enum.Enum):
     o_neg = "O-"
 
 
+def _blood_group_column_type() -> SAEnum:
+    """``SAEnum(BloodGroup, ...)`` with ``values_callable`` set.
+
+    Without this, SQLAlchemy's default ``Enum`` type binds a Python enum
+    member by its ``.name`` (e.g. ``"o_pos"``, ``"ab_pos"``) rather than its
+    ``.value`` (``"O+"``, ``"AB+"``). Every ``BloodGroup`` member name is
+    5-6 characters, but the ``blood_group`` columns are VARCHAR(4) — sized
+    for the short value codes — so the un-configured default always raised
+    ``StringDataRightTruncationError`` on insert/update. Every column below
+    must use this helper, not a bare ``SAEnum(BloodGroup, ...)``.
+    """
+    return SAEnum(
+        BloodGroup, name="bloodgroup", native_enum=False,
+        values_callable=lambda enum_cls: [e.value for e in enum_cls],
+    )
+
+
 class DonationType(str, enum.Enum):
     """How/why the donation was given — drives reporting + eligibility rules.
 
@@ -189,7 +206,7 @@ class BloodDonor(Base, TimestampMixin):
         SAEnum(Gender, name="gendertype", native_enum=False), nullable=True
     )
     blood_group: Mapped[Optional[BloodGroup]] = mapped_column(
-        SAEnum(BloodGroup, name="bloodgroup", native_enum=False),
+        _blood_group_column_type(),
         nullable=True,
         index=True,
     )
@@ -284,7 +301,7 @@ class BloodDonation(Base, TimestampMixin):
     bag_number: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     # Donor's group snapshot at collection (confirmatory typing lives on screening).
     blood_group: Mapped[Optional[BloodGroup]] = mapped_column(
-        SAEnum(BloodGroup, name="bloodgroup", native_enum=False),
+        _blood_group_column_type(),
         nullable=True,
         index=True,
     )
@@ -351,7 +368,7 @@ class DonationScreening(Base, TimestampMixin):
     )
     # Confirmatory ABO/Rh typing performed in-house by the blood bank.
     abo_group: Mapped[Optional[BloodGroup]] = mapped_column(
-        SAEnum(BloodGroup, name="bloodgroup", native_enum=False), nullable=True
+        _blood_group_column_type(), nullable=True
     )
     # ── Mandatory TTI panel (Drugs & Cosmetics Act, Schedule F Part XII-B) ─
     hiv: Mapped[ScreeningResult] = mapped_column(
@@ -439,7 +456,7 @@ class BloodUnit(Base, TimestampMixin):
         index=True,
     )
     blood_group: Mapped[BloodGroup] = mapped_column(
-        SAEnum(BloodGroup, name="bloodgroup", native_enum=False),
+        _blood_group_column_type(),
         nullable=False,
         index=True,
     )
@@ -583,7 +600,7 @@ class BloodRequest(Base, TimestampMixin):
     )
     # Recipient's ABO/Rh group (the request target, not necessarily the unit's).
     blood_group: Mapped[BloodGroup] = mapped_column(
-        SAEnum(BloodGroup, name="bloodgroup", native_enum=False), nullable=False, index=True
+        _blood_group_column_type(), nullable=False, index=True
     )
     units_required: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     priority: Mapped[RequestPriority] = mapped_column(

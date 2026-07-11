@@ -925,6 +925,42 @@ export const hi: Translations = {
       verify: "सत्यापित करें और लॉगिन करें",
       devNote: "डेवलपमेंट: OTP हमेशा 1234 है",
     },
+    forgotPassword: {
+      title: "अपना पासवर्ड रीसेट करें",
+      stepMobile: {
+        subtitle: "अपना पंजीकृत मोबाइल नंबर दर्ज करें और हम आपको एक OTP भेजेंगे।",
+        mobileLabel: "मोबाइल नंबर",
+        mobilePlaceholder: "10-अंकीय मोबाइल नंबर दर्ज करें",
+        sendOtp: "OTP भेजें",
+      },
+      stepOtp: {
+        subtitle: "+91 {{mobile}} पर भेजा गया 4-अंकीय कोड दर्ज करें।",
+        otpLabel: "OTP दर्ज करें",
+        otpPlaceholder: "4-अंकीय OTP",
+        verify: "OTP सत्यापित करें",
+        resend: "OTP पुनः भेजें",
+      },
+      stepNewPassword: {
+        subtitle: "अपने खाते के लिए एक नया पासवर्ड चुनें।",
+        newPasswordLabel: "नया पासवर्ड",
+        confirmPasswordLabel: "नए पासवर्ड की पुष्टि करें",
+        submit: "पासवर्ड रीसेट करें",
+      },
+      stepDone: {
+        title: "पासवर्ड रीसेट हो गया",
+        subtitle: "आपका पासवर्ड अपडेट कर दिया गया है। कृपया अपने नए पासवर्ड से साइन इन करें।",
+        backToLogin: "लॉगिन पर वापस जाएं",
+      },
+      backToLogin: "लॉगिन पर वापस जाएं",
+      errors: {
+        invalidMobile: "6, 7, 8, या 9 से शुरू होने वाला मान्य 10-अंकीय मोबाइल नंबर दर्ज करें।",
+        invalidOtp: "कृपया 4-अंकीय OTP दर्ज करें।",
+        passwordTooShort: "पासवर्ड कम से कम 4 अक्षरों का होना चाहिए।",
+        passwordMismatch: "पासवर्ड मेल नहीं खाते — पुष्टि के लिए फिर से दर्ज करें।",
+        otpFailed: "अमान्य या समाप्त हो चुका OTP। कृपया पुनः प्रयास करें।",
+        resetFailed: "आपका पासवर्ड रीसेट नहीं हो सका। कृपया पुनः प्रयास करें।",
+      },
+    },
   },
 
   operations: {

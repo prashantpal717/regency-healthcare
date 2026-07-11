@@ -157,6 +157,18 @@ class Settings(BaseSettings):
     # Seconds a phone stays "verified" after OTP, to complete a booking.
     BOOKING_VERIFY_TTL: int = 300
 
+    # ── Auth rate limits (per client IP; QA audit 2026-07) ───────────────
+    # Fixed-window caps via app.utils.rate_limit — see that module for the
+    # Redis-backed implementation (works with the in-memory dev fallback).
+    RATE_LIMIT_REGISTER_MAX: int = 5
+    RATE_LIMIT_REGISTER_WINDOW_S: int = 3600
+    RATE_LIMIT_LOGIN_MAX: int = 10
+    RATE_LIMIT_LOGIN_WINDOW_S: int = 900
+    RATE_LIMIT_OTP_MAX: int = 8
+    RATE_LIMIT_OTP_WINDOW_S: int = 600
+    RATE_LIMIT_PW_RESET_MAX: int = 5
+    RATE_LIMIT_PW_RESET_WINDOW_S: int = 3600
+
     # ── App-wide ──────────────────────────────────────────────────────────
     APP_ENV: str = "development"
     LOG_LEVEL: str = "INFO"

@@ -285,6 +285,15 @@ async def update_profile(
     if "consent_abdm_sharing" in data:
         data["consent_abdm_sharing_at"] = now if data["consent_abdm_sharing"] else None
 
+    # ``emergency_contact`` arrives as a validated ``EmergencyContact`` model
+    # dumped to a dict by the router (``model_dump(exclude_none=True)``) —
+    # its optional ``date_of_birth`` is a Python ``date``, which the JSON
+    # column can't serialize directly. Stringify before persisting.
+    ec = data.get("emergency_contact")
+    if isinstance(ec, dict) and ec.get("date_of_birth") is not None:
+        dob = ec["date_of_birth"]
+        ec["date_of_birth"] = dob.isoformat() if hasattr(dob, "isoformat") else dob
+
     for key, val in data.items():
         if val is not None or key in (
             "consent_marketing", "consent_abdm_sharing",

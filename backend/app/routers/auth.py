@@ -9,6 +9,12 @@ Endpoints
 ``POST /api/auth/otp/send``          Resend an OTP (e.g. on the OTP screen).
 ``POST /api/auth/otp/verify``        Step 2: exchange OTP for access +
                                      refresh tokens.
+``POST /api/auth/forgot-password/request``  Send a reset OTP (if the mobile
+                                     is registered).
+``POST /api/auth/forgot-password/verify``   Exchange the OTP for a
+                                     single-use reset token.
+``POST /api/auth/forgot-password/reset``    Exchange the reset token for a
+                                     new password.
 ``POST /api/auth/refresh``           Mint a new access token from a refresh
                                      token.
 ``POST /api/auth/logout``            Revoke a refresh token.
@@ -31,12 +37,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.redis_client import get_redis
 from app.dependencies import CurrentUser, get_current_user
 from app.schemas.auth import (
     ChangePasswordRequest,
     ChangePasswordResponse,
+    ForgotPasswordRequest,
+    ForgotPasswordRequestResponse,
+    ForgotPasswordVerifyRequest,
+    ForgotPasswordVerifyResponse,
     LogoutRequest,
     OTPSendRequest,
     OTPSendResponse,
@@ -45,11 +56,14 @@ from app.schemas.auth import (
     PatientLoginResponse,
     PatientRegisterRequest,
     RefreshRequest,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
     StaffLoginRequest,
     StaffLoginResponse,
     TokenResponse,
 )
 from app.services import auth_service
+from app.utils.rate_limit import rate_limit
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -66,6 +80,9 @@ async def register_patient(
     body: PatientRegisterRequest,
     db: AsyncSession = Depends(get_db),
     redis=Depends(get_redis),
+    _rl: None = Depends(
+        rate_limit("register", settings.RATE_LIMIT_REGISTER_MAX, settings.RATE_LIMIT_REGISTER_WINDOW_S)
+    ),
 ) -> TokenResponse:
     """Create a brand-new patient account with full clinical profile.
 
@@ -112,6 +129,9 @@ async def patient_login(
     body: PatientLoginRequest,
     db: AsyncSession = Depends(get_db),
     redis=Depends(get_redis),
+    _rl: None = Depends(
+        rate_limit("login", settings.RATE_LIMIT_LOGIN_MAX, settings.RATE_LIMIT_LOGIN_WINDOW_S)
+    ),
 ) -> PatientLoginResponse:
     """Step 1: verify mobile + password and dispatch an OTP.
 
@@ -171,6 +191,9 @@ async def send_otp(
     body: OTPSendRequest,
     db: AsyncSession = Depends(get_db),
     redis=Depends(get_redis),
+    _rl: None = Depends(
+        rate_limit("otp_send", settings.RATE_LIMIT_OTP_MAX, settings.RATE_LIMIT_OTP_WINDOW_S)
+    ),
 ) -> OTPSendResponse:
     """Resend an OTP (useful when the patient ran out of time on the OTP screen).
 
@@ -187,6 +210,9 @@ async def verify_otp(
     body: OTPVerifyRequest,
     db: AsyncSession = Depends(get_db),
     redis=Depends(get_redis),
+    _rl: None = Depends(
+        rate_limit("otp_verify", settings.RATE_LIMIT_OTP_MAX, settings.RATE_LIMIT_OTP_WINDOW_S)
+    ),
 ) -> TokenResponse:
     """Step 2: verify the OTP and issue access + refresh JWTs.
 
@@ -206,6 +232,73 @@ async def verify_otp(
         return await auth_service.verify_otp(body.mobile, body.otp, redis, db)
     except ValueError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+
+
+# ── Forgot / reset password ─────────────────────────────────────────────────
+
+
+@router.post("/forgot-password/request", response_model=ForgotPasswordRequestResponse)
+async def forgot_password_request(
+    body: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+    redis=Depends(get_redis),
+    _rl: None = Depends(
+        rate_limit(
+            "forgot_password_request",
+            settings.RATE_LIMIT_PW_RESET_MAX,
+            settings.RATE_LIMIT_PW_RESET_WINDOW_S,
+        )
+    ),
+) -> ForgotPasswordRequestResponse:
+    """Step 1: send an OTP to reset the password for ``mobile``, if registered.
+
+    Always returns the same message regardless of whether the account
+    exists — see ``auth_service.request_password_reset`` for the
+    enumeration-safety rationale.
+    """
+    result = await auth_service.request_password_reset(body.mobile, redis, db)
+    return ForgotPasswordRequestResponse(**result)
+
+
+@router.post("/forgot-password/verify", response_model=ForgotPasswordVerifyResponse)
+async def forgot_password_verify(
+    body: ForgotPasswordVerifyRequest,
+    redis=Depends(get_redis),
+    _rl: None = Depends(
+        rate_limit("forgot_password_verify", settings.RATE_LIMIT_OTP_MAX, settings.RATE_LIMIT_OTP_WINDOW_S)
+    ),
+) -> ForgotPasswordVerifyResponse:
+    """Step 2: verify the OTP and exchange it for a single-use reset token.
+
+    The token (not a JWT) is what step 3 needs — verifying OTP ownership
+    must never itself grant a session.
+
+    Raises:
+        HTTPException 401: OTP wrong/expired.
+    """
+    try:
+        reset_token = await auth_service.verify_password_reset_otp(body.mobile, body.otp, redis)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    return ForgotPasswordVerifyResponse(reset_token=reset_token)
+
+
+@router.post("/forgot-password/reset", response_model=ResetPasswordResponse)
+async def forgot_password_reset(
+    body: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+    redis=Depends(get_redis),
+) -> ResetPasswordResponse:
+    """Step 3: exchange the reset token from step 2 for a new password.
+
+    Raises:
+        HTTPException 401: Token unknown/expired, or the account is gone.
+    """
+    try:
+        await auth_service.reset_password(body.reset_token, body.new_password, redis, db)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    return ResetPasswordResponse()
 
 
 # ── Session lifecycle ───────────────────────────────────────────────────────

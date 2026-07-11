@@ -73,6 +73,30 @@ class _MemoryRedis:
                     removed += 1
             return removed
 
+    async def incr(self, key: str) -> int:
+        """Atomically increment a counter, creating it at 1 if absent/expired.
+
+        Mirrors ``redis.asyncio.Redis.incr`` — used by the rate-limit
+        dependency (:mod:`app.utils.rate_limit`). Doesn't touch any existing
+        TTL; pair with :meth:`expire` on the first increment of a window.
+        """
+        async with self._lock:
+            entry = self._store.get(key)
+            if entry is not None and self._is_alive(entry[1]):
+                value = int(entry[0]) + 1
+                self._store[key] = (str(value), entry[1])
+            else:
+                value = 1
+                self._store[key] = (str(value), None)
+            return value
+
+    async def expire(self, key: str, ttl: int) -> None:
+        """Set (or refresh) a TTL on an existing key. No-op if absent."""
+        async with self._lock:
+            entry = self._store.get(key)
+            if entry is not None:
+                self._store[key] = (entry[0], time.monotonic() + ttl)
+
     async def ping(self) -> bool:
         return True
 

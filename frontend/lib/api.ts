@@ -275,7 +275,10 @@ export interface PatientRegisterRequest extends PatientAddressInput {
   mobile: string;
   password: string;
   full_name: string;
-  date_of_birth?: string | null;          // YYYY-MM-DD
+  // Required — self-registration is gated at 18+ (backend rejects DOBs
+  // implying a younger age; minors go through the caregiver "add
+  // dependent" flow instead, which never grants a login of their own).
+  date_of_birth: string;                  // YYYY-MM-DD
   gender?: "male" | "female" | "other" | null;
   blood_group?: string | null;
   email?: string | null;
@@ -322,6 +325,23 @@ export const patientAuthApi = {
   changePassword: (oldPassword: string, newPassword: string) =>
     post<{ message: string }>("/auth/patient/change-password", {
       old_password: oldPassword,
+      new_password: newPassword,
+    }),
+  /**
+   * Forgot-password — 3-step self-service recovery (no session required):
+   *   1. requestReset(mobile)       — sends an OTP if the mobile is registered.
+   *   2. verifyReset(mobile, otp)   — exchanges the OTP for a reset token.
+   *   3. resetPassword(token, pw)   — sets the new password.
+   * Step 1 always returns the same message regardless of whether the
+   * mobile exists (enumeration-safe) — don't use its response to branch UI.
+   */
+  requestPasswordReset: (mobile: string) =>
+    post<{ message: string; expires_in: number }>("/auth/forgot-password/request", { mobile }),
+  verifyPasswordReset: (mobile: string, otp: string) =>
+    post<{ reset_token: string; expires_in: number }>("/auth/forgot-password/verify", { mobile, otp }),
+  resetPassword: (resetToken: string, newPassword: string) =>
+    post<{ message: string }>("/auth/forgot-password/reset", {
+      reset_token: resetToken,
       new_password: newPassword,
     }),
   /**
