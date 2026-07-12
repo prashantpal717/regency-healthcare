@@ -17,13 +17,18 @@ import { useAppStore } from "@/lib/store";
 
 export function useRequireAuth(redirectTo = "/portal/login") {
   const token = useAppStore((s) => s.token);
+  const hasHydrated = useAppStore((s) => s.hasHydrated);
   const router = useRouter();
 
   useEffect(() => {
+    // Wait for the persisted store to finish reading localStorage before
+    // treating a null token as "signed out" — otherwise a hard refresh
+    // races the rehydration and bounces a valid session to login.
+    if (!hasHydrated) return;
     if (!token) {
       router.replace(redirectTo);
     }
-  }, [token, router, redirectTo]);
+  }, [hasHydrated, token, router, redirectTo]);
 
-  return { isAuthenticated: !!token };
+  return { isAuthenticated: hasHydrated && !!token };
 }

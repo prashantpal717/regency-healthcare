@@ -23,7 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PortalPageHero } from "@/components/patient/PortalPageHero";
-import { formatDate, formatTime } from "@/lib/utils/format";
+import { formatDate, formatTime, formatINR } from "@/lib/utils/format";
 import { cn } from "@/lib/utils";
 
 // ── Health score ring ─────────────────────────────────────────────────────────
@@ -348,9 +348,6 @@ function BillingSummaryCard({ patientId }: { patientId: string | null }) {
     refetchOnWindowFocus: true,
   });
 
-  const fmt = (n: number) =>
-    new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n);
-
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -374,14 +371,14 @@ function BillingSummaryCard({ patientId }: { patientId: string | null }) {
                 <p className="text-xs text-muted-foreground mb-0.5">Total Billed</p>
                 <p className="font-semibold text-sm flex items-center gap-1">
                   <IndianRupee className="h-3 w-3" aria-hidden />
-                  {fmt(summary.total_billed).replace("₹", "")}
+                  {formatINR(summary.total_billed).replace("₹", "")}
                 </p>
               </div>
               <div className="rounded-lg bg-green-50 p-3">
                 <p className="text-xs text-muted-foreground mb-0.5">Total Paid</p>
                 <p className="font-semibold text-sm text-green-700 flex items-center gap-1">
                   <IndianRupee className="h-3 w-3" aria-hidden />
-                  {fmt(summary.total_paid).replace("₹", "")}
+                  {formatINR(summary.total_paid).replace("₹", "")}
                 </p>
               </div>
             </div>
@@ -389,7 +386,7 @@ function BillingSummaryCard({ patientId }: { patientId: string | null }) {
               <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2.5 flex items-center justify-between">
                 <div>
                   <p className="text-xs text-red-600 font-medium">Outstanding</p>
-                  <p className="font-bold text-red-700 text-sm">{fmt(summary.outstanding)}</p>
+                  <p className="font-bold text-red-700 text-sm">{formatINR(summary.outstanding)}</p>
                 </div>
                 <Badge variant="destructive" className="gap-1">
                   <AlertTriangle className="h-3 w-3" aria-hidden />
@@ -562,7 +559,7 @@ function ActivePrescriptionsCard({ patientId }: { patientId: string | null }) {
                 <p className="text-sm font-medium truncate">
                   {rx.item_count} medication{rx.item_count !== 1 ? "s" : ""}
                   {rx.doctor_name && (
-                    <span className="font-normal text-muted-foreground"> · Dr. {rx.doctor_name}</span>
+                    <span className="font-normal text-muted-foreground"> · {rx.doctor_name}</span>
                   )}
                 </p>
                 <p className="text-xs text-muted-foreground">{formatDate(rx.prescribed_at)}</p>

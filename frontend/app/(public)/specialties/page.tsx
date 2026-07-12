@@ -113,7 +113,7 @@ export default function SpecialtiesPage() {
               />
               <StatChip
                 icon={Building2}
-                value={hospitals.length || 3}
+                value={hospitals.length || 7}
                 label={t.specialtiesPage.statHospitals}
                 isLoading={false}
               />

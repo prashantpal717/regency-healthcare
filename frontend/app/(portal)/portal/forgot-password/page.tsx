@@ -27,6 +27,7 @@ import { useI18n } from "@/lib/hooks/useI18n";
 import { patientAuthApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 
 type Step = "mobile" | "otp" | "newPassword" | "done";
@@ -97,7 +98,7 @@ export default function ForgotPasswordPage() {
 
   async function handleResetPassword(e: React.FormEvent) {
     e.preventDefault();
-    if (newPassword.length < 4) {
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
       setError(fp.errors.passwordTooShort);
       return;
     }
@@ -237,36 +238,32 @@ export default function ForgotPasswordPage() {
                   <label htmlFor="newPassword" className="text-sm font-medium">
                     {fp.stepNewPassword.newPasswordLabel}
                   </label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-                    <Input
-                      id="newPassword"
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      required
-                      autoFocus
-                      autoComplete="new-password"
-                      className="pl-9"
-                    />
-                  </div>
+                  <PasswordInput
+                    id="newPassword"
+                    icon={Lock}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                    autoFocus
+                    autoComplete="new-password"
+                    showLabel={t.a11y.showPassword}
+                    hideLabel={t.a11y.hidePassword}
+                  />
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="confirmPassword" className="text-sm font-medium">
                     {fp.stepNewPassword.confirmPasswordLabel}
                   </label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-                    <Input
-                      id="confirmPassword"
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      required
-                      autoComplete="new-password"
-                      className="pl-9"
-                    />
-                  </div>
+                  <PasswordInput
+                    id="confirmPassword"
+                    icon={Lock}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    autoComplete="new-password"
+                    showLabel={t.a11y.showPassword}
+                    hideLabel={t.a11y.hidePassword}
+                  />
                 </div>
 
                 {error && (

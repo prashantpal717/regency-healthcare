@@ -31,6 +31,7 @@ from app.config import settings
 from app.models.patient import Patient
 from app.models.user import User, UserRole
 from app.services import auth_service
+from app.utils.validators import normalize_mobile_for_matching
 
 log = structlog.get_logger()
 
@@ -55,8 +56,14 @@ async def roster(phone: str, db: AsyncSession) -> list[dict]:
     the only family/dependent mechanism WhatsApp identity linking reuses
     (the separate ``CaregiverRelationship`` system is not in scope there).
     """
+    # Normalize before matching — callers pass phones in inconsistent raw
+    # formats (country-code-prefixed, WhatsApp's 12-digit wa_id, etc.) that
+    # otherwise fail to match the bare-10-digit format stored on
+    # ``User.mobile`` at portal registration (M19.9 sync bug). A no-op for
+    # callers (like ``whatsapp_identity_service``) that already normalize
+    # before calling.
     user = (
-        await db.execute(select(User).where(User.mobile == phone.strip()))
+        await db.execute(select(User).where(User.mobile == normalize_mobile_for_matching(phone)))
     ).scalar_one_or_none()
     if user is None:
         return []
@@ -109,7 +116,11 @@ async def resolve_online_patient(
 
     Raises ``ValueError`` for missing/invalid input (router → 400).
     """
-    phone = phone.strip()
+    # Normalize before matching (and before creating a new User below) so a
+    # guest phone in a non-canonical format (country code, spacing, etc.)
+    # still links to an existing portal account instead of spawning an
+    # orphan Patient (M19.9 sync bug).
+    phone = normalize_mobile_for_matching(phone)
     user = (
         await db.execute(select(User).where(User.mobile == phone))
     ).scalar_one_or_none()

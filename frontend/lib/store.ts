@@ -141,6 +141,19 @@ interface AppState extends AuthState {
    */
   reducedGlass: boolean;
   setReducedGlass: (v: boolean) => void;
+
+  /**
+   * Flips to `true` once zustand's `persist` middleware has finished
+   * reading `localStorage` on initial mount. `persist` rehydrates
+   * asynchronously, so on a hard refresh `token` is briefly `null` (the
+   * in-memory initial state) even when a valid token is sitting in
+   * `localStorage`. Auth guards (`useRequireAuth`) must wait for this flag
+   * before treating a `null` token as "signed out" — otherwise every
+   * refresh briefly bounces the user to the login page. Never persisted
+   * (see `partialize`) — it must start `false` on every load.
+   */
+  hasHydrated: boolean;
+  setHasHydrated: (v: boolean) => void;
 }
 
 /** Canonical empty-auth state used by both `setAuth` and `clearAuth`. */
@@ -169,9 +182,11 @@ export const useAppStore = create<AppState>()(
       activeDependentId: null,
       activeDependentName: null,
       reducedGlass: false,
+      hasHydrated: false,
 
       setLanguage: (lang) => set({ language: lang }),
       setReducedGlass: (v) => set({ reducedGlass: v }),
+      setHasHydrated: (v) => set({ hasHydrated: v }),
       setAuth: (auth) => set((s) => ({ ...s, ...EMPTY_AUTH, ...auth, activeDependentId: null, activeDependentName: null })),
       // Wipe caregiver context on sign-out too — auth state mirrors the
       // ``activeDependentId`` lifetime (a new login should never inherit
@@ -202,3 +217,25 @@ export const useAppStore = create<AppState>()(
     }
   )
 );
+
+// Signal auth guards once the localStorage read completes — see
+// `hasHydrated` above for why this matters on a hard refresh.
+//
+// Deliberately wired here, as separate statements AFTER `useAppStore` is
+// fully assigned, rather than via an `onRehydrateStorage` callback passed
+// into `persist(...)` above. `persist`'s storage read can complete
+// *synchronously* (localStorage is sync) during the `create()` call itself
+// — before the `const useAppStore = ...` assignment finishes — so a
+// callback that closes over `useAppStore` and runs from inside that same
+// `create()` call throws "Cannot access 'useAppStore' before
+// initialization" every time, and `hasHydrated` never flips to `true`
+// (the portal is then stuck rendering nothing, forever — see incident
+// 2026-07-12). `onFinishHydration` covers the async-completion case;
+// the `hasHydrated()` check covers the synchronous case that already
+// finished by the time we reach this line.
+useAppStore.persist.onFinishHydration(() => {
+  useAppStore.getState().setHasHydrated(true);
+});
+if (useAppStore.persist.hasHydrated()) {
+  useAppStore.getState().setHasHydrated(true);
+}

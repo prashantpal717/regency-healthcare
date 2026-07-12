@@ -56,6 +56,7 @@ from app.models.doctor_analytics import DoctorAnalytics
 from app.models.doctor_availability import AvailabilityMode
 from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.models.slot import Slot
+from app.utils.validators import normalize_mobile_for_matching
 
 log = structlog.get_logger()
 
@@ -231,7 +232,12 @@ async def _resolve_patient(
     if not patient_phone or not patient_name:
         raise ValueError("Guest booking requires patient_name + patient_phone")
 
-    phone = patient_phone.strip()
+    # Normalize before matching — callers pass phones in inconsistent
+    # formats (country-code-prefixed, WhatsApp's 12-digit wa_id, etc.) that
+    # otherwise fail to match the bare-10-digit format stored on
+    # ``User.mobile`` at portal registration, creating an orphan Patient
+    # instead of linking the existing account (M19.9 sync bug).
+    phone = normalize_mobile_for_matching(patient_phone)
     user = (
         await db.execute(select(User).where(User.mobile == phone))
     ).scalar_one_or_none()

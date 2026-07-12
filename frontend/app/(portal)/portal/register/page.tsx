@@ -42,6 +42,7 @@ import { useAppStore } from "@/lib/store";
 import { patientAuthApi, type PatientRegisterRequest } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { INDIAN_STATES, getDistricts } from "@/lib/data/india-geo";
 import { cn } from "@/lib/utils";
@@ -168,7 +169,9 @@ export default function PatientRegisterPage() {
       if (!/^[6-9]\d{9}$/.test(form.mobile)) {
         return "Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9.";
       }
-      if (form.password.length < 4) return "Password must be at least 4 characters.";
+      if (form.password.length < 8) return "Password must be at least 8 characters.";
+      if (!/[A-Za-z]/.test(form.password)) return "Password must contain at least one letter.";
+      if (!/\d/.test(form.password)) return "Password must contain at least one digit.";
       if (form.password !== form.confirmPassword) return "Passwords don't match — re-enter to confirm.";
     }
     if (s === "identity") {
@@ -178,6 +181,11 @@ export default function PatientRegisterPage() {
       if (!form.dateOfBirth) return "Please enter your date of birth.";
       if (calcAge(form.dateOfBirth) < 18) {
         return "You must be 18 or older to create your own account. To manage care for someone younger, add them as a dependent after signing up.";
+      }
+      // Email is optional (backend: `Optional[EmailStr]`) — only validate
+      // format when the patient actually typed something.
+      if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+        return "Enter a valid email address.";
       }
     }
     if (s === "address") {
@@ -470,6 +478,7 @@ function FieldLabel({ children, htmlFor, hint }: {
 
 // ── Step 1: Account ──────────────────────────────────────────────────────
 function StepAccount({ form, update }: StepProps) {
+  const { t } = useI18n();
   return (
     <div className="space-y-3">
       <div>
@@ -490,28 +499,30 @@ function StepAccount({ form, update }: StepProps) {
         </div>
       </div>
       <div>
-        <FieldLabel htmlFor="password" hint="Minimum 4 characters">Create password</FieldLabel>
-        <div className="relative mt-1">
-          <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
-          <Input
-            id="password" type="password"
-            value={form.password}
-            onChange={(e) => update("password", e.target.value)}
-            className="pl-9" placeholder="••••"
-          />
-        </div>
+        <FieldLabel htmlFor="password" hint="At least 8 characters, with a letter and a number">Create password</FieldLabel>
+        <PasswordInput
+          id="password"
+          icon={Lock}
+          value={form.password}
+          onChange={(e) => update("password", e.target.value)}
+          placeholder="••••"
+          className="mt-1"
+          showLabel={t.a11y.showPassword}
+          hideLabel={t.a11y.hidePassword}
+        />
       </div>
       <div>
         <FieldLabel htmlFor="confirmPassword">Confirm password</FieldLabel>
-        <div className="relative mt-1">
-          <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
-          <Input
-            id="confirmPassword" type="password"
-            value={form.confirmPassword}
-            onChange={(e) => update("confirmPassword", e.target.value)}
-            className="pl-9" placeholder="••••"
-          />
-        </div>
+        <PasswordInput
+          id="confirmPassword"
+          icon={Lock}
+          value={form.confirmPassword}
+          onChange={(e) => update("confirmPassword", e.target.value)}
+          placeholder="••••"
+          className="mt-1"
+          showLabel={t.a11y.showPassword}
+          hideLabel={t.a11y.hidePassword}
+        />
       </div>
     </div>
   );

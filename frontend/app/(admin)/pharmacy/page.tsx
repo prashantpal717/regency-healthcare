@@ -150,7 +150,7 @@ function DispensingQueue() {
                           {item.doctor_name && (
                             <span className="flex items-center gap-1">
                               <User className="h-3 w-3" />
-                              Dr. {item.doctor_name}
+                              {item.doctor_name}
                             </span>
                           )}
                           <span className="flex items-center gap-1">

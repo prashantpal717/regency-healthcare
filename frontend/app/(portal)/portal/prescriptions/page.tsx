@@ -169,7 +169,7 @@ export default function PrescriptionsPage() {
                   {detail.doctor_name && (
                     <span className="ml-3">
                       <User className="inline h-3.5 w-3.5 mr-1" />
-                      Dr. {detail.doctor_name}
+                      {detail.doctor_name}
                     </span>
                   )}
                   {detail.hospital_name && (
@@ -433,7 +433,7 @@ export default function PrescriptionsPage() {
                       <div>
                         <h3 className="font-semibold">
                           {rx.item_count} medication{rx.item_count !== 1 ? "s" : ""}
-                          {rx.doctor_name && <span className="font-normal text-muted-foreground"> — Dr. {rx.doctor_name}</span>}
+                          {rx.doctor_name && <span className="font-normal text-muted-foreground"> — {rx.doctor_name}</span>}
                         </h3>
                         <div className="flex items-center gap-3 text-sm text-muted-foreground mt-0.5">
                           <span>{formatDate(rx.prescribed_at)}</span>

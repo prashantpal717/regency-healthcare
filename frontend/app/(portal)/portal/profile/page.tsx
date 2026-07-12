@@ -33,6 +33,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PortalPageHero } from "@/components/patient/PortalPageHero";
 import { formatDate } from "@/lib/utils/format";
@@ -369,7 +370,10 @@ function ChangePasswordCard() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (newPwd.length < 4) { setError(t.portal.passwordTooShort); return; }
+    if (newPwd.length < 8 || !/[A-Za-z]/.test(newPwd) || !/\d/.test(newPwd)) {
+      setError(t.portal.passwordTooShort);
+      return;
+    }
     if (newPwd !== confirmPwd) { setError(t.portal.passwordsDoNotMatch); return; }
     mutation.mutate({ oldP: oldPwd, newP: newPwd });
   }
@@ -386,17 +390,20 @@ function ChangePasswordCard() {
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-3">
           <FormRow label={t.portal.currentPassword} htmlFor="old_pwd" required>
-            <Input id="old_pwd" type="password" value={oldPwd}
-              onChange={(e) => setOldPwd(e.target.value)} required autoComplete="current-password" />
+            <PasswordInput id="old_pwd" value={oldPwd}
+              onChange={(e) => setOldPwd(e.target.value)} required autoComplete="current-password"
+              showLabel={t.a11y.showPassword} hideLabel={t.a11y.hidePassword} />
           </FormRow>
           <div className="grid sm:grid-cols-2 gap-3">
             <FormRow label={t.portal.newPassword} htmlFor="new_pwd" required>
-              <Input id="new_pwd" type="password" value={newPwd}
-                onChange={(e) => setNewPwd(e.target.value)} required autoComplete="new-password" minLength={4} />
+              <PasswordInput id="new_pwd" value={newPwd}
+                onChange={(e) => setNewPwd(e.target.value)} required autoComplete="new-password" minLength={8}
+                showLabel={t.a11y.showPassword} hideLabel={t.a11y.hidePassword} />
             </FormRow>
             <FormRow label={t.portal.confirmPassword} htmlFor="confirm_pwd" required>
-              <Input id="confirm_pwd" type="password" value={confirmPwd}
-                onChange={(e) => setConfirmPwd(e.target.value)} required autoComplete="new-password" minLength={4} />
+              <PasswordInput id="confirm_pwd" value={confirmPwd}
+                onChange={(e) => setConfirmPwd(e.target.value)} required autoComplete="new-password" minLength={8}
+                showLabel={t.a11y.showPassword} hideLabel={t.a11y.hidePassword} />
             </FormRow>
           </div>
 

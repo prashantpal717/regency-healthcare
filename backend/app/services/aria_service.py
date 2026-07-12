@@ -53,6 +53,7 @@ from app.schemas.aria import (
     AriaPatientHistoryResponse,
     AriaRescheduleRequest,
 )
+from app.utils.validators import normalize_mobile_for_matching
 
 # Legacy imports kept so the older endpoints still resolve.
 from app.ai import get_llm_client
@@ -415,7 +416,12 @@ async def book_via_aria(
 
     from app.services.appointment_service import book_appointment as svc_book
 
-    phone = body.patient_phone.strip()
+    # Normalize before matching — Aria's chat/voice channels receive phones
+    # in inconsistent raw formats that otherwise fail to match the
+    # bare-10-digit format stored on ``User.mobile`` at portal registration,
+    # creating an orphan Patient instead of linking the existing account
+    # (M19.9 sync bug).
+    phone = normalize_mobile_for_matching(body.patient_phone)
 
     # M19.5 — broaden the safety net. The previous code only wrapped the
     # ``svc_book`` call in try/except. Anything that threw during the
@@ -666,7 +672,9 @@ async def find_appointments_for_management(
     from app.models.user import User
 
     user = (
-        await db.execute(select(User).where(User.mobile == phone.strip()))
+        await db.execute(
+            select(User).where(User.mobile == normalize_mobile_for_matching(phone))
+        )
     ).scalar_one_or_none()
     if user is None:
         return []

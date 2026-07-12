@@ -311,7 +311,7 @@ export default function ReportsPage() {
                       <div className="flex items-center gap-3 text-sm text-muted-foreground mt-0.5">
                         <span>{formatDate(report.report_date)}</span>
                         {report.ordered_by_name && (
-                          <span>Dr. {report.ordered_by_name}</span>
+                          <span>{report.ordered_by_name}</span>
                         )}
                         {report.hospital_name && (
                           <span>{report.hospital_name}</span>

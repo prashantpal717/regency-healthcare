@@ -1031,7 +1031,10 @@ async def _book_tele_slot(db: AsyncSession, redis: Any, wa_id: str, session: dic
         slot_id=UUID(session["slot_id"]),
         chief_complaint=_DEFAULT_COMPLAINT,
         patient_name=name,
-        patient_phone=wa_id,
+        # Convert the 12-digit wa_id to the portal's bare-10-digit mobile
+        # format so this booking links to an existing portal account
+        # instead of creating an orphan Patient (M19.9 sync bug).
+        patient_phone=whatsapp_identity_service.to_mobile_format(wa_id),
         appt_type="teleconsult",
         language=lang,
         consent_given=True,  # the Confirm tap IS the consent + HITL gate
@@ -1087,7 +1090,10 @@ async def _book_opd_token(db: AsyncSession, redis: Any, wa_id: str, session: dic
             db,
             UUID(session["opd_session_id"]),
             patient_name=name,
-            patient_phone=wa_id,
+            # Convert the 12-digit wa_id to the portal's bare-10-digit
+            # mobile format so this booking links to an existing portal
+            # account instead of creating an orphan Patient (M19.9 sync bug).
+            patient_phone=whatsapp_identity_service.to_mobile_format(wa_id),
             chief_complaint=_DEFAULT_COMPLAINT,
         )
     except (PermissionError, ValueError, LookupError) as exc:

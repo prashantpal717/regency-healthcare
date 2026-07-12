@@ -26,10 +26,12 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.patient import EmergencyContact
 from app.utils.validators import (
+    MIN_PASSWORD_LENGTH,
     calc_age,
     normalize_indian_mobile,
     reject_future_or_unrealistic_dob,
     validate_human_name,
+    validate_password_strength,
 )
 
 MIN_SELF_REGISTRATION_AGE = 18
@@ -141,7 +143,12 @@ class ChangePasswordRequest(BaseModel):
     """
 
     old_password: str = Field(..., min_length=4, max_length=128)
-    new_password: str = Field(..., min_length=4, max_length=128)
+    new_password: str = Field(..., min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _validate_new_password(cls, v: str) -> str:
+        return validate_password_strength(v)
 
 
 class ChangePasswordResponse(BaseModel):
@@ -167,7 +174,7 @@ class PatientRegisterRequest(BaseModel):
     """
 
     mobile: str = Field(..., min_length=10, max_length=15)
-    password: str = Field(..., min_length=4, max_length=128)
+    password: str = Field(..., min_length=MIN_PASSWORD_LENGTH, max_length=128)
     full_name: str = Field(..., min_length=2, max_length=120)
     date_of_birth: date
     gender: Optional[str] = Field(default=None, description="male | female | other")
@@ -212,6 +219,11 @@ class PatientRegisterRequest(BaseModel):
     @classmethod
     def _strip_mobile(cls, v: str) -> str:
         return normalize_indian_mobile(v)
+
+    @field_validator("password")
+    @classmethod
+    def _validate_password(cls, v: str) -> str:
+        return validate_password_strength(v)
 
     @field_validator("full_name")
     @classmethod
@@ -287,7 +299,12 @@ class ForgotPasswordVerifyResponse(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     reset_token: str = Field(..., min_length=1)
-    new_password: str = Field(..., min_length=4, max_length=128)
+    new_password: str = Field(..., min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _validate_new_password(cls, v: str) -> str:
+        return validate_password_strength(v)
 
 
 class ResetPasswordResponse(BaseModel):

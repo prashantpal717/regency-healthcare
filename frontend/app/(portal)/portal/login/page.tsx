@@ -29,6 +29,7 @@ import { useAppStore } from "@/lib/store";
 import { authApi, patientAuthApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 
 type Step = "password" | "otp";
@@ -192,19 +193,17 @@ export default function PortalLoginPage() {
                       Forgot password?
                     </Link>
                   </div>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-                    <Input
-                      id="password"
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter your password"
-                      required
-                      autoComplete="current-password"
-                      className="pl-9"
-                    />
-                  </div>
+                  <PasswordInput
+                    id="password"
+                    icon={Lock}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    required
+                    autoComplete="current-password"
+                    showLabel={t.a11y.showPassword}
+                    hideLabel={t.a11y.hidePassword}
+                  />
                 </div>
 
                 {error && (
