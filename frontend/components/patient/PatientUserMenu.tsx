@@ -13,10 +13,11 @@
  *
  * Behaviour
  * ---------
- * - Reads `displayName` from Zustand. If empty, fires the
- *   `["portal","dashboard"]` query (same key as the dashboard page
- *   uses, so it's free if the dashboard is cached) and hydrates the
- *   store with the resolved name.
+ * - Reads `displayName` from Zustand for instant paint, and verifies it
+ *   against the `["portal","dashboard","self"]` query (the dashboard
+ *   page's "acting as self" cache entry, so it's free when the dashboard
+ *   is cached). A mismatch — stale localStorage, account switch — is
+ *   corrected from the server response.
  * - Renders a name chip with a User icon + chevron. Tapping toggles
  *   a dropdown with "My Profile" → `/portal/profile` and "Logout"
  *   (uses `useSignOut` so the refresh token is revoked server-side).
@@ -47,28 +48,36 @@ import { cn } from "@/lib/utils";
  *
  * Order:
  *   1. `displayName` from Zustand (set at registration, or by a previous
- *      render that hydrated it).
- *   2. Live `/me/dashboard` query — same cache key as the dashboard page.
+ *      render that hydrated it) — instant paint, then verified below.
+ *   2. Live `/me/dashboard` query — pinned to the dashboard page's
+ *      "acting as self" cache entry (`["portal","dashboard","self"]`).
  *   3. `+91 mobile` fallback while the dashboard request is in flight.
  *   4. Literal "Patient" if nothing else is available.
+ *
+ * The query stays enabled even when a stored name exists: `displayName`
+ * is persisted to localStorage, so it can go stale (or belong to a
+ * previous account on this device). Whenever the server disagrees, the
+ * fresh name wins and is written back. While the caregiver is
+ * "acting for" a dependent the fetch is paused — the api layer would
+ * attach `X-Acting-For` and return the dependent's dashboard, and this
+ * chip must always show the signed-in user, not the dependent.
  */
 export function usePatientDisplayName() {
   const storedName = useAppStore((s) => s.displayName);
   const mobile     = useAppStore((s) => s.mobile);
   const patientId  = useAppStore((s) => s.patientId);
   const token      = useAppStore((s) => s.token);
+  const acting     = useAppStore((s) => s.activeDependentId);
 
   const { data } = useQuery({
-    queryKey: ["portal", "dashboard"],
+    queryKey: ["portal", "dashboard", "self"],
     queryFn: portalApi.dashboard,
-    // Only fetch if the store doesn't already know the name AND the user
-    // is authenticated with a patient role.
-    enabled: !storedName && !!token && !!patientId,
+    enabled: !!token && !!patientId && !acting,
     staleTime: 5 * 60_000,
   });
 
-  // Persist the resolved name back into the store so subsequent renders
-  // skip the lookup.
+  // Write the verified name back into the store (and localStorage) so
+  // the next paint is instant and other surfaces can reuse it.
   useEffect(() => {
     const fetched = data?.patient?.name;
     if (fetched && fetched !== storedName) {

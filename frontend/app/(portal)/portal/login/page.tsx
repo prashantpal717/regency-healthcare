@@ -21,6 +21,7 @@
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { Smartphone, Lock, KeyRound, Loader2, Info, UserPlus, AlertCircle } from "lucide-react";
 
 import { LogoMark, LogoText } from "@/components/ui/LogoMark";
@@ -37,6 +38,7 @@ type Step = "password" | "otp";
 export default function PortalLoginPage() {
   const { t } = useI18n();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const setAuth = useAppStore((s) => s.setAuth);
 
   // ``?reason=expired`` is appended by the api-client when an expired token
@@ -94,6 +96,10 @@ export default function PortalLoginPage() {
         patientId: patient_id ?? null,
         role: "patient",
       });
+      // A different account may have used this tab before (sign-out is not
+      // guaranteed — e.g. an expired-session redirect). Any queries cached
+      // under the old identity would otherwise be served to this one.
+      queryClient.clear();
       router.replace("/portal");
     } catch {
       setError("Invalid OTP. Please try again.");

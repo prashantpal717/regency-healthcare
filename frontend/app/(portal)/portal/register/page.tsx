@@ -30,6 +30,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Smartphone, Lock, User, Calendar, Droplets, Mail, HeartPulse,
   AlertTriangle, Phone, Loader2, ArrowLeft, ArrowRight, Check,
@@ -138,6 +139,7 @@ const STEP_META: Record<StepKey, StepMeta> = {
 // ── Page component ────────────────────────────────────────────────────────
 export default function PatientRegisterPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { t } = useI18n();
   const setAuth = useAppStore((s) => s.setAuth);
 
@@ -271,6 +273,9 @@ export default function PatientRegisterPage() {
         mobile: form.mobile, patientId: patient_id ?? null,
         role: "patient", displayName: form.fullName.trim(),
       });
+      // New identity on this device — drop any queries cached under a
+      // previous account (same rationale as the login page).
+      queryClient.clear();
       router.replace("/portal");
     } catch (err: any) {
       const msg = typeof err?.message === "string" ? err.message : "Registration failed.";

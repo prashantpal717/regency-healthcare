@@ -21,12 +21,14 @@
 
 import { useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { useAppStore } from "@/lib/store";
 import { patientAuthApi } from "@/lib/api";
 
 export function useSignOut(defaultRedirect = "/portal/login") {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const refreshToken = useAppStore((s) => s.refreshToken);
   const clearAuth = useAppStore((s) => s.clearAuth);
 
@@ -38,8 +40,13 @@ export function useSignOut(defaultRedirect = "/portal/login") {
         await patientAuthApi.logout(refreshToken);
       }
       clearAuth();
+      // Drop every cached query. The React Query cache is keyed per
+      // resource, not per user — leaving it populated lets the next
+      // sign-in on this device read the previous patient's data (name
+      // chip, dashboard, reports …) straight from memory.
+      queryClient.clear();
       router.replace(redirect ?? defaultRedirect);
     },
-    [refreshToken, clearAuth, router, defaultRedirect],
+    [refreshToken, clearAuth, queryClient, router, defaultRedirect],
   );
 }

@@ -666,29 +666,6 @@ export default function ProfilePage() {
           {/* Notification preferences */}
           <NotificationPreferencesCard />
 
-          {/* Family members — placeholder for the dependent-profiles feature.
-              Backend tables + delegation auth + switcher UI are a follow-up
-              sprint; this card just announces the roadmap entry. */}
-          <Card className="border-dashed">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-blue-600" aria-hidden />
-                  {t.portal.family.title}
-                </span>
-                <Badge variant="secondary" className="text-[10px]">
-                  {t.portal.family.comingSoon}
-                </Badge>
-              </CardTitle>
-              <p className="text-xs text-muted-foreground">{t.portal.family.description}</p>
-            </CardHeader>
-            <CardContent>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {t.portal.family.blurb}
-              </p>
-            </CardContent>
-          </Card>
-
           {/* AI summary */}
           {patient.ai_summary && (
             <Card className="border-blue-200/60 bg-blue-50/40">
