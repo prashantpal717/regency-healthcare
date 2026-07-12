@@ -104,11 +104,11 @@ const QUICK_LINKS = [
 ];
 
 const SOCIALS: { icon: React.ElementType; href: string; label: string }[] = [
-  { icon: Facebook,  href: "#", label: "Facebook"  },
-  { icon: Instagram, href: "#", label: "Instagram" },
-  { icon: Twitter,   href: "#", label: "Twitter"   },
-  { icon: Youtube,   href: "#", label: "YouTube"   },
-  { icon: Linkedin,  href: "#", label: "LinkedIn"  },
+  { icon: Facebook,  href: "https://www.facebook.com/regency.hospital", label: "Facebook"  },
+  { icon: Instagram, href: "https://www.instagram.com/regencyhealthofficial/?utm_source=ig_web_button_share_sheet", label: "Instagram" },
+  { icon: Twitter,   href: "https://x.com/Regency_Hsptl", label: "Twitter"   },
+  { icon: Youtube,   href: "https://youtube.com/@regencyhealthofficial?si=WfMNX8B4HcStedIA", label: "YouTube"   },
+  { icon: Linkedin,  href: "https://www.linkedin.com/company/regency-healthcare---kanpur/", label: "LinkedIn"  },
 ];
 
 export function Footer() {
@@ -154,6 +154,8 @@ export function Footer() {
                   <a
                     key={label}
                     href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     aria-label={label}
                     className="group/soc h-9 w-9 rounded-xl border border-border bg-background flex items-center justify-center hover:border-blue-500/40 hover:bg-blue-500/5 hover:-translate-y-0.5 transition-all duration-300"
                   >

@@ -28,6 +28,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.models.caregiver import (
+    CaregiverProfile,
+    CaregiverRelationship,
+    RelationshipStatus,
+)
 from app.models.patient import Patient
 from app.models.user import User, UserRole
 from app.services import auth_service
@@ -50,11 +55,16 @@ def _compute_age(dob: date_cls | None) -> int | None:
 async def roster(phone: str, db: AsyncSession) -> list[dict]:
     """Patients registered under a phone (oldest first), for the dropdown.
 
+    Includes both patients directly owned by the phone's ``User``
+    (``Patient.user_id``) and any dependents linked to that user through an
+    *active* ``CaregiverRelationship`` — dependents added via the caregiver
+    wizard have ``Patient.user_id IS NULL`` (they have no login of their
+    own) and only resolve through the relationship table, so both sources
+    must be queried for the roster to be complete.
+
     Public (not ``_``-prefixed): also called by
     ``app.services.whatsapp_identity_service`` (Aria-on-WhatsApp Phase 2) to
-    resolve a ``wa_id`` to the same patient roster the booking flow uses —
-    the only family/dependent mechanism WhatsApp identity linking reuses
-    (the separate ``CaregiverRelationship`` system is not in scope there).
+    resolve a ``wa_id`` to the same patient roster the booking flow uses.
     """
     # Normalize before matching — callers pass phones in inconsistent raw
     # formats (country-code-prefixed, WhatsApp's 12-digit wa_id, etc.) that
@@ -67,16 +77,30 @@ async def roster(phone: str, db: AsyncSession) -> list[dict]:
     ).scalar_one_or_none()
     if user is None:
         return []
-    patients = (
+    own_patients = (
         await db.execute(
             select(Patient)
             .where(Patient.user_id == user.id)
             .order_by(Patient.created_at.asc())
         )
     ).scalars().all()
+    dependents = (
+        await db.execute(
+            select(Patient)
+            .join(CaregiverRelationship, CaregiverRelationship.dependent_patient_id == Patient.id)
+            .join(CaregiverProfile, CaregiverProfile.id == CaregiverRelationship.caregiver_profile_id)
+            .where(
+                CaregiverProfile.user_id == user.id,
+                CaregiverRelationship.status == RelationshipStatus.active.value,
+            )
+            .order_by(Patient.created_at.asc())
+        )
+    ).scalars().all()
+    seen = {p.id for p in own_patients}
+    all_patients = list(own_patients) + [d for d in dependents if d.id not in seen]
     return [
         {"id": str(p.id), "name": p.full_name, "age": _compute_age(p.date_of_birth)}
-        for p in patients
+        for p in all_patients
     ]
 
 
@@ -111,8 +135,10 @@ async def resolve_online_patient(
     """Resolve the Patient an online (guest) booking is for.
 
     Phone must already be verified by the caller. Either an existing
-    ``patient_id`` that belongs to this phone, or a new ``name`` (+ optional
-    DOB) which auto-creates a claimable profile under the phone's account.
+    ``patient_id`` that belongs to this phone (owned directly, or an active
+    caregiver-linked dependent — same two sources ``roster()`` draws from),
+    or a new ``name`` (+ optional DOB) which auto-creates a claimable
+    profile under the phone's account.
 
     Raises ``ValueError`` for missing/invalid input (router → 400).
     """
@@ -135,6 +161,19 @@ async def resolve_online_patient(
                 )
             )
         ).scalar_one_or_none()
+        if patient is None:
+            patient = (
+                await db.execute(
+                    select(Patient)
+                    .join(CaregiverRelationship, CaregiverRelationship.dependent_patient_id == Patient.id)
+                    .join(CaregiverProfile, CaregiverProfile.id == CaregiverRelationship.caregiver_profile_id)
+                    .where(
+                        Patient.id == patient_id,
+                        CaregiverProfile.user_id == user.id,
+                        CaregiverRelationship.status == RelationshipStatus.active.value,
+                    )
+                )
+            ).scalar_one_or_none()
         if patient is None:
             raise ValueError("That patient isn't registered under this number.")
         return patient

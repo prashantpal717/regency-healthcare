@@ -270,20 +270,6 @@ export default function PortalLoginPage() {
                 </div>
               </form>
             )}
-
-            {/* Dev hint — OTP is always 1234 in development. Gated to
-                non-production builds only: showing default credentials in
-                the UI is a real disclosure risk if this ever ships as-is
-                (QA audit 2026-07). */}
-            {process.env.NODE_ENV !== "production" && (
-              <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
-                <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden />
-                <span>
-                  Default password for seeded patients is <strong>1234</strong>.
-                  In dev the OTP is always <strong>1234</strong> (also printed in the backend console).
-                </span>
-              </div>
-            )}
           </CardContent>
         </Card>
 

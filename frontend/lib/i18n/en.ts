@@ -551,7 +551,7 @@ export const en = {
     at: "at",
     eyebrow: "BOOK IN UNDER 60 SECONDS",
     landingTitle: "Care, scheduled around your life.",
-    landingSubtitle: "Browse 50+ specialists, pick a slot that works for you, and confirm — no phone calls, no waiting.",
+    landingSubtitle: "Browse 240+ specialists, pick a slot that works for you, and confirm — no phone calls, no waiting.",
     journey: {
       title: "Three steps to your appointment",
       step1Title: "Browse doctors",
@@ -563,7 +563,7 @@ export const en = {
     },
     findDoctor: {
       title: "Find a doctor",
-      body: "Search across 50+ specialists in Kanpur, Lucknow & Gorakhpur and book a slot in one tap.",
+      body: "Search across 240+ specialists in Kanpur, Lucknow & Gorakhpur and book a slot in one tap.",
       cta: "Browse specialists",
     },
     portal: {
