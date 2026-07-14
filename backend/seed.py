@@ -1983,6 +1983,10 @@ async def seed_support_data_preserving_doctors() -> None:
         from seed_lab import seed_lab_catalog
         await seed_lab_catalog(db, hospitals)
 
+        print("\nSeeding blood bank (donors, donations, screening, units)...")
+        from seed_blood_bank import seed_blood_bank
+        await seed_blood_bank(db, hospitals, patients, doctors)
+
         print("\nSeeding inventory portal data...")
         from seed_inventory import seed_inventory
         await seed_inventory(db, hospitals)
@@ -2297,7 +2301,7 @@ async def main() -> None:
 
         print("\nSeeding blood bank (donors, donations, screening, units)...")
         from seed_blood_bank import seed_blood_bank
-        await seed_blood_bank(db, hospitals)
+        await seed_blood_bank(db, hospitals, patients, doctors)
 
         print("\nSeeding inventory portal (items, stores, supply batches)...")
         from seed_inventory import seed_inventory

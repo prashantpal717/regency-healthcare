@@ -39,7 +39,12 @@ import portal_client
 from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
-from pipecat.frames.frames import Frame, LLMContextFrame, TTSSpeakFrame
+from pipecat.frames.frames import (
+    Frame,
+    LLMContextFrame,
+    TTSSpeakFrame,
+    TTSUpdateSettingsFrame,
+)
 from pipecat.turns.user_turn_strategies import (
     TurnAnalyzerUserTurnStopStrategy,
     UserTurnStrategies,
@@ -98,21 +103,31 @@ def _last_user_text(messages) -> str | None:
 async def _flush_transcript(call_sid, messages_snapshot, state, grounding_source="none"):
     """Report transcript turns not yet sent, from a snapshot of context.messages.
 
-    ``context.messages`` accumulates the full conversation (the user/assistant
-    aggregators record every turn, including the canned greeting). Each user
-    turn this fires once with everything new since the last flush — typically
-    the previous assistant reply + the current user message. The grounding
-    source is attached to the user (caller) turn so the dashboard can show why
-    the agent answered as it did. Best-effort: never raises into the pipeline.
+    Each user turn this fires once with everything new since the last flush —
+    typically the previous assistant reply + the current user message. The
+    grounding source is attached to the user (caller) turn so the dashboard
+    can show why the agent answered as it did.
+
+    Dedupe is by message IDENTITY, not list position: ``context.messages`` is
+    no longer append-only (filler acks are stripped and old turns are trimmed
+    out of the LLM window), so a position counter would skip or double-report
+    turns. ``state`` keeps the id() of every message already handled plus a
+    strong reference to it, so a trimmed message's id can never be recycled
+    by a new object. Best-effort: never raises into the pipeline.
     """
     if not call_sid:
         return
     try:
-        already = state["reported"]
-        for msg in messages_snapshot[already:]:
+        seen_ids: set = state.setdefault("seen_ids", set())
+        seen_refs: list = state.setdefault("seen_refs", [])
+        for msg in messages_snapshot:
+            if id(msg) in seen_ids:
+                continue
+            seen_ids.add(id(msg))
+            seen_refs.append(msg)
             role, content = _extract_role_content(msg)
             if not content or role == "system":
-                continue  # skip the system prompt + injected grounding notes
+                continue  # skip the system prompt + injected per-turn notes
             mapped = "caller" if role == "user" else "agent" if role == "assistant" else role
             await portal_client.report_turn(
                 call_sid=call_sid,
@@ -120,7 +135,6 @@ async def _flush_transcript(call_sid, messages_snapshot, state, grounding_source
                 text=content,
                 grounding_source=grounding_source if role == "user" else None,
             )
-        state["reported"] = len(messages_snapshot)
     except Exception as exc:
         logger.warning(f"transcript flush failed (non-fatal): {exc}")
 
@@ -134,6 +148,54 @@ _ACK_PHRASES = {
     "hi": ["जी,", "ज़रूर,", "हाँ जी,"],
     "en": ["Sure,", "Okay,", "Alright,"],
 }
+
+#: How many caller turns (with their replies) the LLM sees. The last live
+#: call carried all 44 turns plus every stale "Relevant facts" note, and the
+#: model kept answering from old context (wrong doctor, wrong language).
+#: Owner requirement 2026-07-13: last 5 exchanges only.
+_CONTEXT_MAX_TURNS = int(os.getenv("VOICE_CONTEXT_MAX_TURNS", "5"))
+
+#: Per-turn language lock injected as a system note right before the LLM
+#: call. The sticky detector (booking_flow.detect_language) already tracked
+#: the caller's language, but the LLM was never told — on a live call the
+#: caller spoke English and got Hindi answers because the Hindi greeting and
+#: history outweighed the prompt's vague "match the caller's language".
+_LANG_LOCK_NOTE = {
+    "en": (
+        "LANGUAGE FOR THIS REPLY: the caller is currently speaking ENGLISH. "
+        "Write the entire reply in English only — no Hindi words, no "
+        "Devanagari script. Ignore the language of earlier turns."
+    ),
+    "hi": (
+        "LANGUAGE FOR THIS REPLY: the caller is currently speaking HINDI. "
+        "Write the entire reply in Hindi (Devanagari) — everyday spoken "
+        "English terms like OPD, appointment, doctor are fine, but no full "
+        "English sentences. Ignore the language of earlier turns."
+    ),
+}
+
+
+def _trim_llm_context(context, max_user_turns: int = _CONTEXT_MAX_TURNS) -> None:
+    """Cap what the LLM sees to the base system prompt + the last
+    ``max_user_turns`` caller turns with their interleaved replies.
+
+    This also drops every previous turn's injected system note ("Relevant
+    facts", language lock) — each turn re-adds fresh ones, so stale doctor
+    lists stop steering answers. Transcript reporting is unaffected: it
+    dedupes by message identity and every message trimmed here was already
+    snapshotted on the turn it appeared.
+    """
+    msgs = context.messages
+    if not msgs:
+        return
+    head = 1 if _extract_role_content(msgs[0])[0] == "system" else 0
+    convo = [m for m in msgs[head:] if _extract_role_content(m)[0] != "system"]
+    user_positions = [
+        i for i, m in enumerate(convo) if _extract_role_content(m)[0] == "user"
+    ]
+    if len(user_positions) > max_user_turns:
+        convo = convo[user_positions[-max_user_turns]:]
+    msgs[:] = msgs[:head] + convo
 
 
 class KnowledgeGroundingProcessor(FrameProcessor):
@@ -161,6 +223,9 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         #: caller speaks whole English sentences (see detect_language) — a few
         #: English words inside Hindi/Hinglish never flip it.
         self._lang = "hi"
+        #: Language the TTS websocket config was last set to. Starts "hi" to
+        #: match the SarvamTTSService init params (Hindi greeting).
+        self._tts_lang = "hi"
         self._booking = booking_flow.BookingFlow(caller_number)
         #: Set when an emergency phrase preempted the call; read at disconnect
         #: so the portal record carries escalated=True for the Command Centre.
@@ -172,6 +237,29 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         #: "book for him" with "which speciality do you want?".
         self._recent_doctors: list[dict] = []
 
+    async def _sync_tts_language(self) -> None:
+        """Keep Sarvam TTS's target_language_code in step with the call language.
+
+        The TTS language was fixed at hi-IN for the whole call, and bulbul:v3
+        always preprocesses text — preprocessing verbalises digits and times
+        in the TARGET language, so English replies spoke numbers in Hindi
+        ("9" → "नौ", "4 o'clock" → "चार o'clock"). This re-sends the TTS
+        websocket config whenever the sticky detector flips the call language.
+        The update frame is an in-order ControlFrame pushed before this turn's
+        ack/reply, so it applies before any of this turn's speech synthesises.
+        """
+        if self._lang == self._tts_lang:
+            return
+        self._tts_lang = self._lang
+        await self.push_frame(
+            TTSUpdateSettingsFrame(
+                delta=SarvamTTSService.Settings(
+                    language=Language.EN_IN if self._lang == "en" else Language.HI_IN
+                )
+            ),
+            FrameDirection.DOWNSTREAM,
+        )
+
     def _note_doctors(self, rows: list[dict], user_text: str) -> None:
         """Merge newly-surfaced doctors (front of list) and follow the
         caller's focus: naming a known doctor moves them to the front."""
@@ -181,11 +269,12 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             ]
             self._recent_doctors.insert(0, row)
         if user_text:
-            for d in self._recent_doctors[1:]:
-                if knowledge.match_person_name(user_text, d["full_name"]):
-                    self._recent_doctors.remove(d)
-                    self._recent_doctors.insert(0, d)
-                    break
+            # Best (not first) match: "Kiran Pandey" must focus Kiran Pandey
+            # even when another Pandey sits ahead of her in the list.
+            focus = knowledge.best_person_match(user_text, self._recent_doctors)
+            if focus is not None and self._recent_doctors[0] is not focus:
+                self._recent_doctors.remove(focus)
+                self._recent_doctors.insert(0, focus)
         del self._recent_doctors[6:]
 
     async def _handle_emergency(self, frame) -> None:
@@ -260,6 +349,7 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             if user_text:
                 self._lang = booking_flow.detect_language(user_text, self._lang)
                 self._booking.session.lang = self._lang
+                await self._sync_tts_language()
             if user_text and booking_flow.detect_emergency(user_text):
                 await self._handle_emergency(frame)
                 return  # red flag preempts booking AND the LLM
@@ -269,6 +359,7 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             if user_text and await self._try_booking_turn(frame, user_text):
                 return  # booking answered this turn; LLM bypassed
             self._strip_ack_noise(frame.context)
+            grounding = None
             if user_text:
                 # Speak the ack BEFORE pushing the context frame so it reaches
                 # TTS ahead of the LLM's tokens — TTSSpeakFrame passes through
@@ -283,6 +374,25 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                     user_text, recent_doctors=self._recent_doctors
                 )
                 self._note_doctors(doctor_rows, user_text)
+            # Fire-and-forget: snapshot the messages so the report task is
+            # decoupled from further pipeline mutation, and never blocks the
+            # turn. Snapshot BEFORE trimming so every turn is reported once.
+            snapshot = list(frame.context.messages)
+            asyncio.create_task(
+                _flush_transcript(
+                    self._call_sid, snapshot, self._report_state, grounding_source
+                )
+            )
+            # The LLM sees only the recent window + THIS turn's fresh notes;
+            # trimming drops all earlier per-turn system notes first.
+            _trim_llm_context(frame.context)
+            if user_text:
+                frame.context.add_message(
+                    {
+                        "role": "system",
+                        "content": _LANG_LOCK_NOTE.get(self._lang, _LANG_LOCK_NOTE["hi"]),
+                    }
+                )
                 if grounding:
                     frame.context.add_message(
                         {
@@ -294,14 +404,6 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                             ),
                         }
                     )
-            # Fire-and-forget: snapshot the messages so the report task is
-            # decoupled from further pipeline mutation, and never blocks the turn.
-            snapshot = list(frame.context.messages)
-            asyncio.create_task(
-                _flush_transcript(
-                    self._call_sid, snapshot, self._report_state, grounding_source
-                )
-            )
 
         await self.push_frame(frame, direction)
 
@@ -406,8 +508,16 @@ Hard rules, never break these:
 - Keep every response to 1-2 short sentences. Let the caller drive the call.
 - Your words are SPOKEN aloud: plain conversational sentences only — never
   lists, bullet points, numbering, markdown, or emojis.
-- Match the caller's language: respond in Hindi, English, or Hinglish
-  depending on what they used.
+- Every turn includes a system note stating the caller's CURRENT language.
+  Write your ENTIRE reply in that one language — never mix Hindi and English
+  sentences in one reply, and never switch language on your own. Only that
+  per-turn note changes the reply language.
+- Appointment booking, cancellation, and rescheduling are performed by a
+  separate automated flow, which also captures consent itself. You NEVER say
+  a booking or cancellation is done, being made, or in progress, NEVER ask
+  the caller for booking consent, and NEVER confirm booking details. If the
+  caller wants to book, ask which doctor or specialty they'd like and stop —
+  the booking flow takes the next turn.
 - If the caller mentions chest pain, severe bleeding, accident, or any
   emergency, immediately tell them to call the emergency helpline 9228052805
   or go to the nearest Regency emergency department right away.
@@ -434,7 +544,7 @@ async def run_bot(
     # call_sid is the portal's idempotency key; fall back to stream_sid if Exotel
     # didn't provide one so a call is still logged.
     report_sid = call_sid or stream_sid
-    report_state = {"reported": 0}
+    report_state: dict = {}
     started_at = time.monotonic()
 
     serializer = ExotelFrameSerializer(

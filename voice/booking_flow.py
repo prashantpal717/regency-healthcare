@@ -91,6 +91,16 @@ _ROMAN_HINDI_WORDS: frozenset = frozenset(
 )
 
 
+#: Devanagari filler/function words the codemix STT sprinkles into ENGLISH
+#: speech ("related तो booking", "हम्म whichever will be जी तो") — neutral for
+#: language detection, so they can't hold a genuinely English call in Hindi.
+#: A real Hindi sentence always carries Devanagari content words too, so
+#: dropping these never flips actual Hindi/Hinglish to English.
+_DEV_NEUTRAL_FILLERS: frozenset = frozenset(
+    "तो जी हाँ हम्म हम् अच्छा ठीक ओके अरे ना बस मेरे मेरा मुझे फिर".split()
+)
+
+
 def detect_language(text: str, current: str = "hi") -> str:
     '''Sticky per-call language detection.
 
@@ -100,6 +110,7 @@ def detect_language(text: str, current: str = "hi") -> str:
     Flips back to Hindi when Devanagari dominates again.
     '''
     words = [w.strip(".,?!।") for w in text.split() if w.strip(".,?!।")]
+    words = [w for w in words if w not in _DEV_NEUTRAL_FILLERS]
     if len(words) < 3:
         return current
     latin = [w for w in words if all(ord(c) < 128 for c in w)]
@@ -109,7 +120,10 @@ def detect_language(text: str, current: str = "hi") -> str:
         if roman_hindi <= len(latin) * 0.25:
             return "en"
         return current
-    if ratio <= 0.4:
+    # Hindi grammar + English nouns ("मैं Dr. Kiran Pandey के साथ appointment
+    # book करना चाहूँगा") is a Hindi sentence — 0.5 (not 0.4) catches it; the
+    # Latin words are mostly names and borrowed nouns, not English evidence.
+    if ratio <= 0.5:
         return "hi"
     return current
 
@@ -141,12 +155,38 @@ EMERGENCY_REPLY = {
 }
 
 
+#: The bare department-name words in EMERGENCY_KEYWORDS. Symptom phrases
+#: ("chest pain", "साँस नहीं") always escalate; these alone don't when the
+#: caller is plainly NOT in distress — a live call saying "booking in
+#: emergency health care hospital" and then "I don't have emergency" was
+#: force-escalated twice and never got its cardiology question answered.
+_BARE_EMERGENCY_WORDS: tuple = ("emergency", "इमरजेंसी", "आपातकाल")
+_EMERGENCY_NEGATIONS: tuple = (
+    "no emergency", "not an emergency", "not emergency", "don't have emergency",
+    "dont have emergency", "don't have an emergency", "koi emergency nahi",
+    "emergency nahi", "emergency नहीं", "इमरजेंसी नहीं",
+)
+
+
 def detect_emergency(text: str) -> bool:
     """True for red-flag medical phrases that must preempt every other path."""
     if not text:
         return False
     t = text.lower()
-    return any(kw in t or kw in text for kw in EMERGENCY_KEYWORDS)
+    if not any(kw in t or kw in text for kw in EMERGENCY_KEYWORDS):
+        return False
+    symptom = any(
+        kw in t or kw in text
+        for kw in EMERGENCY_KEYWORDS
+        if kw not in _BARE_EMERGENCY_WORDS
+    )
+    if symptom:
+        return True
+    if any(n in t or n in text for n in _EMERGENCY_NEGATIONS):
+        return False
+    if detect_booking_intent(text):
+        return False  # "book ... in emergency hospital" is a booking request
+    return True
 
 
 # "Did the caller even try to answer the question we asked?" — when they
@@ -475,6 +515,12 @@ def detect_manage_intent(text):
     if any(w in t or w in text for w in _MANAGE_CANCEL_WORDS):
         return "cancel"
     if any(w in t or w in text for w in _MY_APPT_WORDS):
+        # "Can you book my appointment for Monday?" contains "my appointment"
+        # but is a BOOKING, not a details request — on a live call it listed
+        # the caller's appointments and silently killed the booking flow that
+        # was one step from confirming. An explicit booking request wins.
+        if detect_booking_intent(text):
+            return None
         return "list"
     return None
 
@@ -643,10 +689,7 @@ class BookingFlow:
         elif _mentions_any(text, _ORDINAL_FIRST):
             picked = s.upcoming[0]
         if picked is None:
-            for a in s.upcoming:
-                if knowledge.match_person_name(text, a["doctor_name"]):
-                    picked = a
-                    break
+            picked = knowledge.best_person_match(text, s.upcoming, name_key="doctor_name")
         if picked is None:
             if "?" in text or _mentions_any(text, ("क्या", "kya")):
                 return None
@@ -734,11 +777,7 @@ class BookingFlow:
         # that exact amnesia happened on a live call. A name mention selects
         # directly; a pronoun proposes the doctor in focus for a quick हाँ.
         if not s.specialty and self.recent_doctors:
-            named = next(
-                (d for d in self.recent_doctors
-                 if knowledge.match_person_name(text, d["full_name"])),
-                None,
-            )
+            named = knowledge.best_person_match(text, self.recent_doctors)
             if named is not None:
                 s.doctor = named
                 s.specialty = named.get("specialty")
@@ -766,11 +805,7 @@ class BookingFlow:
         """Resolve the proposed pronoun-referent doctor (हाँ / नहीं / a name)."""
         s = self.session
         import knowledge
-        named = next(
-            (d for d in self.recent_doctors
-             if knowledge.match_person_name(text, d["full_name"])),
-            None,
-        )
+        named = knowledge.best_person_match(text, self.recent_doctors)
         if named is not None:
             s.doctor = named
             s.specialty = named.get("specialty")
@@ -815,11 +850,7 @@ class BookingFlow:
         # A doctor's name (either script) answers the question better than a
         # specialty — "मैं तो मल्होत्रा Sir के साथ appointment चाह रहा था"
         # was garbage-matched to a random specialty on a live call.
-        named = next(
-            (d for d in self.recent_doctors
-             if knowledge.match_person_name(text, d["full_name"])),
-            None,
-        )
+        named = knowledge.best_person_match(text, self.recent_doctors)
         if named is not None:
             s.doctor = named
             s.specialty = named.get("specialty")
@@ -906,10 +937,7 @@ class BookingFlow:
         # Name mention — consonant-skeleton matching works across scripts
         # (STT writes "निशा पटेल"; the record says "Dr. Nisha Patel").
         if picked is None:
-            for d in s.doctors:
-                if knowledge.match_person_name(text, d["full_name"]):
-                    picked = d
-                    break
+            picked = knowledge.best_person_match(text, s.doctors)
 
         # Bare agreement ("हाँ", "ठीक है") → the first (top-ranked) option,
         # said back by name so the caller hears exactly who was chosen.

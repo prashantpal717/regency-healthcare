@@ -383,9 +383,17 @@ def _skeleton(word: str) -> str:
     return "".join(out).replace("h", "")
 
 
-def match_person_name(text: str, full_name: str, threshold: float = 0.75) -> bool:
-    """True when any word in ``text`` is plausibly a word of ``full_name``,
-    across scripts (मल्होत्रा ≈ Malhotra)."""
+#: Booking-conversation words whose consonant skeletons collide with real
+#: names — "करना"/"karo" → krn/kr ≈ "Kiran" — never name evidence.
+_NAME_MATCH_STOPWORDS: frozenset = frozenset(
+    "करना करनी करने करो करूँ करवा karna karni karo kariye book booking "
+    "appointment doctor sir madam डॉक्टर अपॉइंटमेंट बुक जी".split()
+)
+
+
+def _name_match_score(text: str, full_name: str, threshold: float = 0.75) -> int:
+    """How many distinct words of ``full_name`` appear in ``text`` (consonant-
+    skeleton match, either script). 0 = no match."""
     from difflib import SequenceMatcher
 
     name_parts = [
@@ -393,15 +401,54 @@ def match_person_name(text: str, full_name: str, threshold: float = 0.75) -> boo
     ]
     name_parts = [p for p in name_parts if len(p) >= 2]
     if not name_parts:
-        return False
-    for word in re.findall(r"[ऀ-ॿ]+|[A-Za-z]{3,}", text):
-        sk = _skeleton(word)
-        if len(sk) < 2:
-            continue
-        for part in name_parts:
-            if sk == part or SequenceMatcher(None, sk, part).ratio() >= threshold:
-                return True
-    return False
+        return 0
+    text_skeletons = [
+        sk
+        for w in re.findall(r"[ऀ-ॿ]+|[A-Za-z]{3,}", text)
+        if w.lower() not in _NAME_MATCH_STOPWORDS
+        and w not in _NAME_MATCH_STOPWORDS
+        and len(sk := _skeleton(w)) >= 2
+    ]
+    return sum(
+        1
+        for part in name_parts
+        if any(
+            # Fuzzy matching only for skeletons long enough to be distinctive;
+            # 2-char skeletons (लक → lk) must match exactly or not at all.
+            sk == part
+            or (
+                len(sk) >= 3
+                and len(part) >= 3
+                and SequenceMatcher(None, sk, part).ratio() >= threshold
+            )
+            for sk in text_skeletons
+        )
+    )
+
+
+def match_person_name(text: str, full_name: str, threshold: float = 0.75) -> bool:
+    """True when any word in ``text`` is plausibly a word of ``full_name``,
+    across scripts (मल्होत्रा ≈ Malhotra)."""
+    return _name_match_score(text, full_name, threshold) > 0
+
+
+def best_person_match(
+    text: str, candidates: Optional[list[dict]], name_key: str = "full_name"
+) -> Optional[dict]:
+    """The candidate whose name matches ``text`` on the MOST words, or None.
+
+    Any-word matching alone picks the wrong person when candidates share a
+    surname: a live call asked for "Dr. Kiran Pandey" and the first Pandey in
+    memory — Dr. Alka Pandey — was selected and confirmed back. Requiring the
+    best score makes the given name decide; ties keep the earlier candidate
+    (most recently in focus), matching the old behaviour for bare surnames.
+    """
+    best, best_score = None, 0
+    for c in candidates or []:
+        score = _name_match_score(text, c.get(name_key) or "")
+        if score > best_score:
+            best, best_score = c, score
+    return best
 
 
 #: Pronoun-ish references to the person just discussed ("उनके लिए book कर
@@ -641,10 +688,9 @@ async def get_grounding_detailed(
     # from earlier turns — ground on THAT doctor instead of leaving the LLM
     # to improvise hours.
     if not used_doctor and fee_timing and recent_doctors:
-        focus = next(
-            (d for d in recent_doctors if match_person_name(user_text, d["full_name"])),
-            None,
-        ) or (recent_doctors[0] if has_pronoun_reference(user_text) else None)
+        focus = best_person_match(user_text, recent_doctors) or (
+            recent_doctors[0] if has_pronoun_reference(user_text) else None
+        )
         if focus is None and len(recent_doctors) == 1:
             focus = recent_doctors[0]
         if focus is not None:
