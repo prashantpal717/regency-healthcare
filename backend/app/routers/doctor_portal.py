@@ -861,6 +861,21 @@ def _find_note(nid: str) -> ClinicalNote | None:
     return next((n for n in _NOTES if n.id == nid), None)
 
 
+def _next_note_id() -> str:
+    """Return an unused ``note-N`` id.
+
+    The seed list has gaps (``note-1``, ``note-3``), so a bare
+    ``len(_NOTES) + 1`` counter collides with seeded ids — the created
+    draft then resolves to the seeded note on every subsequent
+    draft-update/sign and 409s.
+    """
+    global _NOTE_COUNTER
+    _NOTE_COUNTER += 1
+    while _find_note(f"note-{_NOTE_COUNTER}") is not None:
+        _NOTE_COUNTER += 1
+    return f"note-{_NOTE_COUNTER}"
+
+
 @router.get("/patients/{patient_id}", response_model=PatientCanvas)
 async def get_patient_canvas(
     patient_id: str, db: _AsyncSession = Depends(_get_db)
@@ -908,10 +923,8 @@ async def get_note(note_id: str) -> ClinicalNote:
 
 @router.post("/notes", response_model=ClinicalNote, status_code=201)
 async def create_note(body: CreateNoteRequest) -> ClinicalNote:
-    global _NOTE_COUNTER
-    _NOTE_COUNTER += 1
     note = ClinicalNote(
-        id=f"note-{_NOTE_COUNTER}",
+        id=_next_note_id(),
         patient_id=body.patient_id,
         doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
         note_type=body.note_type, status="DRAFT",
@@ -954,15 +967,13 @@ async def sign_note(note_id: str) -> ClinicalNote:
 
 @router.post("/notes/note/{note_id}/amend", response_model=ClinicalNote, status_code=201)
 async def amend_note(note_id: str, body: AmendNoteRequest) -> ClinicalNote:
-    global _NOTE_COUNTER
     original = _find_note(note_id)
     if not original:
         raise HTTPException(status_code=404, detail="Note not found")
     if original.status != "FINALIZED":
         raise HTTPException(status_code=409, detail="Only FINALIZED notes can be amended.")
-    _NOTE_COUNTER += 1
     amended = ClinicalNote(
-        id=f"note-{_NOTE_COUNTER}",
+        id=_next_note_id(),
         patient_id=original.patient_id,
         doctor_id=_DOCTOR_ID, doctor_name=_DOCTOR_NAME,
         note_type=original.note_type, status="FINALIZED",
@@ -1063,6 +1074,50 @@ def _build_brief_prompt(canvas: PatientCanvas, chief_complaint: str | None) -> s
     return "\n\n".join(parts)
 
 
+def _brief_facts(canvas: PatientCanvas, chief_complaint: str | None) -> dict:
+    """Structured patient facts for the DemoClient's grounded offline brief.
+
+    Mirrors ``_build_brief_prompt`` so demo mode summarises the same
+    documented data the live prompt sees (never generic canned text).
+    """
+    latest = canvas.recent_vitals[0] if canvas.recent_vitals else None
+    last_visit = canvas.visit_history[0] if canvas.visit_history else None
+    vital_parts: list[str] = []
+    if latest:
+        # The canvas schema coerces unrecorded vitals to 0 — skip those so
+        # the brief never states a fake reading (e.g. "SpO2 0%").
+        if latest.bp_systolic and latest.bp_diastolic:
+            vital_parts.append(f"BP {latest.bp_systolic}/{latest.bp_diastolic} mmHg")
+        if latest.heart_rate:
+            vital_parts.append(f"HR {latest.heart_rate} bpm")
+        if latest.spo2:
+            vital_parts.append(f"SpO2 {latest.spo2}%")
+        if latest.blood_sugar:
+            vital_parts.append(f"blood sugar {latest.blood_sugar} mg/dL")
+    return {
+        "name": canvas.name,
+        "age": canvas.age,
+        "gender": canvas.gender,
+        "mrn": canvas.mrn,
+        "blood_group": canvas.blood_group,
+        "allergies": list(canvas.allergies),
+        "medications": [
+            f"{m.name} ({m.frequency})" for m in canvas.active_medications
+        ],
+        "latest_vitals": (
+            ", ".join(vital_parts)
+            + f" (recorded {latest.recorded_at.date().isoformat()})"
+            if latest and vital_parts else None
+        ),
+        "last_visit": (
+            f"{last_visit.encounter_type} on {last_visit.date.date().isoformat()} "
+            f"with {last_visit.doctor} — {last_visit.diagnosis}"
+            if last_visit else None
+        ),
+        "chief_complaint": chief_complaint,
+    }
+
+
 def _build_soap_prompt(canvas: PatientCanvas, transcript: str, specialty: str | None) -> str:
     allergies = ", ".join(canvas.allergies) or "None known"
     parts = [
@@ -1126,6 +1181,8 @@ async def stream_patient_brief(
                 system=DOCTOR_PATIENT_BRIEF_SYSTEM,
                 messages=[{"role": "user", "content": user_prompt}],
                 max_tokens=400,
+                intent="patient_brief",
+                brief_facts=_brief_facts(canvas, body.chief_complaint),
             ):
                 yield _sse({"type": "token", "content": chunk})
             yield _sse({"type": "done"})

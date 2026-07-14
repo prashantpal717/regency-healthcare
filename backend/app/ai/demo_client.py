@@ -7,7 +7,9 @@ result character-by-character (30 ms delay) to simulate real latency.
 
 Structured-output intents (``"differentials"``, ``"soap"``) return
 hardcoded JSON stubs so callers that parse the response always get a
-valid shape even in demo mode.
+valid shape even in demo mode.  Grounded intents (``"patient_brief"``,
+``"hr_copilot"``, …) compose their answer from the structured facts the
+caller passes in kwargs, so demo output reflects the real record.
 
 Language detection: if ``language="auto"`` is passed, the client checks
 for Devanagari characters and picks Hindi or English accordingly.
@@ -182,6 +184,38 @@ def _hr_copilot_demo(question: str, context: dict[str, Any] | None) -> str:
     )
 
 
+def _patient_brief_demo(facts: dict[str, Any] | None) -> str:
+    """Deterministic pre-consultation brief from the patient canvas, offline.
+
+    Summarises only what is documented for THIS patient (the router passes
+    ``brief_facts`` built from the live canvas) — never generic chatbot
+    text, never clinical advice. Mirrors the live prompt's contract:
+    factual bullets, "Not documented" where data is missing.
+    """
+    f = facts or {}
+    header = (
+        f"{f.get('name', 'Unknown patient')} — {f.get('age', '?')}y "
+        f"{f.get('gender', '')}, MRN {f.get('mrn', '—')}"
+    )
+    blood_group = f.get("blood_group")
+    if blood_group and blood_group != "—":
+        header += f", blood group {blood_group}"
+
+    allergies = f.get("allergies") or []
+    meds = f.get("medications") or []
+    lines = [
+        header,
+        "",
+        "• Allergies: " + (", ".join(allergies) if allergies else "Not documented"),
+        "• Active medications: " + ("; ".join(meds) if meds else "Not documented"),
+        "• Latest vitals: " + (f.get("latest_vitals") or "Not documented"),
+        "• Last visit: " + (f.get("last_visit") or "No prior encounters on record"),
+    ]
+    if f.get("chief_complaint"):
+        lines.append(f"• Today's chief complaint: {f['chief_complaint']}")
+    return "\n".join(lines)
+
+
 def _payroll_anomaly_demo(facts: dict[str, Any] | None) -> str:
     """Deterministic advisory summary over the anomaly counts, offline."""
     f = facts or {}
@@ -341,6 +375,8 @@ class DemoClient(LLMClient):
                 (m["content"] for m in reversed(messages) if m.get("role") == "user"), ""
             )
             return _hr_copilot_demo(last_user, kwargs.get("context"))
+        if intent == "patient_brief":
+            return _patient_brief_demo(kwargs.get("brief_facts"))
         if intent == "payroll_anomaly":
             return _payroll_anomaly_demo(kwargs.get("anomaly_facts"))
         if intent == "appraisal_summary":

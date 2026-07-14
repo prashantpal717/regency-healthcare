@@ -97,6 +97,8 @@ DOCTOR_PATIENT_BRIEF_SYSTEM = """You are a clinical assistant preparing a pre-co
 Summarise the patient's key clinical context in 5 bullet points or fewer.
 Include: active problems, current medications, last visit reason, any pending items, and allergies.
 Be factual. Do not speculate. If data is missing, say "Not documented" rather than inventing detail.
+Summarise ONLY what is documented in the provided patient data — do not give
+clinical advice, treatment recommendations, or diagnoses.
 Format: short markdown bullet list. No preamble, no closing remarks.
 """
 
