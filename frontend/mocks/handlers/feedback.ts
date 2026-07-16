@@ -1,0 +1,190 @@
+/**
+ * MSW handlers for the feedback ecosystem admin survey-builder (Phase 0) —
+ * used when NEXT_PUBLIC_USE_MSW=true so /admin/feedback works without a
+ * running backend. In-memory store exercises the builder round-trip:
+ * question versioning, template assembly, the i18n-parity publish gate
+ * (mirrors the server's 422 message shape), and trigger-rule creation.
+ */
+
+import { http, HttpResponse } from "msw";
+
+import type {
+  FeedbackInvitationItem,
+  FeedbackQuestionItem,
+  FeedbackTemplateDetail,
+  FeedbackTemplateItem,
+  FeedbackTriggerRuleItem,
+} from "@/lib/api";
+
+let seq = 0;
+const uid = () => `fb-mock-${++seq}`;
+
+const questions: FeedbackQuestionItem[] = [
+  {
+    id: uid(), code: "nurse_responsiveness", version: 1,
+    text_en: "How quickly did the nursing staff respond when you needed help?",
+    text_hi: "जब आपको मदद चाहिए थी तो नर्सिंग स्टाफ ने कितनी जल्दी जवाब दिया?",
+    scale_type: "likert5", domain: "responsiveness", population: "patient", is_active: true,
+  },
+  {
+    id: uid(), code: "overall_nps", version: 1,
+    text_en: "How likely are you to recommend Regency Healthcare to family or friends?",
+    text_hi: "आप परिवार या मित्रों को रीजेंसी हेल्थकेयर की सिफारिश करने की कितनी संभावना रखते हैं?",
+    scale_type: "nps", domain: "loyalty", population: "patient", is_active: true,
+  },
+  {
+    id: uid(), code: "cleanliness_draft", version: 1,
+    text_en: "Was your room kept clean during your stay?",
+    text_hi: null, // exercises the publish parity gate in the mock
+    scale_type: "yes_no", domain: "cleanliness", population: "patient", is_active: true,
+  },
+];
+
+interface MockTemplate extends FeedbackTemplateItem {
+  question_links: FeedbackTemplateDetail["questions"];
+}
+
+const templates: MockTemplate[] = [];
+const rules: FeedbackTriggerRuleItem[] = [];
+const invitations: FeedbackInvitationItem[] = [];
+
+const detail = (tpl: MockTemplate): FeedbackTemplateDetail => ({
+  ...tpl,
+  question_count: tpl.question_links.length,
+  questions: tpl.question_links,
+});
+
+export const feedbackHandlers = [
+  http.get("/api/feedback/admin/questions", () => HttpResponse.json(questions)),
+
+  http.post("/api/feedback/admin/questions", async ({ request }) => {
+    const body = (await request.json()) as Partial<FeedbackQuestionItem>;
+    const version =
+      Math.max(0, ...questions.filter((q) => q.code === body.code).map((q) => q.version)) + 1;
+    const question: FeedbackQuestionItem = {
+      id: uid(),
+      code: body.code ?? "q",
+      version,
+      text_en: body.text_en ?? "",
+      text_hi: body.text_hi ?? null,
+      scale_type: body.scale_type ?? "likert5",
+      domain: body.domain ?? null,
+      population: body.population ?? null,
+      is_active: true,
+    };
+    questions.push(question);
+    return HttpResponse.json(question, { status: 201 });
+  }),
+
+  http.get("/api/feedback/admin/templates", () =>
+    HttpResponse.json(
+      templates.map((tpl) => ({ ...tpl, question_count: tpl.question_links.length }))
+    )
+  ),
+
+  http.post("/api/feedback/admin/templates", async ({ request }) => {
+    const body = (await request.json()) as Partial<FeedbackTemplateItem>;
+    const template: MockTemplate = {
+      id: uid(),
+      code: body.code ?? "tpl",
+      version:
+        Math.max(0, ...templates.filter((t) => t.code === body.code).map((t) => t.version)) + 1,
+      name_en: body.name_en ?? "",
+      name_hi: body.name_hi ?? null,
+      instrument_type: body.instrument_type ?? "micro",
+      status: "draft",
+      published_at: null,
+      expiry_days: 7,
+      remind_after_days: 3,
+      question_count: 0,
+      question_links: [],
+    };
+    templates.push(template);
+    return HttpResponse.json(template, { status: 201 });
+  }),
+
+  http.get("/api/feedback/admin/templates/:id", ({ params }) => {
+    const tpl = templates.find((t) => t.id === params.id);
+    return tpl
+      ? HttpResponse.json(detail(tpl))
+      : HttpResponse.json({ detail: "Template not found" }, { status: 404 });
+  }),
+
+  http.post("/api/feedback/admin/templates/:id/questions", async ({ params, request }) => {
+    const tpl = templates.find((t) => t.id === params.id);
+    if (!tpl) return HttpResponse.json({ detail: "Template not found" }, { status: 404 });
+    const body = (await request.json()) as { question_id: string; sort_order?: number };
+    const question = questions.find((q) => q.id === body.question_id) ?? null;
+    const link = {
+      id: uid(),
+      question_id: body.question_id,
+      sort_order: body.sort_order ?? tpl.question_links.length,
+      module: null,
+      is_required: true,
+      question,
+    };
+    tpl.question_links.push(link);
+    return HttpResponse.json(link, { status: 201 });
+  }),
+
+  http.post("/api/feedback/admin/templates/:id/publish", ({ params }) => {
+    const tpl = templates.find((t) => t.id === params.id);
+    if (!tpl) return HttpResponse.json({ detail: "Template not found" }, { status: 404 });
+    if (tpl.question_links.length === 0)
+      return HttpResponse.json(
+        { detail: "Template has no questions — attach at least one before publishing" },
+        { status: 422 }
+      );
+    if (!tpl.name_hi)
+      return HttpResponse.json(
+        { detail: "Hindi template name (name_hi) is required to publish" },
+        { status: 422 }
+      );
+    const missing = tpl.question_links
+      .filter((l) => !l.question?.text_hi)
+      .map((l) => l.question?.code ?? l.question_id);
+    if (missing.length > 0)
+      return HttpResponse.json(
+        { detail: `Hindi text missing for question(s): ${missing.join(", ")}` },
+        { status: 422 }
+      );
+    tpl.status = "published";
+    tpl.published_at = new Date().toISOString();
+    return HttpResponse.json(detail(tpl));
+  }),
+
+  http.get("/api/feedback/admin/trigger-rules", () => HttpResponse.json(rules)),
+
+  http.post("/api/feedback/admin/trigger-rules", async ({ request }) => {
+    const body = (await request.json()) as Partial<FeedbackTriggerRuleItem>;
+    const tpl = templates.find((t) => t.id === body.template_id);
+    if (!tpl) return HttpResponse.json({ detail: "Template not found" }, { status: 404 });
+    if (tpl.status !== "published")
+      return HttpResponse.json(
+        { detail: "Trigger rules require a published template" },
+        { status: 422 }
+      );
+    const rule: FeedbackTriggerRuleItem = {
+      id: uid(),
+      name: body.name ?? "",
+      event_type: body.event_type ?? "manual",
+      template_id: tpl.id,
+      delay_minutes: body.delay_minutes ?? 120,
+      channel: body.channel ?? "portal",
+      frequency_cap_days: body.frequency_cap_days ?? 7,
+      is_active: true,
+    };
+    rules.push(rule);
+    return HttpResponse.json(rule, { status: 201 });
+  }),
+
+  http.patch("/api/feedback/admin/trigger-rules/:id", async ({ params, request }) => {
+    const rule = rules.find((r) => r.id === params.id);
+    if (!rule) return HttpResponse.json({ detail: "Trigger rule not found" }, { status: 404 });
+    const body = (await request.json()) as { is_active?: boolean };
+    if (typeof body.is_active === "boolean") rule.is_active = body.is_active;
+    return HttpResponse.json(rule);
+  }),
+
+  http.get("/api/feedback/admin/invitations", () => HttpResponse.json(invitations)),
+];

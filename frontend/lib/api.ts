@@ -2655,6 +2655,127 @@ export const grievanceApi = {
     patch<GrievanceItem>(`/grievance/${id}/status`, { status }),
 };
 
+// ── Feedback ecosystem (Phase 0 — admin survey-builder) ──────────────────────
+//
+// Definition side of the shared feedback engine: bilingual question bank,
+// versioned survey templates (draft → published, i18n-parity gate enforced
+// server-side), and data-driven trigger rules. The manual event-fire method
+// exists for demos until the Phase 1+ domain hooks land.
+
+export type FeedbackScaleType = "likert5" | "nps" | "yes_no" | "text" | "tags";
+export type FeedbackRespondentType = "patient" | "employee" | "doctor";
+export type FeedbackInstrumentType =
+  | "micro" | "opd" | "ipd" | "pulse" | "three_sixty" | "scorecard";
+export type FeedbackTemplateStatus = "draft" | "published" | "retired";
+export type FeedbackEventType =
+  | "appointment_completed" | "encounter_closed" | "discharge_completed"
+  | "grievance_resolved" | "manual";
+export type FeedbackChannel = "portal" | "whatsapp";
+export type FeedbackInvitationStatus =
+  | "issued" | "reminded" | "completed" | "expired" | "cancelled";
+
+export interface FeedbackQuestionItem {
+  id: string;
+  code: string;
+  version: number;
+  text_en: string;
+  text_hi: string | null;
+  scale_type: FeedbackScaleType;
+  domain: string | null;
+  population: FeedbackRespondentType | null;
+  is_active: boolean;
+}
+
+export interface FeedbackTemplateItem {
+  id: string;
+  code: string;
+  version: number;
+  name_en: string;
+  name_hi: string | null;
+  instrument_type: FeedbackInstrumentType;
+  status: FeedbackTemplateStatus;
+  published_at: string | null;
+  expiry_days: number;
+  remind_after_days: number;
+  question_count: number;
+}
+
+export interface FeedbackTemplateDetail extends FeedbackTemplateItem {
+  questions: {
+    id: string;
+    question_id: string;
+    sort_order: number;
+    module: string | null;
+    is_required: boolean;
+    question: FeedbackQuestionItem | null;
+  }[];
+}
+
+export interface FeedbackTriggerRuleItem {
+  id: string;
+  name: string;
+  event_type: FeedbackEventType;
+  template_id: string;
+  delay_minutes: number;
+  channel: FeedbackChannel;
+  frequency_cap_days: number;
+  is_active: boolean;
+}
+
+export interface FeedbackInvitationItem {
+  id: string;
+  token: string;
+  template_id: string;
+  trigger_rule_id: string | null;
+  respondent_type: FeedbackRespondentType;
+  channel: FeedbackChannel;
+  status: FeedbackInvitationStatus;
+  issued_at: string;
+  deliver_at: string;
+  remind_at: string | null;
+  expires_at: string;
+  completed_at: string | null;
+}
+
+export const feedbackApi = {
+  listQuestions: () => get<FeedbackQuestionItem[]>("/feedback/admin/questions"),
+  createQuestion: (body: {
+    code: string;
+    text_en: string;
+    text_hi?: string | null;
+    scale_type: FeedbackScaleType;
+    domain?: string | null;
+    population?: FeedbackRespondentType | null;
+  }) => post<FeedbackQuestionItem>("/feedback/admin/questions", body),
+  listTemplates: () => get<FeedbackTemplateItem[]>("/feedback/admin/templates"),
+  createTemplate: (body: {
+    code: string;
+    name_en: string;
+    name_hi?: string | null;
+    instrument_type: FeedbackInstrumentType;
+  }) => post<FeedbackTemplateItem>("/feedback/admin/templates", body),
+  getTemplate: (id: string) => get<FeedbackTemplateDetail>(`/feedback/admin/templates/${id}`),
+  attachQuestion: (templateId: string, body: { question_id: string; sort_order?: number }) =>
+    post<FeedbackTemplateDetail["questions"][number]>(
+      `/feedback/admin/templates/${templateId}/questions`,
+      body,
+    ),
+  publishTemplate: (id: string) =>
+    post<FeedbackTemplateDetail>(`/feedback/admin/templates/${id}/publish`),
+  listTriggerRules: () => get<FeedbackTriggerRuleItem[]>("/feedback/admin/trigger-rules"),
+  createTriggerRule: (body: {
+    name: string;
+    event_type: FeedbackEventType;
+    template_id: string;
+    delay_minutes?: number;
+    channel?: FeedbackChannel;
+    frequency_cap_days?: number;
+  }) => post<FeedbackTriggerRuleItem>("/feedback/admin/trigger-rules", body),
+  updateTriggerRule: (id: string, body: { is_active?: boolean }) =>
+    patch<FeedbackTriggerRuleItem>(`/feedback/admin/trigger-rules/${id}`, body),
+  listInvitations: () => get<FeedbackInvitationItem[]>("/feedback/admin/invitations"),
+};
+
 // ── Aria (LangGraph chat + voice + in-chat booking) ──────────────────────────
 //
 // The new Aria API is JSON-only (no SSE). The chat round-trip returns

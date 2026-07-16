@@ -442,6 +442,26 @@ from app.models.whatsapp_noshow_check import WhatsAppNoShowCheck, WhatsAppNoShow
 from app.models.whatsapp_outbound_dispatch import WhatsAppOutboundDispatch
 # Aria-on-WhatsApp programme — Phase 6: background outbound send queue.
 from app.models.whatsapp_outbound_queue import WhatsAppOutboundQueue
+# Feedback ecosystem Phase 0 — shared engine foundation (question bank,
+# templates, trigger rules, invitations, responses, derived signals).
+from app.models.feedback import (
+    FeedbackQuestion,
+    FeedbackScaleType,
+    RespondentType,
+    SurveyTemplate,
+    SurveyTemplateQuestion,
+    SurveyInstrumentType,
+    SurveyTemplateStatus,
+    FeedbackTriggerRule,
+    FeedbackEventType,
+    FeedbackChannel,
+    FeedbackInvitation,
+    InvitationStatus,
+    FeedbackResponse,
+    FeedbackAnswer,
+    FeedbackSignal,
+    FeedbackSignalSource,
+)
 
 _DUAL_MODE_SCHEDULING = [
     "DoctorAvailability",
@@ -810,5 +830,22 @@ __all__ = [
     "WhatsAppNoShowStatus",
     "WhatsAppOutboundDispatch",
     "WhatsAppOutboundQueue",
+    # Feedback ecosystem Phase 0 — shared engine foundation
+    "FeedbackQuestion",
+    "FeedbackScaleType",
+    "RespondentType",
+    "SurveyTemplate",
+    "SurveyTemplateQuestion",
+    "SurveyInstrumentType",
+    "SurveyTemplateStatus",
+    "FeedbackTriggerRule",
+    "FeedbackEventType",
+    "FeedbackChannel",
+    "FeedbackInvitation",
+    "InvitationStatus",
+    "FeedbackResponse",
+    "FeedbackAnswer",
+    "FeedbackSignal",
+    "FeedbackSignalSource",
     *_DUAL_MODE_SCHEDULING,
 ]

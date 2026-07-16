@@ -121,6 +121,7 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     # ── Background jobs ───────────────────────────────────────────────────
     # Tiny APScheduler that jitters in-memory operations metrics so the
     # ops dashboard "feels alive" between manual refreshes.
+    from app.tasks.feedback_lifecycle import register_feedback_lifecycle
     from app.tasks.hr_alerts import register_hr_alerts
     from app.tasks.ipd_edd_reminder import register_ipd_edd_reminder
     from app.tasks.ipd_room_rent_accrual import register_ipd_room_rent_accrual
@@ -157,6 +158,8 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     register_ipd_room_rent_accrual(scheduler)
     # IPD portal Phase 3 — daily EDD reminder for admissions discharging today.
     register_ipd_edd_reminder(scheduler)
+    # Feedback ecosystem Phase 0 — invitation remind/expire lifecycle sweep.
+    register_feedback_lifecycle(scheduler)
 
     # ── Aria knowledge base warm-up ───────────────────────────────────────
     # Parse the markdown chunks once at startup so the first user request
@@ -297,6 +300,7 @@ def _mount_routers(app: FastAPI) -> None:
         analytics,
         voice,
         whatsapp,
+        feedback,
     )
 
     app.include_router(health.router)
@@ -353,6 +357,8 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(analytics.router)  # AI Analytics platform (M1) — leadership chat scaffolding
     app.include_router(voice.router)  # Aria-Voice Command Centre — call logs/transcripts/analytics/health
     app.include_router(whatsapp.router)  # Aria-on-WhatsApp Phase 1 — Meta Cloud API webhook foundation
+    app.include_router(feedback.admin_router)  # Feedback ecosystem Phase 0 — admin survey-builder
+    app.include_router(feedback.public_router)  # Feedback ecosystem Phase 0 — tokenised survey flow
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.
