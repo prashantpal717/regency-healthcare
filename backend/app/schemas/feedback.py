@@ -1,0 +1,259 @@
+"""Pydantic schemas for the feedback ecosystem (Phase 0).
+
+Request/response shapes for the admin survey-builder surface
+(``/api/feedback/admin/*``) and the public tokenised survey endpoints
+(``/api/feedback/invitations/{token}``). Enum values are re-used from
+``app.models.feedback`` so the API contract and the DB stay in lockstep.
+
+The public survey payload intentionally exposes **no respondent identity**
+— only the template content and invitation timing — because the token link
+may travel over WhatsApp (no PHI in transit, DPDP data minimisation).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.feedback import (
+    FeedbackChannel,
+    FeedbackEventType,
+    FeedbackScaleType,
+    InvitationStatus,
+    RespondentType,
+    SurveyInstrumentType,
+    SurveyTemplateStatus,
+)
+
+# ── Question bank ─────────────────────────────────────────────────────────────
+
+
+class QuestionCreate(BaseModel):
+    """Request body for ``POST /api/feedback/admin/questions``."""
+
+    code: str = Field(min_length=2, max_length=64, pattern=r"^[a-z0-9_]+$")
+    text_en: str = Field(min_length=3)
+    text_hi: Optional[str] = None
+    scale_type: FeedbackScaleType
+    domain: Optional[str] = Field(default=None, max_length=40)
+    population: Optional[RespondentType] = None
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class QuestionUpdate(BaseModel):
+    """Partial update — only supplied fields change."""
+
+    text_en: Optional[str] = Field(default=None, min_length=3)
+    text_hi: Optional[str] = None
+    domain: Optional[str] = Field(default=None, max_length=40)
+    is_active: Optional[bool] = None
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class QuestionResponse(BaseModel):
+    id: uuid.UUID
+    code: str
+    version: int
+    text_en: str
+    text_hi: Optional[str]
+    scale_type: FeedbackScaleType
+    domain: Optional[str]
+    population: Optional[RespondentType]
+    is_active: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Survey templates ──────────────────────────────────────────────────────────
+
+
+class TemplateCreate(BaseModel):
+    """Request body for ``POST /api/feedback/admin/templates``."""
+
+    code: str = Field(min_length=2, max_length=64, pattern=r"^[a-z0-9_]+$")
+    name_en: str = Field(min_length=3, max_length=160)
+    name_hi: Optional[str] = Field(default=None, max_length=160)
+    instrument_type: SurveyInstrumentType
+    expiry_days: int = Field(default=7, ge=1, le=90)
+    remind_after_days: int = Field(default=3, ge=1, le=89)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class TemplateQuestionAttach(BaseModel):
+    """Request body for ``POST /api/feedback/admin/templates/{id}/questions``."""
+
+    question_id: uuid.UUID
+    sort_order: int = 0
+    module: Optional[str] = Field(default=None, max_length=40)
+    is_required: bool = True
+
+
+class TemplateQuestionResponse(BaseModel):
+    id: uuid.UUID
+    question_id: uuid.UUID
+    sort_order: int
+    module: Optional[str]
+    is_required: bool
+    question: Optional[QuestionResponse] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TemplateResponse(BaseModel):
+    id: uuid.UUID
+    code: str
+    version: int
+    name_en: str
+    name_hi: Optional[str]
+    instrument_type: SurveyInstrumentType
+    status: SurveyTemplateStatus
+    published_at: Optional[datetime]
+    expiry_days: int
+    remind_after_days: int
+    question_count: int = 0
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TemplateDetailResponse(TemplateResponse):
+    questions: list[TemplateQuestionResponse] = []
+
+
+# ── Trigger rules ─────────────────────────────────────────────────────────────
+
+
+class TriggerRuleCreate(BaseModel):
+    """Request body for ``POST /api/feedback/admin/trigger-rules``."""
+
+    name: str = Field(min_length=3, max_length=120)
+    event_type: FeedbackEventType
+    template_id: uuid.UUID
+    delay_minutes: int = Field(default=120, ge=0, le=20160)  # ≤ 14 days
+    channel: FeedbackChannel = FeedbackChannel.portal
+    frequency_cap_days: int = Field(default=7, ge=0, le=365)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class TriggerRuleUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=3, max_length=120)
+    delay_minutes: Optional[int] = Field(default=None, ge=0, le=20160)
+    channel: Optional[FeedbackChannel] = None
+    frequency_cap_days: Optional[int] = Field(default=None, ge=0, le=365)
+    is_active: Optional[bool] = None
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class TriggerRuleResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    event_type: FeedbackEventType
+    template_id: uuid.UUID
+    delay_minutes: int
+    channel: FeedbackChannel
+    frequency_cap_days: int
+    is_active: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Events (manual fire) + invitations ────────────────────────────────────────
+
+
+class EventFireRequest(BaseModel):
+    """Request body for ``POST /api/feedback/admin/events``.
+
+    Manual event injection for demos/tests — the same payload shape the
+    Phase 1+ domain hooks will pass to ``feedback_service.handle_event``.
+    """
+
+    event_type: FeedbackEventType
+    respondent_type: RespondentType
+    patient_id: Optional[uuid.UUID] = None
+    employee_id: Optional[uuid.UUID] = None
+    doctor_id: Optional[uuid.UUID] = None
+    appointment_id: Optional[uuid.UUID] = None
+    encounter_id: Optional[uuid.UUID] = None
+    admission_id: Optional[uuid.UUID] = None
+    grievance_ticket_id: Optional[uuid.UUID] = None
+    context: Optional[dict[str, Any]] = None
+
+
+class InvitationResponse(BaseModel):
+    id: uuid.UUID
+    token: str
+    template_id: uuid.UUID
+    trigger_rule_id: Optional[uuid.UUID]
+    respondent_type: RespondentType
+    channel: FeedbackChannel
+    status: InvitationStatus
+    issued_at: datetime
+    deliver_at: datetime
+    remind_at: Optional[datetime]
+    expires_at: datetime
+    completed_at: Optional[datetime]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ── Public tokenised survey ───────────────────────────────────────────────────
+
+
+class SurveyQuestionPublic(BaseModel):
+    """One question as rendered to the respondent — bilingual, no bank
+    metadata beyond what the client needs to render and validate."""
+
+    question_id: uuid.UUID
+    text_en: str
+    text_hi: Optional[str]
+    scale_type: FeedbackScaleType
+    is_required: bool
+    sort_order: int
+
+
+class SurveyPublicResponse(BaseModel):
+    """Payload of ``GET /api/feedback/invitations/{token}`` — deliberately
+    identity-free (see module docstring)."""
+
+    token: str
+    template_name_en: str
+    template_name_hi: Optional[str]
+    instrument_type: SurveyInstrumentType
+    status: InvitationStatus
+    expires_at: datetime
+    questions: list[SurveyQuestionPublic]
+
+
+class AnswerSubmit(BaseModel):
+    """One answer — exactly one value field must match the question's scale
+    (validated in the service layer against the template)."""
+
+    question_id: uuid.UUID
+    score: Optional[float] = None
+    value_text: Optional[str] = None
+    value_json: Optional[list[str]] = None
+
+
+class ResponseSubmitRequest(BaseModel):
+    """Request body for ``POST /api/feedback/invitations/{token}/responses``.
+
+    ``consent_policy_version`` is mandatory for patient respondents (DPDP:
+    consent captured with policy version; the grant timestamp is stamped
+    server-side).
+    """
+
+    answers: list[AnswerSubmit] = Field(min_length=1)
+    language: str = Field(default="en", pattern=r"^(en|hi)$")
+    consent_policy_version: Optional[str] = Field(default=None, max_length=20)
+
+
+class ResponseSubmitResult(BaseModel):
+    response_id: uuid.UUID
+    submitted_at: datetime

@@ -586,7 +586,12 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
     description: (t) => t.staffPortal.cards.grievance.description,
     roles: ["admin"], hubGroup: "operations",
     nav: [
-      { items: [{ href: "/admin/grievances", icon: MessageSquareWarning, label: (t) => t.staffShell.nav.grievances }] },
+      {
+        items: [
+          { href: "/admin/grievances", icon: MessageSquareWarning, label: (t) => t.staffShell.nav.grievances },
+          { href: "/admin/feedback", icon: ClipboardList, label: (t) => t.staffShell.nav.feedbackBuilder },
+        ],
+      },
     ],
   },
 

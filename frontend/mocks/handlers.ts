@@ -1793,5 +1793,6 @@ export const handlers = [
   ...doctorHandlers,
   ...ariaHandlers,
   ...inventoryHandlers,
+  ...feedbackHandlers,
   ...operationsHandlers,
 ];
