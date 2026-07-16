@@ -107,6 +107,56 @@ async def test_get_department_load(
     assert body[0]["load_percent"] == 80
 
 
+async def test_get_dashboard(
+    client: httpx.AsyncClient, hospital_with_metrics
+) -> None:
+    r = await client.get(f"/api/operations/dashboard?facility_id={hospital_with_metrics.id}")
+    assert r.status_code == 200
+    body = r.json()
+
+    # Combined payload with all four sections present.
+    assert body["facility_id"] == str(hospital_with_metrics.id)
+    assert len(body["metrics"]) == 2
+    assert len(body["alerts"]) == 1
+    assert len(body["department_loads"]) == 1
+    assert len(body["network"]) >= 1
+
+    # ORM naming is translated to the frontend wire contract.
+    keys = {m["key"] for m in body["metrics"]}
+    assert keys == {"bed_occupancy", "icu_occupancy"}
+    bed = next(m for m in body["metrics"] if m["key"] == "bed_occupancy")
+    assert bed["trend"] == "stable"
+    assert bed["value_current"] == 75.0
+    icu = next(m for m in body["metrics"] if m["key"] == "icu_occupancy")
+    assert icu["alert_level"] == "warn"
+    assert icu["delta_label"] is not None  # trend_value=5 renders a delta
+
+    alert = body["alerts"][0]
+    assert alert["severity"] == "warn"
+    assert alert["message"] == "ICU occupancy above 60%"
+    assert alert["status"] == "new"
+
+    tile = next(t for t in body["network"] if t["facility_id"] == str(hospital_with_metrics.id))
+    assert tile["occupancy_pct"] == 75
+    assert tile["status"] == "warn"
+
+
+async def test_get_dashboard_unknown_facility(
+    client: httpx.AsyncClient, hospital_with_metrics
+) -> None:
+    # Unknown facility id → empty facility sections, but the network band
+    # still lists every hospital so the caller can recover.
+    r = await client.get(
+        "/api/operations/dashboard?facility_id=00000000-0000-0000-0000-000000000000"
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["metrics"] == []
+    assert body["alerts"] == []
+    assert body["department_loads"] == []
+    assert len(body["network"]) >= 1
+
+
 async def test_specialties_list(client: httpx.AsyncClient, specialty) -> None:
     r = await client.get("/api/specialties")
     assert r.status_code == 200

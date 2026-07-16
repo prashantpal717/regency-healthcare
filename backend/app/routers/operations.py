@@ -1,5 +1,8 @@
 """Operations dashboard endpoints for hospital administrators.
 
+- ``GET /api/operations/dashboard``        — combined command-centre payload
+  (metrics + alerts + department loads + network band) in the frontend's
+  wire shape.
 - ``GET /api/operations/metrics``          — KPI cards for a facility.
 - ``GET /api/operations/alerts``           — active AI-generated alerts.
 - ``GET /api/operations/department-load``  — per-department patient load bars.
@@ -23,11 +26,26 @@ from app.schemas.operations import (
     DepartmentLoadItem,
     FacilityInfo,
     MetricCard,
+    OperationsDashboard,
     PlatformStats,
 )
 from app.services import operations_service
 
 router = APIRouter(prefix="/api/operations", tags=["operations"])
+
+
+@router.get("/dashboard", response_model=OperationsDashboard)
+async def get_dashboard(
+    facility_id: UUID = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> OperationsDashboard:
+    """Combined command-centre payload: KPI metrics, active alerts and
+    department loads for the facility plus the cross-facility network band —
+    one request per refresh instead of three. Shapes match the frontend
+    ``OpsDashboardData`` contract (``key``/``trend``/``severity`` naming).
+    """
+    data = await operations_service.get_dashboard(facility_id, db)
+    return OperationsDashboard(**data)
 
 
 @router.get("/metrics", response_model=list[MetricCard])

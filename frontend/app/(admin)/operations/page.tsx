@@ -1,339 +1,48 @@
 "use client";
 
+/**
+ * Operations Command Centre home — `/operations`.
+ *
+ * Leadership single-pane-of-glass over the whole network: cross-facility
+ * band, headline KPIs, census/occupancy trends, patient-flow funnel,
+ * department heat list, live IPD capacity, service-line tiles and the
+ * finance pulse, plus a preview of the top active alerts.
+ *
+ * Data: React Query `["operations", "dashboard", facilityId]` against
+ * `GET /api/operations/dashboard`, polling every 30s (documented staff
+ * interval). Extended panels are optional in the payload — each section
+ * renders only when its data is present, so the page degrades gracefully
+ * against a backend that hasn't implemented a panel yet.
+ *
+ * Access: `<AdminGuard allow={["admin"]}>` (UX-level; the API enforces
+ * roles server-side).
+ */
+
 import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
-  TrendingUp, TrendingDown, Minus, AlertTriangle,
-  CheckCircle, AlertCircle, RefreshCw, Activity,
-  Bed, Users, HeartPulse, Stethoscope,
+  Activity, AlertTriangle, ArrowRight, Bed, CheckCircle, LineChart, RefreshCw,
+  Waypoints,
 } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import {
   operationsApi, hospitalsApi, ipdPortalApi,
-  type OperationsMetric, type OperationsAlert, type DepartmentLoad,
   type HospitalSummary,
 } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AdminGuard } from "@/components/layout/AdminGuard";
+import { AreaChart, PALETTE } from "@/components/analytics/charts";
+import { MetricCard } from "@/components/operations/kpi-cards";
+import { NetworkBand, FlowFunnel } from "@/components/operations/panels";
+import { ServiceLinesStrip, FinancePulseCard } from "@/components/operations/service-lines";
+import { AlertPreviewItem } from "@/components/operations/alert-cards";
+import {
+  DeptLoadRow, FacilityTabs, LiveBadge, OPS_REFETCH_MS, RefreshCountdown,
+} from "@/components/operations/shared";
 import { cn } from "@/lib/utils";
-
-const REFETCH_MS = 30_000;
-
-// ── Utilities ─────────────────────────────────────────────────────────────────
-function loadColor(pct: number): { text: string; bar: string } {
-  if (pct >= 85) return { text: "text-red-600", bar: "bg-red-500" };
-  if (pct >= 70) return { text: "text-amber-600", bar: "bg-amber-500" };
-  return { text: "text-green-600", bar: "bg-green-500" };
-}
-
-// ── Animated number counter ───────────────────────────────────────────────────
-function useAnimatedNumber(target: number, durationMs = 600): number {
-  const [value, setValue] = useState(target);
-  useEffect(() => {
-    const start = performance.now();
-    const from = value;
-    const delta = target - from;
-    if (delta === 0) return;
-    let raf = 0;
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / durationMs);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setValue(Math.round(from + delta * eased));
-      if (t < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target]);
-  return value;
-}
-
-// ── Donut progress (SVG) ──────────────────────────────────────────────────────
-function Donut({ value, max = 100, size = 64, stroke = 8, color }: {
-  value: number; max?: number; size?: number; stroke?: number; color: string;
-}) {
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const pct = Math.min(1, Math.max(0, value / max));
-  const offset = c * (1 - pct);
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none"
-        className="stroke-muted" strokeWidth={stroke} />
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none"
-        className={color} strokeWidth={stroke}
-        strokeDasharray={c} strokeDashoffset={offset}
-        strokeLinecap="round"
-        style={{ transition: "stroke-dashoffset 0.7s ease-out" }}
-        transform={`rotate(-90 ${size / 2} ${size / 2})`} />
-    </svg>
-  );
-}
-
-function TrendBadge({ trend }: { trend: OperationsMetric["trend"] }) {
-  if (trend === "up")    return <TrendingUp   className="h-4 w-4 text-red-500" aria-label="trending up" />;
-  if (trend === "down")  return <TrendingDown className="h-4 w-4 text-green-600" aria-label="trending down" />;
-  return                       <Minus         className="h-4 w-4 text-muted-foreground" aria-label="stable" />;
-}
-
-// ── KPI cards (specialised per metric) ────────────────────────────────────────
-const ICONS: Record<string, typeof Bed> = {
-  bed_occupancy: Bed,
-  opd_queue: Users,
-  icu_availability: HeartPulse,
-  surgeries_today: Stethoscope,
-};
-
-function BedOccupancyCard({ metric }: { metric: OperationsMetric }) {
-  const total = metric.value_total ?? 0;
-  const pct = total ? Math.round((metric.value_current / total) * 100) : 0;
-  const animated = useAnimatedNumber(pct);
-  const color = loadColor(pct);
-  return (
-    <KpiShell metric={metric}>
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <p className="text-4xl font-bold tabular-nums leading-none">{animated}%</p>
-          <p className="text-xs text-muted-foreground mt-1.5">{metric.sub_label}</p>
-        </div>
-        <Donut value={pct} color="stroke-primary" />
-      </div>
-      {metric.delta_label && (
-        <p className={cn("mt-3 text-xs font-medium flex items-center gap-1",
-          pct >= 85 ? "text-red-600" : "text-green-600")}>
-          <TrendBadge trend={metric.trend} />
-          {metric.delta_label}
-        </p>
-      )}
-    </KpiShell>
-  );
-}
-
-function OpdQueueCard({ metric }: { metric: OperationsMetric }) {
-  const animated = useAnimatedNumber(metric.value_current);
-  // Visual fullness: arbitrary mapping — 200 is "full"
-  const visualPct = Math.min(100, Math.round((metric.value_current / 200) * 100));
-  return (
-    <KpiShell metric={metric}>
-      <p className="text-4xl font-bold tabular-nums leading-none">{animated}</p>
-      <p className="text-xs text-muted-foreground mt-1.5">{metric.sub_label}</p>
-      <div className="mt-4 h-1.5 rounded-full bg-muted overflow-hidden">
-        <div className="h-full rounded-full bg-primary transition-all duration-700"
-             style={{ width: `${visualPct}%` }} />
-      </div>
-      {metric.status_label && (
-        <p className="mt-2.5 text-xs text-primary font-medium">{metric.status_label}</p>
-      )}
-    </KpiShell>
-  );
-}
-
-function IcuAvailabilityCard({ metric }: { metric: OperationsMetric }) {
-  const total = metric.value_total ?? 0;
-  const free = metric.value_current;
-  const occupied = total - free;
-  const occupancyPct = total ? Math.round((occupied / total) * 100) : 0;
-  const animated = useAnimatedNumber(free);
-  const isCritical = metric.alert_level === "critical";
-  return (
-    <KpiShell metric={metric}>
-      <p className={cn(
-        "text-4xl font-bold tabular-nums leading-none",
-        isCritical ? "text-red-600" : "text-foreground"
-      )}>
-        {animated}
-      </p>
-      <p className="text-xs text-muted-foreground mt-1.5">{metric.sub_label}</p>
-      <div className="mt-4 h-1.5 rounded-full bg-muted overflow-hidden">
-        <div className={cn("h-full rounded-full transition-all duration-700",
-          occupancyPct >= 85 ? "bg-red-500" : occupancyPct >= 70 ? "bg-amber-500" : "bg-green-500")}
-             style={{ width: `${occupancyPct}%` }} />
-      </div>
-      {metric.status_label && (
-        <p className={cn("mt-2.5 text-xs font-medium",
-          isCritical ? "text-red-600" : "text-amber-600")}>
-          {metric.status_label}
-        </p>
-      )}
-    </KpiShell>
-  );
-}
-
-function SurgeriesCard({ metric }: { metric: OperationsMetric }) {
-  const animated = useAnimatedNumber(metric.value_current);
-  const done = metric.breakdown?.done ?? 0;
-  const total = metric.value_current || 1;
-  const donePct = Math.round((done / total) * 100);
-  return (
-    <KpiShell metric={metric}>
-      <p className="text-4xl font-bold tabular-nums leading-none">{animated}</p>
-      <p className="text-xs text-muted-foreground mt-1.5">{metric.sub_label}</p>
-      <div className="mt-4 h-1.5 rounded-full bg-muted overflow-hidden">
-        <div className="h-full rounded-full bg-green-500 transition-all duration-700"
-             style={{ width: `${donePct}%` }} />
-      </div>
-      {metric.status_label && (
-        <p className="mt-2.5 text-xs text-green-700 font-medium">{metric.status_label}</p>
-      )}
-    </KpiShell>
-  );
-}
-
-function KpiShell({ metric, children }: { metric: OperationsMetric; children: React.ReactNode }) {
-  const { t } = useI18n();
-  const Icon = ICONS[metric.key] ?? Activity;
-  const labelKey = metric.key as keyof typeof t.operations.metrics;
-  const label = t.operations.metrics[labelKey] ?? metric.key;
-
-  const ring =
-    metric.alert_level === "critical" ? "ring-1 ring-red-200 hover:ring-red-300" :
-    metric.alert_level === "warn"     ? "ring-1 ring-amber-100 hover:ring-amber-200" :
-    "hover:ring-1 hover:ring-primary/20";
-
-  return (
-    <Card className={cn(
-      "h-full bg-background transition-all duration-300 hover:shadow-md hover:-translate-y-0.5",
-      ring
-    )}>
-      <CardContent className="p-5">
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-[11px] font-semibold tracking-wider uppercase text-muted-foreground">
-            {label}
-          </p>
-          <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center">
-            <Icon className="h-4 w-4 text-primary" aria-hidden />
-          </div>
-        </div>
-        {children}
-      </CardContent>
-    </Card>
-  );
-}
-
-// ── Render the right card by metric key ───────────────────────────────────────
-function MetricCard({ metric }: { metric: OperationsMetric }) {
-  switch (metric.key) {
-    case "bed_occupancy":    return <BedOccupancyCard metric={metric} />;
-    case "opd_queue":        return <OpdQueueCard metric={metric} />;
-    case "icu_availability": return <IcuAvailabilityCard metric={metric} />;
-    case "surgeries_today":  return <SurgeriesCard metric={metric} />;
-    default:                 return <KpiShell metric={metric}>
-      <p className="text-3xl font-bold tabular-nums">{metric.value_current}</p>
-      {metric.sub_label && <p className="text-xs text-muted-foreground mt-1.5">{metric.sub_label}</p>}
-    </KpiShell>;
-  }
-}
-
-// ── AI Alert item ─────────────────────────────────────────────────────────────
-function AlertItem({ alert }: { alert: OperationsAlert }) {
-  const palette =
-    alert.severity === "critical"
-      ? { bg: "bg-red-50/80", border: "border-red-200", dot: "bg-red-500", title: "text-red-700" }
-    : alert.severity === "warn"
-      ? { bg: "bg-amber-50/80", border: "border-amber-200", dot: "bg-amber-500", title: "text-amber-700" }
-      : { bg: "bg-emerald-50/80", border: "border-emerald-200", dot: "bg-emerald-500", title: "text-emerald-700" };
-
-  return (
-    <div className={cn(
-      "rounded-xl border px-4 py-3 transition-all hover:shadow-sm",
-      palette.bg, palette.border
-    )}>
-      <div className="flex gap-3">
-        <span className={cn("mt-1.5 h-2 w-2 rounded-full shrink-0", palette.dot)}
-              aria-hidden />
-        <div className="min-w-0">
-          {alert.title && (
-            <p className={cn("font-semibold text-sm", palette.title)}>
-              {alert.title}
-            </p>
-          )}
-          <p className="text-xs text-muted-foreground leading-relaxed mt-1">
-            {alert.message}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Department load row ───────────────────────────────────────────────────────
-function DeptLoadRow({ dept }: { dept: DepartmentLoad }) {
-  const pct = Math.min(dept.load_percent, 100);
-  const color = loadColor(pct);
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between">
-        <span className="text-sm font-medium truncate pr-2">{dept.department_name}</span>
-        <span className={cn("text-sm font-semibold tabular-nums", color.text)}>
-          {pct}%
-        </span>
-      </div>
-      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-        <div className={cn("h-full rounded-full transition-all duration-700", color.bar)}
-             style={{ width: `${pct}%` }}
-             role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} />
-      </div>
-      <p className="sr-only">
-        {dept.current_patients} patients, average wait {dept.average_wait_minutes} minutes
-      </p>
-    </div>
-  );
-}
-
-// ── Facility tabs (segmented) ─────────────────────────────────────────────────
-function FacilityTabs({
-  hospitals, value, onChange,
-}: {
-  hospitals: HospitalSummary[];
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  return (
-    <div
-      role="tablist"
-      aria-label="Select facility"
-      className="inline-flex rounded-full border bg-muted/40 p-1 shadow-sm overflow-x-auto max-w-full"
-    >
-      {hospitals.map((h) => {
-        const active = h.id === value;
-        return (
-          <button
-            key={h.id}
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(h.id)}
-            className={cn(
-              "px-4 sm:px-5 py-1.5 text-sm font-medium rounded-full whitespace-nowrap transition-all",
-              active
-                ? "bg-background text-primary shadow-sm border border-primary/20"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {h.city}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// ── Refresh countdown ─────────────────────────────────────────────────────────
-function RefreshCountdown({ refetchedAt }: { refetchedAt: number }) {
-  const { t } = useI18n();
-  const [secs, setSecs] = useState(REFETCH_MS / 1000);
-  useEffect(() => {
-    setSecs(REFETCH_MS / 1000);
-    const id = setInterval(() => setSecs((s) => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(id);
-  }, [refetchedAt]);
-  return (
-    <span className="text-xs text-muted-foreground tabular-nums">
-      {t.operations.nextRefresh} {secs}s
-    </span>
-  );
-}
 
 // Static fallback so the dashboard always renders the city tabs even if the
 // /api/hospitals request is slow or unreachable.
@@ -343,7 +52,23 @@ const FALLBACK_HOSPITALS: HospitalSummary[] = [
   { id: "h3", name: "Regency Hospital Gorakhpur", city: "Gorakhpur", address: "", phone: "", emergency_phone: "", total_beds: 0, icu_beds: 0, established_year: null, nabh_accredited: false, image_url: null },
 ];
 
-// ── Page ──────────────────────────────────────────────────────────────────────
+/** Section heading with the standard icon-chip treatment. */
+function PanelTitle({ icon: Icon, children, tint = "bg-primary/10 text-primary" }: {
+  icon: typeof Activity;
+  children: React.ReactNode;
+  tint?: string;
+}) {
+  const { isHindi } = useI18n();
+  return (
+    <CardTitle className={cn("text-base flex items-center gap-2", isHindi && "font-hindi")}>
+      <span className={cn("h-7 w-7 rounded-lg flex items-center justify-center", tint.split(" ")[0])}>
+        <Icon className={cn("h-3.5 w-3.5", tint.split(" ")[1])} aria-hidden />
+      </span>
+      {children}
+    </CardTitle>
+  );
+}
+
 function OperationsDashboardInner() {
   const { t, isHindi } = useI18n();
   // Default to Kanpur so the operations query fires on first render — never
@@ -374,9 +99,9 @@ function OperationsDashboardInner() {
   const {
     data, isLoading, dataUpdatedAt, refetch, isFetching,
   } = useQuery({
-    queryKey: ["operations", facilityId],
-    queryFn: () => operationsApi.metrics(facilityId),
-    refetchInterval: REFETCH_MS,
+    queryKey: ["operations", "dashboard", facilityId],
+    queryFn: () => operationsApi.dashboard(facilityId),
+    refetchInterval: OPS_REFETCH_MS,
     enabled: !!facilityId,
     staleTime: 0,
   });
@@ -385,24 +110,28 @@ function OperationsDashboardInner() {
   // before the first response arrives.
   const showLoading = isLoading || !data;
   const metrics = data?.metrics ?? [];
+  const deptLoads = data?.department_loads ?? [];
 
-  // IPD capacity tiles (Phase 3) — read straight from the live IPD analytics
-  // endpoint rather than the operations metrics-sync table, so census/ALOS/
-  // pending-discharges never lag behind the IPD command centre.
+  // IPD capacity tiles — read straight from the live IPD analytics endpoint
+  // rather than the operations sync table, so census/ALOS/pending-discharges
+  // never lag behind the IPD command centre.
   const { data: ipdDashboard, isLoading: ipdLoading } = useQuery({
     queryKey: ["operations", "ipd-capacity", facilityId],
     queryFn: () => ipdPortalApi.dashboard(facilityId),
-    refetchInterval: REFETCH_MS,
+    refetchInterval: OPS_REFETCH_MS,
     enabled: !!facilityId,
     staleTime: 0,
   });
-  const alerts = data?.alerts ?? [];
-  const deptLoads = data?.department_loads ?? [];
 
-  const sortedAlerts = useMemo(() => {
+  // Home page previews the top active alerts; the full lifecycle lives in
+  // /operations/alerts.
+  const topAlerts = useMemo(() => {
     const order: Record<string, number> = { critical: 0, warn: 1, ok: 2 };
-    return [...alerts].sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
-  }, [alerts]);
+    return (data?.alerts ?? [])
+      .filter((a) => a.status !== "resolved")
+      .sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3))
+      .slice(0, 3);
+  }, [data?.alerts]);
 
   return (
     <div className="space-y-6 sm:space-y-8 pb-10">
@@ -427,22 +156,8 @@ function OperationsDashboardInner() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {/* Live indicator */}
-          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200">
-            <span className="relative flex h-2 w-2">
-              <span className={cn(
-                "absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75",
-                isFetching && "animate-ping"
-              )} />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-            </span>
-            <span className="text-[11px] font-bold tracking-wider text-emerald-700">
-              {t.operations.live}
-            </span>
-          </div>
-
+          <LiveBadge isFetching={isFetching} />
           <FacilityTabs hospitals={hospitals} value={facilityId} onChange={setFacilityId} />
-
           <Button variant="outline" size="icon" onClick={() => refetch()}
                   disabled={isFetching} aria-label={t.operations.refresh}
                   className="shrink-0">
@@ -451,11 +166,15 @@ function OperationsDashboardInner() {
         </div>
       </header>
 
-      {/* Sub-bar: countdown */}
       {dataUpdatedAt > 0 && (
         <div className="flex items-center gap-3 -mt-3 sm:-mt-5">
           <RefreshCountdown refetchedAt={dataUpdatedAt} />
         </div>
+      )}
+
+      {/* ── Network overview ────────────────────────────────────────────────── */}
+      {data?.network && data.network.length > 0 && (
+        <NetworkBand facilities={data.network} activeId={facilityId} onSelect={setFacilityId} />
       )}
 
       {/* ── KPI cards ───────────────────────────────────────────────────────── */}
@@ -476,15 +195,69 @@ function OperationsDashboardInner() {
         </div>
       )}
 
-      {/* ── IPD capacity (Phase 3) ─────────────────────────────────────────── */}
+      {/* ── Trends: 24h census + 7-day occupancy ────────────────────────────── */}
+      {(data?.census_24h || data?.occupancy_7d) && (
+        <div className="grid gap-4 sm:gap-6 grid-cols-1 lg:grid-cols-2">
+          {data?.census_24h && (
+            <Card className="bg-background">
+              <CardHeader className="pb-3">
+                <PanelTitle icon={LineChart}>{t.operations.charts.census24h}</PanelTitle>
+              </CardHeader>
+              <CardContent>
+                <AreaChart data={data.census_24h} color={PALETTE[0]} height={180} />
+              </CardContent>
+            </Card>
+          )}
+          {data?.occupancy_7d && (
+            <Card className="bg-background">
+              <CardHeader className="pb-3">
+                <PanelTitle icon={LineChart}>{t.operations.charts.occupancy7d}</PanelTitle>
+              </CardHeader>
+              <CardContent>
+                <AreaChart data={data.occupancy_7d} color={PALETTE[1]} height={180} />
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* ── Patient flow + department heat ──────────────────────────────────── */}
+      <div className="grid gap-4 sm:gap-6 grid-cols-1 lg:grid-cols-2">
+        {data?.flow && data.flow.length > 0 && (
+          <Card className="bg-background">
+            <CardHeader className="pb-3">
+              <PanelTitle icon={Waypoints}>{t.operations.flow.title}</PanelTitle>
+            </CardHeader>
+            <CardContent>
+              <FlowFunnel stages={data.flow} />
+            </CardContent>
+          </Card>
+        )}
+
+        <Card className="bg-background">
+          <CardHeader className="pb-3">
+            <PanelTitle icon={Activity}>{t.operations.departmentLoad}</PanelTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {showLoading
+              ? Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 rounded" />)
+              : deptLoads.length === 0
+              ? <p className="text-sm text-muted-foreground">No department data</p>
+              : deptLoads
+                  .slice()
+                  .sort((a, b) => b.load_percent - a.load_percent)
+                  .map((d) => <DeptLoadRow key={d.department_name} dept={d} />)
+            }
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* ── IPD capacity (live from the IPD portal) ─────────────────────────── */}
       <Card className="bg-background">
         <CardHeader className="pb-3">
-          <CardTitle className={cn("text-base flex items-center gap-2", isHindi && "font-hindi")}>
-            <span className="h-7 w-7 rounded-lg bg-fuchsia-100 flex items-center justify-center">
-              <Bed className="h-3.5 w-3.5 text-fuchsia-600" aria-hidden />
-            </span>
+          <PanelTitle icon={Bed} tint="bg-fuchsia-100 text-fuchsia-600">
             {t.operations.ipdCapacity.title}
-          </CardTitle>
+          </PanelTitle>
         </CardHeader>
         <CardContent>
           {ipdLoading || !ipdDashboard ? (
@@ -518,60 +291,43 @@ function OperationsDashboardInner() {
         </CardContent>
       </Card>
 
-      {/* ── Bottom: alerts + dept load ─────────────────────────────────────── */}
+      {/* ── Service lines (cross-portal) ────────────────────────────────────── */}
+      {data?.service_lines && (
+        <section aria-label={t.operations.serviceLines.title} className="space-y-3">
+          <h2 className="text-sm font-semibold tracking-wide">{t.operations.serviceLines.title}</h2>
+          <ServiceLinesStrip lines={data.service_lines} />
+        </section>
+      )}
+
+      {/* ── Finance pulse + top alerts ──────────────────────────────────────── */}
       <div className="grid gap-4 sm:gap-6 grid-cols-1 lg:grid-cols-2">
-        {/* AI Alerts */}
+        {data?.finance && <FinancePulseCard finance={data.finance} />}
+
         <Card className="bg-background">
-          <CardHeader className="pb-3">
-            <CardTitle className={cn(
-              "text-base flex items-center gap-2",
-              isHindi && "font-hindi"
-            )}>
-              <span className="h-7 w-7 rounded-lg bg-amber-100 flex items-center justify-center">
-                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden />
-              </span>
+          <CardHeader className="pb-3 flex-row items-center justify-between space-y-0">
+            <PanelTitle icon={AlertTriangle} tint="bg-amber-100 text-amber-600">
               {t.operations.alerts}
-            </CardTitle>
+            </PanelTitle>
+            <Button variant="ghost" size="sm" asChild className="text-primary">
+              <Link href="/operations/alerts">
+                {t.operations.alertCentre.openCentre}
+                <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden />
+              </Link>
+            </Button>
           </CardHeader>
           <CardContent className="space-y-2.5">
             {showLoading ? (
               Array.from({ length: 3 }).map((_, i) => (
                 <Skeleton key={i} className="h-20 rounded-xl" />
               ))
-            ) : sortedAlerts.length === 0 ? (
+            ) : topAlerts.length === 0 ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
                 <CheckCircle className="h-4 w-4 text-green-500" aria-hidden />
                 {t.operations.noAlerts}
               </div>
             ) : (
-              sortedAlerts.map((a) => <AlertItem key={a.id} alert={a} />)
+              topAlerts.map((a) => <AlertPreviewItem key={a.id} alert={a} />)
             )}
-          </CardContent>
-        </Card>
-
-        {/* Department load */}
-        <Card className="bg-background">
-          <CardHeader className="pb-3">
-            <CardTitle className={cn(
-              "text-base flex items-center gap-2",
-              isHindi && "font-hindi"
-            )}>
-              <span className="h-7 w-7 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Activity className="h-3.5 w-3.5 text-primary" aria-hidden />
-              </span>
-              {t.operations.departmentLoad}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {showLoading
-              ? Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 rounded" />)
-              : deptLoads.length === 0
-              ? <p className="text-sm text-muted-foreground">No department data</p>
-              : deptLoads
-                  .slice()
-                  .sort((a, b) => b.load_percent - a.load_percent)
-                  .map((d) => <DeptLoadRow key={d.department_name} dept={d} />)
-            }
           </CardContent>
         </Card>
       </div>
