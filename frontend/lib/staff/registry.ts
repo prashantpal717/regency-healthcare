@@ -525,7 +525,13 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
     description: (t) => t.staffPortal.cards.operations.description,
     roles: ["admin"], hubGroup: "operations",
     nav: [
-      { items: [{ href: "/operations", icon: LayoutDashboard, label: (t) => t.staffShell.nav.opsDashboard }] },
+      {
+        items: [
+          { href: "/operations", icon: LayoutDashboard, label: (t) => t.staffShell.nav.opsDashboard, exact: true },
+          { href: "/operations/alerts", icon: AlertTriangle, label: (t) => t.staffShell.nav.opsAlerts },
+          { href: "/operations/flow", icon: ArrowLeftRight, label: (t) => t.staffShell.nav.opsFlow },
+        ],
+      },
     ],
   },
 

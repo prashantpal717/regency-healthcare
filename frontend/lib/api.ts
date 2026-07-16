@@ -2640,10 +2640,26 @@ export const caregiverApi = {
 
 // ── Operations ────────────────────────────────────────────────────────────────
 export const operationsApi = {
-  metrics: (facilityId?: string) =>
-    get<OperationsData>(
-      `/operations/metrics${facilityId ? `?facility_id=${facilityId}` : ""}`
-    ),
+  /**
+   * Fetches the combined command-centre payload for one facility.
+   * Extended panels (network, flow, ED, OT, …) are optional — the live
+   * backend may omit them until the ingestion pipeline lands, and the UI
+   * hides any section whose data is absent.
+   */
+  dashboard: (facilityId: string) =>
+    get<OpsDashboardData>(`/operations/dashboard?facility_id=${facilityId}`),
+  /**
+   * Advances an alert through its lifecycle (new → acknowledged → resolved).
+   * `assignee` is required for the "assign" action.
+   */
+  updateAlert: (id: string, body: { action: OpsAlertAction; assignee?: string }) =>
+    patch<OpsAlertDetail>(`/operations/alerts/${id}`, body),
+  /**
+   * Records the human decision on an AI recommendation (HITL gate) —
+   * nothing is applied until an operator explicitly accepts.
+   */
+  decideRecommendation: (id: string, decision: OpsRecommendationDecision) =>
+    post<OpsAlertDetail>(`/operations/alerts/${id}/recommendation`, { decision }),
 };
 
 // ── Grievance ─────────────────────────────────────────────────────────────────
@@ -4476,6 +4492,137 @@ export interface DepartmentLoad {
   load_percent: number;
   current_patients: number;
   average_wait_minutes: number;
+}
+
+// ── Operations command centre (extended dashboard) ───────────────────────────
+
+export type OpsAlertStatus = "new" | "acknowledged" | "resolved";
+export type OpsAlertAction = "acknowledge" | "assign" | "resolve";
+export type OpsRecommendationDecision = "accepted" | "dismissed";
+
+/**
+ * Alert with the full action-centre lifecycle. Extends the basic wire shape
+ * so existing consumers keep working; lifecycle fields are optional because
+ * the live backend only persists `is_active`/`resolved_at` today.
+ */
+export interface OpsAlertDetail extends OperationsAlert {
+  status?: OpsAlertStatus;
+  department?: string;
+  action_required?: string;
+  /** AI-suggested next step awaiting explicit human accept/dismiss (HITL). */
+  recommendation?: string;
+  recommendation_decision?: OpsRecommendationDecision | null;
+  assigned_to?: string | null;
+  acknowledged_at?: string | null;
+  resolved_at?: string | null;
+}
+
+/** One row of the cross-facility network band. */
+export interface OpsNetworkFacility {
+  facility_id: string;
+  name: string;
+  city: string;
+  occupancy_pct: number;
+  icu_free: number;
+  opd_waiting: number;
+  critical_alerts: number;
+  status: "ok" | "warn" | "critical";
+}
+
+/** Generic labelled point for the census / occupancy trend charts. */
+export interface OpsSeriesPoint {
+  label: string;
+  value: number;
+}
+
+/** Patient-flow funnel stage; labels resolve from `t.operations.flow.stages`. */
+export interface OpsFlowStage {
+  key: "arrivals" | "triaged" | "in_consult" | "admitted" | "discharged";
+  count: number;
+}
+
+export interface OpsEdSnapshot {
+  waiting: number;
+  avg_wait_minutes: number;
+  boarding: number;
+  ambulances_enroute: number;
+  triage_critical: number;
+  triage_urgent: number;
+  triage_standard: number;
+}
+
+export interface OpsWardOccupancy {
+  ward: string;
+  total_beds: number;
+  occupied: number;
+  cleaning: number;
+  blocked: number;
+}
+
+export interface OpsCapacityForecast {
+  expected_discharges: number;
+  expected_admissions: number;
+  net_free_beds_evening: number;
+  confidence_pct: number;
+}
+
+export interface OpsTheatre {
+  theatre: string;
+  status: "in_use" | "turnover" | "idle" | "maintenance";
+  /** Procedure name only — never patient-identifying data. */
+  current_case: string | null;
+  utilisation_pct: number;
+}
+
+export interface OpsOtSummary {
+  utilisation_pct: number;
+  cases_done: number;
+  cases_total: number;
+  avg_turnover_minutes: number;
+  theatres: OpsTheatre[];
+}
+
+/** Cross-portal service-line tiles (lab / pharmacy / blood bank / staffing). */
+export interface OpsServiceLines {
+  lab_tat_minutes: number;
+  lab_tat_target: number;
+  lab_pending: number;
+  pharmacy_pending: number;
+  pharmacy_low_stock: number;
+  blood_units_total: number;
+  blood_groups_low: string[];
+  staff_on_duty: number;
+  staff_rostered: number;
+  nurse_patient_ratio: string;
+}
+
+export interface OpsFinancePulse {
+  /** INR, gross billed today. */
+  revenue_today: number;
+  collections_pct: number;
+  pending_claims: number;
+  /** INR, total value of pending claims. */
+  claims_value: number;
+}
+
+/**
+ * Combined command-centre payload — `GET /api/operations/dashboard`.
+ * Core trio (metrics/alerts/department_loads) is always present; every
+ * extended panel is optional and its section hides when absent, so the
+ * page degrades gracefully against a backend that hasn't implemented it.
+ */
+export interface OpsDashboardData extends OperationsData {
+  alerts: OpsAlertDetail[];
+  network?: OpsNetworkFacility[];
+  census_24h?: OpsSeriesPoint[];
+  occupancy_7d?: OpsSeriesPoint[];
+  flow?: OpsFlowStage[];
+  ed?: OpsEdSnapshot;
+  wards?: OpsWardOccupancy[];
+  forecast?: OpsCapacityForecast;
+  ot?: OpsOtSummary;
+  service_lines?: OpsServiceLines;
+  finance?: OpsFinancePulse;
 }
 
 export interface GrievanceRequest {

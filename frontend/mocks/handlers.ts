@@ -18,7 +18,7 @@ import { http, HttpResponse } from "msw";
 import { doctorHandlers } from "./handlers/doctor";
 import { ariaHandlers }   from "./handlers/aria";
 import { inventoryHandlers } from "./handlers/inventory";
-import { feedbackHandlers } from "./handlers/feedback";
+import { operationsHandlers } from "./handlers/operations";
 
 // ── Seed-matching mock data ───────────────────────────────────────────────────
 const HOSPITALS = [
@@ -107,151 +107,6 @@ const DASHBOARD = {
     { condition: "Cardiovascular", score: 22, level: "low" },
     { condition: "Hypertension", score: 30, level: "low" },
   ],
-};
-
-// Per-facility operational data — picked by ?facility_id query string.
-const OPERATIONS_BY_FACILITY: Record<string, any> = {
-  h1: {
-    facility_id: "h1",
-    metrics: [
-      {
-        key: "bed_occupancy",
-        value_current: 186, value_total: 240, unit: "%",
-        trend: "up", alert_level: "warn",
-        delta_label: "↑ 3% from yesterday",
-        sub_label: "186 / 240 beds",
-      },
-      {
-        key: "opd_queue",
-        value_current: 142, value_total: null, unit: "patients",
-        trend: "up", alert_level: "ok",
-        sub_label: "Avg wait: 18 min",
-        status_label: "AI: No bottleneck",
-      },
-      {
-        key: "icu_availability",
-        value_current: 3, value_total: 24, unit: "beds",
-        trend: "down", alert_level: "critical",
-        sub_label: "of 24 ICU beds free",
-        status_label: "⚠ High occupancy alert",
-      },
-      {
-        key: "surgeries_today",
-        value_current: 11, value_total: null, unit: "cases",
-        trend: "stable", alert_level: "ok",
-        sub_label: "8 done · 3 pending",
-        status_label: "On schedule",
-        breakdown: { done: 8, pending: 3 },
-      },
-    ],
-    alerts: [
-      { id: "al1", title: "ICU Capacity Warning", message: "Predicted 2 new admissions in next 4 hours. Recommend activating step-down bed protocol immediately.", severity: "critical", created_at: new Date(Date.now() - 600000).toISOString() },
-      { id: "al2", title: "OPD Surge Predicted 2–4 PM", message: "AI forecasts 35% above-average OPD volume. Recommend deploying 1 additional resident physician.", severity: "warn", created_at: new Date(Date.now() - 1800000).toISOString() },
-      { id: "al3", title: "Blood Bank — Optimal Stock", message: "All blood types adequately stocked. O-negative has 14-day buffer. No procurement action needed.", severity: "ok", created_at: new Date(Date.now() - 3600000).toISOString() },
-    ],
-    department_loads: [
-      { department_name: "Cardiology", load_percent: 89, current_patients: 17, average_wait_minutes: 28 },
-      { department_name: "Orthopedics", load_percent: 62, current_patients: 12, average_wait_minutes: 15 },
-      { department_name: "Neurology", load_percent: 74, current_patients: 11, average_wait_minutes: 22 },
-      { department_name: "Emergency & ICU", load_percent: 87, current_patients: 23, average_wait_minutes: 8 },
-      { department_name: "Gastroenterology", load_percent: 70, current_patients: 14, average_wait_minutes: 18 },
-      { department_name: "Gynecology & Obs", load_percent: 55, current_patients: 9, average_wait_minutes: 12 },
-    ],
-  },
-  h2: {
-    facility_id: "h2",
-    metrics: [
-      {
-        key: "bed_occupancy",
-        value_current: 143, value_total: 220, unit: "%",
-        trend: "down", alert_level: "ok",
-        delta_label: "↓ 2% from yesterday",
-        sub_label: "143 / 220 beds",
-      },
-      {
-        key: "opd_queue",
-        value_current: 98, value_total: null, unit: "patients",
-        trend: "stable", alert_level: "ok",
-        sub_label: "Avg wait: 12 min",
-        status_label: "AI: Flow normal",
-      },
-      {
-        key: "icu_availability",
-        value_current: 7, value_total: 18, unit: "beds",
-        trend: "up", alert_level: "warn",
-        sub_label: "of 18 ICU beds free",
-        status_label: "Moderate availability",
-      },
-      {
-        key: "surgeries_today",
-        value_current: 14, value_total: null, unit: "cases",
-        trend: "up", alert_level: "ok",
-        sub_label: "10 done · 4 pending",
-        status_label: "Ahead of schedule",
-        breakdown: { done: 10, pending: 4 },
-      },
-    ],
-    alerts: [
-      { id: "al4", title: "Pharmacy Restock Due", message: "Cardiac medications below 7-day buffer. Recommend placing reorder by EOD today.", severity: "warn", created_at: new Date(Date.now() - 1200000).toISOString() },
-      { id: "al5", title: "OPD Throughput — Strong", message: "Wait times 22% below target. Patient satisfaction trending up week-over-week.", severity: "ok", created_at: new Date(Date.now() - 2400000).toISOString() },
-      { id: "al6", title: "Maintenance Window Tonight", message: "Cath-lab 2 scheduled offline 11 PM–2 AM for calibration. Reroute non-urgent cases to Cath-lab 1.", severity: "ok", created_at: new Date(Date.now() - 4500000).toISOString() },
-    ],
-    department_loads: [
-      { department_name: "Cardiology", load_percent: 72, current_patients: 14, average_wait_minutes: 18 },
-      { department_name: "Orthopedics", load_percent: 80, current_patients: 16, average_wait_minutes: 24 },
-      { department_name: "Neurology", load_percent: 55, current_patients: 8, average_wait_minutes: 14 },
-      { department_name: "Emergency & ICU", load_percent: 68, current_patients: 18, average_wait_minutes: 10 },
-      { department_name: "Gastroenterology", load_percent: 45, current_patients: 7, average_wait_minutes: 11 },
-      { department_name: "Gynecology & Obs", load_percent: 78, current_patients: 13, average_wait_minutes: 16 },
-    ],
-  },
-  h3: {
-    facility_id: "h3",
-    metrics: [
-      {
-        key: "bed_occupancy",
-        value_current: 94, value_total: 180, unit: "%",
-        trend: "stable", alert_level: "ok",
-        delta_label: "→ no change from yesterday",
-        sub_label: "94 / 180 beds",
-      },
-      {
-        key: "opd_queue",
-        value_current: 76, value_total: null, unit: "patients",
-        trend: "down", alert_level: "ok",
-        sub_label: "Avg wait: 9 min",
-        status_label: "AI: Light load",
-      },
-      {
-        key: "icu_availability",
-        value_current: 9, value_total: 16, unit: "beds",
-        trend: "stable", alert_level: "ok",
-        sub_label: "of 16 ICU beds free",
-        status_label: "Healthy availability",
-      },
-      {
-        key: "surgeries_today",
-        value_current: 6, value_total: null, unit: "cases",
-        trend: "stable", alert_level: "ok",
-        sub_label: "5 done · 1 pending",
-        status_label: "On schedule",
-        breakdown: { done: 5, pending: 1 },
-      },
-    ],
-    alerts: [
-      { id: "al7", title: "Telemedicine Slot Underutilised", message: "60% of teleconsult slots unfilled this week. Recommend opening to neighbouring districts.", severity: "warn", created_at: new Date(Date.now() - 900000).toISOString() },
-      { id: "al8", title: "All Departments Within Targets", message: "No department exceeding 70% load. Operations running at healthy steady-state.", severity: "ok", created_at: new Date(Date.now() - 3000000).toISOString() },
-      { id: "al9", title: "Vaccination Drive Reminder", message: "District health office requesting capacity for 200 doses tomorrow. OPD has bandwidth.", severity: "ok", created_at: new Date(Date.now() - 5400000).toISOString() },
-    ],
-    department_loads: [
-      { department_name: "Cardiology", load_percent: 45, current_patients: 6, average_wait_minutes: 11 },
-      { department_name: "Orthopedics", load_percent: 50, current_patients: 7, average_wait_minutes: 13 },
-      { department_name: "Neurology", load_percent: 38, current_patients: 4, average_wait_minutes: 9 },
-      { department_name: "Emergency & ICU", load_percent: 60, current_patients: 11, average_wait_minutes: 7 },
-      { department_name: "Gastroenterology", load_percent: 55, current_patients: 8, average_wait_minutes: 12 },
-      { department_name: "Gynecology & Obs", load_percent: 42, current_patients: 5, average_wait_minutes: 10 },
-    ],
-  },
 };
 
 // ── HR / Employee mock data (HR programme S1) ───────────────────────────────────
@@ -1665,29 +1520,8 @@ export const handlers = [
     HttpResponse.json(DASHBOARD.active_medications.map((m) => ({ ...m, start_date: new Date(Date.now() - 30 * 86400000).toISOString(), end_date: null })))
   ),
 
-  // Operations
-  http.get("/api/operations/metrics", ({ request }) => {
-    const url = new URL(request.url);
-    const facilityId = url.searchParams.get("facility_id") ?? "h1";
-    const base = OPERATIONS_BY_FACILITY[facilityId] ?? OPERATIONS_BY_FACILITY.h1;
-
-    // Inject ±1 jitter on counts so the dashboard feels live across refreshes.
-    const jitter = (n: number, max = 1) =>
-      Math.max(0, Math.round(n + (Math.random() * 2 - 1) * max));
-
-    return HttpResponse.json({
-      ...base,
-      metrics: base.metrics.map((m: any) => {
-        if (m.key === "opd_queue") return { ...m, value_current: jitter(m.value_current, 3) };
-        if (m.key === "icu_availability") return { ...m, value_current: jitter(m.value_current, 1) };
-        return m;
-      }),
-      department_loads: base.department_loads.map((d: any) => ({
-        ...d,
-        load_percent: Math.min(100, Math.max(0, jitter(d.load_percent, 2))),
-      })),
-    });
-  }),
+  // Operations command-centre handlers live in `handlers/operations.ts`
+  // and are merged in at the bottom of this array.
 
   // Grievance
   http.post("/api/grievance", () =>
@@ -1960,4 +1794,5 @@ export const handlers = [
   ...ariaHandlers,
   ...inventoryHandlers,
   ...feedbackHandlers,
+  ...operationsHandlers,
 ];
