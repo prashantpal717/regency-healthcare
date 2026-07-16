@@ -317,21 +317,25 @@ async def lookup_patient_by_phone(db: AsyncSession, phone: str) -> dict[str, Any
     the 10-digit form ``users.mobile`` stores, then resolves the *oldest*
     Patient row on that User — the caregiver subsystem can attach dependents
     to the same User, and oldest-wins picks the self-patient (same pattern as
-    ``auth_service`` / ``book_via_aria``). Returns only a registered flag and
-    a first name; never the full record.
+    ``auth_service`` / ``book_via_aria``). Returns a registered flag, a first
+    name, and the bookable family roster (``members``, main account holder
+    first — same source the web booking picker uses) so the voice agent can
+    ask whom a booking is for; never the full records.
     """
     from app.models.patient import Patient
     from app.models.user import User
+    from app.services import booking_identity
 
+    empty = {"registered": False, "first_name": None, "members": []}
     digits = "".join(ch for ch in (phone or "") if ch.isdigit())[-10:]
     if len(digits) != 10:
-        return {"registered": False, "first_name": None}
+        return empty
 
     user = (
         await db.execute(select(User).where(User.mobile == digits))
     ).scalar_one_or_none()
     if user is None:
-        return {"registered": False, "first_name": None}
+        return empty
 
     patient = (
         await db.execute(
@@ -342,32 +346,47 @@ async def lookup_patient_by_phone(db: AsyncSession, phone: str) -> dict[str, Any
         )
     ).scalars().first()
     if patient is None or not patient.full_name:
-        return {"registered": False, "first_name": None}
+        return empty
 
     # "Patient 0001" placeholder names (guest bookings) aren't real names —
-    # treat them as unregistered so the flow still asks politely.
+    # treat them as unregistered so the flow still asks politely. The same
+    # filter applies to roster members: a placeholder can't be offered as
+    # someone to book for.
     first = patient.full_name.strip().split()[0]
     if first.lower() == "patient":
-        return {"registered": False, "first_name": None}
-    return {"registered": True, "first_name": first}
+        return empty
+    roster = await booking_identity.roster(digits, db)
+    members = [
+        {"id": m["id"], "name": m["name"]}
+        for m in roster
+        if m.get("name") and not m["name"].strip().lower().startswith("patient ")
+    ]
+    return {"registered": True, "first_name": first, "members": members}
 
 
 async def _patients_for_phone(db: AsyncSession, phone: str) -> list:
-    """All Patient rows on the caller's User (self + caregiver dependents)."""
+    """All Patient rows bookable from the caller's number — their own plus
+    active caregiver-linked dependents.
+
+    Uses ``booking_identity.roster`` (the same source booking uses) instead
+    of a bare ``Patient.user_id`` query: dependents added via the caregiver
+    wizard have ``user_id IS NULL`` and only resolve through the relationship
+    table — a live replay booked an OPD token for a dependent and then
+    couldn't list or cancel it because this helper couldn't see them.
+    """
     from app.models.patient import Patient
-    from app.models.user import User
+    from app.services import booking_identity
 
     digits = "".join(ch for ch in (phone or "") if ch.isdigit())[-10:]
     if len(digits) != 10:
         return []
-    user = (
-        await db.execute(select(User).where(User.mobile == digits))
-    ).scalar_one_or_none()
-    if user is None:
+    roster = await booking_identity.roster(digits, db)
+    if not roster:
         return []
+    ids = [UUID(m["id"]) for m in roster]
     return list(
         (
-            await db.execute(select(Patient).where(Patient.user_id == user.id))
+            await db.execute(select(Patient).where(Patient.id.in_(ids)))
         ).scalars().all()
     )
 

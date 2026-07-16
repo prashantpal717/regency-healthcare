@@ -212,17 +212,33 @@ async def voice_book_opd_token(
     HITL gate. OPD is token-based first-come-first-serve — this returns a
     token number + queue position + ETA, never a fixed slot time.
 
+    Family-member bookings: when ``patient_id`` is set (picked from this
+    phone's ``/patient-lookup`` roster) it is re-validated against the phone
+    server-side — the sidecar can never book onto a Patient the caller's
+    number doesn't own.
+
     Raises:
         HTTP 404: unknown session. HTTP 409: session full / booking-guard
         rejection (overlap, no-show block, active cap). HTTP 400: closed
-        session or missing guest data.
+        session, missing guest data, or a patient_id not on this phone.
     """
-    from app.services import booking_guard, opd_booking_service
+    from app.services import booking_guard, booking_identity, opd_booking_service
 
     try:
+        member_id = None
+        if body.patient_id is not None:
+            member = await booking_identity.resolve_online_patient(
+                db,
+                phone=body.patient_phone,
+                patient_id=body.patient_id,
+                new_patient_name=None,
+                new_patient_dob=None,
+            )
+            member_id = member.id
         result = await opd_booking_service.book_opd_token(
             db,
             body.session_id,
+            patient_id=member_id,
             patient_name=body.patient_name,
             patient_phone=body.patient_phone,
             chief_complaint=body.chief_complaint,

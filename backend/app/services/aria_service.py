@@ -281,6 +281,7 @@ async def search_doctors_for_aria(
             city=hosp.city,
             consultation_fee=int(doc.consultation_fee_inr or 0),
             rating=float(doc.rating or 0),
+            experience_years=int(doc.experience_years or 0),
             languages=doc.languages or [],
         )
         for doc, spec, hosp in rows
@@ -442,6 +443,18 @@ async def book_via_aria(
                     else "Please verify your number again — the code expired."
                 )
                 return AriaBookingResponse(success=False, message=msg)
+            patient = await booking_identity.resolve_online_patient(
+                db, phone=phone, patient_id=body.patient_id,
+                new_patient_name=body.patient_name, new_patient_dob=None,
+            )
+        elif body.patient_id is not None:
+            # Family-member booking (Aria-Voice phone bot): the sidecar picks
+            # a Patient from the phone's roster and passes its id. Ownership
+            # is re-validated against the phone here — same helper as the
+            # OTP-verified web voice path, minus the OTP gate (the caller id
+            # IS the identity on the phone channel, matching the OPD path).
+            from app.services import booking_identity
+
             patient = await booking_identity.resolve_online_patient(
                 db, phone=phone, patient_id=body.patient_id,
                 new_patient_name=body.patient_name, new_patient_dob=None,

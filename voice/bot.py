@@ -26,6 +26,8 @@ set explicitly or no audio flows.
 """
 
 import asyncio
+import functools
+import json
 import os
 import sys
 import time
@@ -36,6 +38,20 @@ from loguru import logger
 import booking_flow
 import knowledge
 import portal_client
+import pipecat.services.sarvam.tts as _sarvam_tts_module
+
+# Fast zombie-socket detection for Sarvam TTS. On a live call (2026-07-16,
+# call f61e5656…) the TTS websocket silently died mid-answer — the server
+# stopped answering keepalive pings right as the reply audio should have
+# streamed. With the websockets-library defaults (ping every 20s, wait 20s
+# for the pong) the failure only surfaced ~40s later; the caller heard the
+# ack, then silence, and hung up before pipecat's auto-reconnect ever ran.
+# Tighter pings surface a dead socket in ≤15s so the reconnect can still
+# rescue the call. Patched at module level: pipecat exposes no ping params,
+# and this must apply to every TTS (re)connect in the process.
+_sarvam_tts_module.websocket_connect = functools.partial(
+    _sarvam_tts_module.websocket_connect, ping_interval=10, ping_timeout=5
+)
 from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
@@ -143,10 +159,13 @@ async def _flush_transcript(call_sid, messages_snapshot, state, grounding_source
 #: while the LLM generates the real answer. Kills perceived dead-air: first
 #: audio lands ~0.7s after the caller stops instead of ~1.2-1.7s. Kept to 1-2
 #: syllables so they read as natural back-channel, not a canned phrase.
+#: NEUTRAL only — the ack is spoken before the answer is known, and a live
+#: call opened a refusal with "हाँ जी," ("yes" + "sorry, I can't…"), which
+#: reads as the bot contradicting itself. No हाँ/ज़रूर/Sure here, ever.
 #: Disable instantly with VOICE_INSTANT_ACK=0 (no redeploy).
 _ACK_PHRASES = {
-    "hi": ["जी,", "ज़रूर,", "हाँ जी,"],
-    "en": ["Sure,", "Okay,", "Alright,"],
+    "hi": ["जी,", "अच्छा,"],
+    "en": ["Okay,", "Alright,"],
 }
 
 #: How many caller turns (with their replies) the LLM sees. The last live
@@ -231,11 +250,18 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         #: so the portal record carries escalated=True for the Command Centre.
         self.escalated = False
         #: Conversation-entity memory: doctors surfaced so far this call,
-        #: most-recently-discussed first. Grounding results feed it; both the
-        #: Q&A grounding (pronoun fee/timing questions) and the booking flow
-        #: ("उनके लिए book कर दो") read it. Without it, a live call answered
-        #: "book for him" with "which speciality do you want?".
+        #: most-recently-discussed first. Grounding results AND booking-flow
+        #: search results feed it; both the Q&A grounding (pronoun fee/timing
+        #: questions) and the booking flow ("उनके लिए book कर दो") read it.
+        #: Without it, a live call answered "book for him" with "which
+        #: speciality do you want?".
         self._recent_doctors: list[dict] = []
+        #: Sticky search context (specialty/city) from earlier doctor-search
+        #: turns. A refinement like "मैं Kanpur में रहता हूँ — fees बताओ" one
+        #: turn after asking for पेट रोग विशेषज्ञ inherits the specialty
+        #: instead of losing it (a live call refused to answer because of
+        #: exactly this amnesia).
+        self._last_terms: dict = {}
 
     async def _sync_tts_language(self) -> None:
         """Keep Sarvam TTS's target_language_code in step with the call language.
@@ -311,6 +337,14 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             return False
         if reply is None:
             return False
+        # Doctors the booking flow surfaced/picked join conversation memory,
+        # so a mid-flow question ("Dr. दिशा पटेल के बारे में बताइए") grounds
+        # on THOSE doctors — on a live call they were invisible to the Q&A
+        # path and the wrong doctor got confirmed.
+        sess = self._booking.session
+        rows = [d for d in [sess.doctor, *sess.doctors] if isinstance(d, dict) and d.get("id")]
+        if rows:
+            self._note_doctors(rows, user_text)
         await self.push_frame(TTSSpeakFrame(reply), FrameDirection.DOWNSTREAM)
         snapshot = list(frame.context.messages)
         asyncio.create_task(
@@ -354,10 +388,34 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                 await self._handle_emergency(frame)
                 return  # red flag preempts booking AND the LLM
             # Booking reads the same conversation memory the grounding builds,
-            # so "उनके लिए book कर दो" resolves to the doctor just discussed.
+            # so "उनके लिए book कर दो" resolves to the doctor just discussed
+            # and "book कर दो" reuses the specialty/city just searched.
             self._booking.recent_doctors = self._recent_doctors
+            self._booking.last_terms = self._last_terms
             if user_text and await self._try_booking_turn(frame, user_text):
                 return  # booking answered this turn; LLM bypassed
+            # Pure thanks/goodbye gets a fixed warm close — the LLM's
+            # out-of-scope line ("मैं आपकी health assistant हूँ…") answered a
+            # heartfelt धन्यवाद on a live call. Only outside an active flow:
+            # mid-confirm "नहीं, धन्यवाद" must stay a decline (handled above).
+            if (
+                user_text
+                and not self._booking.active
+                and booking_flow.detect_closing(user_text)
+            ):
+                await self.push_frame(
+                    TTSSpeakFrame(
+                        booking_flow.CLOSING_REPLY.get(
+                            self._lang, booking_flow.CLOSING_REPLY["hi"]
+                        )
+                    ),
+                    FrameDirection.DOWNSTREAM,
+                )
+                snapshot = list(frame.context.messages)
+                asyncio.create_task(
+                    _flush_transcript(self._call_sid, snapshot, self._report_state, "none")
+                )
+                return
             self._strip_ack_noise(frame.context)
             grounding = None
             if user_text:
@@ -370,10 +428,16 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                     ack = phrases[self._ack_index % len(phrases)]
                     self._ack_index += 1
                     await self.push_frame(TTSSpeakFrame(ack), direction)
-                grounding, grounding_source, doctor_rows = await knowledge.get_grounding_detailed(
-                    user_text, recent_doctors=self._recent_doctors
+                grounding, grounding_source, doctor_rows, used_terms = (
+                    await knowledge.get_grounding_detailed(
+                        user_text,
+                        recent_doctors=self._recent_doctors,
+                        last_terms=self._last_terms,
+                    )
                 )
                 self._note_doctors(doctor_rows, user_text)
+                if used_terms:
+                    self._last_terms.update(used_terms)
             # Fire-and-forget: snapshot the messages so the report task is
             # decoupled from further pipeline mutation, and never blocks the
             # turn. Snapshot BEFORE trimming so every turn is reported once.
@@ -488,12 +552,15 @@ Hard rules, never break these:
 - You ONLY discuss Regency Healthcare. For any unrelated topic (news, sports,
   weather, other hospitals, general knowledge), say you can only help with
   Regency Healthcare queries.
+- If the caller is thanking you or saying goodbye, reply with one short,
+  warm line — thank them for calling Regency Healthcare and wish them well.
+  Gratitude and goodbyes are NEVER "out of scope".
 - LAST RESORT ONLY — when the caller's words contain NO question, NO medical
-  or symptom content, and NO Regency topic at all (pure compliments,
-  expressions of love, jokes, random remarks): reply with one line meaning
-  "मैं आपकी health assistant हूँ — मैं सिर्फ Regency Healthcare से जुड़े
-  सवालों में मदद कर सकती हूँ। बताइए, क्या जानकारी चाहिए?" NEVER use this
-  line when you have an actual answer, and NEVER for symptoms or
+  or symptom content, NO thanks/goodbye, and NO Regency topic at all (pure
+  compliments, expressions of love, jokes, random remarks): reply with one
+  line meaning "मैं आपकी health assistant हूँ — मैं सिर्फ Regency Healthcare
+  से जुड़े सवालों में मदद कर सकती हूँ। बताइए, क्या जानकारी चाहिए?" NEVER use
+  this line when you have an actual answer, and NEVER for symptoms or
   emergencies — those always follow the emergency rule. Do not prepend it
   to normal answers. Never respond with a bare filler like "मैं समझ सकती
   हूँ", and never repeat your previous sentence verbatim.
@@ -505,6 +572,10 @@ Hard rules, never break these:
 - Some turns include a "Relevant facts for this turn only" system note with
   knowledge-base facts or live doctor availability. Use it when present;
   never state a fact beyond what it or this prompt actually says.
+- When the facts note contains what the caller asked for, state it directly
+  and confidently — NEVER open with an apology (माफ़ कीजिए / मुझे खेद है /
+  sorry) in the same breath as giving the answer. Apologise only for the
+  specific detail you truly don't have, AFTER sharing what you do have.
 - Keep every response to 1-2 short sentences. Let the caller drive the call.
 - Your words are SPOKEN aloud: plain conversational sentences only — never
   lists, bullet points, numbering, markdown, or emojis.
@@ -517,7 +588,9 @@ Hard rules, never break these:
   a booking or cancellation is done, being made, or in progress, NEVER ask
   the caller for booking consent, and NEVER confirm booking details. If the
   caller wants to book, ask which doctor or specialty they'd like and stop —
-  the booking flow takes the next turn.
+  the booking flow takes the next turn. If a specialty or doctor is already
+  clear from this conversation, name it back ("तो पेट रोग विशेषज्ञ के साथ
+  booking शुरू करूँ?") instead of asking afresh as if you forgot.
 - If the caller mentions chest pain, severe bleeding, accident, or any
   emergency, immediately tell them to call the emergency helpline 9228052805
   or go to the nearest Regency emergency department right away.
@@ -527,9 +600,38 @@ Hard rules, never break these:
 # "Hello? Hello?" into the dead air while the greeting is still being
 # generated, and each new utterance restarts generation against the (now
 # longer) context. A TTSSpeakFrame skips the LLM hop entirely.
+# Bilingual by design: every load-bearing part (who's calling, "speak either
+# language", "how can I help") is heard in BOTH languages, so an
+# English-only caller isn't lost before the call even starts.
+class StopAwareExotelSerializer(ExotelFrameSerializer):
+    """ExotelFrameSerializer that remembers the graceful "stop" event.
+
+    Exotel sends ``{"event": "stop"}`` when a call ends normally (caller hung
+    up). When the websocket dies WITHOUT one, the network path dropped
+    mid-call — on 2026-07-16 the host's Wi-Fi flapped every 20-60 min and
+    three live calls died this way (both ngrok tunnels + the Sarvam sockets
+    collapsed at the same second). Those calls were being recorded as
+    status="completed", hiding the problem from the Command Centre; the
+    disconnect handler now reports them as "dropped" instead.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.got_stop_event = False
+
+    async def deserialize(self, data):
+        try:
+            if json.loads(data).get("event") == "stop":
+                self.got_stop_event = True
+        except Exception:
+            pass  # non-JSON frames are the serializer's problem, not ours
+        return await super().deserialize(data)
+
+
 GREETING_TEXT = (
     "Namaste! मैं Regency Healthcare से Aria बोल रही हूँ। "
-    "आप हिंदी या English, दोनों में बात कर सकते हैं — मैं आपकी कैसे मदद कर सकती हूँ?"
+    "आप हिंदी या English में बात कर सकते हैं — you can speak in Hindi or English. "
+    "बताइए, मैं आपकी कैसे मदद कर सकती हूँ? How can I help you today?"
 )
 
 
@@ -547,7 +649,7 @@ async def run_bot(
     report_state: dict = {}
     started_at = time.monotonic()
 
-    serializer = ExotelFrameSerializer(
+    serializer = StopAwareExotelSerializer(
         stream_sid=stream_sid,
         call_sid=call_sid,
         params=ExotelFrameSerializer.InputParams(exotel_sample_rate=8000),
@@ -685,9 +787,17 @@ async def run_bot(
     async def on_client_disconnected(transport, websocket):
         # Final transcript flush (captures the last assistant reply) + close out.
         await _flush_transcript(report_sid, list(context.messages), report_state)
+        # No Exotel "stop" event = the socket died mid-call (tunnel/network
+        # drop), not a hangup — see StopAwareExotelSerializer.
+        dropped = not serializer.got_stop_event
+        if dropped:
+            logger.warning(
+                f"call {report_sid} ended WITHOUT Exotel stop event — "
+                "network/tunnel drop likely (check ngrok-voice logs)"
+            )
         await portal_client.report_call_end(
             call_sid=report_sid,
-            status="completed",
+            status="dropped" if dropped else "completed",
             duration_seconds=int(time.monotonic() - started_at),
             escalated=grounding_processor.escalated,
             escalation_reason=(

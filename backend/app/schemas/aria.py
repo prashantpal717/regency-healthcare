@@ -160,6 +160,7 @@ class AriaBookingDoctorOption(BaseModel):
     city: str
     consultation_fee: int
     rating: float
+    experience_years: int = 0
     languages: list[str]
 
 

@@ -319,6 +319,60 @@ async def linked_patient(db: AsyncSession, wa_id: str):
     return await db.get(Patient, link.patient_id)
 
 
+async def main_account_holder(db: AsyncSession, wa_id: str):
+    """The *primary* patient behind this number — the account holder, not a
+    dependent — or ``None`` when the number is unregistered.
+
+    :func:`linked_patient` follows the most recent ``whatsapp_links`` row,
+    which after a disambiguation tap (or a family-member booking) can point
+    at a dependent — so greeting/general-conversation code that used it
+    could end up addressing a child instead of the parent holding the phone.
+    General (non-booking) conversation must always address the main account
+    holder: the oldest ``Patient`` directly owned by the phone's ``User``
+    (dependents attach later, via the caregiver relationship or as
+    ``user_id IS NULL`` rows — the same oldest-own-wins convention
+    ``auth_service`` / ``voice_service.lookup_patient_by_phone`` use).
+    Falls back to :func:`linked_patient` for numbers whose link exists but
+    whose ``User`` row doesn't match either phone format.
+    """
+    from app.models.patient import Patient
+    from app.models.user import User
+
+    for phone in dict.fromkeys([to_mobile_format(wa_id), wa_id]):
+        user = (
+            await db.execute(select(User).where(User.mobile == phone))
+        ).scalar_one_or_none()
+        if user is None:
+            continue
+        patient = (
+            await db.execute(
+                select(Patient)
+                .where(Patient.user_id == user.id)
+                .order_by(Patient.created_at.asc())
+                .limit(1)
+            )
+        ).scalars().first()
+        if patient is not None:
+            return patient
+    return await linked_patient(db, wa_id)
+
+
+async def link_patient(
+    db: AsyncSession, wa_id: str, patient_id: uuid.UUID
+) -> None:
+    """Public link + opt-in capture for a patient this module didn't resolve.
+
+    Used by the booking flow's new-user onboarding (the patient row was just
+    created from details the contact typed *on this very number*, so the
+    link is as trustworthy as an auto-link). Adds rows without committing —
+    the caller owns the transaction, matching the service-layer convention.
+    """
+    await _ensure_link(
+        db, wa_id=wa_id, patient_id=patient_id, method=WhatsAppLinkMethod.auto_verified_phone
+    )
+    await _capture_optin_consent(db, patient_id)
+
+
 # ── Disambiguation prompt (Redis TTL guard against re-prompting) ───────────
 
 

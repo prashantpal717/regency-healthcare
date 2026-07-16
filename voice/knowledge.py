@@ -22,6 +22,7 @@ DB query, no LLM involved) rather than duplicating its database models
 and connection here.
 """
 
+import asyncio
 import os
 import re
 from functools import lru_cache
@@ -140,6 +141,19 @@ def _join_chunks(chunks: list[_Chunk]) -> str:
     return "\n\n---\n\n".join(parts)
 
 
+def _trigger_matches(trig: str, query_lower: str) -> bool:
+    """Substring match for real trigger phrases; word-boundary match for
+    short (≤3 char) triggers — the consent chunk's "no"/"yes" triggers were
+    matching inside "know"/"eyes" and a replay of "First I want to know
+    about Dr. …" spoke web-chat consent copy into a phone call."""
+    if len(trig) > 3:
+        return trig in query_lower
+    padded = f" {query_lower} "
+    return any(
+        f"{lhs}{trig}{rhs}" in padded for lhs in " (,.!?\n" for rhs in " (,.!?\n"
+    )
+
+
 def retrieve_knowledge(query: str, skip_fuzzy: bool = False) -> Optional[str]:
     """Sub-millisecond lookup: all trigger-phrase matches, or else the
     top-scoring term-overlap matches (plural, see _join_chunks). ``skip_fuzzy``
@@ -154,7 +168,10 @@ def retrieve_knowledge(query: str, skip_fuzzy: bool = False) -> Optional[str]:
         return None
 
     query_lower = query.lower().strip()
-    trigger_hits = [c for c in chunks if any(trig in query_lower for trig in c.triggers)]
+    trigger_hits = [
+        c for c in chunks
+        if any(_trigger_matches(trig, query_lower) for trig in c.triggers)
+    ]
     if trigger_hits:
         return _join_chunks(trigger_hits)
 
@@ -338,17 +355,35 @@ FEE_TIMING_KEYWORDS: tuple = (
 )
 
 #: Words that appear around a doctor's name in speech but are never part of
-#: it — filtered before the name goes into the ILIKE query.
+#: it — filtered before the name goes into the ILIKE query. "first"/"second"
+#: matter: "First I want to know about Dr. X" must not ILIKE for "First".
 _NAME_QUERY_STOPWORDS: frozenset = frozenset(
     "dr doctor sir madam ji ki ka ke fees fee aur and or slot slots timing "
     "time kya hai h main mai mujhe about tell me the of want know please "
-    "unke unki charges opd consultation".split()
+    "unke unki charges opd consultation first second one two details "
+    "information experience rating".split()
+)
+
+#: "Tell me about Dr. X" questions — no fee/timing keyword, but the caller
+#: still wants the doctor's profile facts (fee, rating, experience,
+#: availability). On a live call this shape got zero grounding and the
+#: prompt-honest model answered "I don't have that" / picked a wrong doctor.
+DOCTOR_INFO_KEYWORDS: tuple = (
+    "बारे में", "जानना", "जानकारी", "बताइए उनके", "want to know",
+    "know about", "tell me about", "details", "kaun hain", "कौन हैं",
+    "बारे मे", "baare me", "bare me", "jankari", "janna",
 )
 
 
 def wants_fee_or_timing(text: str) -> bool:
     t = text.lower()
     return any(kw in t or kw in text for kw in FEE_TIMING_KEYWORDS)
+
+
+def wants_doctor_info(text: str) -> bool:
+    """True for profile-style questions about a doctor (about/details/who)."""
+    t = text.lower()
+    return any(kw in t or kw in text for kw in DOCTOR_INFO_KEYWORDS)
 
 
 # ── Devanagari ↔ Latin name matching ────────────────────────────────────────
@@ -370,6 +405,31 @@ _DEV_CONSONANTS = {
 }
 
 
+#: Vowel signs + independent vowels for the *full* transliteration used by
+#: short-name matching (see dev_word_to_latin). The skeleton matcher drops
+#: vowels on purpose, but that leaves names like Uma ("m") and Asha ("s")
+#: with skeletons too short to ever match — family-roster picks need better.
+_DEV_VOWELS = {
+    "अ": "a", "आ": "a", "इ": "i", "ई": "i", "उ": "u", "ऊ": "u",
+    "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "o", "ऋ": "ri",
+    "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u",
+    "े": "e", "ै": "ai", "ो": "o", "ौ": "o", "ं": "n", "ँ": "n",
+}
+
+
+def dev_word_to_latin(word: str) -> str:
+    """Rough vowel-preserving transliteration of one Devanagari word
+    (आशा → "asa", उमा → "uma") — close enough for fuzzy comparison against
+    a Latin-script roster name; not a display transliteration."""
+    out = []
+    for ch in word:
+        if ch in _DEV_CONSONANTS:
+            out.append(_DEV_CONSONANTS[ch])
+        elif ch in _DEV_VOWELS:
+            out.append(_DEV_VOWELS[ch])
+    return "".join(out)
+
+
 def _skeleton(word: str) -> str:
     """Consonant skeleton of one word, from either script."""
     out = []
@@ -384,10 +444,13 @@ def _skeleton(word: str) -> str:
 
 
 #: Booking-conversation words whose consonant skeletons collide with real
-#: names — "करना"/"karo" → krn/kr ≈ "Kiran" — never name evidence.
+#: names — "करना"/"karo" → krn/kr ≈ "Kiran", "Kanpur" → knpr ≈ "Kapoor" (a
+#: live replay silently picked the wrong family member off the CITY word) —
+#: never name evidence.
 _NAME_MATCH_STOPWORDS: frozenset = frozenset(
     "करना करनी करने करो करूँ करवा karna karni karo kariye book booking "
-    "appointment doctor sir madam डॉक्टर अपॉइंटमेंट बुक जी".split()
+    "appointment doctor sir madam डॉक्टर अपॉइंटमेंट बुक जी "
+    "kanpur lucknow gorakhpur कानपुर लखनऊ गोरखपुर".split()
 )
 
 
@@ -462,9 +525,17 @@ PRONOUN_REFERENCE_WORDS: tuple = (
 )
 
 
+#: English pronouns ("book with her") need word boundaries — as substrings
+#: they'd fire on "there", "other", "the". The Hindi/Hinglish words above
+#: stay on plain substring; they're distinctive enough.
+_EN_PRONOUN_RE = re.compile(r"\b(?:she|he|her|him|them)\b", re.IGNORECASE)
+
+
 def has_pronoun_reference(text: str) -> bool:
     t = text.lower()
-    return any(w in t or w in text for w in PRONOUN_REFERENCE_WORDS)
+    if any(w in t or w in text for w in PRONOUN_REFERENCE_WORDS):
+        return True
+    return bool(_EN_PRONOUN_RE.search(text))
 
 
 def extract_name_query(text: str) -> Optional[str]:
@@ -588,12 +659,23 @@ async def search_doctors(
     doctors = data.get("doctors", [])
     if not doctors:
         return None, []
-    lines = [
-        f"- {d['full_name']} ({d['specialty']}, {d['hospital']}, {d['city']}), "
-        f"consultation fee ₹{d['consultation_fee']}, rating {d['rating']}"
-        for d in doctors[:4]
-    ]
-    return "Available doctors matching the request:\n" + "\n".join(lines), doctors[:4]
+    return "Available doctors matching the request:\n" + "\n".join(
+        _doctor_fact_line(d) for d in doctors[:4]
+    ), doctors[:4]
+
+
+def _doctor_fact_line(d: dict) -> str:
+    """One spoken-fact bullet for a doctor row — fee, rating AND experience,
+    so "fees / rating / experience कितना है" questions are all answerable
+    (a live call apologised for missing data that was sitting in the DB)."""
+    line = (
+        f"- {d['full_name']} ({d.get('specialty', '')}, {d.get('hospital', '')}, "
+        f"{d.get('city', '')}), consultation fee ₹{d.get('consultation_fee', '—')}, "
+        f"rating {d.get('rating', '—')}"
+    )
+    if d.get("experience_years"):
+        line += f", {d['experience_years']} years experience"
+    return line
 
 
 async def _doctor_availability_summary(doctor: dict) -> Optional[str]:
@@ -636,18 +718,39 @@ async def _doctor_availability_summary(doctor: dict) -> Optional[str]:
     return f"{doctor['full_name']} availability: " + "; ".join(parts) + "."
 
 
+async def _availability_parts(rows: list[dict], limit: int = 3) -> list[str]:
+    """Availability summaries for up to ``limit`` doctors, fetched
+    concurrently — "वहाँ कब कब बैठते हैं" asks about the whole list, and a
+    live call could only answer for the first doctor."""
+    summaries = await asyncio.gather(
+        *(_doctor_availability_summary(d) for d in rows[:limit]),
+        return_exceptions=True,
+    )
+    return [s for s in summaries if isinstance(s, str)]
+
+
 async def get_grounding_detailed(
-    user_text: str, recent_doctors: Optional[list[dict]] = None
-) -> tuple[Optional[str], str, list[dict]]:
+    user_text: str,
+    recent_doctors: Optional[list[dict]] = None,
+    last_terms: Optional[dict] = None,
+) -> tuple[Optional[str], str, list[dict], dict]:
     """Like :func:`get_grounding` but also returns *which* sources contributed
     and the raw doctor rows that fed the facts.
 
-    Returns ``(grounding_text_or_None, source, doctor_rows)``. The source
-    label is logged against each caller turn for the Command Centre; the
-    doctor rows feed the call's conversation memory so later pronoun
-    references ("वह कब available हैं?", "उनके लिए book कर दो") resolve to the
-    doctor actually being discussed. Without that memory, a live call's
-    pronoun timing question got no grounding and the LLM invented hours."""
+    Returns ``(grounding_text_or_None, source, doctor_rows, used_terms)``.
+    The source label is logged against each caller turn for the Command
+    Centre; the doctor rows feed the call's conversation memory so later
+    pronoun references ("वह कब available हैं?", "उनके लिए book कर दो") resolve
+    to the doctor actually being discussed. Without that memory, a live
+    call's pronoun timing question got no grounding and the LLM invented
+    hours.
+
+    ``last_terms`` is the caller's remembered specialty/city from earlier
+    search turns; a refinement turn that states only ONE of them ("मैं Kanpur
+    में रहता हूँ — doctors के fees बताओ" right after asking for पेट रोग
+    विशेषज्ञ) inherits the missing half instead of searching city-wide across
+    every specialty. ``used_terms`` feeds that memory back to the caller.
+    """
     parts = []
     used_kb = False
     used_doctor = False
@@ -659,16 +762,24 @@ async def get_grounding_detailed(
         parts.append(CONNECT_CAPABILITY_NOTE)
 
     search_terms = extract_search_terms(user_text)
+    # Sticky search context: fill only the MISSING half from earlier turns,
+    # and only when this turn already shows search intent — never resurrect
+    # a search on an unrelated turn.
+    if search_terms and last_terms:
+        for key in ("specialty", "city"):
+            if not search_terms.get(key) and last_terms.get(key):
+                search_terms[key] = last_terms[key]
     fee_timing = wants_fee_or_timing(user_text)
-    # Fee/timing questions usually name the doctor instead of a specialty —
-    # fall back to a name-based search so the facts exist to answer from.
-    name_query = extract_name_query(user_text) if (fee_timing and not search_terms) else None
+    doctor_info = wants_doctor_info(user_text)
+    # Fee/timing/profile questions usually name the doctor instead of a
+    # specialty — fall back to a name-based search so the facts exist.
+    name_query = (
+        extract_name_query(user_text)
+        if ((fee_timing or doctor_info) and not search_terms)
+        else None
+    )
 
-    kb_hit = retrieve_knowledge(user_text, skip_fuzzy=bool(search_terms or name_query))
-    if kb_hit:
-        parts.append(kb_hit)
-        used_kb = True
-
+    doctor_parts: list[str] = []
     if search_terms or name_query:
         doctor_hit, doctor_rows = await search_doctors(
             specialty=(search_terms or {}).get("specialty"),
@@ -676,18 +787,16 @@ async def get_grounding_detailed(
             query=name_query,
         )
         if doctor_hit:
-            parts.append(doctor_hit)
+            doctor_parts.append(doctor_hit)
             used_doctor = True
             if fee_timing and doctor_rows:
-                avail = await _doctor_availability_summary(doctor_rows[0])
-                if avail:
-                    parts.append(avail)
+                doctor_parts.extend(await _availability_parts(doctor_rows))
 
-    # Conversation-memory fallback: a fee/timing question that names nobody
-    # ("वह कब available हैं?") or names them in Devanagari refers to a doctor
-    # from earlier turns — ground on THAT doctor instead of leaving the LLM
-    # to improvise hours.
-    if not used_doctor and fee_timing and recent_doctors:
+    # Conversation-memory fallback: a fee/timing/profile question that names
+    # nobody ("वह कब available हैं?") or names them in Devanagari ("Dr. दिशा
+    # पटेल के बारे में") refers to a doctor from earlier turns — ground on
+    # THAT doctor instead of leaving the LLM to improvise or refuse.
+    if not used_doctor and (fee_timing or doctor_info) and recent_doctors:
         focus = best_person_match(user_text, recent_doctors) or (
             recent_doctors[0] if has_pronoun_reference(user_text) else None
         )
@@ -696,14 +805,20 @@ async def get_grounding_detailed(
         if focus is not None:
             doctor_rows = [focus]
             used_doctor = True
-            parts.append(
-                f"- {focus['full_name']} ({focus.get('specialty', '')}, "
-                f"{focus.get('hospital', '')}), consultation fee "
-                f"₹{focus.get('consultation_fee', '—')}"
-            )
-            avail = await _doctor_availability_summary(focus)
-            if avail:
-                parts.append(avail)
+            doctor_parts.append(_doctor_fact_line(focus))
+            doctor_parts.extend(await _availability_parts([focus], limit=1))
+
+    # KB after the doctor sources are known: once a doctor source grounded
+    # the turn, fuzzy KB matching only adds noise — a live replay of "First I
+    # want to know about Dr. दिशा पटेल" pulled the web-chat consent chunk
+    # into a spoken reply. Trigger-phrase hits still always apply.
+    kb_hit = retrieve_knowledge(
+        user_text, skip_fuzzy=used_doctor or bool(search_terms or name_query)
+    )
+    if kb_hit:
+        parts.append(kb_hit)
+        used_kb = True
+    parts.extend(doctor_parts)
 
     if used_kb and used_doctor:
         source = "both"
@@ -714,12 +829,17 @@ async def get_grounding_detailed(
     else:
         source = "none"
 
-    return ("\n\n---\n\n".join(parts) if parts else None), source, doctor_rows
+    return (
+        ("\n\n---\n\n".join(parts) if parts else None),
+        source,
+        doctor_rows,
+        (search_terms if used_doctor and search_terms else {}),
+    )
 
 
 async def get_grounding(user_text: str) -> Optional[str]:
-    """Single entry point bot.py calls before each LLM turn. Combines the
+    """Single entry point for one-off grounding lookups. Combines the
     sub-millisecond KB lookup with, only when the message looks like a
     doctor search, a live doctor-availability check (~25-150ms localhost)."""
-    grounding, _, _ = await get_grounding_detailed(user_text)
+    grounding, _, _, _ = await get_grounding_detailed(user_text)
     return grounding

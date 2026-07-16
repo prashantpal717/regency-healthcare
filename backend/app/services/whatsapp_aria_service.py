@@ -524,7 +524,10 @@ def _doctor_card_body(docs: list, lang: str) -> str:
 
 
 async def _patient_label(db: AsyncSession, wa_id: str) -> str:
-    patient = await whatsapp_identity_service.linked_patient(db, wa_id)
+    # Main account holder, not the most recent link — the person conversing
+    # on this number is the account holder even when the last booking (or a
+    # disambiguation tap) pointed the link at a dependent.
+    patient = await whatsapp_identity_service.main_account_holder(db, wa_id)
     if patient is None:
         return "An unregistered WhatsApp contact"
     return patient.full_name or "A patient"

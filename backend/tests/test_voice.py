@@ -180,19 +180,22 @@ async def test_patient_lookup_registered_and_guest(client, patient_with_consent)
     assert r.status_code == 401
 
     # registered patient (fixture: mobile 9999900001, "Test Patient") — matched
-    # even when Exotel prefixes +91/0, first name only in the response.
+    # even when Exotel prefixes +91/0, first name + family roster only.
     r = await client.get(
         "/api/voice/patient-lookup", params={"phone": "+919999900001"}, headers=_ing()
     )
     assert r.status_code == 200
-    assert r.json() == {"registered": True, "first_name": "Test"}
+    data = r.json()
+    assert data["registered"] is True
+    assert data["first_name"] == "Test"
+    assert [m["name"] for m in data["members"]] == ["Test Patient"]
 
     # unknown number → unregistered, no PII
     r = await client.get(
         "/api/voice/patient-lookup", params={"phone": "9111100000"}, headers=_ing()
     )
     assert r.status_code == 200
-    assert r.json() == {"registered": False, "first_name": None}
+    assert r.json() == {"registered": False, "first_name": None, "members": []}
 
 
 async def test_voice_opd_booking_auth_and_unknown_session(client) -> None:
@@ -206,6 +209,21 @@ async def test_voice_opd_booking_auth_and_unknown_session(client) -> None:
     # unknown session → 404 (LookupError mapping)
     r = await client.post("/api/voice/booking/opd", json=body, headers=_ing())
     assert r.status_code == 404
+
+
+async def test_voice_opd_booking_rejects_foreign_member_id(client, patient_with_consent) -> None:
+    """Family-member booking guard: a patient_id that isn't on the caller's
+    roster must 400 BEFORE any session lookup — the sidecar can never book
+    onto a Patient the phone doesn't own (session_id here is bogus, so a 404
+    would mean the guard ran too late)."""
+    body = {
+        "session_id": str(uuid.uuid4()),
+        "patient_name": "Test Patient",
+        "patient_phone": "9999900001",
+        "patient_id": str(uuid.uuid4()),
+    }
+    r = await client.post("/api/voice/booking/opd", json=body, headers=_ing())
+    assert r.status_code == 400
 
 
 async def test_voice_appointments_list_and_cancel(client, patient_with_consent, doctor, db) -> None:

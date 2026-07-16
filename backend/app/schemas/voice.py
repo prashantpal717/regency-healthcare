@@ -122,6 +122,11 @@ class VoiceOpdBookIn(BaseModel):
     patient_name: str = Field(min_length=2, max_length=120)
     patient_phone: str = Field(min_length=10, max_length=15)
     chief_complaint: str = Field(default="Aria voice booking", min_length=2, max_length=500)
+    # Family-member booking: a Patient id from this phone's roster (as
+    # returned by /api/voice/patient-lookup ``members``). Ownership is
+    # re-verified server-side before booking; None keeps the guest
+    # find-or-create-by-phone behaviour.
+    patient_id: UUID | None = None
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -153,17 +158,27 @@ class VoiceCancelIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 
+class VoiceMemberOut(BaseModel):
+    """One bookable family member on the caller's number (roster entry)."""
+
+    id: UUID
+    name: str
+
+
 class VoicePatientLookupOut(BaseModel):
     """Registered-caller check for the voice booking flow.
 
     Deliberately PII-minimal: the sidecar only needs to know whether the
-    caller's number belongs to a registered patient and what to call them
-    (first name) so booking can skip the name/phone questions. Nothing else
-    about the patient ever crosses this boundary.
+    caller's number belongs to a registered patient, what to call them
+    (first name), and — for family accounts — which members an appointment
+    can be booked for (``members``, main account holder first, so the agent
+    can ask "whom is this booking for?"). Nothing else about the patients
+    ever crosses this boundary.
     """
 
     registered: bool = False
     first_name: str | None = None
+    members: list[VoiceMemberOut] = Field(default_factory=list)
 
 
 # ── Read (portal → dashboard) ────────────────────────────────────────────────

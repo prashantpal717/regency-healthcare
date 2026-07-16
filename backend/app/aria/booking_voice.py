@@ -71,7 +71,10 @@ log = structlog.get_logger()
 # ── Tokenizer (Devanagari-safe) ───────────────────────────────────────
 
 
-_PUNCT = ".,;:!?\"'()[]{}—-–"
+# The danda "।"/"॥" matter: Sarvam STT ends Hindi sentences with "।", and a
+# live caller's "हां।" failed yes-detection (token kept the danda), looping
+# the voicebot's confirm step on "हाँ या नहीं?".
+_PUNCT = ".,;:!?\"'()[]{}—-–।॥…"
 
 
 def _tokenize(text: str) -> list[str]:

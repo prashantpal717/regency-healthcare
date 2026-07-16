@@ -66,6 +66,77 @@ CANCEL_KEYWORDS: tuple = (
     "रुक जाओ", "बाद में", "band karo", "बंद करो",
 )
 
+#: Pure thanks / call-ending phrases. On a live call "नहीं आपका बहुत बहुत
+#: धन्यवाद" (after a successful booking) hit the LLM's out-of-scope
+#: last-resort line ("मैं आपकी health assistant हूँ…") — gratitude is not
+#: out-of-scope chatter, it's the call wrapping up.
+_THANKS_BYE_WORDS: tuple = (
+    "धन्यवाद", "शुक्रिया", "thank", "थैंक", "dhanyavad", "dhanyawad",
+    "shukriya", "bye", "बाय", "goodbye", "रखता हूँ", "रखती हूँ",
+    "चलता हूँ", "चलती हूँ",
+)
+_QUESTION_WORDS: tuple = (
+    "?", "क्या", "kya", "कब", "kab", "कौन", "kaun", "कितन", "kitn",
+    "कैसे", "kaise", "कहाँ", "kahan", "how", "what", "when", "which",
+)
+
+CLOSING_REPLY = {
+    "hi": ("आपका भी धन्यवाद! Regency Healthcare को call करने के लिए शुक्रिया — "
+           "ख़याल रखिए!"),
+    "en": ("You're most welcome! Thank you for calling Regency Healthcare — "
+           "take care!"),
+}
+
+
+def detect_closing(text: str) -> bool:
+    """True when the caller is only thanking us / saying goodbye — a short
+    utterance with a thanks/bye word and no question or new request in it."""
+    if not text:
+        return False
+    words = [w for w in text.split() if w.strip(".,?!।")]
+    if len(words) > 8:
+        return False
+    t = text.lower()
+    if not any(w in t or w in text for w in _THANKS_BYE_WORDS):
+        return False
+    if any(w in t or w in text for w in _QUESTION_WORDS):
+        return False
+    if any(n in t or n in text for n in _BOOKING_NOUNS):
+        return False
+    return True
+
+
+#: "I want to know about…" — an information question, never an answer to
+#: the current booking step. On a live call "First I want to know about
+#: Dr. दिशा पटेल" was parsed as the ordinal pick "first" and confirmed the
+#: WRONG doctor; these words route the turn to the LLM (with grounding)
+#: while the flow stays parked at the same step.
+_INFO_QUESTION_WORDS: tuple = (
+    "जानना", "जानकारी", "बारे में", "बारे मे", "baare me", "bare me",
+    "janna", "jankari", "want to know", "know about", "tell me about",
+    "details", "बताइए इनके", "बताइए उनके", "कौन हैं", "कौन है",
+    "kaun hain", "kaun hai", "who is",
+)
+
+
+def is_info_question(text: str) -> bool:
+    t = text.lower()
+    return any(w in t or w in text for w in _INFO_QUESTION_WORDS)
+
+
+def asks_about_candidate(text: str) -> bool:
+    """A question ABOUT one of the people on the table — profile, fees, or
+    timings — which is never an answer to "who should I book with?". Fee and
+    timing words alone don't count unless the sentence also asks something:
+    "पहले वाले से, समय कोई भी चलेगा" is still a pick, "Dr. पटेल की fees
+    कितनी है?" is not."""
+    if is_info_question(text):
+        return True
+    import knowledge
+    return knowledge.wants_fee_or_timing(text) and _mentions_any(
+        text, _QUESTION_WORDS + ("बताओ", "बताइए", "batao", "tell")
+    )
+
 #: Words a real person's name never contains — if the "name" we captured has
 #: one, the STT/extractor grabbed the whole sentence (a live call stored
 #: "Appointment प्रशांत कुमार पाल के नाम से Book करिए" as the patient name).
@@ -394,6 +465,14 @@ class BookingSession:
     manage_target: Optional[dict] = None                 # appointment being acted on
     patient_name: Optional[str] = None
     registered: bool = False
+    #: Bookable family roster on this number (main account holder first) and
+    #: the member this booking is for. With >1 member the flow ASKS whom to
+    #: book for — the greeting still addresses the main account holder.
+    members: list[dict] = field(default_factory=list)
+    member: Optional[dict] = None
+    #: The utterance that started this booking — replayed for the
+    #: specialty/doctor prefill after the member question detour.
+    start_text: Optional[str] = None
     time_range: Optional[str] = None                     # spoken "11 से 2 बजे"
     name_retries: int = 0
     #: Result of the last completed booking this call — lets "did it book?"
@@ -446,6 +525,37 @@ async def _post_full(
         return None, 0
 
 
+#: Sidecar-local हाँ/नहीं. Every confirm step depended entirely on the
+#: backend extractor over HTTP — on a live call "हां।" (anusvara spelling +
+#: the danda the STT appends) missed the backend's token match and Aria
+#: looped "हाँ या नहीं?" against the caller's repeated "हां।". Obvious
+#: answers now resolve locally (no HTTP hop on the hottest turn of the
+#: flow); anything ambiguous still falls through to the backend extractor.
+_YES_TOKENS_LOCAL: frozenset = frozenset(
+    "हाँ हां haan han yes yeah yep ok okay sure ji जी बिल्कुल ठीक theek "
+    "thik sahi सही correct right confirm".split()
+)
+#: Deliberately excludes "ना"/"na" — the Hinglish tag question ("book kar
+#: do na") is emphasis, not refusal.
+_NO_TOKENS_LOCAL: frozenset = frozenset(
+    "नहीं नहीँ नही nahi nahin no nope मत गलत wrong cancel".split()
+)
+
+
+def parse_yes_no(text: str) -> Optional[str]:
+    """Deterministic token-level yes/no; None when absent or contradictory."""
+    tokens = {w.strip(".,!?।॥\"'()").lower() for w in text.split()}
+    yes = bool(tokens & _YES_TOKENS_LOCAL)
+    no = bool(tokens & _NO_TOKENS_LOCAL)
+    if yes == no:
+        return None  # neither, or both ("ठीक नहीं") — let the backend decide
+    return "yes" if yes else "no"
+
+
+async def _yes_no(text: str) -> Optional[str]:
+    return parse_yes_no(text) or await _extract("yes_no", text)
+
+
 async def _extract(fld: str, text: str, candidates: list[str] | None = None) -> Optional[str]:
     """Portal's Hindi/English field extractor (same one the web voice flow uses)."""
     data = await _post(
@@ -457,20 +567,30 @@ async def _extract(fld: str, text: str, candidates: list[str] | None = None) -> 
     return None
 
 
-async def _lookup_caller(phone: str) -> tuple[bool, Optional[str]]:
+async def _lookup_caller(phone: str) -> tuple[bool, Optional[str], list[dict]]:
+    """(registered, first_name, members) for the caller id.
+
+    ``members`` is the phone's bookable family roster (main account holder
+    first) — when it has more than one entry the flow must ask WHOM the
+    booking is for instead of silently booking the main account holder.
+    """
     secret = os.getenv("VOICE_INGEST_SECRET", "")
     if not (phone and secret):
-        return False, None
+        return False, None, []
     data = await _get(
         "/api/voice/patient-lookup", {"phone": phone},
         headers={"X-Voice-Ingest-Secret": secret},
     )
     if not data:
-        return False, None
+        return False, None, []
     # A previously-stored garbage name ("Appointment ...") must not become
     # the greeting; treat it as unregistered so the flow asks properly.
     first = clean_person_name(data.get("first_name") or "")
-    return (bool(data.get("registered")) and first is not None), first
+    members = [
+        m for m in (data.get("members") or [])
+        if m.get("id") and clean_person_name(m.get("name") or "")
+    ]
+    return (bool(data.get("registered")) and first is not None), first, members
 
 
 _FAIL_MSG = {
@@ -491,9 +611,11 @@ _MANAGE_RESCHED_WORDS: tuple = (
     "change my", "postpone", "shift", "आगे बढ़ा", "दूसरे दिन", "dusre din", "टाल",
 )
 _MY_APPT_WORDS: tuple = (
-    "मेरी appointment", "मेरा appointment", "my appointment", "meri appointment",
-    "mera appointment", "appointment details", "मेरी कौन", "kab hai meri",
-    "मेरी booking", "my booking",
+    "मेरी appointment", "मेरा appointment", "मेरे appointment", "my appointment",
+    "meri appointment", "mera appointment", "mere appointment",
+    "मेरी अपॉइंटमेंट", "मेरा अपॉइंटमेंट", "मेरे अपॉइंटमेंट",
+    "appointment details", "मेरी कौन", "kab hai meri",
+    "मेरी booking", "my booking", "मेरी बुकिंग",
 )
 
 
@@ -535,6 +657,11 @@ class BookingFlow:
         #: processor each turn, most-recent first). Lets "उनके लिए book कर
         #: दो" and "मल्होत्रा Sir के साथ" resolve without re-asking.
         self.recent_doctors: list[dict] = []
+        #: Specialty/city the caller last searched with in the Q&A path
+        #: (set by the pipeline processor each turn) — "book कर दो" right
+        #: after asking about पेट रोग doctors in Kanpur reuses them instead
+        #: of re-asking for the specialty.
+        self.last_terms: dict = {}
 
     @property
     def active(self) -> bool:
@@ -569,6 +696,13 @@ class BookingFlow:
         if kind is not None:
             return await self._start_manage(kind)
         if detect_booking_intent(text):
+            # "Dr. चौधरी के बारे में विस्तार में जानना चाहता हूँ booking करने
+            # से पहले" carries booking words but ASKS for information — a
+            # live call answered it with "किसके लिए book करनी है?" instead
+            # of the doctor's details. Answer first (LLM, grounded); the
+            # booking starts when the caller actually asks to book.
+            if is_info_question(text):
+                return None
             return await self.start(text)
         return None
 
@@ -594,6 +728,7 @@ class BookingFlow:
         s = self.session
         doctor = s.doctor["full_name"] if s.doctor else "doctor"
         step_prompt = {
+            "member": "किसके लिए book करूँ?",
             "specialty": "किस specialist से appointment चाहिए?",
             "doctor": "किन doctor से book करूँ?",
             "appt_type": "OPD में आएँगे या tele-consultation लेंगे?",
@@ -640,13 +775,27 @@ class BookingFlow:
                     else (f", {_fmt_time_hi(a['time'])}" if a.get("time") else ""))
         extra_en = (f", token number {a['token_number']}" if a.get("token_number")
                     else (f", at {a['time']}" if a.get("time") else ""))
+        # Family account with appointments for different people: say whose
+        # each one is, so "cancel the second one" can't hit the wrong member.
+        who_hi = who_en = ""
+        holders = {x.get("patient_name") for x in self.session.upcoming if x.get("patient_name")}
+        if len(holders) > 1 and a.get("patient_name"):
+            who_hi = f", {a['patient_name']} के लिए"
+            who_en = f", for {a['patient_name']}"
         return self._t(
-            f"{n}) {a['doctor_name']} के साथ {when_hi} की {kind}{extra_hi}।",
-            f"{n}) {kind} with {a['doctor_name']} on {when_en}{extra_en}.",
+            f"{n}) {a['doctor_name']} के साथ {when_hi} की {kind}{extra_hi}{who_hi}।",
+            f"{n}) {kind} with {a['doctor_name']} on {when_en}{extra_en}{who_en}.",
         )
 
     async def _start_manage(self, kind):
         s = self.session
+        # Manage ops need the family roster too (whose appointment is whose,
+        # and whom a reschedule re-books for) — same lookup booking does.
+        if s.caller_phone and not self._identity_checked:
+            self._identity_checked = True
+            s.registered, name, s.members = await _lookup_caller(s.caller_phone)
+            if s.registered and s.patient_name is None:
+                s.patient_name = name
         appts = await self._fetch_appointments()
         if appts is None:
             return _FAIL_MSG[s.lang]
@@ -683,6 +832,10 @@ class BookingFlow:
     async def _on_manage_pick(self, text):
         s = self.session
         import knowledge
+        # "First I want to know…" — the ordinal is part of a question, not a
+        # pick (same trap as the doctor step). LLM answers; pick stays open.
+        if is_info_question(text):
+            return None
         picked = None
         if _mentions_any(text, _ORDINAL_SECOND) and len(s.upcoming) > 1:
             picked = s.upcoming[1]
@@ -704,7 +857,7 @@ class BookingFlow:
 
     async def _on_manage_confirm(self, text):
         s = self.session
-        yn = await _extract("yes_no", text)
+        yn = await _yes_no(text)
         if yn == "no":
             s.state = "idle"
             return _CANCEL_MSG[s.lang]
@@ -730,9 +883,16 @@ class BookingFlow:
                 f"Done — your appointment with {target['doctor_name']} is cancelled. Anything else?",
             )
         # Reschedule: the cancelled appointment's doctor + type seed a fresh
-        # booking, so the caller goes straight to picking a new day.
+        # booking, so the caller goes straight to picking a new day — for the
+        # SAME person the cancelled appointment belonged to.
         s.doctor = {"id": str(target.get("doctor_id")), "full_name": target["doctor_name"]}
         s.appt_type = "opd" if target.get("type") == "opd" else "teleconsult"
+        if target.get("patient_name"):
+            s.patient_name = target["patient_name"]
+            import knowledge
+            s.member = knowledge.best_person_match(
+                target["patient_name"], s.members, name_key="name"
+            )
         avail = await self._offer_availability()
         return self._t(
             f"पुरानी appointment cancel कर दी। अब नई booking — {avail}",
@@ -751,8 +911,10 @@ class BookingFlow:
             registered=old.registered,
             last_result=old.last_result,
             lang=old.lang,
+            members=old.members,
         )
         s.state = "specialty"
+        s.start_text = text
         s.appt_type = _detect_appt_type(text)
         # Reuse knowledge.py's keyword tables — same extraction the Q&A path
         # trusts, zero extra latency.
@@ -763,14 +925,107 @@ class BookingFlow:
 
         if s.caller_phone and not self._identity_checked:
             self._identity_checked = True
-            s.registered, name = await _lookup_caller(s.caller_phone)
+            s.registered, name, s.members = await _lookup_caller(s.caller_phone)
             if s.registered:
                 s.patient_name = name
 
         hello = self._t(
-            f"जी{' ' + s.patient_name + ' जी' if s.patient_name else ''}, ज़रूर।",
-            f"Sure{', ' + s.patient_name if s.patient_name else ''}!",
+            f"जी{' ' + s.patient_name.split()[0] + ' जी' if s.patient_name else ''}, ज़रूर।",
+            f"Sure{', ' + s.patient_name.split()[0] if s.patient_name else ''}!",
         )
+
+        # Family account: any booking operation must first establish WHOM it
+        # is for. The greeting stays addressed to the main account holder;
+        # a member named in the opening utterance skips the question.
+        if s.registered and len(s.members) > 1:
+            member = self._match_member(text)
+            if member is None:
+                s.state = "member"
+                return f"{hello} " + self._t(
+                    f"यह appointment किसके लिए book करनी है — {self._member_names_spoken()}?",
+                    f"Who is this appointment for — {self._member_names_spoken()}?",
+                )
+            self._set_member(member)
+
+        return f"{hello} " + await self._after_identity(text)
+
+    # ── family-member selection ───────────────────────────────────────────
+
+    _SELF_WORDS: tuple = (
+        "मेरे लिए", "mere liye", "मेरी अपनी", "अपने लिए", "apne liye",
+        "myself", "for me", "खुद", "khud", "my own", "मेरा", "mera", "मेरी",
+    )
+
+    def _match_member(self, text: str) -> Optional[dict]:
+        """A roster member the utterance points at — by name (either script)
+        or by a self-reference ("मेरे लिए" → the main account holder)."""
+        import knowledge
+        named = knowledge.best_person_match(text, self.session.members, name_key="name")
+        if named is not None:
+            return named
+        # Short given names (Uma, Asha) have consonant skeletons too short
+        # for the generic matcher — fall back to a vowel-preserving literal
+        # comparison, scoped to the small roster (never arbitrary text).
+        from difflib import SequenceMatcher
+        words = re.findall(r"[ऀ-ॿ]+|[A-Za-z]{2,}", text)
+        for m in self.session.members:
+            first = m["name"].split()[0].lower()
+            if len(first) < 2:
+                continue
+            for w in words:
+                wl = w.lower() if w.isascii() else knowledge.dev_word_to_latin(w)
+                if wl == first or (
+                    len(first) >= 3
+                    and len(wl) >= 3
+                    and SequenceMatcher(None, wl, first).ratio() >= 0.8
+                ):
+                    return m
+        if _mentions_any(text, self._SELF_WORDS):
+            return self.session.members[0]
+        return None
+
+    def _set_member(self, member: dict) -> None:
+        self.session.member = member
+        self.session.patient_name = member["name"]
+
+    def _member_names_spoken(self) -> str:
+        s = self.session
+        firsts = [m["name"].split()[0] for m in s.members[:4]]
+        if firsts:
+            firsts[0] += " (आप)" if s.lang != "en" else " (you)"
+        sep = " या " if s.lang != "en" else " or "
+        if len(firsts) > 1:
+            return ", ".join(firsts[:-1]) + sep + firsts[-1]
+        return firsts[0] if firsts else ""
+
+    async def _on_member(self, text: str) -> Optional[str]:
+        s = self.session
+        member = self._match_member(text)
+        if member is None:
+            if "?" in text or is_info_question(text) or _mentions_any(text, ("क्या", "kya")):
+                return None  # question → LLM; the member ask stays pending
+            # A fresh name not on the roster: book under that name (guest
+            # path — attaches to this phone's account, exactly as before
+            # family rosters existed).
+            name = clean_person_name(await _extract("name", text) or "") or clean_person_name(text)
+            if name is None:
+                return self._t(
+                    f"किसके लिए book करूँ — {self._member_names_spoken()}?",
+                    f"Who should I book for — {self._member_names_spoken()}?",
+                )
+            s.member = None
+            s.patient_name = name
+        else:
+            self._set_member(member)
+        return await self._after_identity(s.start_text or text)
+
+    async def _after_identity(self, text: str) -> str:
+        """Specialty/doctor resolution once we know who the booking is for.
+
+        ``text`` is the utterance that started the booking, so a specialty,
+        city, or doctor it carried survives the member-question detour."""
+        s = self.session
+        import knowledge
 
         # Conversation memory: "उनके लिए book कर दो" / "मल्होत्रा Sir से" right
         # after discussing a doctor must not restart from "किस specialist?" —
@@ -781,36 +1036,49 @@ class BookingFlow:
             if named is not None:
                 s.doctor = named
                 s.specialty = named.get("specialty")
-                return f"{hello} " + await self._after_doctor()
+                return await self._after_doctor()
             if knowledge.has_pronoun_reference(text):
                 focus = self.recent_doctors[0]
                 s.doctor_candidate = focus
                 s.specialty = focus.get("specialty")
                 s.state = "confirm_doctor"
-                return f"{hello} " + self._t(
+                return self._t(
                     f"{focus['full_name']} ({focus.get('specialty', '')}, "
                     f"{focus.get('city', '')}) के साथ — ठीक है? हाँ बोलिए तो आगे बढ़ती हूँ।",
                     f"With {focus['full_name']} ({focus.get('specialty', '')}, "
                     f"{focus.get('city', '')}) — is that right? Say yes to continue.",
                 )
 
+        # Sticky search context from earlier Q&A turns: a caller who just
+        # asked about पेट रोग doctors in Kanpur and then says "book कर दो"
+        # shouldn't be asked "किस specialist?" all over again.
+        if not s.specialty and self.last_terms.get("specialty"):
+            s.specialty = self.last_terms["specialty"]
+        if not s.city and self.last_terms.get("city"):
+            s.city = self.last_terms["city"]
+
         if not s.specialty:
-            return f"{hello} " + self._t(
+            return self._t(
                 "किस specialist से appointment चाहिए — जैसे cardiologist, orthopedic?",
                 "Which specialist would you like — for example a cardiologist or orthopedic?",
             )
-        return f"{hello} " + await self._find_doctors()
+        return await self._find_doctors()
 
     async def _on_confirm_doctor(self, text: str) -> Optional[str]:
         """Resolve the proposed pronoun-referent doctor (हाँ / नहीं / a name)."""
         s = self.session
         import knowledge
+        # "पहले Dr. निशा पटेल के बारे में बताइए" is a question about the
+        # proposal, not an answer to it — a name inside an info question must
+        # not silently select that doctor. LLM answers; proposal stays pending.
+        if asks_about_candidate(text):
+            return None
         named = knowledge.best_person_match(text, self.recent_doctors)
         if named is not None:
             s.doctor = named
             s.specialty = named.get("specialty")
             return await self._after_doctor()
-        yn = await _extract("yes_no", text)
+        yn = await _yes_no(text)
         if yn == "yes":
             s.doctor = s.doctor_candidate
             return await self._after_doctor()
@@ -820,7 +1088,7 @@ class BookingFlow:
             s.state = "specialty"
             return self._t("ठीक है — किस specialist से appointment चाहिए?",
                            "Alright — which specialist would you like?")
-        if "?" in text or _mentions_any(text, ("क्या", "kya", "कितन", "kitn")):
+        if "?" in text or is_info_question(text) or _mentions_any(text, ("क्या", "kya", "कितन", "kitn")):
             return None  # question → LLM; proposal stays pending
         return self._t(f"{s.doctor_candidate['full_name']} के साथ book करूँ — हाँ या नहीं?",
                        f"Shall I book with {s.doctor_candidate['full_name']} — yes or no?")
@@ -847,6 +1115,11 @@ class BookingFlow:
     async def _on_specialty(self, text: str) -> Optional[str]:
         s = self.session
         import knowledge
+        # A question about a doctor already in conversation ("मुझे Dr. निशा
+        # पटेल के बारे में जानना है") must not become a silent selection —
+        # same trap as the doctor-pick step. LLM answers; the ask stays open.
+        if asks_about_candidate(text):
+            return None
         # A doctor's name (either script) answers the question better than a
         # specialty — "मैं तो मल्होत्रा Sir के साथ appointment चाह रहा था"
         # was garbage-matched to a random specialty on a live call.
@@ -910,39 +1183,69 @@ class BookingFlow:
             "Who should I book with?",
         )
 
+    def _focused_candidate(self) -> Optional[dict]:
+        """The offered doctor the conversation is focused on right now — the
+        most recently discussed doctor, if they're one of the candidates.
+        After "tell me about Dr. Nisha Patel" (parked to the LLM), a bare
+        "हाँ" or "book with her" must mean HER, not option #1."""
+        ids = {d.get("id") for d in self.session.doctors}
+        return next((d for d in self.recent_doctors if d.get("id") in ids), None)
+
     async def _on_doctor(self, text: str) -> Optional[str]:
         s = self.session
+        import knowledge
+        # "First I want to know about Dr. दिशा पटेल" is a QUESTION, not a
+        # pick — a live call read its "first" as the ordinal and replied
+        # "Alright, Dr. Deepak Pandey…", confirming the WRONG doctor. Any
+        # question about the candidates (profile, fees, timing) goes to the
+        # LLM, grounded on these doctors via conversation memory; the pick
+        # stays open. Checked before the city/specialty refinements so
+        # "क्या Dr. पटेल Lucknow में भी बैठती हैं?" doesn't re-search either.
+        if asks_about_candidate(text):
+            return None
         # "जो Kanpur में available हो" — a city here is a search refinement,
         # not a pick (a live call offered Lucknow doctors to a Kanpur caller
         # because the city arrived one turn late). Re-search with it.
-        import knowledge
         city = _first_city(text, knowledge.CITY_KEYWORDS)
         if city and city != s.city:
             s.city = city
             return await self._find_doctors()
+        # A different specialty mid-pick ("नहीं, skin doctor चाहिए") is also
+        # a refinement — re-search instead of force-fitting a pick.
+        terms = knowledge.extract_search_terms(text) or {}
+        if terms.get("specialty") and terms["specialty"] != s.specialty:
+            s.specialty = terms["specialty"]
+            return await self._find_doctors()
 
         names = [d["full_name"] for d in s.doctors]
         tl = text.lower()
-        picked = None
 
-        # Ordinals first, parsed HERE: on a live call "दूसरे वाले Dr. निशा
-        # पटेल" went to the backend index extractor, came back as index 0,
-        # and the WRONG doctor got booked. Explicit ordinal words are
-        # unambiguous — never delegate them.
-        if _mentions_any(text, _ORDINAL_SECOND) and len(s.doctors) > 1:
-            picked = s.doctors[1]
-        elif _mentions_any(text, _ORDINAL_FIRST):
-            picked = s.doctors[0]
-
-        # Name mention — consonant-skeleton matching works across scripts
+        # A spoken name is the strongest evidence — check it BEFORE ordinals
+        # so "पहले Dr. निशा पटेल से book करो" follows the name, not the
+        # adverb "पहले". Consonant-skeleton matching works across scripts
         # (STT writes "निशा पटेल"; the record says "Dr. Nisha Patel").
-        if picked is None:
-            picked = knowledge.best_person_match(text, s.doctors)
+        picked = knowledge.best_person_match(text, s.doctors)
 
-        # Bare agreement ("हाँ", "ठीक है") → the first (top-ranked) option,
-        # said back by name so the caller hears exactly who was chosen.
-        if picked is None and await _extract("yes_no", text) == "yes":
-            picked = s.doctors[0]
+        # Ordinals next, parsed HERE: on a live call "दूसरे वाले" went to the
+        # backend index extractor, came back as index 0, and the WRONG doctor
+        # got booked. Explicit ordinal words are unambiguous — never delegate.
+        if picked is None:
+            if _mentions_any(text, _ORDINAL_SECOND) and len(s.doctors) > 1:
+                picked = s.doctors[1]
+            elif _mentions_any(text, _ORDINAL_FIRST):
+                picked = s.doctors[0]
+
+        # A pronoun ("उनसे book कर दो", "book with her") right after asking
+        # about one of the candidates means THAT doctor — conversation focus
+        # (recent_doctors, most-recently-discussed first) knows which one.
+        if picked is None and knowledge.has_pronoun_reference(text):
+            picked = self._focused_candidate()
+
+        # Bare agreement ("हाँ", "ठीक है") → the doctor currently in focus
+        # when the caller just asked about one, else the first (top-ranked)
+        # option — said back by name so the caller hears who was chosen.
+        if picked is None and await _yes_no(text) == "yes":
+            picked = self._focused_candidate() or s.doctors[0]
 
         if picked is None:
             # A doctor-ish or picking-ish attempt → clarify; otherwise the
@@ -958,11 +1261,17 @@ class BookingFlow:
         s = self.session
         if s.appt_type is None:
             s.state = "appt_type"
+            # "ठीक है, Dr. निशा पटेल।" sounded like Aria was ADDRESSING the
+            # doctor — or booking on the doctor's behalf (owner feedback).
+            # Say explicitly that this is an appointment WITH the doctor FOR
+            # the patient (first name, when we know it).
+            who_hi = f"{s.patient_name.split()[0]} जी के लिए " if s.patient_name else ""
+            who_en = f" for {s.patient_name.split()[0]}" if s.patient_name else ""
             return self._t(
-                f"ठीक है, {s.doctor['full_name']}। आप hospital आकर OPD में मिलना चाहेंगे "
-                "या video tele-consultation लेंगे?",
-                f"Alright, {s.doctor['full_name']}. Would you like an in-person OPD visit "
-                "or a video tele-consultation?",
+                f"ठीक है — {who_hi}{s.doctor['full_name']} के साथ appointment। "
+                "आप hospital आकर OPD में मिलना चाहेंगे या video tele-consultation लेंगे?",
+                f"Alright — an appointment with {s.doctor['full_name']}{who_en}. "
+                "Would you like an in-person OPD visit or a video tele-consultation?",
             )
         return await self._offer_availability()
 
@@ -1259,7 +1568,7 @@ class BookingFlow:
 
     async def _on_confirm(self, text: str) -> Optional[str]:
         s = self.session
-        yn = await _extract("yes_no", text)
+        yn = await _yes_no(text)
         if yn == "no":
             s.state = "idle"
             return _CANCEL_MSG[s.lang]
@@ -1292,6 +1601,9 @@ class BookingFlow:
                 "session_id": s.chosen_session["id"],
                 "patient_name": s.patient_name,
                 "patient_phone": phone_digits,
+                # Family-member pick — the backend re-validates the id
+                # against this phone's roster before booking.
+                "patient_id": (s.member or {}).get("id"),
                 "chief_complaint": f"Aria voice booking — {s.specialty or 'OPD'}",
             },
             headers={"X-Voice-Ingest-Secret": os.getenv("VOICE_INGEST_SECRET", "")},
@@ -1352,6 +1664,8 @@ class BookingFlow:
                 "chief_complaint": f"Aria voice booking — {s.specialty or 'consultation'}",
                 "patient_name": s.patient_name,
                 "patient_phone": phone_digits,
+                # Family-member pick — ownership re-validated server-side.
+                "patient_id": (s.member or {}).get("id"),
                 "appt_type": "teleconsult",
                 "language": "hi",
                 "consent_given": True,
