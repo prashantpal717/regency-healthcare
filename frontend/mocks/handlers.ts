@@ -18,6 +18,7 @@ import { http, HttpResponse } from "msw";
 import { doctorHandlers } from "./handlers/doctor";
 import { ariaHandlers }   from "./handlers/aria";
 import { inventoryHandlers } from "./handlers/inventory";
+import { feedbackHandlers } from "./handlers/feedback";
 import { operationsHandlers } from "./handlers/operations";
 
 // ── Seed-matching mock data ───────────────────────────────────────────────────
