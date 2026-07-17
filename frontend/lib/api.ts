@@ -2847,6 +2847,66 @@ export const feedbackPortalApi = {
   myInvitations: () => get<PortalFeedbackInvitation[]>("/feedback/portal/invitations"),
 };
 
+// Phase 3 — service graph, k-anonymous summaries, ESS surveys + recognition.
+
+export interface ServiceEdgeItem {
+  id: string;
+  provider_department_id: string;
+  consumer_department_id: string;
+  template_id: string;
+  cadence_days: number;
+  is_active: boolean;
+  last_run_at: string | null;
+}
+
+export interface DepartmentAggregateRow {
+  department_id: string;
+  department_name: string;
+  responses: number;
+  /** true ⇒ n < FEEDBACK_K_MIN and metric fields are nulled. */
+  suppressed: boolean;
+  avg_score: number | null;
+  enps: number | null;
+}
+
+export interface RecognitionItem {
+  id: string;
+  from_name: string;
+  to_name: string;
+  message: string;
+  created_at: string;
+}
+
+export interface ColleagueItem {
+  id: string;
+  full_name: string;
+  department_name: string | null;
+}
+
+export const feedbackGraphApi = {
+  listEdges: () => get<ServiceEdgeItem[]>("/feedback/admin/service-edges"),
+  createEdge: (body: {
+    provider_department_id: string;
+    consumer_department_id: string;
+    template_id: string;
+    cadence_days?: number;
+  }) => post<ServiceEdgeItem>("/feedback/admin/service-edges", body),
+  updateEdge: (id: string, body: { is_active?: boolean }) =>
+    patch<ServiceEdgeItem>(`/feedback/admin/service-edges/${id}`, body),
+  pulseSummary: (days = 30) =>
+    get<DepartmentAggregateRow[]>(`/feedback/admin/pulse/summary?days=${days}`),
+  scorecardSummary: (days = 90) =>
+    get<DepartmentAggregateRow[]>(`/feedback/admin/scorecards/summary?days=${days}`),
+};
+
+export const feedbackEmployeeApi = {
+  myInvitations: () => get<PortalFeedbackInvitation[]>("/feedback/employee/invitations"),
+  colleagues: () => get<ColleagueItem[]>("/feedback/employee/colleagues"),
+  recognitions: () => get<RecognitionItem[]>("/feedback/employee/recognitions"),
+  sendRecognition: (body: { to_employee_id: string; message: string }) =>
+    post<RecognitionItem>("/feedback/employee/recognitions", body),
+};
+
 export const feedbackPublicApi = {
   getSurvey: (token: string) => get<PublicSurvey>(`/feedback/invitations/${token}`),
   submit: (

@@ -265,6 +265,192 @@ async def publish_template(db: AsyncSession, template_id: uuid.UUID) -> SurveyTe
     return template
 
 
+# ── Service graph (Phase 3) ───────────────────────────────────────────────────
+
+
+async def list_service_edges(db: AsyncSession):
+    from app.models.feedback import ServiceRelationship
+
+    return list(
+        (
+            await db.execute(
+                select(ServiceRelationship).order_by(ServiceRelationship.created_at.desc())
+            )
+        ).scalars().all()
+    )
+
+
+async def create_service_edge(
+    db: AsyncSession,
+    *,
+    provider_department_id: uuid.UUID,
+    consumer_department_id: uuid.UUID,
+    template_id: uuid.UUID,
+    cadence_days: int,
+):
+    """Create a provider→consumer scorecard edge.
+
+    Raises:
+        LookupError: Unknown department or template.
+        ValueError: Self-edge, unpublished/non-scorecard template, or the
+            edge already exists.
+    """
+    from app.models.employee import Department
+    from app.models.feedback import ServiceRelationship, SurveyInstrumentType
+
+    if provider_department_id == consumer_department_id:
+        raise ValueError("A department cannot rate itself — provider and consumer must differ")
+    for dept_id in (provider_department_id, consumer_department_id):
+        if await db.get(Department, dept_id) is None:
+            raise LookupError("Department not found")
+    template = await db.get(SurveyTemplate, template_id)
+    if template is None:
+        raise LookupError("Template not found")
+    if template.status != SurveyTemplateStatus.published:
+        raise ValueError("Service edges require a published template")
+    if template.instrument_type != SurveyInstrumentType.scorecard:
+        raise ValueError("Service edges require a scorecard-instrument template")
+
+    existing = (
+        await db.execute(
+            select(ServiceRelationship).where(
+                ServiceRelationship.provider_department_id == provider_department_id,
+                ServiceRelationship.consumer_department_id == consumer_department_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise ValueError("This provider→consumer edge already exists")
+
+    edge = ServiceRelationship(
+        provider_department_id=provider_department_id,
+        consumer_department_id=consumer_department_id,
+        template_id=template_id,
+        cadence_days=cadence_days,
+    )
+    db.add(edge)
+    await db.commit()
+    await db.refresh(edge)
+    return edge
+
+
+async def update_service_edge(db: AsyncSession, edge_id: uuid.UUID, *, is_active: bool | None):
+    from app.models.feedback import ServiceRelationship
+
+    edge = await db.get(ServiceRelationship, edge_id)
+    if edge is None:
+        raise LookupError("Service edge not found")
+    if is_active is not None:
+        edge.is_active = is_active
+    await db.commit()
+    await db.refresh(edge)
+    return edge
+
+
+# ── k-anonymous employee aggregates (Phase 3) ─────────────────────────────────
+
+
+async def _department_aggregates(
+    db: AsyncSession, *, instrument, days: int
+) -> list[dict]:
+    """Per-department response aggregates for one employee instrument.
+
+    k-anonymity is enforced HERE, in the query layer (root design rule):
+    a department row with fewer than ``settings.FEEDBACK_K_MIN`` responses
+    returns ``suppressed=True`` with all metric fields nulled — for every
+    consumer, including admins.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from app.config import settings
+    from app.models.employee import Department
+    from app.models.feedback import (
+        FeedbackAnswer,
+        FeedbackInvitation,
+        FeedbackQuestion,
+        FeedbackResponse,
+        FeedbackScaleType,
+        RespondentType,
+    )
+
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = (
+        await db.execute(
+            select(
+                FeedbackResponse.department_id,
+                FeedbackResponse.id,
+                FeedbackQuestion.scale_type,
+                FeedbackAnswer.score,
+            )
+            .join(FeedbackInvitation, FeedbackResponse.invitation_id == FeedbackInvitation.id)
+            .join(SurveyTemplate, FeedbackResponse.template_id == SurveyTemplate.id)
+            .join(FeedbackAnswer, FeedbackAnswer.response_id == FeedbackResponse.id)
+            .join(FeedbackQuestion, FeedbackAnswer.question_id == FeedbackQuestion.id)
+            .where(
+                FeedbackInvitation.respondent_type == RespondentType.employee,
+                SurveyTemplate.instrument_type == instrument,
+                FeedbackResponse.submitted_at >= since,
+                FeedbackResponse.department_id.is_not(None),
+            )
+        )
+    ).all()
+
+    by_dept: dict[uuid.UUID, dict] = {}
+    for dept_id, response_id, scale_type, score in rows:
+        bucket = by_dept.setdefault(
+            dept_id, {"responses": set(), "likert": [], "nps": []}
+        )
+        bucket["responses"].add(response_id)
+        if score is None:
+            continue
+        if scale_type == FeedbackScaleType.likert5:
+            bucket["likert"].append(score)
+        elif scale_type == FeedbackScaleType.nps:
+            bucket["nps"].append(score)
+
+    result: list[dict] = []
+    for dept_id, bucket in by_dept.items():
+        department = await db.get(Department, dept_id)
+        n = len(bucket["responses"])
+        row = {
+            "department_id": dept_id,
+            "department_name": department.name_en if department else "—",
+            "responses": n,
+            "suppressed": n < settings.FEEDBACK_K_MIN,
+            "avg_score": None,
+            "enps": None,
+        }
+        if not row["suppressed"]:
+            if bucket["likert"]:
+                row["avg_score"] = round(sum(bucket["likert"]) / len(bucket["likert"]), 2)
+            if bucket["nps"]:
+                promoters = sum(1 for s in bucket["nps"] if s >= 9)
+                detractors = sum(1 for s in bucket["nps"] if s <= 6)
+                row["enps"] = round(100 * (promoters - detractors) / len(bucket["nps"]))
+        result.append(row)
+    result.sort(key=lambda r: r["department_name"])
+    return result
+
+
+async def pulse_summary(db: AsyncSession, *, days: int = 30) -> list[dict]:
+    """Engagement pulse + eNPS per cohort department (k-anonymous)."""
+    from app.models.feedback import SurveyInstrumentType
+
+    return await _department_aggregates(
+        db, instrument=SurveyInstrumentType.pulse, days=days
+    )
+
+
+async def scorecard_summary(db: AsyncSession, *, days: int = 90) -> list[dict]:
+    """Cross-department service scorecards per provider department
+    (k-anonymous — raters are identifiable in small departments too)."""
+    from app.models.feedback import SurveyInstrumentType
+
+    return await _department_aggregates(
+        db, instrument=SurveyInstrumentType.scorecard, days=days
+    )
+
+
 # ── Trigger rules ─────────────────────────────────────────────────────────────
 
 

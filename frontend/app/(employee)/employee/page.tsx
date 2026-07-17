@@ -21,6 +21,7 @@ import {
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAppStore } from "@/lib/store";
 import { Card, CardContent } from "@/components/ui/card";
+import { EssFeedbackCards } from "@/components/employee/EssFeedbackCards";
 import { cn } from "@/lib/utils";
 
 type ModuleKey = "profile" | "attendance" | "leave" | "payslips" | "licenses" | "roster";
@@ -61,6 +62,9 @@ export default function EmployeeDashboardPage() {
         <Sparkles className="h-4 w-4 mt-0.5 shrink-0 text-blue-600" aria-hidden />
         <span className={cn(isHindi && "font-hindi")}>{d.foundationNote}</span>
       </div>
+
+      {/* Feedback ecosystem Phase 3 — pending surveys + recognition feed */}
+      <EssFeedbackCards />
 
       {/* Module roadmap */}
       <div className="grid gap-4 sm:gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">

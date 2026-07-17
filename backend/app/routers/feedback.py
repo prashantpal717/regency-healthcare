@@ -35,16 +35,23 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_active_patient_id, get_current_admin
+from app.dependencies import get_active_patient_id, get_current_admin, get_current_user
 from app.schemas.feedback import (
+    ColleagueItem,
+    DepartmentAggregateRow,
     EventFireRequest,
     InvitationResponse,
     PortalInvitationItem,
     QuestionCreate,
     QuestionResponse,
     QuestionUpdate,
+    RecognitionCreate,
+    RecognitionItem,
     ResponseSubmitRequest,
     ResponseSubmitResult,
+    ServiceEdgeCreate,
+    ServiceEdgeResponse,
+    ServiceEdgeUpdate,
     SurveyPublicResponse,
     SurveyQuestionPublic,
     TemplateCreate,
@@ -60,6 +67,27 @@ from app.services import feedback_admin_service, feedback_service
 
 admin_router = APIRouter(prefix="/api/feedback/admin", tags=["feedback-admin"])
 public_router = APIRouter(prefix="/api/feedback", tags=["feedback"])
+employee_router = APIRouter(prefix="/api/feedback/employee", tags=["feedback-employee"])
+
+
+async def _current_employee(db: AsyncSession, user) -> "object":
+    """Resolve the signed-in staff user to their Employee row.
+
+    Raises HTTP 403 when the account has no linked employee record —
+    mirrors the ESS convention (`employee_service._resolve_employee`).
+    """
+    from sqlalchemy import select as _select
+
+    from app.models.employee import Employee
+
+    employee = (
+        await db.execute(_select(Employee).where(Employee.user_id == user.user_id))
+    ).scalar_one_or_none()
+    if employee is None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "No employee record linked to this account"
+        )
+    return employee
 
 
 def _template_detail_payload(template) -> TemplateDetailResponse:
@@ -288,6 +316,182 @@ async def list_invitations(
 ) -> list[InvitationResponse]:
     rows = await feedback_service.list_recent_invitations(db)
     return [InvitationResponse.model_validate(r) for r in rows]
+
+
+# ── Admin: service graph + k-anonymous summaries (Phase 3) ────────────────────
+
+
+@admin_router.get("/service-edges", response_model=list[ServiceEdgeResponse])
+async def list_service_edges(
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> list[ServiceEdgeResponse]:
+    rows = await feedback_admin_service.list_service_edges(db)
+    return [ServiceEdgeResponse.model_validate(r) for r in rows]
+
+
+@admin_router.post(
+    "/service-edges", response_model=ServiceEdgeResponse, status_code=status.HTTP_201_CREATED
+)
+async def create_service_edge(
+    body: ServiceEdgeCreate,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> ServiceEdgeResponse:
+    """Create a provider→consumer scorecard edge (published scorecard
+    template required; a department cannot rate itself)."""
+    try:
+        edge = await feedback_admin_service.create_service_edge(
+            db,
+            provider_department_id=body.provider_department_id,
+            consumer_department_id=body.consumer_department_id,
+            template_id=body.template_id,
+            cadence_days=body.cadence_days,
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return ServiceEdgeResponse.model_validate(edge)
+
+
+@admin_router.patch("/service-edges/{edge_id}", response_model=ServiceEdgeResponse)
+async def update_service_edge(
+    edge_id: UUID,
+    body: ServiceEdgeUpdate,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> ServiceEdgeResponse:
+    try:
+        edge = await feedback_admin_service.update_service_edge(
+            db, edge_id, is_active=body.is_active
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return ServiceEdgeResponse.model_validate(edge)
+
+
+@admin_router.get("/pulse/summary", response_model=list[DepartmentAggregateRow])
+async def pulse_summary(
+    days: int = 30,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> list[DepartmentAggregateRow]:
+    """Engagement pulse + eNPS per cohort department.
+
+    k-anonymity is enforced in the query layer: rows under
+    ``FEEDBACK_K_MIN`` responses come back suppressed for every caller,
+    admins included.
+    """
+    rows = await feedback_admin_service.pulse_summary(db, days=max(1, min(days, 365)))
+    return [DepartmentAggregateRow(**r) for r in rows]
+
+
+@admin_router.get("/scorecards/summary", response_model=list[DepartmentAggregateRow])
+async def scorecard_summary(
+    days: int = 90,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> list[DepartmentAggregateRow]:
+    """Cross-department service scorecards per provider department
+    (k-anonymous, same suppression rule as the pulse summary)."""
+    rows = await feedback_admin_service.scorecard_summary(db, days=max(1, min(days, 365)))
+    return [DepartmentAggregateRow(**r) for r in rows]
+
+
+# ── Employee (ESS): pending surveys, colleagues, recognition ──────────────────
+
+
+@employee_router.get("/invitations", response_model=list[PortalInvitationItem])
+async def list_employee_invitations(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+) -> list[PortalInvitationItem]:
+    """Pending pulse/scorecard surveys for the signed-in employee.
+
+    Auth: any staff JWT with a linked employee record (403 otherwise).
+    Answers travel through the same public token endpoints as patient
+    surveys; pulse responses are aggregated k-anonymously — no employee-
+    facing read path exposes individual answers.
+    """
+    employee = await _current_employee(db, user)
+    rows = await feedback_service.list_employee_invitations(db, employee.id)
+    return [
+        PortalInvitationItem(
+            token=invitation.token,
+            template_name_en=template.name_en,
+            template_name_hi=template.name_hi,
+            instrument_type=template.instrument_type,
+            question_count=qcount,
+            status=invitation.status,
+            issued_at=invitation.issued_at,
+            expires_at=invitation.expires_at,
+        )
+        for invitation, template, qcount in rows
+    ]
+
+
+@employee_router.get("/colleagues", response_model=list[ColleagueItem])
+async def list_colleagues(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+) -> list[ColleagueItem]:
+    """Active-employee picker for the high-five form — names only."""
+    from sqlalchemy import select as _select
+
+    from app.models.employee import Department, Employee
+
+    me = await _current_employee(db, user)
+    rows = (
+        await db.execute(
+            _select(Employee.id, Employee.full_name, Department.name_en)
+            .outerjoin(Department, Employee.department_id == Department.id)
+            .where(Employee.is_active.is_(True), Employee.id != me.id)
+            .order_by(Employee.full_name)
+        )
+    ).all()
+    return [
+        ColleagueItem(id=row[0], full_name=row[1], department_name=row[2]) for row in rows
+    ]
+
+
+@employee_router.get("/recognitions", response_model=list[RecognitionItem])
+async def list_recognitions(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+) -> list[RecognitionItem]:
+    """Org-wide recognition feed (identified by design, newest first)."""
+    await _current_employee(db, user)
+    rows = await feedback_service.list_recognitions(db)
+    return [RecognitionItem(**r) for r in rows]
+
+
+@employee_router.post(
+    "/recognitions", response_model=RecognitionItem, status_code=status.HTTP_201_CREATED
+)
+async def send_recognition(
+    body: RecognitionCreate,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+) -> RecognitionItem:
+    """Send a high-five to a colleague (identified; no self-fives)."""
+    me = await _current_employee(db, user)
+    try:
+        recognition = await feedback_service.send_recognition(
+            db, me.id, body.to_employee_id, body.message
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    from app.models.employee import Employee
+
+    recipient = await db.get(Employee, body.to_employee_id)
+    return RecognitionItem(
+        id=recognition.id,
+        from_name=me.full_name,
+        to_name=recipient.full_name if recipient else "—",
+        message=recognition.message,
+        created_at=recognition.created_at,
+    )
 
 
 # ── Patient portal: pending surveys card ──────────────────────────────────────

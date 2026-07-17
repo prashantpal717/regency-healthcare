@@ -359,6 +359,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(whatsapp.router)  # Aria-on-WhatsApp Phase 1 — Meta Cloud API webhook foundation
     app.include_router(feedback.admin_router)  # Feedback ecosystem Phase 0 — admin survey-builder
     app.include_router(feedback.public_router)  # Feedback ecosystem Phase 0 — tokenised survey flow
+    app.include_router(feedback.employee_router)  # Feedback ecosystem Phase 3 — ESS surveys + recognition
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.

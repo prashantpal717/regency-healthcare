@@ -9,6 +9,8 @@
 import { http, HttpResponse } from "msw";
 
 import type {
+  ColleagueItem,
+  DepartmentAggregateRow,
   FeedbackInvitationItem,
   FeedbackQuestionItem,
   FeedbackTemplateDetail,
@@ -16,6 +18,8 @@ import type {
   FeedbackTriggerRuleItem,
   PortalFeedbackInvitation,
   PublicSurvey,
+  RecognitionItem,
+  ServiceEdgeItem,
 } from "@/lib/api";
 
 let seq = 0;
@@ -49,6 +53,16 @@ interface MockTemplate extends FeedbackTemplateItem {
 const templates: MockTemplate[] = [];
 const rules: FeedbackTriggerRuleItem[] = [];
 const invitations: FeedbackInvitationItem[] = [];
+const serviceEdges: ServiceEdgeItem[] = [];
+const recognitions: RecognitionItem[] = [
+  {
+    id: "rec-seed-1",
+    from_name: "Asha Verma",
+    to_name: "Ravi Gupta",
+    message: "OT-3 turnaround in record time before the morning list — thank you!",
+    created_at: new Date(Date.now() - 36e5).toISOString(),
+  },
+];
 
 const detail = (tpl: MockTemplate): FeedbackTemplateDetail => ({
   ...tpl,
@@ -258,5 +272,86 @@ export const feedbackHandlers = [
       { response_id: uid(), submitted_at: new Date().toISOString() },
       { status: 201 },
     );
+  }),
+
+  // ── Phase 3 — service graph, summaries, ESS surveys + recognition ───────
+
+  http.get("/api/feedback/admin/service-edges", () => HttpResponse.json(serviceEdges)),
+  http.post("/api/feedback/admin/service-edges", async ({ request }) => {
+    const body = (await request.json()) as Partial<ServiceEdgeItem>;
+    const edge: ServiceEdgeItem = {
+      id: uid(),
+      provider_department_id: body.provider_department_id ?? "",
+      consumer_department_id: body.consumer_department_id ?? "",
+      template_id: body.template_id ?? "",
+      cadence_days: body.cadence_days ?? 30,
+      is_active: true,
+      last_run_at: null,
+    };
+    serviceEdges.push(edge);
+    return HttpResponse.json(edge, { status: 201 });
+  }),
+  http.patch("/api/feedback/admin/service-edges/:id", async ({ params, request }) => {
+    const edge = serviceEdges.find((e) => e.id === params.id);
+    if (!edge) return HttpResponse.json({ detail: "Service edge not found" }, { status: 404 });
+    const body = (await request.json()) as { is_active?: boolean };
+    if (typeof body.is_active === "boolean") edge.is_active = body.is_active;
+    return HttpResponse.json(edge);
+  }),
+
+  http.get("/api/feedback/admin/pulse/summary", () =>
+    HttpResponse.json([
+      {
+        department_id: "dept-nursing", department_name: "Nursing",
+        responses: 14, suppressed: false, avg_score: 3.9, enps: 21,
+      },
+      {
+        department_id: "dept-lab", department_name: "Lab & Pathology",
+        responses: 3, suppressed: true, avg_score: null, enps: null,
+      },
+    ] satisfies DepartmentAggregateRow[]),
+  ),
+  http.get("/api/feedback/admin/scorecards/summary", () =>
+    HttpResponse.json([
+      {
+        department_id: "dept-fac", department_name: "Facilities",
+        responses: 9, suppressed: false, avg_score: 3.4, enps: null,
+      },
+    ] satisfies DepartmentAggregateRow[]),
+  ),
+
+  http.get("/api/feedback/employee/invitations", () => {
+    const pending: PortalFeedbackInvitation[] = [
+      {
+        token: "mock-survey-token",
+        template_name_en: "Fortnightly pulse",
+        template_name_hi: "पाक्षिक पल्स",
+        instrument_type: "pulse",
+        question_count: 3,
+        status: "issued",
+        issued_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 7 * 864e5).toISOString(),
+      },
+    ];
+    return HttpResponse.json(pending);
+  }),
+  http.get("/api/feedback/employee/colleagues", () =>
+    HttpResponse.json([
+      { id: "emp-1", full_name: "Asha Verma", department_name: "Nursing" },
+      { id: "emp-2", full_name: "Ravi Gupta", department_name: "Facilities" },
+    ] satisfies ColleagueItem[]),
+  ),
+  http.get("/api/feedback/employee/recognitions", () => HttpResponse.json(recognitions)),
+  http.post("/api/feedback/employee/recognitions", async ({ request }) => {
+    const body = (await request.json()) as { to_employee_id: string; message: string };
+    const item: RecognitionItem = {
+      id: uid(),
+      from_name: "You",
+      to_name: body.to_employee_id === "emp-1" ? "Asha Verma" : "Ravi Gupta",
+      message: body.message,
+      created_at: new Date().toISOString(),
+    };
+    recognitions.unshift(item);
+    return HttpResponse.json(item, { status: 201 });
   }),
 ];
