@@ -446,6 +446,10 @@ from app.models.whatsapp_outbound_queue import WhatsAppOutboundQueue
 # templates, trigger rules, invitations, responses, derived signals).
 from app.models.feedback import (
     EmployeeRecognition,
+    RaterRelation,
+    ReviewSlate,
+    ReviewSlateRater,
+    ReviewSlateStatus,
     ServiceRelationship,
     FeedbackQuestion,
     FeedbackScaleType,
@@ -834,6 +838,10 @@ __all__ = [
     "WhatsAppOutboundQueue",
     # Feedback ecosystem Phase 0 — shared engine foundation
     "EmployeeRecognition",
+    "RaterRelation",
+    "ReviewSlate",
+    "ReviewSlateRater",
+    "ReviewSlateStatus",
     "ServiceRelationship",
     "FeedbackQuestion",
     "FeedbackScaleType",

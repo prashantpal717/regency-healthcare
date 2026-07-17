@@ -286,6 +286,109 @@ class ColleagueItem(BaseModel):
     department_name: Optional[str]
 
 
+# ── Phase 4: 360 slates, doctor ops-flags + digest ───────────────────────────
+
+
+class SlateCreate(BaseModel):
+    """Request body for ``POST /api/feedback/admin/review-slates``."""
+
+    subject_employee_id: uuid.UUID
+    template_id: uuid.UUID
+    cycle_id: Optional[uuid.UUID] = None
+
+
+class SlateRaterAdd(BaseModel):
+    """Nominate one rater onto a draft slate."""
+
+    rater_employee_id: uuid.UUID
+    relation: str = Field(pattern=r"^(self|manager|peer|upward|cross_department)$")
+
+
+class SlateRaterRow(BaseModel):
+    id: uuid.UUID
+    rater_employee_id: uuid.UUID
+    rater_name: str
+    relation: str
+    invitation_status: Optional[str]
+
+
+class SlateListItem(BaseModel):
+    id: uuid.UUID
+    subject_name: str
+    status: str
+    synthesis_status: str
+    rater_count: int
+    completed_count: int
+
+
+class SlateDetail(BaseModel):
+    id: uuid.UUID
+    cycle_id: Optional[uuid.UUID]
+    subject_employee_id: uuid.UUID
+    template_id: uuid.UUID
+    status: str
+    synthesis_status: str
+    synthesis_draft: Optional[str]
+    raters: list[SlateRaterRow]
+
+
+class SynthesisDecision(BaseModel):
+    accept: bool
+
+
+class My360Relation(BaseModel):
+    relation: str
+    responses: int
+    suppressed: bool
+    avg_score: Optional[float]
+
+
+class My360Item(BaseModel):
+    """One slate in the subject's own 360 view — aggregates + accepted
+    synthesis only; never raw verbatims."""
+
+    slate_id: uuid.UUID
+    status: str
+    relations: list[My360Relation]
+    synthesis: Optional[str]
+
+
+class OpsFlagCreate(BaseModel):
+    """Request body for ``POST /api/feedback/doctor/ops-flags``."""
+
+    category: str = Field(max_length=40)
+    severity: str = Field(default="routine", pattern=r"^(routine|urgent)$")
+    department_id: Optional[uuid.UUID] = None
+    rating: Optional[float] = Field(default=None, ge=1, le=5)
+    note: Optional[str] = Field(default=None, max_length=500)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class OpsFlagResult(BaseModel):
+    signal_id: uuid.UUID
+    ticket_id: Optional[uuid.UUID]
+
+
+class DoctorDigestDomain(BaseModel):
+    domain: str
+    avg_score: float
+    n: int
+
+
+class DoctorDigest(BaseModel):
+    """Doctor monthly digest — aggregates only, no verbatims (those route
+    via the medical director's queue). ``case_mix_caveat`` is always true
+    and must be rendered prominently."""
+
+    days: int
+    response_count: int
+    nps: Optional[int]
+    specialty_nps: Optional[int]
+    domains: list[DoctorDigestDomain]
+    case_mix_caveat: bool
+
+
 # ── Public tokenised survey ───────────────────────────────────────────────────
 
 

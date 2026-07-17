@@ -188,11 +188,75 @@ function RecognitionCard() {
   );
 }
 
+function My360Card() {
+  const { t, isHindi } = useI18n();
+  const L = t.employee.feedback;
+
+  const { data = [] } = useQuery({
+    queryKey: ["ess", "my-360"],
+    queryFn: feedbackEmployeeApi.my360,
+    staleTime: 300_000,
+  });
+
+  if (data.length === 0) return null;
+  const latest = data[0];
+  type RelKey = keyof typeof L.relations;
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">
+          <ClipboardList className="h-4 w-4 text-violet-600" aria-hidden />
+          {L.my360Title}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className={cn("text-xs text-muted-foreground", isHindi && "font-hindi")}>
+          {L.my360Note}
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          {latest.relations.map((rel) => (
+            <div key={rel.relation} className="rounded-xl bg-muted/40 p-3 text-center">
+              <p className="text-[11px] text-muted-foreground">
+                {L.relations[rel.relation as RelKey] ?? rel.relation}
+              </p>
+              {/* Anonymity floors (peer n≥3, upward n≥5) render as
+                  "awaiting more" — never a partial number. */}
+              {rel.suppressed ? (
+                <p className="text-[11px] text-muted-foreground mt-1.5 italic">
+                  {L.awaitingMore}
+                </p>
+              ) : (
+                <p className="text-xl font-bold tabular-nums mt-0.5">
+                  {rel.avg_score ?? "—"}
+                  <span className="text-[11px] font-normal text-muted-foreground">/5</span>
+                </p>
+              )}
+              <p className="text-[10px] text-muted-foreground mt-0.5">
+                {rel.responses} {L.responses}
+              </p>
+            </div>
+          ))}
+        </div>
+        {latest.synthesis && (
+          <div className="rounded-xl border bg-violet-50/50 p-3">
+            <p className="text-[11px] font-semibold text-violet-800 mb-1">
+              {L.my360Synthesis}
+            </p>
+            <p className="text-sm whitespace-pre-wrap leading-relaxed">{latest.synthesis}</p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function EssFeedbackCards() {
   return (
     <div className="mb-6 grid gap-4 lg:grid-cols-2 items-start">
       <MySurveysCard />
       <RecognitionCard />
+      <My360Card />
     </div>
   );
 }

@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, Plus, Send } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import {
+  feedback360Api,
   feedbackApi,
   feedbackGraphApi,
   hrApi,
@@ -25,6 +26,8 @@ import {
   type FeedbackInstrumentType,
   type FeedbackScaleType,
   type FeedbackTemplateItem,
+  type RaterRelation,
+  type SlateListItem,
 } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -696,6 +699,260 @@ function InsightsTab() {
   );
 }
 
+// ── 360 reviews tab (Phase 4) ─────────────────────────────────────────────────
+
+const RELATIONS: RaterRelation[] = ["self", "manager", "peer", "upward", "cross_department"];
+
+function SlateRow({ slate }: { slate: SlateListItem }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const errorToast = useApiErrorToast();
+  const qc = useQueryClient();
+  const L = t.feedbackAdmin.reviews;
+
+  const { data: employees } = useQuery({
+    queryKey: ["feedback", "hr-employees"],
+    queryFn: () => hrApi.listEmployees({ size: 200 }),
+  });
+  const { data: detail } = useQuery({
+    queryKey: ["feedback", "slate", slate.id],
+    queryFn: () => feedback360Api.getSlate(slate.id),
+    enabled: slate.status === "draft" || slate.synthesis_status === "pending",
+  });
+
+  const [raterId, setRaterId] = useState("");
+  const [relation, setRelation] = useState<RaterRelation>("peer");
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["feedback", "slates"] });
+    qc.invalidateQueries({ queryKey: ["feedback", "slate", slate.id] });
+  };
+
+  const addRaterMutation = useMutation({
+    mutationFn: () =>
+      feedback360Api.addRater(slate.id, { rater_employee_id: raterId, relation }),
+    onSuccess: () => {
+      invalidate();
+      setRaterId("");
+      toast({ title: L.raterAdded });
+    },
+    onError: errorToast,
+  });
+  const approveMutation = useMutation({
+    mutationFn: () => feedback360Api.approve(slate.id),
+    onSuccess: () => {
+      invalidate();
+      toast({ title: L.approved });
+    },
+    onError: errorToast,
+  });
+  const draftMutation = useMutation({
+    mutationFn: () => feedback360Api.draftSynthesis(slate.id),
+    onSuccess: () => {
+      invalidate();
+      toast({ title: L.synthesisDrafted });
+    },
+    onError: errorToast,
+  });
+  const decideMutation = useMutation({
+    mutationFn: (accept: boolean) => feedback360Api.decideSynthesis(slate.id, accept),
+    onSuccess: invalidate,
+    onError: errorToast,
+  });
+
+  return (
+    <Card>
+      <CardContent className="p-3 space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm font-medium flex-1 min-w-40">{slate.subject_name}</span>
+          <Badge
+            variant={slate.status === "approved" ? "success" : "secondary"}
+            className="text-xs"
+          >
+            {L.status[slate.status as keyof typeof L.status] ?? slate.status}
+          </Badge>
+          <span className="text-xs text-muted-foreground">
+            {slate.completed_count}/{slate.rater_count} {L.progress}
+          </span>
+          {slate.status === "draft" && (
+            <Button
+              size="sm"
+              onClick={() => approveMutation.mutate()}
+              disabled={approveMutation.isPending || slate.rater_count === 0}
+            >
+              {L.approve}
+            </Button>
+          )}
+          {slate.status === "approved" && slate.synthesis_status === "none" && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => draftMutation.mutate()}
+              disabled={draftMutation.isPending}
+            >
+              {L.draftSynthesis}
+            </Button>
+          )}
+        </div>
+
+        {slate.status === "draft" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={raterId} onValueChange={setRaterId}>
+              <SelectTrigger className="h-8 w-52 text-xs">
+                <SelectValue placeholder={L.addRater} />
+              </SelectTrigger>
+              <SelectContent>
+                {(employees?.items ?? []).map((e) => (
+                  <SelectItem key={e.id} value={e.id} className="text-xs">
+                    {e.full_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={relation} onValueChange={(v) => setRelation(v as RaterRelation)}>
+              <SelectTrigger className="h-8 w-40 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {RELATIONS.map((r) => (
+                  <SelectItem key={r} value={r} className="text-xs">
+                    {t.feedbackAdmin.reviews.relations[r]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => addRaterMutation.mutate()}
+              disabled={!raterId || addRaterMutation.isPending}
+            >
+              <Plus className="h-3 w-3" aria-hidden />
+            </Button>
+            {detail && detail.raters.length > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {detail.raters
+                  .map((r) => `${r.rater_name} (${t.feedbackAdmin.reviews.relations[
+                    r.relation as RaterRelation
+                  ] ?? r.relation})`)
+                  .join(" · ")}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* HITL gate: the pending AI draft is reviewed HERE, never shown
+            to the subject until accepted. */}
+        {slate.synthesis_status === "pending" && detail?.synthesis_draft && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50/60 p-3 space-y-2">
+            <p className="text-[11px] font-semibold text-amber-800">
+              {L.synthesisPending}
+            </p>
+            <p className="text-sm whitespace-pre-wrap">{detail.synthesis_draft}</p>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => decideMutation.mutate(true)}
+                disabled={decideMutation.isPending}
+              >
+                {L.acceptSynthesis}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => decideMutation.mutate(false)}
+                disabled={decideMutation.isPending}
+              >
+                {L.rejectSynthesis}
+              </Button>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ReviewsTab() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const errorToast = useApiErrorToast();
+  const qc = useQueryClient();
+  const L = t.feedbackAdmin.reviews;
+
+  const { data: slates = [], isLoading } = useQuery({
+    queryKey: ["feedback", "slates"],
+    queryFn: feedback360Api.listSlates,
+  });
+  const { data: employees } = useQuery({
+    queryKey: ["feedback", "hr-employees"],
+    queryFn: () => hrApi.listEmployees({ size: 200 }),
+  });
+  const { data: templates = [] } = useQuery({
+    queryKey: ["feedback", "templates"],
+    queryFn: feedbackApi.listTemplates,
+  });
+
+  const [form, setForm] = useState({ subject: "", template: "" });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      feedback360Api.createSlate({
+        subject_employee_id: form.subject,
+        template_id: form.template,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["feedback", "slates"] });
+      setForm({ subject: "", template: "" });
+      toast({ title: L.created });
+    },
+    onError: errorToast,
+  });
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardContent className="p-4 grid gap-3 sm:grid-cols-3">
+          <Select value={form.subject} onValueChange={(v) => setForm({ ...form, subject: v })}>
+            <SelectTrigger><SelectValue placeholder={L.subject} /></SelectTrigger>
+            <SelectContent>
+              {(employees?.items ?? []).map((e) => (
+                <SelectItem key={e.id} value={e.id}>{e.full_name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={form.template} onValueChange={(v) => setForm({ ...form, template: v })}>
+            <SelectTrigger><SelectValue placeholder={L.template} /></SelectTrigger>
+            <SelectContent>
+              {templates
+                .filter((tpl) => tpl.status === "published" && tpl.instrument_type === "three_sixty")
+                .map((tpl) => (
+                  <SelectItem key={tpl.id} value={tpl.id}>
+                    {tpl.code} · v{tpl.version}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          <Button
+            onClick={() => createMutation.mutate()}
+            disabled={createMutation.isPending || !form.subject || !form.template}
+          >
+            <Plus className="h-4 w-4 mr-1" aria-hidden />{L.create}
+          </Button>
+        </CardContent>
+      </Card>
+
+      {isLoading ? (
+        <Skeleton className="h-40 rounded-xl" />
+      ) : slates.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-8 text-center">{L.empty}</p>
+      ) : (
+        <div className="space-y-2">
+          {slates.map((slate) => <SlateRow key={slate.id} slate={slate} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Invitations tab (read-only visibility) ────────────────────────────────────
 
 function InvitationsTab() {
@@ -739,7 +996,9 @@ function InvitationsTab() {
 
 // ── Page shell ────────────────────────────────────────────────────────────────
 
-type Tab = "questions" | "templates" | "triggers" | "invitations" | "graph" | "insights";
+type Tab =
+  | "questions" | "templates" | "triggers" | "invitations"
+  | "graph" | "insights" | "reviews";
 
 function FeedbackBuilderInner() {
   const { t } = useI18n();
@@ -752,6 +1011,7 @@ function FeedbackBuilderInner() {
     { key: "invitations", label: t.feedbackAdmin.tabs.invitations },
     { key: "graph", label: t.feedbackAdmin.tabs.graph },
     { key: "insights", label: t.feedbackAdmin.tabs.insights },
+    { key: "reviews", label: t.feedbackAdmin.tabs.reviews },
   ];
 
   return (
@@ -793,6 +1053,7 @@ function FeedbackBuilderInner() {
       {tab === "invitations" && <InvitationsTab />}
       {tab === "graph" && <GraphTab />}
       {tab === "insights" && <InsightsTab />}
+      {tab === "reviews" && <ReviewsTab />}
     </div>
   );
 }

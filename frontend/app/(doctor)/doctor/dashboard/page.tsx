@@ -10,6 +10,7 @@ import { useAppStore } from "@/lib/store";
 import { doctorApi } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DoctorFeedbackCards } from "@/components/doctor/DoctorFeedbackCards";
 import { cn } from "@/lib/utils";
 
 export default function DoctorDashboardPage() {
@@ -105,6 +106,9 @@ export default function DoctorDashboardPage() {
           </Link>
         </CardContent>
       </Card>
+
+      {/* Feedback ecosystem Phase 4 — ops flags + patient-feedback digest */}
+      <DoctorFeedbackCards />
     </div>
   );
 }

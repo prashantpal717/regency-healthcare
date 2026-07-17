@@ -342,6 +342,50 @@ export const feedbackHandlers = [
     ] satisfies ColleagueItem[]),
   ),
   http.get("/api/feedback/employee/recognitions", () => HttpResponse.json(recognitions)),
+
+  // ── Phase 4 — 360 subject view + doctor ops-flags & digest ──────────────
+
+  http.get("/api/feedback/employee/my-360", () =>
+    HttpResponse.json([
+      {
+        slate_id: "slate-1",
+        status: "approved",
+        relations: [
+          { relation: "self", responses: 1, suppressed: false, avg_score: 4.0 },
+          { relation: "manager", responses: 1, suppressed: false, avg_score: 4.5 },
+          { relation: "peer", responses: 2, suppressed: true, avg_score: null },
+          { relation: "upward", responses: 0, suppressed: true, avg_score: null },
+          { relation: "cross_department", responses: 3, suppressed: false, avg_score: 3.7 },
+        ],
+        synthesis:
+          "Strengths: dependable collaborator, clear escalation habits. Growth: response time on cross-team requests.",
+      },
+    ]),
+  ),
+
+  http.post("/api/feedback/doctor/ops-flags", async ({ request }) => {
+    const body = (await request.json()) as { severity?: string; category?: string };
+    const urgent = body.severity === "urgent" || body.category === "patient_safety";
+    return HttpResponse.json(
+      { signal_id: uid(), ticket_id: urgent ? uid() : null },
+      { status: 201 },
+    );
+  }),
+
+  http.get("/api/feedback/doctor/digest", () =>
+    HttpResponse.json({
+      days: 30,
+      response_count: 18,
+      nps: 42,
+      specialty_nps: 31,
+      domains: [
+        { domain: "communication", avg_score: 4.3, n: 18 },
+        { domain: "responsiveness", avg_score: 3.8, n: 17 },
+        { domain: "loyalty", avg_score: 4.1, n: 18 },
+      ],
+      case_mix_caveat: true,
+    }),
+  ),
   http.post("/api/feedback/employee/recognitions", async ({ request }) => {
     const body = (await request.json()) as { to_employee_id: string; message: string };
     const item: RecognitionItem = {

@@ -1136,6 +1136,184 @@ async def list_recent_invitations(db: AsyncSession, *, limit: int = 50) -> list[
     )
 
 
+# ── Phase 4: doctor ops-flags + monthly digest ────────────────────────────────
+
+OPS_FLAG_CATEGORIES = (
+    "lab_tat",
+    "pharmacy_availability",
+    "ot_readiness",
+    "nursing_support",
+    "equipment",
+    "it_systems",
+    "patient_safety",
+)
+
+# Routing address for urgent ops-flag work items in the grievance queue.
+OPS_FLAG_ROUTING_EMAIL = "ops-flags@regencyhealthcare.in"
+
+
+async def create_ops_flag(
+    db: AsyncSession,
+    *,
+    doctor_id: uuid.UUID,
+    category: str,
+    severity: str = "routine",
+    department_id: uuid.UUID | None = None,
+    rating: float | None = None,
+    note: str | None = None,
+) -> dict:
+    """Record a doctor's facility-support flag as a feedback signal.
+
+    The signal lands on the department hub (``subject_type=department``
+    when a department is named, else ``facility``) so a cardiologist's
+    lab-TAT flag sits next to the nurses' scorecard of the same lab.
+    ``urgent`` severity — and always ``patient_safety`` — additionally
+    opens an immediate work item in the grievance queue, bypassing
+    analytics (design §2.3).
+
+    Raises:
+        ValueError: Unknown category/severity or out-of-range rating.
+    """
+    from app.models.feedback import FeedbackSignal, FeedbackSignalSource
+
+    if category not in OPS_FLAG_CATEGORIES:
+        raise ValueError(f"Unknown category '{category}'")
+    if severity not in ("routine", "urgent"):
+        raise ValueError("Severity must be routine or urgent")
+    if rating is not None and not (1 <= rating <= 5):
+        raise ValueError("Rating must be between 1 and 5")
+
+    now = datetime.now(timezone.utc)
+    signal = FeedbackSignal(
+        source=FeedbackSignalSource.ops_flag,
+        subject_type="department" if department_id else "facility",
+        subject_id=department_id,
+        metric=category,
+        score=rating,
+        themes={"note": (note or "").strip()[:500], "severity": severity},
+        occurred_at=now,
+    )
+    db.add(signal)
+
+    ticket_id: uuid.UUID | None = None
+    if severity == "urgent" or category == "patient_safety":
+        from app.models.grievance_ticket import GrievanceStatus, GrievanceTicket
+
+        ticket = GrievanceTicket(
+            submitter_name="Doctor ops flag",
+            submitter_email=OPS_FLAG_ROUTING_EMAIL,
+            subject=f"Ops flag ({severity}): {category}",
+            description=(note or "No details provided")[:2000],
+            status=GrievanceStatus.open,
+        )
+        db.add(ticket)
+        await db.flush()
+        ticket_id = ticket.id
+
+    await db.commit()
+    await db.refresh(signal)
+    # UUIDs only — the flag itself may describe patient-adjacent events.
+    log.info(
+        "feedback_ops_flag",
+        signal_id=str(signal.id),
+        category=category,
+        severity=severity,
+    )
+    return {"signal_id": signal.id, "ticket_id": ticket_id}
+
+
+async def doctor_digest(db: AsyncSession, doctor_id: uuid.UUID, *, days: int = 30) -> dict:
+    """The doctor's monthly patient-feedback digest.
+
+    Aggregates only — NPS, per-domain likert averages, response count —
+    plus the specialty median NPS for fair context and a case-mix caveat
+    flag. Detractor verbatims are deliberately absent: those route to the
+    medical director's recovery queue first (design §2.3).
+    """
+    from app.models.doctor import Doctor
+
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+
+    async def _nps_scores(for_doctor_ids: list[uuid.UUID]) -> list[float]:
+        rows = (
+            await db.execute(
+                select(FeedbackAnswer.score)
+                .join(FeedbackResponse, FeedbackAnswer.response_id == FeedbackResponse.id)
+                .join(FeedbackQuestion, FeedbackAnswer.question_id == FeedbackQuestion.id)
+                .where(
+                    FeedbackResponse.doctor_id.in_(for_doctor_ids),
+                    FeedbackResponse.submitted_at >= since,
+                    FeedbackQuestion.scale_type == FeedbackScaleType.nps,
+                    FeedbackAnswer.score.is_not(None),
+                )
+            )
+        ).scalars()
+        return [float(s) for s in rows]
+
+    def _nps(scores: list[float]) -> int | None:
+        if not scores:
+            return None
+        promoters = sum(1 for s in scores if s >= 9)
+        detractors = sum(1 for s in scores if s <= 6)
+        return round(100 * (promoters - detractors) / len(scores))
+
+    my_nps_scores = await _nps_scores([doctor_id])
+
+    domain_rows = (
+        await db.execute(
+            select(FeedbackQuestion.domain, FeedbackAnswer.score)
+            .join(FeedbackResponse, FeedbackAnswer.response_id == FeedbackResponse.id)
+            .join(FeedbackQuestion, FeedbackAnswer.question_id == FeedbackQuestion.id)
+            .where(
+                FeedbackResponse.doctor_id == doctor_id,
+                FeedbackResponse.submitted_at >= since,
+                FeedbackQuestion.scale_type == FeedbackScaleType.likert5,
+                FeedbackAnswer.score.is_not(None),
+            )
+        )
+    ).all()
+    by_domain: dict[str, list[float]] = {}
+    for domain, score in domain_rows:
+        by_domain.setdefault(domain or "general", []).append(float(score))
+
+    response_count = (
+        await db.execute(
+            select(FeedbackResponse.id).where(
+                FeedbackResponse.doctor_id == doctor_id,
+                FeedbackResponse.submitted_at >= since,
+            )
+        )
+    ).scalars().all()
+
+    # Specialty context: median-ish comparison via the peer pool's NPS.
+    specialty_nps = None
+    doctor = await db.get(Doctor, doctor_id)
+    if doctor is not None:
+        peers = (
+            await db.execute(
+                select(Doctor.id).where(
+                    Doctor.specialty_id == doctor.specialty_id, Doctor.id != doctor_id
+                )
+            )
+        ).scalars().all()
+        if peers:
+            specialty_nps = _nps(await _nps_scores(list(peers)))
+
+    return {
+        "days": days,
+        "response_count": len(response_count),
+        "nps": _nps(my_nps_scores),
+        "specialty_nps": specialty_nps,
+        "domains": [
+            {"domain": domain, "avg_score": round(sum(scores) / len(scores), 2), "n": len(scores)}
+            for domain, scores in sorted(by_domain.items())
+        ],
+        # Always true — surgeons with complex case mixes must not be
+        # naively ranked; the UI renders this prominently.
+        "case_mix_caveat": True,
+    }
+
+
 # Producers wired in Phase 1+ pass these through handle_event; exported so
 # hooks don't re-import the enum from models directly.
 __all__ = [

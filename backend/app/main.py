@@ -360,6 +360,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(feedback.admin_router)  # Feedback ecosystem Phase 0 — admin survey-builder
     app.include_router(feedback.public_router)  # Feedback ecosystem Phase 0 — tokenised survey flow
     app.include_router(feedback.employee_router)  # Feedback ecosystem Phase 3 — ESS surveys + recognition
+    app.include_router(feedback.doctor_router)  # Feedback ecosystem Phase 4 — ops-flags + digest
 
 
 # Module-level app instance — `uvicorn app.main:app` finds this.
