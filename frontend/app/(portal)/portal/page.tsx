@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PortalPageHero } from "@/components/patient/PortalPageHero";
+import { FeedbackInviteCard } from "@/components/patient/FeedbackInviteCard";
 import { formatDate, formatTime, formatINR } from "@/lib/utils/format";
 import { cn } from "@/lib/utils";
 
@@ -874,6 +875,9 @@ export default function PortalDashboardPage() {
         subtitle="Here's your health overview for today."
         live
       />
+
+      {/* ── Row 0 — pending feedback banner (self-hides when none) ── */}
+      <FeedbackInviteCard />
 
       {isLoading ? (
         <div className="grid gap-6 md:grid-cols-2">

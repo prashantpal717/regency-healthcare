@@ -659,6 +659,14 @@ export const en = {
       collapse: "Collapse sidebar",
       expand: "Expand sidebar",
     },
+    feedbackCard: {
+      title: "How was your visit?",
+      subtitle: "A quick survey is waiting — it takes about a minute.",
+      cta: "Give feedback",
+      morePending: "more pending",
+      questions: "questions",
+      minute: "~1 min",
+    },
     blood: {
       title: "Blood Bank",
       subtitle: "Your donor card and blood requests.",
@@ -3698,6 +3706,51 @@ export const en = {
       resolved: "Resolved",
       closed: "Closed",
     },
+  },
+
+  // ── Feedback ecosystem (public survey wizard, Phase 1) ────────────────────
+  feedbackSurvey: {
+    welcome: {
+      kicker: "PATIENT FEEDBACK",
+      intro: "Your feedback helps us care better — for you and every patient after you.",
+      timeEstimate: "Takes about a minute",
+      questionsLabel: "quick questions",
+      consent:
+        "I agree that my feedback may be used to improve Regency Healthcare services (Privacy Policy v1.0).",
+      start: "Start",
+    },
+    nav: {
+      back: "Back",
+      next: "Next",
+      skip: "Skip",
+      submit: "Submit feedback",
+      submitting: "Sending…",
+      optional: "Optional",
+      questionOf: "of",
+    },
+    scales: {
+      likert: ["Very poor", "Poor", "Okay", "Good", "Excellent"],
+      npsLow: "Not at all likely",
+      npsHigh: "Extremely likely",
+      yes: "Yes",
+      no: "No",
+      textPlaceholder: "Tell us a little more…",
+      tagsHint: "Tap all that apply",
+    },
+    thanks: {
+      title: "Thank you!",
+      body: "Your feedback has been recorded. Our care team reviews every response.",
+      home: "Back to home",
+    },
+    gone: {
+      title: "This survey link is no longer active",
+      body: "It may have already been submitted, or the link has expired. Thank you for being with Regency Healthcare.",
+    },
+    notFound: {
+      title: "Survey not found",
+      body: "Please check the link and try again.",
+    },
+    error: "Something went wrong. Please try again.",
   },
 
   // ── Feedback ecosystem (admin survey-builder, Phase 0) ────────────────────

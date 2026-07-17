@@ -344,6 +344,15 @@ async def submit_response(
 
     invitation.status = InvitationStatus.completed
     invitation.completed_at = now
+
+    # Closed loop: a patient detractor response opens a service-recovery
+    # ticket in the same transaction — the signal is never lost between
+    # submit and a later analytics pass.
+    if invitation.respondent_type == RespondentType.patient:
+        questions_by_id = {link.question_id: link.question for link in template.questions}
+        if _is_detractor(answers, questions_by_id):
+            await _open_recovery_ticket(db, invitation, template, answers, questions_by_id)
+
     await db.commit()
     await db.refresh(response)
 
@@ -421,6 +430,163 @@ async def run_lifecycle_sweep(db: AsyncSession) -> dict[str, int]:
     if reminded or expired:
         await db.commit()
     return {"reminded": reminded, "expired": expired}
+
+
+# ── Phase 1: domain hooks + patient portal surface ────────────────────────────
+
+
+async def fire_appointment_completed(db: AsyncSession, appointment) -> None:
+    """Feed an appointment-completion into the trigger engine — safely.
+
+    Called from the clinical completion paths (OPD queue complete, doctor
+    queue-board DONE) *after* their own commit. Feedback is best-effort
+    decoration on the clinical flow: any failure here is logged and
+    swallowed so a survey bug can never break completing a consultation.
+
+    ``doctor_id`` rides along for subject attribution (the response's
+    department/doctor pivot), not as the respondent — the patient is.
+    """
+    try:
+        await handle_event(
+            db,
+            EventFireRequest(
+                event_type=FeedbackEventType.appointment_completed,
+                respondent_type=RespondentType.patient,
+                patient_id=appointment.patient_id,
+                doctor_id=appointment.doctor_id,
+                appointment_id=appointment.id,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 — never propagate into clinical flow
+        log.warning("feedback_appointment_hook_failed", error=str(exc))
+
+
+async def list_portal_invitations(
+    db: AsyncSession, patient_id: uuid.UUID
+) -> list[tuple[FeedbackInvitation, SurveyTemplate, int]]:
+    """Pending surveys for the patient-portal feedback card.
+
+    Only invitations that are live, past their ``deliver_at`` (the rule
+    delay), and not yet expired. Returns the invitation, its template,
+    and the template's question count (the card shows "~N questions").
+    Caller resolves ``patient_id`` through the caregiver-aware
+    dependency — this function trusts it.
+    """
+    from sqlalchemy import func
+
+    from app.models.feedback import SurveyTemplateQuestion
+
+    now = datetime.now(timezone.utc)
+    count_sq = (
+        select(
+            SurveyTemplateQuestion.template_id,
+            func.count(SurveyTemplateQuestion.id).label("qcount"),
+        )
+        .group_by(SurveyTemplateQuestion.template_id)
+        .subquery()
+    )
+    rows = (
+        await db.execute(
+            select(FeedbackInvitation, SurveyTemplate, func.coalesce(count_sq.c.qcount, 0))
+            .join(SurveyTemplate, FeedbackInvitation.template_id == SurveyTemplate.id)
+            .outerjoin(count_sq, count_sq.c.template_id == SurveyTemplate.id)
+            .where(
+                FeedbackInvitation.patient_id == patient_id,
+                FeedbackInvitation.status.in_(_LIVE_STATUSES),
+            )
+            .order_by(FeedbackInvitation.issued_at.desc())
+        )
+    ).all()
+
+    visible: list[tuple[FeedbackInvitation, SurveyTemplate, int]] = []
+    for invitation, template, qcount in rows:
+        deliver_at = invitation.deliver_at
+        expires_at = invitation.expires_at
+        if deliver_at.tzinfo is None:  # SQLite naive-UTC round-trip
+            deliver_at = deliver_at.replace(tzinfo=timezone.utc)
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if deliver_at <= now < expires_at:
+            visible.append((invitation, template, int(qcount)))
+    return visible
+
+
+# Any of these marks a response as a detractor signal needing recovery.
+_DETRACTOR_NPS_MAX = 6.0
+_DETRACTOR_LIKERT_MAX = 2.0
+
+
+def _is_detractor(answers: list[AnswerSubmit], questions_by_id: dict) -> bool:
+    """Press-Ganey-style service-recovery trigger: NPS 0–6, any 1–2/5, or a
+    'no' on a yes/no item."""
+    for answer in answers:
+        question = questions_by_id.get(answer.question_id)
+        if question is None or answer.score is None:
+            continue
+        if question.scale_type == FeedbackScaleType.nps and answer.score <= _DETRACTOR_NPS_MAX:
+            return True
+        if (
+            question.scale_type == FeedbackScaleType.likert5
+            and answer.score <= _DETRACTOR_LIKERT_MAX
+        ):
+            return True
+        if question.scale_type == FeedbackScaleType.yes_no and answer.score == 0:
+            return True
+    return False
+
+
+async def _open_recovery_ticket(
+    db: AsyncSession,
+    invitation: FeedbackInvitation,
+    template: SurveyTemplate,
+    answers: list[AnswerSubmit],
+    questions_by_id: dict,
+) -> None:
+    """Open a grievance ticket for a detractor response (closed loop).
+
+    Reuses the existing grievance queue as the service-recovery queue
+    (design decision in docs/feedback-ecosystem-design.md §2.1). The
+    description carries low scores by question code + any verbatims —
+    no patient identifiers beyond the linked ``patient_id`` FK.
+    """
+    from app.models.grievance_ticket import GrievanceStatus, GrievanceTicket
+    from app.models.patient import Patient
+
+    patient = await db.get(Patient, invitation.patient_id)
+
+    lines: list[str] = [
+        f"Auto-created from feedback response (template {template.code} v{template.version}).",
+        f"Invitation: {invitation.id}",
+    ]
+    for answer in answers:
+        question = questions_by_id.get(answer.question_id)
+        if question is None:
+            continue
+        if answer.score is not None:
+            lines.append(f"- {question.code}: {answer.score:g}")
+        elif answer.value_text:
+            lines.append(f'- {question.code}: "{answer.value_text[:300]}"')
+
+    ticket = GrievanceTicket(
+        patient_id=invitation.patient_id,
+        submitter_name=patient.full_name if patient else "Feedback respondent",
+        # Routing placeholder — recovery items are worked from the admin
+        # grievance queue, not answered by email.
+        submitter_email="feedback-recovery@regencyhealthcare.in",
+        subject=f"Service recovery: {template.name_en}",
+        description="\n".join(lines)[:2000],
+        status=GrievanceStatus.open,
+    )
+    db.add(ticket)
+    await db.flush()
+
+    # Back-link on the invitation so admins can hop response ↔ ticket.
+    invitation.context = {**(invitation.context or {}), "recovery_ticket_id": str(ticket.id)}
+    log.info(
+        "feedback_recovery_ticket_opened",
+        ticket_id=str(ticket.id),
+        invitation_id=str(invitation.id),
+    )
 
 
 async def list_recent_invitations(db: AsyncSession, *, limit: int = 50) -> list[FeedbackInvitation]:

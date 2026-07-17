@@ -2792,6 +2792,72 @@ export const feedbackApi = {
   listInvitations: () => get<FeedbackInvitationItem[]>("/feedback/admin/invitations"),
 };
 
+// ── Feedback ecosystem (Phase 1 — patient loop) ──────────────────────────────
+//
+// `feedbackPortalApi` powers the dashboard "How was your visit?" card
+// (patient JWT; X-Acting-For is injected by the request wrapper, so a
+// caregiver sees the dependent's pending surveys). `feedbackPublicApi`
+// powers the tokenised survey wizard at /feedback/[token] — no auth; the
+// single-use token is the capability, so the same page serves portal links
+// and WhatsApp deep links.
+
+export interface PortalFeedbackInvitation {
+  token: string;
+  template_name_en: string;
+  template_name_hi: string | null;
+  instrument_type: FeedbackInstrumentType;
+  question_count: number;
+  status: FeedbackInvitationStatus;
+  issued_at: string;
+  expires_at: string;
+}
+
+export interface PublicSurveyQuestion {
+  question_id: string;
+  text_en: string;
+  text_hi: string | null;
+  scale_type: FeedbackScaleType;
+  is_required: boolean;
+  sort_order: number;
+}
+
+export interface PublicSurvey {
+  token: string;
+  template_name_en: string;
+  template_name_hi: string | null;
+  instrument_type: FeedbackInstrumentType;
+  status: FeedbackInvitationStatus;
+  expires_at: string;
+  questions: PublicSurveyQuestion[];
+}
+
+export interface SurveyAnswerInput {
+  question_id: string;
+  score?: number | null;
+  value_text?: string | null;
+  value_json?: string[] | null;
+}
+
+export const feedbackPortalApi = {
+  myInvitations: () => get<PortalFeedbackInvitation[]>("/feedback/portal/invitations"),
+};
+
+export const feedbackPublicApi = {
+  getSurvey: (token: string) => get<PublicSurvey>(`/feedback/invitations/${token}`),
+  submit: (
+    token: string,
+    body: {
+      answers: SurveyAnswerInput[];
+      language: string;
+      consent_policy_version?: string | null;
+    },
+  ) =>
+    post<{ response_id: string; submitted_at: string }>(
+      `/feedback/invitations/${token}/responses`,
+      body,
+    ),
+};
+
 // ── Aria (LangGraph chat + voice + in-chat booking) ──────────────────────────
 //
 // The new Aria API is JSON-only (no SSE). The chat round-trip returns

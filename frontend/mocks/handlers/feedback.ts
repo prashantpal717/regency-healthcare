@@ -14,6 +14,8 @@ import type {
   FeedbackTemplateDetail,
   FeedbackTemplateItem,
   FeedbackTriggerRuleItem,
+  PortalFeedbackInvitation,
+  PublicSurvey,
 } from "@/lib/api";
 
 let seq = 0;
@@ -187,4 +189,69 @@ export const feedbackHandlers = [
   }),
 
   http.get("/api/feedback/admin/invitations", () => HttpResponse.json(invitations)),
+
+  // ── Phase 1 — patient loop (portal card + public wizard) ────────────────
+
+  http.get("/api/feedback/portal/invitations", () => {
+    const pending: PortalFeedbackInvitation[] = [
+      {
+        token: "mock-survey-token",
+        template_name_en: "How was your visit?",
+        template_name_hi: "आपकी मुलाक़ात कैसी रही?",
+        instrument_type: "micro",
+        question_count: 4,
+        status: "issued",
+        issued_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 7 * 864e5).toISOString(),
+      },
+    ];
+    return HttpResponse.json(pending);
+  }),
+
+  http.get("/api/feedback/invitations/:token", ({ params }) => {
+    if (params.token === "mock-gone-token")
+      return HttpResponse.json({ detail: "Invitation is completed" }, { status: 410 });
+    if (params.token !== "mock-survey-token")
+      return HttpResponse.json({ detail: "Invitation not found" }, { status: 404 });
+    const survey: PublicSurvey = {
+      token: "mock-survey-token",
+      template_name_en: "How was your visit?",
+      template_name_hi: "आपकी मुलाक़ात कैसी रही?",
+      instrument_type: "micro",
+      status: "issued",
+      expires_at: new Date(Date.now() + 7 * 864e5).toISOString(),
+      questions: [
+        {
+          question_id: "mq-1", sort_order: 0, is_required: true, scale_type: "likert5",
+          text_en: "How would you rate your overall experience?",
+          text_hi: "आप अपने समग्र अनुभव को कैसे आंकेंगे?",
+        },
+        {
+          question_id: "mq-2", sort_order: 1, is_required: true, scale_type: "nps",
+          text_en: "How likely are you to recommend us to family or friends?",
+          text_hi: "आप हमें परिवार या मित्रों को सुझाने की कितनी संभावना रखते हैं?",
+        },
+        {
+          question_id: "mq-3", sort_order: 2, is_required: false, scale_type: "tags",
+          text_en: "What could we improve?",
+          text_hi: "हम क्या बेहतर कर सकते हैं?",
+        },
+        {
+          question_id: "mq-4", sort_order: 3, is_required: false, scale_type: "text",
+          text_en: "Anything else you'd like to share?",
+          text_hi: "कुछ और जो आप साझा करना चाहें?",
+        },
+      ],
+    };
+    return HttpResponse.json(survey);
+  }),
+
+  http.post("/api/feedback/invitations/:token/responses", ({ params }) => {
+    if (params.token !== "mock-survey-token")
+      return HttpResponse.json({ detail: "Invitation not found" }, { status: 404 });
+    return HttpResponse.json(
+      { response_id: uid(), submitted_at: new Date().toISOString() },
+      { status: 201 },
+    );
+  }),
 ];
