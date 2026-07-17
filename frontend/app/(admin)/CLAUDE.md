@@ -33,6 +33,7 @@ stores, MSW handler patterns, and React Query structures.
 | `/billing/claims`            | `billing/claims/page.tsx`            | `admin, finance, billing_exec, cashier` | `routers/billing_claims.py` | ✅ Live (E6) |
 | `/billing/claims/[id]`       | `billing/claims/[id]/page.tsx`       | `admin, finance, billing_exec, cashier` | `routers/billing_claims.py` | ✅ Live (E6) |
 | `/analytics`                 | `analytics/page.tsx`                 | `leadership_analytics, admin` | `analyticsApi` → `routers/analytics.py` | ✅ Live (AI analytics dashboard) |
+| `/analytics/experience`      | `analytics/experience/page.tsx`      | `leadership_analytics, admin` | `feedbackXmApi` → `/api/feedback/xm/*` (`routers/feedback.py`) | ✅ Live (feedback Phase 5 — XM command centre) |
 | `/ipd`                       | `ipd/page.tsx`                       | `ipd_coordinator, admin, front_desk, nurse` | `ipdPortalApi` → `/api/ipd/*` (`routers/ipd_admissions.py`) | ✅ Live |
 | `/ipd/admissions`            | `ipd/admissions/page.tsx`            | ″                    | ″ | ✅ Live |
 | `/ipd/beds`                  | `ipd/beds/page.tsx`                  | ″                    | ″ | ✅ Live |

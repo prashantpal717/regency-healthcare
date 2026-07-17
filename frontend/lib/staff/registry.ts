@@ -602,7 +602,12 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
     description: (t) => t.staffPortal.cards.analytics.description,
     roles: ["leadership_analytics", "admin"], hubGroup: "operations",
     nav: [
-      { items: [{ href: "/analytics", icon: LineChart, label: (t) => t.staffShell.nav.analytics }] },
+      {
+        items: [
+          { href: "/analytics", icon: LineChart, label: (t) => t.staffShell.nav.analytics, exact: true },
+          { href: "/analytics/experience", icon: HeartPulse, label: (t) => t.staffShell.nav.experience },
+        ],
+      },
     ],
   },
 

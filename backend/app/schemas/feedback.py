@@ -389,6 +389,55 @@ class DoctorDigest(BaseModel):
     case_mix_caveat: bool
 
 
+# ── Phase 5: leadership XM command centre ─────────────────────────────────────
+
+
+class XmOverview(BaseModel):
+    """Layer 1 — executive single-screen summary."""
+
+    days: int
+    patient_nps: Optional[int]
+    enps: Optional[int]
+    ops_score: Optional[float]
+    invitations_sent: int
+    responses: int
+    response_rate: Optional[int]
+    recovery_open: int
+    recovery_breached: int
+
+
+class XmMatrixRow(BaseModel):
+    """Layer 2 — one department in the correlation matrix. Suppressed
+    flags mean the k-anonymity floor nulled that column's value."""
+
+    department_id: uuid.UUID
+    department_name: str
+    pulse_avg: Optional[float]
+    pulse_suppressed: bool
+    enps: Optional[int]
+    scorecard_avg: Optional[float]
+    scorecard_suppressed: bool
+    ops_flag_avg: Optional[float]
+    ops_flag_count: int
+    patient_avg: Optional[float]
+
+
+class XmTheme(BaseModel):
+    theme: str
+    count: int
+
+
+class XmQueueItem(BaseModel):
+    """Layer 3 — one open closed-loop work item."""
+
+    ticket_id: uuid.UUID
+    subject: str
+    status: str
+    assigned: bool
+    age_hours: float
+    sla_breached: bool
+
+
 # ── Public tokenised survey ───────────────────────────────────────────────────
 
 

@@ -53,6 +53,18 @@ async def _run_sweep() -> None:
     except Exception as exc:  # noqa: BLE001
         log.warning("feedback_cycle_sweep_failed", error=str(exc))
 
+    # Phase 5 — implicit-signal ingestion (grievances + negative voice
+    # sentiment → feedback_signals). Idempotent via per-row refs.
+    from app.services import feedback_xm_service
+
+    try:
+        async with AsyncSessionLocal() as db:
+            counts = await feedback_xm_service.ingest_implicit_signals(db)
+        if any(counts.values()):
+            log.info("feedback_implicit_sweep_run", **counts)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("feedback_implicit_sweep_failed", error=str(exc))
+
 
 def register_feedback_lifecycle(scheduler: AsyncIOScheduler) -> None:
     """Add the 30-minute invitation lifecycle sweep to ``scheduler``."""
