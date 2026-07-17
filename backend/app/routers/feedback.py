@@ -35,12 +35,21 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_active_patient_id, get_current_admin, get_current_user
+from app.dependencies import (
+    get_active_patient_id,
+    get_current_admin,
+    get_current_doctor,
+    get_current_user,
+)
 from app.schemas.feedback import (
     ColleagueItem,
     DepartmentAggregateRow,
+    DoctorDigest,
     EventFireRequest,
     InvitationResponse,
+    My360Item,
+    OpsFlagCreate,
+    OpsFlagResult,
     PortalInvitationItem,
     QuestionCreate,
     QuestionResponse,
@@ -52,8 +61,14 @@ from app.schemas.feedback import (
     ServiceEdgeCreate,
     ServiceEdgeResponse,
     ServiceEdgeUpdate,
+    SlateCreate,
+    SlateDetail,
+    SlateListItem,
+    SlateRaterAdd,
+    SlateRaterRow,
     SurveyPublicResponse,
     SurveyQuestionPublic,
+    SynthesisDecision,
     TemplateCreate,
     TemplateDetailResponse,
     TemplateQuestionAttach,
@@ -63,11 +78,12 @@ from app.schemas.feedback import (
     TriggerRuleResponse,
     TriggerRuleUpdate,
 )
-from app.services import feedback_admin_service, feedback_service
+from app.services import feedback_360_service, feedback_admin_service, feedback_service
 
 admin_router = APIRouter(prefix="/api/feedback/admin", tags=["feedback-admin"])
 public_router = APIRouter(prefix="/api/feedback", tags=["feedback"])
 employee_router = APIRouter(prefix="/api/feedback/employee", tags=["feedback-employee"])
+doctor_router = APIRouter(prefix="/api/feedback/doctor", tags=["feedback-doctor"])
 
 
 async def _current_employee(db: AsyncSession, user) -> "object":
@@ -492,6 +508,216 @@ async def send_recognition(
         message=recognition.message,
         created_at=recognition.created_at,
     )
+
+
+# ── Admin: 360 review slates (Phase 4) ────────────────────────────────────────
+
+
+@admin_router.get("/review-slates", response_model=list[SlateListItem])
+async def list_review_slates(
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> list[SlateListItem]:
+    rows = await feedback_360_service.list_slates(db)
+    return [SlateListItem(**r) for r in rows]
+
+
+@admin_router.post(
+    "/review-slates", response_model=SlateDetail, status_code=status.HTTP_201_CREATED
+)
+async def create_review_slate(
+    body: SlateCreate,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+    user=Depends(get_current_user),
+) -> SlateDetail:
+    """Create a draft 360 slate (published three_sixty template required;
+    one open slate per subject)."""
+    try:
+        slate = await feedback_360_service.create_slate(
+            db,
+            subject_employee_id=body.subject_employee_id,
+            template_id=body.template_id,
+            cycle_id=body.cycle_id,
+            created_by=user.user_id,
+        )
+        detail = await feedback_360_service.get_slate_detail(db, slate.id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return SlateDetail(**detail)
+
+
+@admin_router.get("/review-slates/{slate_id}", response_model=SlateDetail)
+async def get_review_slate(
+    slate_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> SlateDetail:
+    try:
+        detail = await feedback_360_service.get_slate_detail(db, slate_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    return SlateDetail(**detail)
+
+
+@admin_router.post(
+    "/review-slates/{slate_id}/raters",
+    response_model=SlateRaterRow,
+    status_code=status.HTTP_201_CREATED,
+)
+async def nominate_rater(
+    slate_id: UUID,
+    body: SlateRaterAdd,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> SlateRaterRow:
+    from app.models.employee import Employee
+    from app.models.feedback import RaterRelation
+
+    relation = (
+        RaterRelation.self_review if body.relation == "self" else RaterRelation(body.relation)
+    )
+    try:
+        rater = await feedback_360_service.add_rater(
+            db, slate_id, rater_employee_id=body.rater_employee_id, relation=relation
+        )
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    employee = await db.get(Employee, body.rater_employee_id)
+    return SlateRaterRow(
+        id=rater.id,
+        rater_employee_id=rater.rater_employee_id,
+        rater_name=employee.full_name if employee else "—",
+        relation=rater.relation.value,
+        invitation_status=None,
+    )
+
+
+@admin_router.post("/review-slates/{slate_id}/approve", response_model=SlateDetail)
+async def approve_review_slate(
+    slate_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> SlateDetail:
+    """Lock the slate: auto-add cross-department raters from the service
+    graph, then issue an invitation to every rater."""
+    try:
+        await feedback_360_service.approve_slate(db, slate_id)
+        detail = await feedback_360_service.get_slate_detail(db, slate_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return SlateDetail(**detail)
+
+
+@admin_router.post("/review-slates/{slate_id}/synthesis/draft", response_model=SlateDetail)
+async def draft_slate_synthesis(
+    slate_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> SlateDetail:
+    """AI-draft the synthesis narrative → ``pending``.
+
+    HITL (root rule #2): the draft is never subject-visible until a human
+    accepts it via the decision endpoint. DemoClient answers offline.
+    """
+    try:
+        await feedback_360_service.draft_synthesis(db, slate_id)
+        detail = await feedback_360_service.get_slate_detail(db, slate_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return SlateDetail(**detail)
+
+
+@admin_router.post("/review-slates/{slate_id}/synthesis/decision", response_model=SlateDetail)
+async def decide_slate_synthesis(
+    slate_id: UUID,
+    body: SynthesisDecision,
+    db: AsyncSession = Depends(get_db),
+    _admin=Depends(get_current_admin),
+) -> SlateDetail:
+    """Accept (subject-visible) or reject (discard) the pending draft."""
+    try:
+        await feedback_360_service.decide_synthesis(db, slate_id, accept=body.accept)
+        detail = await feedback_360_service.get_slate_detail(db, slate_id)
+    except LookupError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return SlateDetail(**detail)
+
+
+# ── Employee: my 360 (subject view) ───────────────────────────────────────────
+
+
+@employee_router.get("/my-360", response_model=list[My360Item])
+async def my_360(
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+) -> list[My360Item]:
+    """The subject's own 360 aggregates.
+
+    Anonymity floors are enforced in the service (peer/cross-dept n≥3,
+    upward n≥5); raw verbatims never appear — only the human-accepted
+    synthesis narrative.
+    """
+    employee = await _current_employee(db, user)
+    rows = await feedback_360_service.subject_summary(db, employee.id)
+    return [My360Item(**r) for r in rows]
+
+
+# ── Doctor: ops-flags + monthly digest (Phase 4) ──────────────────────────────
+
+
+@doctor_router.post(
+    "/ops-flags", response_model=OpsFlagResult, status_code=status.HTTP_201_CREATED
+)
+async def create_ops_flag(
+    body: OpsFlagCreate,
+    db: AsyncSession = Depends(get_db),
+    doctor=Depends(get_current_doctor),
+) -> OpsFlagResult:
+    """Flag a facility-support issue (lab TAT, pharmacy, OT readiness…).
+
+    Lands on the department scorecard as a signal; ``urgent`` severity or
+    the ``patient_safety`` category also opens an immediate work item in
+    the grievance queue. No patient identifiers belong in the note.
+    """
+    try:
+        result = await feedback_service.create_ops_flag(
+            db,
+            doctor_id=doctor.doctor_id,
+            category=body.category,
+            severity=body.severity,
+            department_id=body.department_id,
+            rating=body.rating,
+            note=body.note,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return OpsFlagResult(**result)
+
+
+@doctor_router.get("/digest", response_model=DoctorDigest)
+async def get_doctor_digest(
+    days: int = 30,
+    db: AsyncSession = Depends(get_db),
+    doctor=Depends(get_current_doctor),
+) -> DoctorDigest:
+    """The signed-in doctor's patient-feedback digest — aggregates with a
+    specialty-median comparison and a mandatory case-mix caveat; no
+    verbatims (those route via the medical director's queue)."""
+    digest = await feedback_service.doctor_digest(
+        db, doctor.doctor_id, days=max(7, min(days, 180))
+    )
+    return DoctorDigest(**digest)
 
 
 # ── Patient portal: pending surveys card ──────────────────────────────────────

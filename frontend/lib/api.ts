@@ -2905,6 +2905,93 @@ export const feedbackEmployeeApi = {
   recognitions: () => get<RecognitionItem[]>("/feedback/employee/recognitions"),
   sendRecognition: (body: { to_employee_id: string; message: string }) =>
     post<RecognitionItem>("/feedback/employee/recognitions", body),
+  my360: () => get<My360Item[]>("/feedback/employee/my-360"),
+};
+
+// Phase 4 — 360 review slates (admin) + doctor ops-flags & digest.
+
+export type RaterRelation = "self" | "manager" | "peer" | "upward" | "cross_department";
+
+export interface SlateRaterRow {
+  id: string;
+  rater_employee_id: string;
+  rater_name: string;
+  relation: string;
+  invitation_status: string | null;
+}
+
+export interface SlateListItem {
+  id: string;
+  subject_name: string;
+  status: string;
+  synthesis_status: string;
+  rater_count: number;
+  completed_count: number;
+}
+
+export interface SlateDetail {
+  id: string;
+  cycle_id: string | null;
+  subject_employee_id: string;
+  template_id: string;
+  status: string;
+  synthesis_status: string;
+  synthesis_draft: string | null;
+  raters: SlateRaterRow[];
+}
+
+export interface My360Relation {
+  relation: string;
+  responses: number;
+  suppressed: boolean;
+  avg_score: number | null;
+}
+
+export interface My360Item {
+  slate_id: string;
+  status: string;
+  relations: My360Relation[];
+  /** Human-accepted synthesis only — pending drafts never appear here. */
+  synthesis: string | null;
+}
+
+export const feedback360Api = {
+  listSlates: () => get<SlateListItem[]>("/feedback/admin/review-slates"),
+  createSlate: (body: { subject_employee_id: string; template_id: string; cycle_id?: string }) =>
+    post<SlateDetail>("/feedback/admin/review-slates", body),
+  getSlate: (id: string) => get<SlateDetail>(`/feedback/admin/review-slates/${id}`),
+  addRater: (slateId: string, body: { rater_employee_id: string; relation: RaterRelation }) =>
+    post<SlateRaterRow>(`/feedback/admin/review-slates/${slateId}/raters`, body),
+  approve: (slateId: string) =>
+    post<SlateDetail>(`/feedback/admin/review-slates/${slateId}/approve`),
+  draftSynthesis: (slateId: string) =>
+    post<SlateDetail>(`/feedback/admin/review-slates/${slateId}/synthesis/draft`),
+  decideSynthesis: (slateId: string, accept: boolean) =>
+    post<SlateDetail>(`/feedback/admin/review-slates/${slateId}/synthesis/decision`, { accept }),
+};
+
+export type OpsFlagCategory =
+  | "lab_tat" | "pharmacy_availability" | "ot_readiness" | "nursing_support"
+  | "equipment" | "it_systems" | "patient_safety";
+
+export interface DoctorDigestData {
+  days: number;
+  response_count: number;
+  nps: number | null;
+  specialty_nps: number | null;
+  domains: { domain: string; avg_score: number; n: number }[];
+  case_mix_caveat: boolean;
+}
+
+export const feedbackDoctorApi = {
+  createOpsFlag: (body: {
+    category: OpsFlagCategory;
+    severity?: "routine" | "urgent";
+    department_id?: string | null;
+    rating?: number | null;
+    note?: string | null;
+  }) => post<{ signal_id: string; ticket_id: string | null }>("/feedback/doctor/ops-flags", body),
+  digest: (days = 30) => get<DoctorDigestData>(`/feedback/doctor/digest?days=${days}`),
 };
 
 export const feedbackPublicApi = {

@@ -136,6 +136,25 @@ class FeedbackSignalSource(str, enum.Enum):
     survey = "survey"
     grievance = "grievance"
     voice = "voice"
+    ops_flag = "ops_flag"  # Phase 4 — doctor facility-support flags
+
+
+class ReviewSlateStatus(str, enum.Enum):
+    """360 review slate lifecycle (Phase 4)."""
+
+    draft = "draft"        # raters being nominated
+    approved = "approved"  # slate locked; invitations issued; collecting
+    closed = "closed"      # collection over
+
+
+class RaterRelation(str, enum.Enum):
+    """How a rater relates to the 360 subject — drives anonymity floors."""
+
+    self_review = "self"
+    manager = "manager"
+    peer = "peer"
+    upward = "upward"                    # direct report rating their manager
+    cross_department = "cross_department"  # auto-added from the service graph
 
 
 class FeedbackQuestion(Base, TimestampMixin):
@@ -467,6 +486,76 @@ class EmployeeRecognition(Base, TimestampMixin):
         _UUID, ForeignKey("employees.id"), nullable=False, index=True
     )
     message: Mapped[str] = mapped_column(String(280), nullable=False)
+
+
+class ReviewSlate(Base, TimestampMixin):
+    """One employee's 360 review within (optionally) an appraisal cycle.
+
+    Lifecycle: ``draft`` (nominating) → ``approved`` (locked; invitations
+    issued to every rater) → ``closed``. Extends — never replaces — the
+    existing appraisal machinery (Lattice pattern, design §2.2).
+
+    HITL synthesis (root rule #2): ``synthesis_draft`` holds an
+    AI-written summary of the slate's verbatims in ``pending`` state; the
+    subject sees it ONLY after a manager/HR explicitly accepts it.
+    """
+
+    __tablename__ = "review_slates"
+
+    id: Mapped[uuid.UUID] = mapped_column(_UUID, primary_key=True, default=uuid.uuid4)
+    # Optional link into the HR appraisal cycle this 360 feeds.
+    cycle_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        _UUID, ForeignKey("appraisal_cycles.id"), nullable=True
+    )
+    subject_employee_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("employees.id"), nullable=False, index=True
+    )
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("survey_templates.id"), nullable=False
+    )
+    status: Mapped[ReviewSlateStatus] = mapped_column(
+        SAEnum(ReviewSlateStatus, name="reviewslatestatus", native_enum=False),
+        nullable=False,
+        default=ReviewSlateStatus.draft,
+        server_default="draft",
+    )
+    synthesis_draft: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # "none" | "pending" | "accepted" | "rejected" — plain string, tiny state.
+    synthesis_status: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="none", server_default="none"
+    )
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        _UUID, ForeignKey("users.id"), nullable=True
+    )
+
+    raters: Mapped[list["ReviewSlateRater"]] = relationship(
+        "ReviewSlateRater", back_populates="slate", lazy="noload"
+    )
+
+
+class ReviewSlateRater(Base, TimestampMixin):
+    """One rater on a 360 slate; links to the invitation once issued."""
+
+    __tablename__ = "review_slate_raters"
+    __table_args__ = (
+        UniqueConstraint("slate_id", "rater_employee_id", name="uq_review_slate_raters_pair"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(_UUID, primary_key=True, default=uuid.uuid4)
+    slate_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("review_slates.id"), nullable=False, index=True
+    )
+    rater_employee_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("employees.id"), nullable=False
+    )
+    relation: Mapped[RaterRelation] = mapped_column(
+        SAEnum(RaterRelation, name="raterrelation", native_enum=False), nullable=False
+    )
+    invitation_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        _UUID, ForeignKey("feedback_invitations.id"), nullable=True
+    )
+
+    slate: Mapped[ReviewSlate] = relationship("ReviewSlate", back_populates="raters")
 
 
 class FeedbackSignal(Base, TimestampMixin):
