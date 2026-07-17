@@ -183,14 +183,23 @@ function TemplateRow({ template }: { template: FeedbackTemplateItem }) {
     queryFn: feedbackApi.listQuestions,
   });
   const [attachId, setAttachId] = useState("");
+  // Journey/drill-down module tag (Phase 2): blank = core question (always
+  // shown); "drilldown" = shown only after a low rating; other tags (icu,
+  // ot, emergency_admission, wait_time) = shown when the journey selects them.
+  const [attachModule, setAttachModule] = useState("");
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["feedback", "templates"] });
 
   const attachMutation = useMutation({
-    mutationFn: () => feedbackApi.attachQuestion(template.id, { question_id: attachId }),
+    mutationFn: () =>
+      feedbackApi.attachQuestion(template.id, {
+        question_id: attachId,
+        module: attachModule.trim() || null,
+      }),
     onSuccess: () => {
       invalidate();
       setAttachId("");
+      setAttachModule("");
       toast({ title: L.attached });
     },
     onError: errorToast,
@@ -235,6 +244,12 @@ function TemplateRow({ template }: { template: FeedbackTemplateItem }) {
                   ))}
               </SelectContent>
             </Select>
+            <Input
+              value={attachModule}
+              onChange={(e) => setAttachModule(e.target.value)}
+              placeholder={L.module}
+              className="h-8 w-32 text-xs"
+            />
             <Button
               size="sm"
               variant="outline"

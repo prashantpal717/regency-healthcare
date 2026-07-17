@@ -81,6 +81,7 @@ async def update_grievance_status(
     if not ticket:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Grievance ticket not found")
 
+    previous_status = ticket.status
     ticket.status = GrievanceStatus(body.status)
     if body.assigned_to:
         ticket.assigned_to = body.assigned_to
@@ -89,4 +90,13 @@ async def update_grievance_status(
 
     await db.commit()
     await db.refresh(ticket)
+
+    # Feedback ecosystem Phase 2 — "you said, we did": resolving a ticket
+    # the detractor loop auto-created notifies the patient. Best-effort,
+    # only on the transition into resolved (not on re-saves).
+    if ticket.status == GrievanceStatus.resolved and previous_status != GrievanceStatus.resolved:
+        from app.services.feedback_service import notify_recovery_resolved
+
+        await notify_recovery_resolved(db, ticket)
+
     return GrievanceResponse.model_validate(ticket)

@@ -115,13 +115,17 @@ export const feedbackHandlers = [
   http.post("/api/feedback/admin/templates/:id/questions", async ({ params, request }) => {
     const tpl = templates.find((t) => t.id === params.id);
     if (!tpl) return HttpResponse.json({ detail: "Template not found" }, { status: 404 });
-    const body = (await request.json()) as { question_id: string; sort_order?: number };
+    const body = (await request.json()) as {
+      question_id: string;
+      sort_order?: number;
+      module?: string | null;
+    };
     const question = questions.find((q) => q.id === body.question_id) ?? null;
     const link = {
       id: uid(),
       question_id: body.question_id,
       sort_order: body.sort_order ?? tpl.question_links.length,
-      module: null,
+      module: body.module ?? null,
       is_required: true,
       question,
     };
@@ -222,22 +226,23 @@ export const feedbackHandlers = [
       expires_at: new Date(Date.now() + 7 * 864e5).toISOString(),
       questions: [
         {
-          question_id: "mq-1", sort_order: 0, is_required: true, scale_type: "likert5",
+          question_id: "mq-1", sort_order: 0, is_required: true, scale_type: "likert5", module: null,
           text_en: "How would you rate your overall experience?",
           text_hi: "आप अपने समग्र अनुभव को कैसे आंकेंगे?",
         },
         {
-          question_id: "mq-2", sort_order: 1, is_required: true, scale_type: "nps",
+          question_id: "mq-2", sort_order: 1, is_required: true, scale_type: "nps", module: null,
           text_en: "How likely are you to recommend us to family or friends?",
           text_hi: "आप हमें परिवार या मित्रों को सुझाने की कितनी संभावना रखते हैं?",
         },
+        // Drill-down pair — the wizard splices these in after a low rating.
         {
-          question_id: "mq-3", sort_order: 2, is_required: false, scale_type: "tags",
-          text_en: "What could we improve?",
-          text_hi: "हम क्या बेहतर कर सकते हैं?",
+          question_id: "mq-3", sort_order: 2, is_required: false, scale_type: "tags", module: "drilldown",
+          text_en: "What went wrong?",
+          text_hi: "क्या गड़बड़ हुई?",
         },
         {
-          question_id: "mq-4", sort_order: 3, is_required: false, scale_type: "text",
+          question_id: "mq-4", sort_order: 3, is_required: false, scale_type: "text", module: null,
           text_en: "Anything else you'd like to share?",
           text_hi: "कुछ और जो आप साझा करना चाहें?",
         },

@@ -3684,6 +3684,7 @@ export const hi: Translations = {
       instrument: "इंस्ट्रूमेंट",
       questionCount: "प्रश्न",
       attach: "प्रश्न जोड़ें",
+      module: "मॉड्यूल (वैकल्पिक)",
       publish: "प्रकाशित करें",
       published: "टेम्पलेट प्रकाशित हुआ।",
       created: "ड्राफ़्ट टेम्पलेट बनाया गया।",

@@ -44,7 +44,9 @@ from app.models.feedback import (
     FeedbackTriggerRule,
     InvitationStatus,
     RespondentType,
+    SurveyInstrumentType,
     SurveyTemplate,
+    SurveyTemplateQuestion,
     SurveyTemplateStatus,
 )
 from app.schemas.feedback import AnswerSubmit, EventFireRequest
@@ -54,6 +56,25 @@ log = structlog.get_logger()
 
 # Statuses in which an invitation can still be answered.
 _LIVE_STATUSES = (InvitationStatus.issued, InvitationStatus.reminded)
+
+# Reserved module tag: questions held out of the normal flow and spliced in
+# by the wizard only after a low rating (adaptive drill-down, Phase 2).
+DRILLDOWN_MODULE = "drilldown"
+
+# Journey module tags the assembler can select (template authors tag
+# questions with these via survey_template_questions.module).
+MODULE_EMERGENCY = "emergency_admission"
+MODULE_ICU = "icu"
+MODULE_OT = "ot"
+MODULE_WAIT_TIME = "wait_time"
+
+# An OPD consult starting this many minutes after its estimate pulls the
+# wait-time module into the post-visit survey.
+_WAIT_TIME_THRESHOLD_MINUTES = 30
+
+# Routing address stamped on auto-created service-recovery tickets — also
+# how the "you said, we did" hook recognises a ticket as feedback-born.
+RECOVERY_ROUTING_EMAIL = "feedback-recovery@regencyhealthcare.in"
 
 # Inclusive score bounds per scale type; None = free-form (text/tags).
 _SCORE_BOUNDS: dict[FeedbackScaleType, tuple[float, float] | None] = {
@@ -87,11 +108,20 @@ async def handle_event(db: AsyncSession, event: EventFireRequest) -> list[Feedba
     Eligibility per rule (all must pass):
       1. Rule is active and its template is still ``published`` — retiring
          a template silently disables its rules.
-      2. **Frequency cap**: no invitation from this rule to the same
-         respondent within ``frequency_cap_days`` (0 disables the cap).
-      3. **Context dedupe**: no live/completed invitation for the same
+      2. **Global governor** (Phase 2): at most one survey per respondent
+         per ``settings.FEEDBACK_GLOBAL_CAP_DAYS`` across *all* rules. The
+         IPD discharge instrument bypasses the cap and instead *cancels*
+         the respondent's pending micro-surveys — the discharge instrument
+         embeds those touchpoints (survey-fatigue design, §2.1).
+      3. **Per-rule frequency cap**: no invitation from this rule to the
+         same respondent within ``frequency_cap_days`` (0 disables).
+      4. **Context dedupe**: no live/completed invitation for the same
          template + same episode link (appointment/encounter/admission/
          grievance) — a re-fired event never double-invites.
+
+    Journey assembly: module tags are computed from the episode context
+    once per event and frozen onto ``invitation.context["modules"]`` so
+    the survey a respondent sees never changes after issue.
 
     Returns:
         The invitations created (possibly empty — a skipped rule is not
@@ -121,9 +151,20 @@ async def handle_event(db: AsyncSession, event: EventFireRequest) -> list[Feedba
         .scalars()
         .all()
     )
+    if not rules:
+        return []
+
+    globally_capped = await _is_globally_capped(db, event.respondent_type, respondent_id, now)
+    modules, context_extra = await _journey_modules(db, event)
 
     created: list[FeedbackInvitation] = []
     for rule in rules:
+        template = await db.get(SurveyTemplate, rule.template_id)
+        is_ipd = template.instrument_type == SurveyInstrumentType.ipd
+
+        if globally_capped and not is_ipd:
+            log.info("feedback_invite_globally_capped", rule_id=str(rule.id))
+            continue
         if await _is_capped(db, rule, event.respondent_type, respondent_id, now):
             log.info("feedback_invite_capped", rule_id=str(rule.id))
             continue
@@ -131,7 +172,11 @@ async def handle_event(db: AsyncSession, event: EventFireRequest) -> list[Feedba
             log.info("feedback_invite_context_dupe", rule_id=str(rule.id))
             continue
 
-        template = await db.get(SurveyTemplate, rule.template_id)
+        if is_ipd:
+            # The discharge instrument supersedes pending micro-surveys for
+            # this respondent — one comprehensive survey, not three pings.
+            await _cancel_pending_invitations(db, event.respondent_type, respondent_id)
+
         deliver_at = now + timedelta(minutes=rule.delay_minutes)
         invitation = FeedbackInvitation(
             token=secrets.token_urlsafe(32),
@@ -145,7 +190,7 @@ async def handle_event(db: AsyncSession, event: EventFireRequest) -> list[Feedba
             encounter_id=event.encounter_id,
             admission_id=event.admission_id,
             grievance_ticket_id=event.grievance_ticket_id,
-            context=event.context,
+            context={**(event.context or {}), **context_extra, "modules": modules},
             channel=rule.channel,
             issued_at=now,
             deliver_at=deliver_at,
@@ -166,6 +211,149 @@ async def handle_event(db: AsyncSession, event: EventFireRequest) -> list[Feedba
             count=len(created),
         )
     return created
+
+
+async def _is_globally_capped(
+    db: AsyncSession,
+    respondent_type: RespondentType,
+    respondent_id: uuid.UUID,
+    now: datetime,
+) -> bool:
+    """Survey-fatigue governor: True when ANY rule already surveyed this
+    respondent inside the global window (Qualtrics-style contact cap)."""
+    from app.config import settings
+
+    if settings.FEEDBACK_GLOBAL_CAP_DAYS <= 0:
+        return False
+    window_start = now - timedelta(days=settings.FEEDBACK_GLOBAL_CAP_DAYS)
+    prior = (
+        await db.execute(
+            select(FeedbackInvitation.id)
+            .where(
+                _respondent_column(respondent_type) == respondent_id,
+                FeedbackInvitation.issued_at >= window_start,
+                FeedbackInvitation.status != InvitationStatus.cancelled,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return prior is not None
+
+
+async def _cancel_pending_invitations(
+    db: AsyncSession, respondent_type: RespondentType, respondent_id: uuid.UUID
+) -> None:
+    """Cancel the respondent's still-answerable invitations (IPD supersede)."""
+    pending = (
+        (
+            await db.execute(
+                select(FeedbackInvitation).where(
+                    _respondent_column(respondent_type) == respondent_id,
+                    FeedbackInvitation.status.in_(_LIVE_STATUSES),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for invitation in pending:
+        invitation.status = InvitationStatus.cancelled
+    if pending:
+        log.info("feedback_invites_superseded", count=len(pending))
+
+
+async def _journey_modules(
+    db: AsyncSession, event: EventFireRequest
+) -> tuple[list[str], dict]:
+    """Walk the episode behind an event and pick survey module tags.
+
+    Returns ``(modules, context_extra)`` — the tags to freeze onto the
+    invitation plus observational context for analytics (e.g. the actual
+    wait minutes that pulled in the wait-time module). Unknown/absent
+    episode data simply selects nothing; the core (untagged) questions
+    always ship, so assembly can only ever *add* relevance.
+    """
+    modules: list[str] = []
+    context_extra: dict = {}
+
+    if event.admission_id is not None:
+        from app.models.ipd import Admission, AdmissionType, Bed, BedAssignment, Ward, WardType
+
+        admission = await db.get(Admission, event.admission_id)
+        if admission is not None and admission.admission_type == AdmissionType.emergency:
+            modules.append(MODULE_EMERGENCY)
+
+        icu_stay = (
+            await db.execute(
+                select(BedAssignment.id)
+                .join(Bed, BedAssignment.bed_id == Bed.id)
+                .join(Ward, Bed.ward_id == Ward.id)
+                .where(
+                    BedAssignment.admission_id == event.admission_id,
+                    Ward.ward_type == WardType.icu,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if icu_stay is not None:
+            modules.append(MODULE_ICU)
+
+        from app.models.ot import OtBooking
+
+        surgery = (
+            await db.execute(
+                select(OtBooking.id)
+                .where(OtBooking.admission_id == event.admission_id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if surgery is not None:
+            modules.append(MODULE_OT)
+
+    if event.appointment_id is not None:
+        from app.models.appointment import Appointment
+
+        appointment = await db.get(Appointment, event.appointment_id)
+        if (
+            appointment is not None
+            and appointment.actual_start_time is not None
+            and appointment.estimated_visit_time is not None
+        ):
+            wait_minutes = (
+                appointment.actual_start_time - appointment.estimated_visit_time
+            ).total_seconds() / 60.0
+            if wait_minutes >= _WAIT_TIME_THRESHOLD_MINUTES:
+                modules.append(MODULE_WAIT_TIME)
+                # Observed wait recorded for analytics — the survey answer
+                # gets its objective counterpart for free.
+                context_extra["observed_wait_minutes"] = round(wait_minutes, 1)
+
+    return modules, context_extra
+
+
+def _presented_links(
+    template: SurveyTemplate, invitation: FeedbackInvitation
+) -> tuple[list[SurveyTemplateQuestion], list[SurveyTemplateQuestion]]:
+    """Split a template's questions into (presented, drilldowns) for one
+    invitation.
+
+    - untagged questions → always presented (the core instrument);
+    - ``drilldown``-tagged → returned separately (the wizard splices them
+      in only after a low rating; never required);
+    - other module tags → presented only when the invitation's frozen
+      ``context.modules`` selected them.
+    """
+    selected = set((invitation.context or {}).get("modules") or [])
+    presented: list[SurveyTemplateQuestion] = []
+    drilldowns: list[SurveyTemplateQuestion] = []
+    for link in template.questions:
+        if link.module is None or link.module == "":
+            presented.append(link)
+        elif link.module == DRILLDOWN_MODULE:
+            drilldowns.append(link)
+        elif link.module in selected:
+            presented.append(link)
+    return presented, drilldowns
 
 
 async def _is_capped(
@@ -259,12 +447,16 @@ async def _load_live_invitation(db: AsyncSession, token: str) -> FeedbackInvitat
 
 async def get_survey_by_token(
     db: AsyncSession, token: str
-) -> tuple[FeedbackInvitation, SurveyTemplate]:
-    """Return the invitation + its template (questions eager-loaded) for
-    rendering. Identity-free by design — see ``schemas/feedback.py``."""
+) -> tuple[FeedbackInvitation, SurveyTemplate, list[SurveyTemplateQuestion]]:
+    """Return the invitation, its template, and the question links this
+    respondent should see: the journey-assembled presented set plus any
+    drill-down questions (module ``drilldown`` — the wizard holds those
+    back until a low rating). Identity-free by design."""
     invitation = await _load_live_invitation(db, token)
     template = await get_template_detail(db, invitation.template_id)
-    return invitation, template
+    presented, drilldowns = _presented_links(template, invitation)
+    links = sorted(presented + drilldowns, key=lambda link: link.sort_order)
+    return invitation, template, links
 
 
 async def submit_response(
@@ -295,7 +487,12 @@ async def submit_response(
         raise ValueError("consent_policy_version is required for patient feedback (DPDP)")
 
     template = await get_template_detail(db, invitation.template_id)
-    links_by_qid = {link.question_id: link for link in template.questions}
+    # Journey filter (Phase 2): answers may only reference questions this
+    # invitation presented (core + selected modules + drill-downs), and
+    # only presented core/module questions can be required — a question
+    # from an unselected module was never shown, so it can't be demanded.
+    presented, drilldowns = _presented_links(template, invitation)
+    links_by_qid = {link.question_id: link for link in presented + drilldowns}
 
     seen: set[uuid.UUID] = set()
     for answer in answers:
@@ -308,7 +505,7 @@ async def submit_response(
 
     missing_required = [
         link.question.code
-        for link in template.questions
+        for link in presented
         if link.is_required and link.question_id not in seen
     ]
     if missing_required:
@@ -461,6 +658,66 @@ async def fire_appointment_completed(db: AsyncSession, appointment) -> None:
         log.warning("feedback_appointment_hook_failed", error=str(exc))
 
 
+async def fire_discharge_completed(db: AsyncSession, admission_id: uuid.UUID) -> None:
+    """Feed an IPD discharge-finalisation into the trigger engine — safely.
+
+    Same contract as :func:`fire_appointment_completed`: called after the
+    clinical path has done its work, never raises. The admission id is
+    enough — the journey assembler re-walks the episode (emergency / ICU /
+    OT modules) and the attending doctor rides along for attribution.
+    """
+    try:
+        from app.models.ipd import Admission
+
+        admission = await db.get(Admission, admission_id)
+        if admission is None:
+            return
+        await handle_event(
+            db,
+            EventFireRequest(
+                event_type=FeedbackEventType.discharge_completed,
+                respondent_type=RespondentType.patient,
+                patient_id=admission.patient_id,
+                doctor_id=admission.attending_doctor_id,
+                admission_id=admission.id,
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 — never propagate into clinical flow
+        log.warning("feedback_discharge_hook_failed", error=str(exc))
+
+
+async def notify_recovery_resolved(db: AsyncSession, ticket) -> None:
+    """"You said, we did" — tell the patient their feedback led to action.
+
+    Called when a grievance transitions to ``resolved``. Only fires for
+    tickets the detractor loop auto-created (identified by the recovery
+    routing address) whose patient has a login (``Patient.user_id`` —
+    dependents without one simply get no notification). Best-effort:
+    failures are logged, never raised into the grievance flow.
+    """
+    try:
+        if ticket.submitter_email != RECOVERY_ROUTING_EMAIL or ticket.patient_id is None:
+            return
+        from app.models.patient import Patient
+        from app.services.notification_service import create_notification
+
+        patient = await db.get(Patient, ticket.patient_id)
+        if patient is None or patient.user_id is None:
+            return
+        await create_notification(
+            user_id=patient.user_id,
+            event_type="feedback_recovery_resolved",
+            title_en="You said, we did",
+            message_en="Thank you for your feedback — our team has reviewed and resolved the concern you raised.",
+            title_hi="आपने कहा, हमने किया",
+            message_hi="आपके फ़ीडबैक के लिए धन्यवाद — हमारी टीम ने आपकी उठाई गई चिंता की समीक्षा कर उसे हल कर दिया है।",
+            db=db,
+            metadata={"ticket_id": str(ticket.id)},
+        )
+    except Exception as exc:  # noqa: BLE001 — never break grievance resolution
+        log.warning("feedback_recovery_notify_failed", error=str(exc))
+
+
 async def list_portal_invitations(
     db: AsyncSession, patient_id: uuid.UUID
 ) -> list[tuple[FeedbackInvitation, SurveyTemplate, int]]:
@@ -571,8 +828,9 @@ async def _open_recovery_ticket(
         patient_id=invitation.patient_id,
         submitter_name=patient.full_name if patient else "Feedback respondent",
         # Routing placeholder — recovery items are worked from the admin
-        # grievance queue, not answered by email.
-        submitter_email="feedback-recovery@regencyhealthcare.in",
+        # grievance queue, not answered by email. Also the marker the
+        # "you said, we did" resolution hook keys on.
+        submitter_email=RECOVERY_ROUTING_EMAIL,
         subject=f"Service recovery: {template.name_en}",
         description="\n".join(lines)[:2000],
         status=GrievanceStatus.open,
