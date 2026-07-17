@@ -2524,6 +2524,7 @@ export const en = {
       grievances: "Grievances",
       feedbackBuilder: "Feedback Builder",
       analytics: "AI Analytics",
+      experience: "Experience (XM)",
       commandCentre: "Command Centre",
       hrDirectory: "Directory",
       hrOnboarding: "Onboarding",
@@ -3758,6 +3759,54 @@ export const en = {
       resolved: "Resolved",
       closed: "Closed",
     },
+  },
+
+  // ── Feedback ecosystem (leadership XM centre, Phase 5) ────────────────────
+  xm: {
+    kicker: "EXPERIENCE MANAGEMENT",
+    title: "Experience Command Centre",
+    subtitle: "Patient, employee, and doctor feedback in one operational view.",
+    tiles: {
+      patientNps: "Patient NPS",
+      enps: "Employee eNPS",
+      opsScore: "Ops score",
+      responseRate: "Response rate",
+      recoveryOpen: "Open recovery items",
+      breached: "SLA breached",
+      responses: "responses",
+      invitations: "invitations",
+      window30: "last 30 days",
+    },
+    matrix: {
+      title: "Department matrix — engagement × experience (90 days)",
+      department: "Department",
+      pulse: "Staff pulse",
+      enps: "eNPS",
+      scorecard: "Service scorecard",
+      opsFlags: "Doctor ops flags",
+      patient: "Patient",
+      suppressed: "k-anon",
+      flags: "flags",
+      empty: "No department data in this window yet.",
+    },
+    themes: {
+      title: "Top negative themes (30 days)",
+      empty: "No negative themes surfaced in this window.",
+    },
+    queue: {
+      title: "Closed-loop recovery queue",
+      subject: "Work item",
+      status: "Status",
+      age: "Age",
+      hours: "h",
+      unassigned: "Unassigned",
+      assigned: "Assigned",
+      slaBreached: "SLA breached",
+      onTrack: "On track",
+      empty: "Queue is clear — every signal has been closed out.",
+    },
+    privacyNote:
+      "Employee aggregates are k-anonymous: departments below the response floor are suppressed for every viewer, including leadership.",
   },
 
   // ── Feedback ecosystem (public survey wizard, Phase 1) ────────────────────

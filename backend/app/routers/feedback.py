@@ -77,13 +77,31 @@ from app.schemas.feedback import (
     TriggerRuleCreate,
     TriggerRuleResponse,
     TriggerRuleUpdate,
+    XmMatrixRow,
+    XmOverview,
+    XmQueueItem,
+    XmTheme,
 )
-from app.services import feedback_360_service, feedback_admin_service, feedback_service
+from app.services import (
+    feedback_360_service,
+    feedback_admin_service,
+    feedback_service,
+    feedback_xm_service,
+)
 
 admin_router = APIRouter(prefix="/api/feedback/admin", tags=["feedback-admin"])
 public_router = APIRouter(prefix="/api/feedback", tags=["feedback"])
 employee_router = APIRouter(prefix="/api/feedback/employee", tags=["feedback-employee"])
 doctor_router = APIRouter(prefix="/api/feedback/doctor", tags=["feedback-doctor"])
+xm_router = APIRouter(prefix="/api/feedback/xm", tags=["feedback-xm"])
+
+
+async def _require_leadership(user=Depends(get_current_user)):
+    """Gate for the XM command centre — leadership analytics or admin,
+    matching the analytics portal's access list."""
+    if user.role not in ("leadership_analytics", "admin"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Leadership analytics only")
+    return user
 
 
 async def _current_employee(db: AsyncSession, user) -> "object":
@@ -718,6 +736,55 @@ async def get_doctor_digest(
         db, doctor.doctor_id, days=max(7, min(days, 180))
     )
     return DoctorDigest(**digest)
+
+
+# ── Leadership XM command centre (Phase 5) ────────────────────────────────────
+
+
+@xm_router.get("/overview", response_model=XmOverview)
+async def xm_overview(
+    days: int = 30,
+    db: AsyncSession = Depends(get_db),
+    _lead=Depends(_require_leadership),
+) -> XmOverview:
+    """Layer 1 — patient NPS · eNPS · ops score · response-rate health ·
+    recovery-queue/SLA stats, one screen."""
+    data = await feedback_xm_service.executive_overview(db, days=max(7, min(days, 365)))
+    return XmOverview(**data)
+
+
+@xm_router.get("/matrix", response_model=list[XmMatrixRow])
+async def xm_matrix(
+    days: int = 90,
+    db: AsyncSession = Depends(get_db),
+    _lead=Depends(_require_leadership),
+) -> list[XmMatrixRow]:
+    """Layer 2 — the engagement↔experience department matrix. k-anonymity
+    suppression from the Phase 3 aggregates carries through for every
+    caller, leadership included."""
+    rows = await feedback_xm_service.department_matrix(db, days=max(7, min(days, 365)))
+    return [XmMatrixRow(**r) for r in rows]
+
+
+@xm_router.get("/themes", response_model=list[XmTheme])
+async def xm_themes(
+    days: int = 30,
+    db: AsyncSession = Depends(get_db),
+    _lead=Depends(_require_leadership),
+) -> list[XmTheme]:
+    """Top negative themes: drill-down tags + implicit signals."""
+    rows = await feedback_xm_service.top_negative_themes(db, days=max(7, min(days, 365)))
+    return [XmTheme(**r) for r in rows]
+
+
+@xm_router.get("/recovery-queue", response_model=list[XmQueueItem])
+async def xm_recovery_queue(
+    db: AsyncSession = Depends(get_db),
+    _lead=Depends(_require_leadership),
+) -> list[XmQueueItem]:
+    """Layer 3 — open closed-loop work items with age + 72h SLA flags."""
+    rows = await feedback_xm_service.recovery_queue(db)
+    return [XmQueueItem(**r) for r in rows]
 
 
 # ── Patient portal: pending surveys card ──────────────────────────────────────

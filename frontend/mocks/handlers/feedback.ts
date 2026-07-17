@@ -372,6 +372,52 @@ export const feedbackHandlers = [
     );
   }),
 
+  // ── Phase 5 — leadership XM command centre ──────────────────────────────
+
+  http.get("/api/feedback/xm/overview", () =>
+    HttpResponse.json({
+      days: 30, patient_nps: 24, enps: 18, ops_score: 3.6,
+      invitations_sent: 220, responses: 121, response_rate: 55,
+      recovery_open: 4, recovery_breached: 1,
+    }),
+  ),
+  http.get("/api/feedback/xm/matrix", () =>
+    HttpResponse.json([
+      {
+        department_id: "dept-nursing", department_name: "Nursing",
+        pulse_avg: 3.9, pulse_suppressed: false, enps: 21,
+        scorecard_avg: null, scorecard_suppressed: false,
+        ops_flag_avg: 2.5, ops_flag_count: 4, patient_avg: 4.1,
+      },
+      {
+        department_id: "dept-fac", department_name: "Facilities",
+        pulse_avg: null, pulse_suppressed: true, enps: null,
+        scorecard_avg: 3.4, scorecard_suppressed: false,
+        ops_flag_avg: null, ops_flag_count: 0, patient_avg: null,
+      },
+    ]),
+  ),
+  http.get("/api/feedback/xm/themes", () =>
+    HttpResponse.json([
+      { theme: "wait_time", count: 14 },
+      { theme: "communication", count: 9 },
+      { theme: "grievance", count: 6 },
+      { theme: "cleanliness", count: 3 },
+    ]),
+  ),
+  http.get("/api/feedback/xm/recovery-queue", () =>
+    HttpResponse.json([
+      {
+        ticket_id: "xmq-1", subject: "Service recovery: How was your visit?",
+        status: "open", assigned: false, age_hours: 90.5, sla_breached: true,
+      },
+      {
+        ticket_id: "xmq-2", subject: "Ops flag (urgent): patient_safety",
+        status: "in_progress", assigned: true, age_hours: 6.2, sla_breached: false,
+      },
+    ]),
+  ),
+
   http.get("/api/feedback/doctor/digest", () =>
     HttpResponse.json({
       days: 30,

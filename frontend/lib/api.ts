@@ -2983,6 +2983,54 @@ export interface DoctorDigestData {
   case_mix_caveat: boolean;
 }
 
+// Phase 5 — leadership XM command centre (analytics portal).
+
+export interface XmOverviewData {
+  days: number;
+  patient_nps: number | null;
+  enps: number | null;
+  ops_score: number | null;
+  invitations_sent: number;
+  responses: number;
+  response_rate: number | null;
+  recovery_open: number;
+  recovery_breached: number;
+}
+
+export interface XmMatrixRow {
+  department_id: string;
+  department_name: string;
+  pulse_avg: number | null;
+  pulse_suppressed: boolean;
+  enps: number | null;
+  scorecard_avg: number | null;
+  scorecard_suppressed: boolean;
+  ops_flag_avg: number | null;
+  ops_flag_count: number;
+  patient_avg: number | null;
+}
+
+export interface XmTheme {
+  theme: string;
+  count: number;
+}
+
+export interface XmQueueItem {
+  ticket_id: string;
+  subject: string;
+  status: string;
+  assigned: boolean;
+  age_hours: number;
+  sla_breached: boolean;
+}
+
+export const feedbackXmApi = {
+  overview: (days = 30) => get<XmOverviewData>(`/feedback/xm/overview?days=${days}`),
+  matrix: (days = 90) => get<XmMatrixRow[]>(`/feedback/xm/matrix?days=${days}`),
+  themes: (days = 30) => get<XmTheme[]>(`/feedback/xm/themes?days=${days}`),
+  recoveryQueue: () => get<XmQueueItem[]>("/feedback/xm/recovery-queue"),
+};
+
 export const feedbackDoctorApi = {
   createOpsFlag: (body: {
     category: OpsFlagCategory;
