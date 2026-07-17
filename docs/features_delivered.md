@@ -78,11 +78,11 @@ running app today.
 - **Files** — `backend/app/routers/doctor_portal.py` (60+ endpoints), `services/doctor_service.py`, `frontend/app/(doctor)/doctor/*`, `frontend/components/doctor/*`.
 - **Status** — Complete. Feature map in [`frontend/ARCHITECTURE.md`](../frontend/ARCHITECTURE.md) §8.
 
-### 1.15 Hospital operations dashboard
-- **What** — Live-looking KPI tiles, alerts list, department-load bars, facility selector, platform stats.
-- **Files** — `backend/app/routers/operations.py`, `services/operations_service.py`, `models/operations_metric.py`, `frontend/app/(admin)/operations/page.tsx`.
-- **Background** — `metrics_jitter` APScheduler job mutates baselines every 30 s for the demo (see [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §8 background jobs).
-- **Status** — Complete.
+### 1.15 Operations Command Centre (redesigned Jul 2026)
+- **What** — Multi-page leadership command centre. `/operations`: cross-facility network band (click-to-drill), KPI band, 24-h census + 7-day occupancy trends, patient-flow funnel, department heat list, live IPD capacity, cross-portal service-line tiles (lab TAT / pharmacy / blood bank / staffing), finance pulse. `/operations/alerts`: alert lifecycle (new→acknowledged→resolved) with assignment, severity filters, resolved history, and HITL-gated AI recommendations (explicit accept/dismiss). `/operations/flow`: ward bed board, evening capacity forecast, ED snapshot with triage mix, OT utilisation.
+- **Files** — `backend/app/routers/operations.py` (incl. combined `GET /api/operations/dashboard`), `services/operations_service.py`, `schemas/operations.py`, `models/operations_metric.py`; `frontend/app/(admin)/operations/{page,alerts/page,flow/page}.tsx`, `frontend/components/operations/*`, `frontend/mocks/handlers/operations.ts` (cohesive three-facility demo dataset + in-memory alert mutations).
+- **Background** — `metrics_jitter` APScheduler job mutates baselines every 30 s for the demo (see [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §8 background jobs); MSW layer adds its own jitter in `dev:mock`.
+- **Status** — Complete (MVP). Backend persistence for alert lifecycle mutations + extended-panel ingestion are tracked follow-ups.
 
 ### 1.16 Pharmacy portal — MVP (B1–B4)
 

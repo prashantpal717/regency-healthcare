@@ -3,6 +3,14 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Operations Command Centre MVP redesign (Jul 17 2026)
+
+- ✅ `/operations` rebuilt as a multi-page command centre — network band, KPI band, census/occupancy trend charts, flow funnel, dept heat, IPD capacity, service-line + finance tiles — `frontend/app/(admin)/operations/page.tsx`, shared pieces `frontend/components/operations/*`
+- ✅ `/operations/alerts` Alert Action Centre — lifecycle (new→acknowledged→resolved), assignment, severity filters, resolved history, HITL-gated AI recommendations (accept/dismiss before anything applies) — `operations/alerts/page.tsx`, `components/operations/alert-cards.tsx`
+- ✅ `/operations/flow` — ward bed board, evening capacity forecast, ED snapshot + triage mix, OT utilisation — `operations/flow/page.tsx`
+- ✅ New combined `GET /api/operations/dashboard` (frontend wire shape + cross-facility network band) fixing the metrics contract mismatch — `backend/app/{routers,services,schemas}/operations*.py`, tests in `tests/test_operations.py` (10/10)
+- ✅ Cohesive synthetic demo dataset (three facilities, internally consistent) + in-memory alert mutations — `frontend/mocks/handlers/operations.ts`; sidebar gains Alert Centre + Capacity & Flow (`lib/staff/registry.ts`); ~120 new `t.operations.*` strings en+hi. PR #110.
+
 ### Staff portals redesign — unified StaffShell (Jul 02 2026)
 
 - ✅ One config-driven shell for every staff portal — dark grouped-nav rail (accent glow, active-page bar, collapse-to-icons) + glass topbar (breadcrumb · global search · live clock · language toggle · context/bell slots · profile dropdown) + full-nav mobile drawer — `frontend/components/staff/shell/*`, driven by the new portal registry `frontend/lib/staff/registry.ts` (accents, icons, roles, nav trees — single source for sidebar, breadcrumbs, drawer, palette, hub)

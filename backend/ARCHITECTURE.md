@@ -117,7 +117,7 @@ for the full root-cause.
 | `appointments.py`    | `/api/appointments` | Slots, booking, cancel + `POST /opd` token booking (M19.9-P2B) + `GET /{id}/tracker` live snapshot (M19.9-P2D) + `POST /slot` guest-or-auth Teleconsult booking + `POST /identify` (OTP→patient roster, M19.9-FIX6). `/opd` + `/slot` are caregiver-aware (X-Acting-For) and run the booking guard (overlap / no-show / active-cap → 409) |
 | `records.py`         | `/api/records` | Generic health record + report fetch |
 | `aria.py`            | `/api/aria` | Chat, STT, TTS, booking flow |
-| `operations.py`      | `/api/operations` | Dashboard metrics + alerts + facilities |
+| `operations.py`      | `/api/operations` | Combined `/dashboard` command-centre payload (metrics + alerts + department loads + cross-facility network band, frontend wire shape) + per-resource metrics / alerts / department-load / stats / facilities |
 | `grievance.py`       | `/api/grievance` | Public submit + admin queue |
 | `lab_reports.py`     | `/api/lab-reports` | Patient list / detail / trending / mark-viewed + `patient/{id}/orders` live tracker feed |
 | `prescriptions.py`   | `/api/prescriptions` | Patient list / detail / refill request |
@@ -177,7 +177,7 @@ at the end of the table rather than enumerated row-by-row.
 | `prescription_service.py`   | List/detail/refill, legacy refill-queue handlers |
 | `billing_service.py`        | Invoice list/detail, summary aggregation, payment recording |
 | `notification_service.py`   | Multi-channel notification creation + read tracking |
-| `operations_service.py`     | Metrics card assembly, alert prioritisation, facility metadata |
+| `operations_service.py`     | Metrics card assembly, alert prioritisation, facility metadata + combined dashboard composition (ORM→wire mapping, cross-facility network band) |
 | `record_service.py`         | Generic health record + report fetch |
 | `search_service.py`         | Meilisearch indexing + querying |
 | `pharmacy_service.py`       | 3-lane queue + priority scoring + FEFO + dispensing state machine + auto-invoice + auto-token + patient tracking + emergency creation + inventory summary/alerts/search + purchase requests + substitution suggestion/proposal/approval + counter-display + audit-log query. ~1800 LOC — the largest service. |
@@ -407,7 +407,7 @@ Pending jobs documented in [`docs/known_issues.md`](../docs/known_issues.md) §7
 | `test_appointments.py` | Slots, booking, conflict 409, cancel |
 | `test_doctors.py`      | List, filter, 404 |
 | `test_aria.py`         | Chat streaming, emergency hard-route, Hindi parity, triage |
-| `test_operations.py`   | Metrics / alerts / facilities shape |
+| `test_operations.py`   | Metrics / alerts / facilities shape + combined `/dashboard` wire-shape mapping + network band |
 | `test_health.py`       | `/api/health`, `/live`, `/ready` |
 | `test_billing_money.py`   | Paise arithmetic + `formatINR` (E1) |
 | `test_billing_account.py` | Account + charge ledger (E3) |

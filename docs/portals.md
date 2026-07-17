@@ -12,7 +12,7 @@ This inventory lists the status, folder structure, and release state of all plat
 | Patient portal                | ✅ Live | `frontend/app/(portal)/portal/` |
 | Caregiver subsystem (in patient portal) | ✅ Live | `frontend/app/(portal)/portal/caregiver/` |
 | Doctor portal                 | ✅ Live | `frontend/app/(doctor)/doctor/` |
-| Operations dashboard          | ✅ Live | `frontend/app/(admin)/operations/` |
+| Operations Command Centre     | ✅ Live (Jul 2026 redesign) | `frontend/app/(admin)/operations/` — command-centre home + `alerts` (action centre with lifecycle + HITL AI recommendations) + `flow` (ward bed board · capacity forecast · ED · OT). Shared components `frontend/components/operations/`. Backend: `routers/operations.py` (`/api/operations/*` incl. combined `/dashboard`); demo data `frontend/mocks/handlers/operations.ts` |
 | Pharmacy portal (MVP B1–B4)   | ✅ Live | `frontend/app/(admin)/pharmacy/` — main + `dispense/[id]` + `counter-display` (public) + `audit` |
 | Patient pharmacy tracking     | ✅ Live | `frontend/app/(portal)/portal/pharmacy-orders/[id]/` |
 | Nurse portal (IPD, P0–P4)     | ✅ Live | `frontend/app/(admin)/nurse/` — ward board · vitals · meds (MAR) · tasks · SBAR handover · care-plan/I-O/escalation. Backend: `routers/ipd_admissions.py` (`/api/ipd/*`) + `routers/nurse_portal.py` (`/api/nurse/*`); services `ipd_service`, `nurse_service`, `nurse_task_service`, `nurse_mar_service`, `nurse_chart_service`; migrations `0033–0037` |
