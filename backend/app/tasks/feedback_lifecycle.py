@@ -42,6 +42,17 @@ async def _run_sweep() -> None:
     except Exception as exc:  # noqa: BLE001 — never let a job crash the loop
         log.warning("feedback_lifecycle_sweep_failed", error=str(exc))
 
+    # Phase 3 — employee cycles (scorecard edges + pulse rules). Gated by
+    # per-edge/per-rule cadence stamps, so a 30-min tick issues at most one
+    # cycle per cadence window; failures never block the lifecycle pass.
+    try:
+        async with AsyncSessionLocal() as db:
+            counts = await feedback_service.run_cycle_sweep(db)
+        if any(counts.values()):
+            log.info("feedback_cycle_sweep_run", **counts)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("feedback_cycle_sweep_failed", error=str(exc))
+
 
 def register_feedback_lifecycle(scheduler: AsyncIOScheduler) -> None:
     """Add the 30-minute invitation lifecycle sweep to ``scheduler``."""

@@ -221,6 +221,71 @@ class PortalInvitationItem(BaseModel):
     expires_at: datetime
 
 
+# ── Phase 3: service graph, summaries, ESS, recognition ──────────────────────
+
+
+class ServiceEdgeCreate(BaseModel):
+    """Request body for ``POST /api/feedback/admin/service-edges``."""
+
+    provider_department_id: uuid.UUID
+    consumer_department_id: uuid.UUID
+    template_id: uuid.UUID
+    cadence_days: int = Field(default=30, ge=1, le=365)
+
+
+class ServiceEdgeUpdate(BaseModel):
+    is_active: Optional[bool] = None
+
+
+class ServiceEdgeResponse(BaseModel):
+    id: uuid.UUID
+    provider_department_id: uuid.UUID
+    consumer_department_id: uuid.UUID
+    template_id: uuid.UUID
+    cadence_days: int
+    is_active: bool
+    last_run_at: Optional[datetime]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DepartmentAggregateRow(BaseModel):
+    """One department row in a k-anonymous employee-feedback summary.
+    ``suppressed=True`` ⇒ metric fields are nulled (n < FEEDBACK_K_MIN)."""
+
+    department_id: uuid.UUID
+    department_name: str
+    responses: int
+    suppressed: bool
+    avg_score: Optional[float]
+    enps: Optional[int]
+
+
+class RecognitionCreate(BaseModel):
+    """Request body for ``POST /api/feedback/employee/recognitions``."""
+
+    to_employee_id: uuid.UUID
+    message: str = Field(min_length=3, max_length=280)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class RecognitionItem(BaseModel):
+    id: uuid.UUID
+    from_name: str
+    to_name: str
+    message: str
+    created_at: datetime
+
+
+class ColleagueItem(BaseModel):
+    """Minimal picker row for the high-five form — name only, no PII."""
+
+    id: uuid.UUID
+    full_name: str
+    department_name: Optional[str]
+
+
 # ── Public tokenised survey ───────────────────────────────────────────────────
 
 

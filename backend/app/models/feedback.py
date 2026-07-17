@@ -110,6 +110,9 @@ class FeedbackEventType(str, enum.Enum):
     discharge_completed = "discharge_completed"
     grievance_resolved = "grievance_resolved"
     manual = "manual"
+    # Phase 3 — employee cycles (issued by the cycle sweep, not domain events).
+    pulse_cycle = "pulse_cycle"        # fortnightly engagement pulse + eNPS
+    service_cycle = "service_cycle"    # cross-department scorecard (graph edges)
 
 
 class FeedbackChannel(str, enum.Enum):
@@ -261,9 +264,15 @@ class FeedbackTriggerRule(Base, TimestampMixin):
         default=FeedbackChannel.portal,
     )
     # Survey-fatigue governor: min days between invitations to the same
-    # respondent from this rule. 0 disables the cap.
+    # respondent from this rule. 0 disables the cap. For pulse_cycle rules
+    # this doubles as the cycle cadence.
     frequency_cap_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Cycle bookkeeping (Phase 3): when the cycle sweep last fired this rule
+    # (pulse_cycle only; event-driven rules leave it NULL).
+    last_fired_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     template: Mapped[SurveyTemplate] = relationship("SurveyTemplate", lazy="noload")
 
@@ -400,6 +409,64 @@ class FeedbackAnswer(Base, TimestampMixin):
     value_json: Mapped[Optional[dict]] = mapped_column(SAJSON, nullable=True)
 
     response: Mapped[FeedbackResponse] = relationship("FeedbackResponse", back_populates="answers")
+
+
+class ServiceRelationship(Base, TimestampMixin):
+    """Directed "who serves whom" edge in the department service graph.
+
+    ``provider`` is the department being rated (Facilities, IT, Stores…);
+    ``consumer`` is the department whose employees rate them. The cycle
+    sweep issues the edge's scorecard template to the consumer side every
+    ``cadence_days``, freezing the provider as the subject — responses
+    land on the provider's department scorecard. The same graph later
+    powers doctor ops-flag attribution and 360 auto-rater selection
+    (design §2.2/§3.2).
+    """
+
+    __tablename__ = "service_relationships"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_department_id",
+            "consumer_department_id",
+            name="uq_service_relationships_edge",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(_UUID, primary_key=True, default=uuid.uuid4)
+    provider_department_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("departments.id"), nullable=False, index=True
+    )
+    consumer_department_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("departments.id"), nullable=False, index=True
+    )
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("survey_templates.id"), nullable=False
+    )
+    cadence_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class EmployeeRecognition(Base, TimestampMixin):
+    """Identified peer "high-five" — the positive, public counterweight to
+    the anonymous critical channels (15Five pattern, design §1.2).
+
+    Deliberately identified and org-visible by default; the anonymous
+    instruments (pulse, upward 360) live elsewhere with k-anonymity.
+    """
+
+    __tablename__ = "employee_recognitions"
+
+    id: Mapped[uuid.UUID] = mapped_column(_UUID, primary_key=True, default=uuid.uuid4)
+    from_employee_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("employees.id"), nullable=False, index=True
+    )
+    to_employee_id: Mapped[uuid.UUID] = mapped_column(
+        _UUID, ForeignKey("employees.id"), nullable=False, index=True
+    )
+    message: Mapped[str] = mapped_column(String(280), nullable=False)
 
 
 class FeedbackSignal(Base, TimestampMixin):

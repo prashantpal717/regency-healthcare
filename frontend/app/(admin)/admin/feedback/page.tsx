@@ -18,6 +18,9 @@ import { ClipboardList, Plus, Send } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 import {
   feedbackApi,
+  feedbackGraphApi,
+  hrApi,
+  type DepartmentAggregateRow,
   type FeedbackEventType,
   type FeedbackInstrumentType,
   type FeedbackScaleType,
@@ -482,6 +485,217 @@ function TriggersTab() {
   );
 }
 
+// ── Service graph tab (Phase 3) ───────────────────────────────────────────────
+
+function GraphTab() {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const errorToast = useApiErrorToast();
+  const qc = useQueryClient();
+  const L = t.feedbackAdmin.graph;
+
+  const { data: edges = [], isLoading } = useQuery({
+    queryKey: ["feedback", "service-edges"],
+    queryFn: feedbackGraphApi.listEdges,
+  });
+  const { data: departments = [] } = useQuery({
+    queryKey: ["feedback", "departments"],
+    queryFn: () => hrApi.listDepartments(),
+  });
+  const { data: templates = [] } = useQuery({
+    queryKey: ["feedback", "templates"],
+    queryFn: feedbackApi.listTemplates,
+  });
+
+  const [form, setForm] = useState({ provider: "", consumer: "", template: "", cadence: "30" });
+
+  const deptName = (id: string) =>
+    departments.find((d) => d.id === id)?.name_en ?? id.slice(0, 8);
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      feedbackGraphApi.createEdge({
+        provider_department_id: form.provider,
+        consumer_department_id: form.consumer,
+        template_id: form.template,
+        cadence_days: Number(form.cadence) || 30,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["feedback", "service-edges"] });
+      setForm({ provider: "", consumer: "", template: "", cadence: "30" });
+      toast({ title: L.created });
+    },
+    onError: errorToast,
+  });
+
+  const toggleMutation = useMutation({
+    mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) =>
+      feedbackGraphApi.updateEdge(id, { is_active }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["feedback", "service-edges"] }),
+    onError: errorToast,
+  });
+
+  const deptSelect = (
+    value: string,
+    onChange: (v: string) => void,
+    placeholder: string,
+  ) => (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger><SelectValue placeholder={placeholder} /></SelectTrigger>
+      <SelectContent>
+        {departments.map((d) => (
+          <SelectItem key={d.id} value={d.id}>{d.name_en}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardContent className="p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {deptSelect(form.provider, (v) => setForm({ ...form, provider: v }), L.provider)}
+          {deptSelect(form.consumer, (v) => setForm({ ...form, consumer: v }), L.consumer)}
+          <Select value={form.template} onValueChange={(v) => setForm({ ...form, template: v })}>
+            <SelectTrigger><SelectValue placeholder={L.template} /></SelectTrigger>
+            <SelectContent>
+              {/* Server requires a published scorecard template — offer only those. */}
+              {templates
+                .filter((tpl) => tpl.status === "published" && tpl.instrument_type === "scorecard")
+                .map((tpl) => (
+                  <SelectItem key={tpl.id} value={tpl.id}>
+                    {tpl.code} · v{tpl.version}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          <Input
+            type="number"
+            min={1}
+            value={form.cadence}
+            onChange={(e) => setForm({ ...form, cadence: e.target.value })}
+            placeholder={L.cadence}
+          />
+          <Button
+            onClick={() => createMutation.mutate()}
+            disabled={
+              createMutation.isPending || !form.provider || !form.consumer || !form.template
+            }
+          >
+            <Plus className="h-4 w-4 mr-1" aria-hidden />{L.create}
+          </Button>
+        </CardContent>
+      </Card>
+
+      {isLoading ? (
+        <Skeleton className="h-40 rounded-xl" />
+      ) : edges.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-8 text-center">{L.empty}</p>
+      ) : (
+        <div className="space-y-2">
+          {edges.map((edge) => (
+            <Card key={edge.id}>
+              <CardContent className="p-3 flex flex-wrap items-center gap-3">
+                <Badge variant="secondary" className="text-xs">
+                  {deptName(edge.provider_department_id)} ← {deptName(edge.consumer_department_id)}
+                </Badge>
+                <span className="text-xs text-muted-foreground">
+                  {L.cadence}: {edge.cadence_days} · {L.lastRun}:{" "}
+                  {edge.last_run_at ? formatDateTime(edge.last_run_at) : L.never}
+                </span>
+                <Button
+                  size="sm"
+                  variant={edge.is_active ? "outline" : "secondary"}
+                  onClick={() =>
+                    toggleMutation.mutate({ id: edge.id, is_active: !edge.is_active })
+                  }
+                  disabled={toggleMutation.isPending}
+                  aria-pressed={edge.is_active}
+                >
+                  {L.active}: {edge.is_active ? "✓" : "✕"}
+                </Button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Pulse & scorecards tab (Phase 3, k-anonymous) ─────────────────────────────
+
+function AggregateTable({ title, rows }: { title: string; rows: DepartmentAggregateRow[] }) {
+  const { t } = useI18n();
+  const L = t.feedbackAdmin.insights;
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <p className="font-semibold text-sm mb-3">{title}</p>
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-4 text-center">{L.empty}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground border-b">
+                  <th className="py-2 pr-3">{L.department}</th>
+                  <th className="py-2 pr-3">{L.responses}</th>
+                  <th className="py-2 pr-3">{L.avgScore}</th>
+                  <th className="py-2">{L.enps}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.department_id} className="border-b last:border-0">
+                    <td className="py-2 pr-3 font-medium">{row.department_name}</td>
+                    <td className="py-2 pr-3">{row.responses}</td>
+                    {row.suppressed ? (
+                      <td className="py-2" colSpan={2}>
+                        <Badge variant="outline" className="text-xs">{L.suppressed}</Badge>
+                      </td>
+                    ) : (
+                      <>
+                        <td className="py-2 pr-3">{row.avg_score ?? "—"}</td>
+                        <td className="py-2">{row.enps ?? "—"}</td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function InsightsTab() {
+  const { t } = useI18n();
+  const L = t.feedbackAdmin.insights;
+
+  const { data: pulse = [], isLoading: pulseLoading } = useQuery({
+    queryKey: ["feedback", "pulse-summary"],
+    queryFn: () => feedbackGraphApi.pulseSummary(),
+    refetchInterval: 60_000,
+  });
+  const { data: scorecards = [], isLoading: scLoading } = useQuery({
+    queryKey: ["feedback", "scorecard-summary"],
+    queryFn: () => feedbackGraphApi.scorecardSummary(),
+    refetchInterval: 60_000,
+  });
+
+  if (pulseLoading || scLoading) return <Skeleton className="h-64 rounded-xl" />;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2 items-start">
+      <AggregateTable title={L.pulseTitle} rows={pulse} />
+      <AggregateTable title={L.scorecardTitle} rows={scorecards} />
+    </div>
+  );
+}
+
 // ── Invitations tab (read-only visibility) ────────────────────────────────────
 
 function InvitationsTab() {
@@ -525,7 +739,7 @@ function InvitationsTab() {
 
 // ── Page shell ────────────────────────────────────────────────────────────────
 
-type Tab = "questions" | "templates" | "triggers" | "invitations";
+type Tab = "questions" | "templates" | "triggers" | "invitations" | "graph" | "insights";
 
 function FeedbackBuilderInner() {
   const { t } = useI18n();
@@ -536,6 +750,8 @@ function FeedbackBuilderInner() {
     { key: "templates", label: t.feedbackAdmin.tabs.templates },
     { key: "triggers", label: t.feedbackAdmin.tabs.triggers },
     { key: "invitations", label: t.feedbackAdmin.tabs.invitations },
+    { key: "graph", label: t.feedbackAdmin.tabs.graph },
+    { key: "insights", label: t.feedbackAdmin.tabs.insights },
   ];
 
   return (
@@ -575,6 +791,8 @@ function FeedbackBuilderInner() {
       {tab === "templates" && <TemplatesTab />}
       {tab === "triggers" && <TriggersTab />}
       {tab === "invitations" && <InvitationsTab />}
+      {tab === "graph" && <GraphTab />}
+      {tab === "insights" && <InsightsTab />}
     </div>
   );
 }

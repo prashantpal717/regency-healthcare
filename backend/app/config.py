@@ -146,8 +146,14 @@ class Settings(BaseSettings):
     # Feedback ecosystem Phase 2 — survey-fatigue governor: at most one
     # survey per patient per window, across ALL trigger rules. The IPD
     # discharge instrument bypasses this cap (and supersedes pending
-    # micro-surveys). 0 disables the global cap.
+    # micro-surveys). 0 disables the global cap. Patients only — employee
+    # cycles (pulse/scorecard) are paced by their own cadence gates.
     FEEDBACK_GLOBAL_CAP_DAYS: int = 7
+
+    # Feedback ecosystem Phase 3 — k-anonymity floor for employee-feedback
+    # aggregates (pulse / eNPS / scorecards): department rows with fewer
+    # responses than this are suppressed in every summary endpoint.
+    FEEDBACK_K_MIN: int = 5
 
     # ── Booking controls (anti-fake / no-show — M19.9-FIX6) ──────────────
     # A patient may hold at most BOOKING_ACTIVE_CAP active upcoming

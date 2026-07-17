@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.feedback import (
     FeedbackAnswer,
+    FeedbackChannel,
     FeedbackEventType,
     FeedbackInvitation,
     FeedbackQuestion,
@@ -220,9 +221,15 @@ async def _is_globally_capped(
     now: datetime,
 ) -> bool:
     """Survey-fatigue governor: True when ANY rule already surveyed this
-    respondent inside the global window (Qualtrics-style contact cap)."""
+    respondent inside the global window (Qualtrics-style contact cap).
+
+    Patients only — employee instruments (pulse, scorecards) are paced by
+    their own cycle cadences, and a pulse must never block a scorecard.
+    """
     from app.config import settings
 
+    if respondent_type != RespondentType.patient:
+        return False
     if settings.FEEDBACK_GLOBAL_CAP_DAYS <= 0:
         return False
     window_start = now - timedelta(days=settings.FEEDBACK_GLOBAL_CAP_DAYS)
@@ -511,6 +518,21 @@ async def submit_response(
     if missing_required:
         raise ValueError("Missing required answer(s): " + ", ".join(sorted(missing_required)))
 
+    # Department attribution (the analytics hub dimension):
+    #   * scorecard invitations freeze the provider department as subject;
+    #   * pulse responses carry the respondent's own department as cohort
+    #     (k-anonymised at aggregation — raw rows have no employee id);
+    #   * patient responses attribute the treating doctor.
+    department_id = None
+    subject_dept = (invitation.context or {}).get("subject_department_id")
+    if subject_dept:
+        department_id = uuid.UUID(subject_dept)
+    elif invitation.respondent_type == RespondentType.employee and invitation.employee_id:
+        from app.models.employee import Employee
+
+        employee = await db.get(Employee, invitation.employee_id)
+        department_id = employee.department_id if employee else None
+
     now = datetime.now(timezone.utc)
     response = FeedbackResponse(
         invitation_id=invitation.id,
@@ -519,6 +541,7 @@ async def submit_response(
         submitted_at=now,
         consent_policy_version=consent_policy_version,
         consent_granted_at=now if consent_policy_version else None,
+        department_id=department_id,
         doctor_id=(
             invitation.doctor_id
             if invitation.respondent_type == RespondentType.patient
@@ -708,9 +731,15 @@ async def notify_recovery_resolved(db: AsyncSession, ticket) -> None:
             user_id=patient.user_id,
             event_type="feedback_recovery_resolved",
             title_en="You said, we did",
-            message_en="Thank you for your feedback — our team has reviewed and resolved the concern you raised.",
+            message_en=(
+                "Thank you for your feedback — our team has reviewed and "
+                "resolved the concern you raised."
+            ),
             title_hi="आपने कहा, हमने किया",
-            message_hi="आपके फ़ीडबैक के लिए धन्यवाद — हमारी टीम ने आपकी उठाई गई चिंता की समीक्षा कर उसे हल कर दिया है।",
+            message_hi=(
+                "आपके फ़ीडबैक के लिए धन्यवाद — हमारी टीम ने आपकी उठाई गई "
+                "चिंता की समीक्षा कर उसे हल कर दिया है।"
+            ),
             db=db,
             metadata={"ticket_id": str(ticket.id)},
         )
@@ -845,6 +874,251 @@ async def _open_recovery_ticket(
         ticket_id=str(ticket.id),
         invitation_id=str(invitation.id),
     )
+
+
+# ── Phase 3: employee cycles (scorecards + pulse), ESS surface, recognition ───
+
+
+def _issue_employee_invitation(
+    template: SurveyTemplate,
+    employee_id: uuid.UUID,
+    *,
+    now: datetime,
+    trigger_rule_id: uuid.UUID | None = None,
+    context: dict | None = None,
+) -> FeedbackInvitation:
+    """Build (not persist) one employee invitation with template timing."""
+    return FeedbackInvitation(
+        token=secrets.token_urlsafe(32),
+        template_id=template.id,
+        trigger_rule_id=trigger_rule_id,
+        respondent_type=RespondentType.employee,
+        employee_id=employee_id,
+        context={**(context or {}), "modules": []},
+        channel=FeedbackChannel.portal,
+        issued_at=now,
+        deliver_at=now,
+        remind_at=now + timedelta(days=template.remind_after_days),
+        expires_at=now + timedelta(days=template.expiry_days),
+    )
+
+
+async def run_cycle_sweep(db: AsyncSession) -> dict[str, int]:
+    """Issue due employee cycles; returns counts for job logging.
+
+    * **Scorecard edges** (``service_relationships``): every active edge
+      whose ``last_run_at`` is older than ``cadence_days`` issues its
+      template to the *consumer* department's active employees, freezing
+      the *provider* department as the subject.
+    * **Pulse rules** (``pulse_cycle`` trigger rules): every active rule
+      whose ``last_fired_at`` is older than ``frequency_cap_days`` issues
+      its template to ALL active employees (cohort = own department).
+
+    Cycle-level gates (``last_run_at`` / ``last_fired_at``) make the sweep
+    idempotent at any frequency; only published templates fire.
+    """
+    from app.models.employee import Employee
+    from app.models.feedback import ServiceRelationship
+
+    now = datetime.now(timezone.utc)
+    scorecards = pulses = 0
+
+    def _due(last: datetime | None, days: int) -> bool:
+        if last is None:
+            return True
+        if last.tzinfo is None:  # SQLite naive-UTC round-trip
+            last = last.replace(tzinfo=timezone.utc)
+        return last + timedelta(days=days) <= now
+
+    edges = (
+        (
+            await db.execute(
+                select(ServiceRelationship).where(ServiceRelationship.is_active.is_(True))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for edge in edges:
+        if not _due(edge.last_run_at, edge.cadence_days):
+            continue
+        template = await db.get(SurveyTemplate, edge.template_id)
+        if template is None or template.status != SurveyTemplateStatus.published:
+            continue
+        raters = (
+            (
+                await db.execute(
+                    select(Employee.id).where(
+                        Employee.department_id == edge.consumer_department_id,
+                        Employee.is_active.is_(True),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for employee_id in raters:
+            db.add(
+                _issue_employee_invitation(
+                    template,
+                    employee_id,
+                    now=now,
+                    context={
+                        "subject_department_id": str(edge.provider_department_id),
+                        "service_edge_id": str(edge.id),
+                    },
+                )
+            )
+            scorecards += 1
+        edge.last_run_at = now
+
+    pulse_rules = (
+        (
+            await db.execute(
+                select(FeedbackTriggerRule).where(
+                    FeedbackTriggerRule.event_type == FeedbackEventType.pulse_cycle,
+                    FeedbackTriggerRule.is_active.is_(True),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for rule in pulse_rules:
+        if not _due(rule.last_fired_at, max(rule.frequency_cap_days, 1)):
+            continue
+        template = await db.get(SurveyTemplate, rule.template_id)
+        if template is None or template.status != SurveyTemplateStatus.published:
+            continue
+        everyone = (
+            (
+                await db.execute(
+                    select(Employee.id).where(Employee.is_active.is_(True))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for employee_id in everyone:
+            db.add(
+                _issue_employee_invitation(
+                    template, employee_id, now=now, trigger_rule_id=rule.id
+                )
+            )
+            pulses += 1
+        rule.last_fired_at = now
+
+    if scorecards or pulses:
+        await db.commit()
+        log.info("feedback_cycles_issued", scorecards=scorecards, pulses=pulses)
+    return {"scorecards": scorecards, "pulses": pulses}
+
+
+async def list_employee_invitations(
+    db: AsyncSession, employee_id: uuid.UUID
+) -> list[tuple[FeedbackInvitation, SurveyTemplate, int]]:
+    """Pending surveys for the ESS "my surveys" card — same visibility
+    rules as the patient portal list (live + deliverable + unexpired)."""
+    from sqlalchemy import func
+
+    now = datetime.now(timezone.utc)
+    count_sq = (
+        select(
+            SurveyTemplateQuestion.template_id,
+            func.count(SurveyTemplateQuestion.id).label("qcount"),
+        )
+        .group_by(SurveyTemplateQuestion.template_id)
+        .subquery()
+    )
+    rows = (
+        await db.execute(
+            select(FeedbackInvitation, SurveyTemplate, func.coalesce(count_sq.c.qcount, 0))
+            .join(SurveyTemplate, FeedbackInvitation.template_id == SurveyTemplate.id)
+            .outerjoin(count_sq, count_sq.c.template_id == SurveyTemplate.id)
+            .where(
+                FeedbackInvitation.employee_id == employee_id,
+                FeedbackInvitation.status.in_(_LIVE_STATUSES),
+            )
+            .order_by(FeedbackInvitation.issued_at.desc())
+        )
+    ).all()
+
+    visible: list[tuple[FeedbackInvitation, SurveyTemplate, int]] = []
+    for invitation, template, qcount in rows:
+        deliver_at = invitation.deliver_at
+        expires_at = invitation.expires_at
+        if deliver_at.tzinfo is None:
+            deliver_at = deliver_at.replace(tzinfo=timezone.utc)
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if deliver_at <= now < expires_at:
+            visible.append((invitation, template, int(qcount)))
+    return visible
+
+
+async def send_recognition(
+    db: AsyncSession,
+    from_employee_id: uuid.UUID,
+    to_employee_id: uuid.UUID,
+    message: str,
+):
+    """Create an identified peer high-five.
+
+    Raises:
+        ValueError: Self-recognition, or recipient not an active employee.
+    """
+    from app.models.employee import Employee
+    from app.models.feedback import EmployeeRecognition
+
+    if from_employee_id == to_employee_id:
+        raise ValueError("You cannot send a high-five to yourself")
+    recipient = await db.get(Employee, to_employee_id)
+    if recipient is None or not recipient.is_active:
+        raise ValueError("Recipient is not an active employee")
+
+    recognition = EmployeeRecognition(
+        from_employee_id=from_employee_id,
+        to_employee_id=to_employee_id,
+        message=message.strip(),
+    )
+    db.add(recognition)
+    await db.commit()
+    await db.refresh(recognition)
+    log.info("feedback_recognition_sent", recognition_id=str(recognition.id))
+    return recognition
+
+
+async def list_recognitions(db: AsyncSession, *, limit: int = 30) -> list[dict]:
+    """Org-wide recognition feed (newest first) with display names —
+    identified by design; only names + messages, no other employee data."""
+    from app.models.employee import Employee
+    from app.models.feedback import EmployeeRecognition
+
+    sender = Employee.__table__.alias("sender")
+    recipient = Employee.__table__.alias("recipient")
+    rows = (
+        await db.execute(
+            select(
+                EmployeeRecognition,
+                sender.c.full_name,
+                recipient.c.full_name,
+            )
+            .join(sender, EmployeeRecognition.from_employee_id == sender.c.id)
+            .join(recipient, EmployeeRecognition.to_employee_id == recipient.c.id)
+            .order_by(EmployeeRecognition.created_at.desc())
+            .limit(limit)
+        )
+    ).all()
+    return [
+        {
+            "id": recognition.id,
+            "from_name": from_name,
+            "to_name": to_name,
+            "message": recognition.message,
+            "created_at": recognition.created_at,
+        }
+        for recognition, from_name, to_name in rows
+    ]
 
 
 async def list_recent_invitations(db: AsyncSession, *, limit: int = 50) -> list[FeedbackInvitation]:
