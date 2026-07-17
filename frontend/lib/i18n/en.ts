@@ -3783,6 +3783,7 @@ export const en = {
       instrument: "Instrument",
       questionCount: "Questions",
       attach: "Attach question",
+      module: "Module (optional)",
       publish: "Publish",
       published: "Template published.",
       created: "Draft template created.",

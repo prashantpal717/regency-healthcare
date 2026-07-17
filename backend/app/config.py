@@ -143,6 +143,12 @@ class Settings(BaseSettings):
     # How many days ahead OPD sessions are materialised + bookable.
     OPD_SESSION_WINDOW_DAYS: int = 14
 
+    # Feedback ecosystem Phase 2 — survey-fatigue governor: at most one
+    # survey per patient per window, across ALL trigger rules. The IPD
+    # discharge instrument bypasses this cap (and supersedes pending
+    # micro-surveys). 0 disables the global cap.
+    FEEDBACK_GLOBAL_CAP_DAYS: int = 7
+
     # ── Booking controls (anti-fake / no-show — M19.9-FIX6) ──────────────
     # A patient may hold at most BOOKING_ACTIVE_CAP active upcoming
     # appointments (OPD tokens + Teleconsult slots combined) dated within

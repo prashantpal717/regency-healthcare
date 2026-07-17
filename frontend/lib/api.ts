@@ -2771,7 +2771,10 @@ export const feedbackApi = {
     instrument_type: FeedbackInstrumentType;
   }) => post<FeedbackTemplateItem>("/feedback/admin/templates", body),
   getTemplate: (id: string) => get<FeedbackTemplateDetail>(`/feedback/admin/templates/${id}`),
-  attachQuestion: (templateId: string, body: { question_id: string; sort_order?: number }) =>
+  attachQuestion: (
+    templateId: string,
+    body: { question_id: string; sort_order?: number; module?: string | null },
+  ) =>
     post<FeedbackTemplateDetail["questions"][number]>(
       `/feedback/admin/templates/${templateId}/questions`,
       body,
@@ -2819,6 +2822,8 @@ export interface PublicSurveyQuestion {
   scale_type: FeedbackScaleType;
   is_required: boolean;
   sort_order: number;
+  /** null = normal flow; "drilldown" = held back until a low rating. */
+  module: string | null;
 }
 
 export interface PublicSurvey {

@@ -226,7 +226,12 @@ class PortalInvitationItem(BaseModel):
 
 class SurveyQuestionPublic(BaseModel):
     """One question as rendered to the respondent — bilingual, no bank
-    metadata beyond what the client needs to render and validate."""
+    metadata beyond what the client needs to render and validate.
+
+    ``module`` is ``None`` for normal flow questions (journey filtering
+    already happened server-side) and ``"drilldown"`` for questions the
+    wizard holds back until a low rating.
+    """
 
     question_id: uuid.UUID
     text_en: str
@@ -234,6 +239,7 @@ class SurveyQuestionPublic(BaseModel):
     scale_type: FeedbackScaleType
     is_required: bool
     sort_order: int
+    module: Optional[str] = None
 
 
 class SurveyPublicResponse(BaseModel):

@@ -262,9 +262,26 @@ function TagsQuestion({
 
 // ── The wizard ────────────────────────────────────────────────────────────────
 
+/** Adaptive drill-down trigger (Phase 2): a plainly negative rating. */
+function isLowScore(q: PublicSurveyQuestion, score: number): boolean {
+  if (q.scale_type === "likert5") return score <= 2;
+  if (q.scale_type === "nps") return score <= 6;
+  if (q.scale_type === "yes_no") return score === 0;
+  return false;
+}
+
 function SurveyWizard({ survey }: { survey: PublicSurvey }) {
   const { t, lang, isHindi } = useI18n();
   const S = t.feedbackSurvey;
+
+  // Drill-down questions are held out of the normal flow and spliced in
+  // right after the first low rating — at most once, so the survey never
+  // balloons past its advertised length by more than that one detour.
+  const drilldowns = survey.questions.filter((q) => q.module === "drilldown");
+  const [steps, setSteps] = useState<PublicSurveyQuestion[]>(() =>
+    survey.questions.filter((q) => q.module !== "drilldown"),
+  );
+  const [drillUsed, setDrillUsed] = useState(false);
 
   // step -1 = welcome · 0..n-1 = questions · n = thanks
   const [step, setStep] = useState(-1);
@@ -275,15 +292,14 @@ function SurveyWizard({ survey }: { survey: PublicSurvey }) {
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
   }, []);
 
-  const questions = survey.questions;
-  const total = questions.length;
+  const total = steps.length;
   const isThanks = step >= total;
-  const question = step >= 0 && step < total ? questions[step] : null;
+  const question = step >= 0 && step < total ? steps[step] : null;
 
   const submitMutation = useMutation({
     mutationFn: () => {
       const payload: SurveyAnswerInput[] = [];
-      for (const q of questions) {
+      for (const q of survey.questions) {
         const a = answers[q.question_id];
         if (!a) continue;
         if (a.score !== undefined) payload.push({ question_id: q.question_id, score: a.score });
@@ -296,21 +312,31 @@ function SurveyWizard({ survey }: { survey: PublicSurvey }) {
         consent_policy_version: CONSENT_POLICY_VERSION,
       });
     },
-    onSuccess: () => setStep(total),
+    onSuccess: () => setStep(steps.length),
   });
 
   /** Advance, or submit when the last question was just answered. */
-  const goNext = (fromStep: number) => {
-    if (fromStep + 1 >= total) submitMutation.mutate();
+  const goNext = (fromStep: number, activeSteps: PublicSurveyQuestion[] = steps) => {
+    if (fromStep + 1 >= activeSteps.length) submitMutation.mutate();
     else setStep(fromStep + 1);
   };
 
-  /** Ratings record + auto-advance so most surveys are pure tapping. */
+  /** Ratings record + auto-advance so most surveys are pure tapping.
+   *  A first low rating splices the drill-down step(s) in right here, so
+   *  the "what went wrong?" follow-up lands with full context. */
   const selectScore = (q: PublicSurveyQuestion, score: number) => {
     setAnswers((prev) => ({ ...prev, [q.question_id]: { score } }));
+
+    let activeSteps = steps;
+    if (isLowScore(q, score) && !drillUsed && drilldowns.length > 0) {
+      activeSteps = [...steps.slice(0, step + 1), ...drilldowns, ...steps.slice(step + 1)];
+      setSteps(activeSteps);
+      setDrillUsed(true);
+    }
+
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
     const fromStep = step;
-    advanceTimer.current = setTimeout(() => goNext(fromStep), AUTO_ADVANCE_MS);
+    advanceTimer.current = setTimeout(() => goNext(fromStep, activeSteps), AUTO_ADVANCE_MS);
   };
 
   // ── Thanks ──

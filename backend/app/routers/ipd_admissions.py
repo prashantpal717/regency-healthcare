@@ -464,7 +464,7 @@ async def finalize_discharge(
     """Release the bed and issue the gate pass — only once every gate is
     cleared and the discharge summary is signed."""
     try:
-        return await ipd_discharge_service.finalize(
+        result = await ipd_discharge_service.finalize(
             db,
             admission_id,
             discharge_type=body.discharge_type,
@@ -475,6 +475,13 @@ async def finalize_discharge(
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    # Feedback ecosystem Phase 2 — best-effort post-discharge survey trigger
+    # (journey-assembled IPD instrument). Never raises into the ADT flow.
+    from app.services.feedback_service import fire_discharge_completed
+
+    await fire_discharge_completed(db, admission_id)
+    return result
 
 
 @router.post("/admissions/{admission_id}/discharge-summary/draft")

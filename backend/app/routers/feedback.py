@@ -341,7 +341,7 @@ async def get_survey(
         HTTP 410: Invitation completed, cancelled, or expired.
     """
     try:
-        invitation, template = await feedback_service.get_survey_by_token(db, token)
+        invitation, template, links = await feedback_service.get_survey_by_token(db, token)
     except LookupError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except ValueError as exc:
@@ -354,6 +354,8 @@ async def get_survey(
         instrument_type=template.instrument_type,
         status=invitation.status,
         expires_at=invitation.expires_at,
+        # `links` is already journey-filtered (core + selected modules) and
+        # includes drill-down questions flagged by their module tag.
         questions=[
             SurveyQuestionPublic(
                 question_id=link.question_id,
@@ -362,8 +364,9 @@ async def get_survey(
                 scale_type=link.question.scale_type,
                 is_required=link.is_required,
                 sort_order=link.sort_order,
+                module=link.module,
             )
-            for link in template.questions
+            for link in links
         ],
     )
 

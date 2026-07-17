@@ -56,6 +56,8 @@ class NotificationEventType(str, enum.Enum):
     privilege_expiring = "privilege_expiring"
     cme_shortfall = "cme_shortfall"
     leave_decided = "leave_decided"
+    # Feedback ecosystem Phase 2 — "you said, we did" service-recovery closure.
+    feedback_recovery_resolved = "feedback_recovery_resolved"
     payslip_ready = "payslip_ready"
     # Aria-on-WhatsApp Phase 3 — no-show prevention engine. VARCHAR enum →
     # no migration needed to add members.
