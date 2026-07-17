@@ -203,6 +203,24 @@ class InvitationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class PortalInvitationItem(BaseModel):
+    """One pending survey on the patient-portal feedback card.
+
+    Carries the token (the portal deep-links into the public wizard) and
+    bilingual template naming — but no other patient data; the card is
+    already inside the authenticated portal.
+    """
+
+    token: str
+    template_name_en: str
+    template_name_hi: Optional[str]
+    instrument_type: SurveyInstrumentType
+    question_count: int
+    status: InvitationStatus
+    issued_at: datetime
+    expires_at: datetime
+
+
 # ── Public tokenised survey ───────────────────────────────────────────────────
 
 

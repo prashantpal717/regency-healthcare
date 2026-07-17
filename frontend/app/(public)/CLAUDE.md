@@ -17,6 +17,7 @@ Refer to the `document-fullstack-codebase` skill (`references/frontend-standards
 | `/staff-login` | `staff-login/page.tsx` | ✅ |
 | `/grievance`   | `grievance/page.tsx` | ✅ |
 | `/blood-availability` | `blood-availability/page.tsx` — public blood-stock widget + donor CTA (`bloodBankApi.publicAvailability`) | ✅ |
+| `/feedback/[token]` | `feedback/[token]/page.tsx` — tokenised patient survey wizard (`feedbackPublicApi`); no auth, single-use token is the capability | ✅ |
 
 ## Local Invariants
 

@@ -35,10 +35,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_admin
+from app.dependencies import get_active_patient_id, get_current_admin
 from app.schemas.feedback import (
     EventFireRequest,
     InvitationResponse,
+    PortalInvitationItem,
     QuestionCreate,
     QuestionResponse,
     QuestionUpdate,
@@ -287,6 +288,39 @@ async def list_invitations(
 ) -> list[InvitationResponse]:
     rows = await feedback_service.list_recent_invitations(db)
     return [InvitationResponse.model_validate(r) for r in rows]
+
+
+# ── Patient portal: pending surveys card ──────────────────────────────────────
+
+
+@public_router.get("/portal/invitations", response_model=list[PortalInvitationItem])
+async def list_portal_invitations(
+    db: AsyncSession = Depends(get_db),
+    patient_id=Depends(get_active_patient_id),
+) -> list[PortalInvitationItem]:
+    """Pending surveys for the signed-in patient's feedback card.
+
+    Auth: patient JWT. **Respects** the caregiver ``X-Acting-For`` header —
+    a caregiver sees (and may answer) the dependent's pending surveys; the
+    submission itself still travels through the token endpoints.
+
+    Data category: patient-experience feedback (read-only list; no
+    clinical data). Consent-gated at submission, not here.
+    """
+    rows = await feedback_service.list_portal_invitations(db, patient_id)
+    return [
+        PortalInvitationItem(
+            token=invitation.token,
+            template_name_en=template.name_en,
+            template_name_hi=template.name_hi,
+            instrument_type=template.instrument_type,
+            question_count=qcount,
+            status=invitation.status,
+            issued_at=invitation.issued_at,
+            expires_at=invitation.expires_at,
+        )
+        for invitation, template, qcount in rows
+    ]
 
 
 # ── Public: tokenised survey flow ─────────────────────────────────────────────

@@ -350,6 +350,13 @@ async def complete_current(
         token=current.token_number,
     )
 
+    # Feedback ecosystem Phase 1 — best-effort post-visit survey trigger.
+    # Runs after the clinical commit and never raises (local import keeps
+    # the queue service free of a feedback dependency at module load).
+    from app.services.feedback_service import fire_appointment_completed
+
+    await fire_appointment_completed(db, current)
+
     sid = str(session.id)
     await queue_events.publish(sid, {
         "type": "token_completed",

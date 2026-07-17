@@ -441,6 +441,14 @@ async def update_queue_status(
         appt.status = new_persisted
         await db.commit()
 
+        # Feedback ecosystem Phase 1 — best-effort post-visit survey
+        # trigger; never raises into the queue flow. The engine's context
+        # dedupe makes this idempotent with the OPD complete path.
+        if new_persisted == _AppointmentStatus.completed:
+            from app.services.feedback_service import fire_appointment_completed
+
+            await fire_appointment_completed(db, appt)
+
     return StatusUpdateResponse(id=appointment_id, status=body.status)
 
 
