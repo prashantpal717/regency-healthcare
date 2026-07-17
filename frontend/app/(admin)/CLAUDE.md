@@ -16,7 +16,9 @@ stores, MSW handler patterns, and React Query structures.
 
 | Path | File | Guard | Backend | Status |
 |---|---|---|---|---|
-| `/operations`                | `operations/page.tsx`                | `admin`              | `routers/operations.py` | ✅ Live |
+| `/operations`                | `operations/page.tsx`                | `admin`              | `routers/operations.py` (`GET /api/operations/dashboard` combined payload) | ✅ Live (Jul 2026 command-centre redesign) |
+| `/operations/alerts`         | `operations/alerts/page.tsx`         | `admin`              | ″ (lifecycle mutations MSW-only for MVP demo) | ✅ Live |
+| `/operations/flow`           | `operations/flow/page.tsx`           | `admin`              | ″ (extended panels optional in payload) | ✅ Live |
 | `/pharmacy`                  | `pharmacy/page.tsx`                  | `pharmacist, admin`  | `routers/pharmacy.py`   | ✅ Live |
 | `/pharmacy/dispense/[id]`    | `pharmacy/dispense/[id]/page.tsx`    | `pharmacist, admin`  | `routers/pharmacy.py`   | ✅ Live |
 | `/pharmacy/counter-display`  | `pharmacy/counter-display/page.tsx`  | **none (public)**    | `routers/pharmacy.py`   | ✅ Live |

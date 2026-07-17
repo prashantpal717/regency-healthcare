@@ -168,6 +168,13 @@ Single file, ~2,000 lines, single source of truth for:
   `sessionsApi.streamUrl` (absolute SSE URL for native `EventSource`) +
   `TrackerSnapshot` / `QueueStreamEvent` types. The tracker page subscribes
   to the session stream and refetches the snapshot on each event.
+- Operations command centre (Jul 2026): `operationsApi.dashboard` fetches
+  the combined `OpsDashboardData` payload (`GET /api/operations/dashboard`)
+  — core metrics/alerts/department-loads plus optional extended panels
+  (network band, census/occupancy series, flow funnel, ED, wards, forecast,
+  OT, service lines, finance) that the UI hides when absent. Alert
+  lifecycle: `operationsApi.updateAlert` (acknowledge/assign/resolve) +
+  `operationsApi.decideRecommendation` (HITL accept/dismiss).
 - M19.9-FIX6 booking controls: `appointmentsApi.identify(phone, otp)` →
   `IdentifyResponse` (verified + patient roster). Guest bookings send a
   `GuestIdentityFields` shape (verified `phone` + `patient_id` | new
@@ -254,6 +261,11 @@ components/
 ├── staff/          Unified staff chrome — shell/ (StaffShell, StaffSidebar, StaffTopbar,
 │                   StaffMobileDrawer, CommandPalette) + kit.tsx (StaffPageHeader, StatCard,
 │                   StatusPill, EmptyState); the portal registry lives in lib/staff/registry.ts
+├── operations/     Operations Command Centre — shared.tsx (severity vocabulary, facility
+│                   tabs, LIVE badge, countdown, dept-load row), kpi-cards.tsx (specialised
+│                   KPI card family), panels.tsx (network band, flow funnel),
+│                   service-lines.tsx (cross-portal tiles + finance pulse),
+│                   alert-cards.tsx (preview row + HITL lifecycle action card)
 ├── caregiver/      ProfileSwitcher dropdown
 ├── aria/           AriaChat, AriaIcon, AriaBubble, AriaVoiceButton, ConsentDialog, LanguageSelector, BookingFlow + hooks
 ├── pharmacy/       LaneQueueBoard (3-lane priority board + WebAudio emergency beep),
@@ -273,11 +285,14 @@ subcomponents in the same folder.
 
 `mocks/handlers.ts` is the **barrel** — it defines the public-facing
 domain handlers inline (auth, hospitals, specialties, doctors,
-appointments, patient portal, operations, pharmacy, grievance, search,
-staff auth) plus co-located seed data, and merges in the two split
-files:
+appointments, patient portal, pharmacy, grievance, search, staff auth)
+plus co-located seed data, and merges in the split files:
 - `mocks/handlers/doctor.ts` (`doctorHandlers`)
 - `mocks/handlers/aria.ts` (`ariaHandlers`)
+- `mocks/handlers/inventory.ts` (`inventoryHandlers`)
+- `mocks/handlers/operations.ts` (`operationsHandlers`) — cohesive
+  command-centre demo dataset (three facilities, internally consistent
+  numbers) + in-memory alert-lifecycle mutations + jitter
 
 The exported `handlers` array is consumed by `mocks/browser.ts`
 (`setupWorker`) and `mocks/server.ts` (`setupServer`); `mocks/init.ts`
@@ -359,7 +374,9 @@ available on every public page.
 
 | Page | Role guard | Status |
 |---|---|---|
-| `/operations`              | `<AdminGuard allow={["admin"]}>` | ✅ Live |
+| `/operations`              | `<AdminGuard allow={["admin"]}>` — Command Centre home: network band, KPI band, census/occupancy trends, flow funnel, dept heat, IPD capacity, service-line + finance tiles, top-alerts preview | ✅ Live (Jul 2026 redesign) |
+| `/operations/alerts`       | `<AdminGuard allow={["admin"]}>` — Alert Action Centre: lifecycle (new→acknowledged→resolved), assignment, severity filters, resolved history, HITL-gated AI recommendations | ✅ Live |
+| `/operations/flow`         | `<AdminGuard allow={["admin"]}>` — ward bed board, evening capacity forecast, ED snapshot + triage mix, OT utilisation | ✅ Live |
 | `/pharmacy`                | `<AdminGuard allow={["pharmacist","admin"]}>` — 4 tabs: Live Queue / Inventory / Refills (legacy) / Legacy Queue | ✅ Live |
 | `/pharmacy/dispense/[id]`  | `<AdminGuard allow={["pharmacist","admin"]}>` — 3-panel guided dispense | ✅ Live |
 | `/pharmacy/counter-display`| **No guard** — public TV display, 3-s polling, flash-on-change | ✅ Live |

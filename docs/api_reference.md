@@ -256,7 +256,20 @@ the authoritative contract — read `routers/doctor_portal.py`.
 
 ### 2.13 Operations / Grievance / Records / Health
 
-See the router table in [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §4 for the full endpoint surface.
+Operations command centre (`routers/operations.py`, prefix `/api/operations`):
+
+| Endpoint | Notes |
+|---|---|
+| `GET /dashboard?facility_id=` | **Combined command-centre payload** — metrics + active alerts + department loads for the facility, plus the cross-facility network band, in the frontend's wire shape (`key`/`trend`/`severity`; matches `OpsDashboardData` in `frontend/lib/api.ts`). One request per 30-s refresh. Extended panels (flow, ED, OT, service lines, finance) are optional in the contract — served by the MSW demo layer today; the UI hides absent sections. |
+| `GET /metrics` · `/alerts` · `/department-load` (`?facility_id=`) | Per-resource lists in ORM naming (`metric_type`/`alert_level`) |
+| `GET /stats` · `/facilities` | Platform-scoped aggregate stats + facility picker |
+
+Alert lifecycle mutations (acknowledge / assign / resolve, HITL
+recommendation decisions) exist only in the frontend MSW layer for the
+MVP demo — backend persistence is a tracked follow-up.
+
+For grievance / records / health, see the router table in
+[`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §4.
 
 ### 2.14 Lab & Pathology portal (`routers/lab_portal.py`)
 
