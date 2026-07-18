@@ -25,6 +25,7 @@ stores, MSW handler patterns, and React Query structures.
 | `/pharmacy/audit`            | `pharmacy/audit/page.tsx`            | `admin, pharmacist`  | `routers/pharmacy.py`   | ✅ Live |
 | `/nurse`                     | `nurse/page.tsx`                     | `nurse`              | `routers/nurse_portal.py` + `routers/ipd_admissions.py` | ✅ Live (IPD P0–P4: ward board · vitals · MAR · tasks · SBAR · care-plan/I-O/escalation) |
 | `/admin/grievances`          | `admin/grievances/page.tsx`          | `admin`              | `routers/grievance.py`  | ✅ Live |
+| `/admin/feedback`            | `admin/feedback/page.tsx`            | `admin`              | `feedbackApi`/`feedbackGraphApi`/`feedback360Api` → `/api/feedback/admin/*` (`routers/feedback.py`) | ✅ Live (feedback P0–P4 builder: questions · templates · triggers · invitations · service graph · pulse/scorecards · 360) |
 | `/billing`                   | `billing/page.tsx`                   | `admin, finance`     | `routers/billing_config.py` | ✅ Live (E2) |
 | `/billing/dashboard`         | `billing/dashboard/page.tsx`         | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |
 | `/billing/accounts`          | `billing/accounts/page.tsx`          | `admin, finance, billing_exec, cashier` | `routers/billing_portal.py` | ✅ Live (E4) |

@@ -24,6 +24,7 @@ linked Layer-3 docs.
 | Nursing & IPD | [`nursing-ipd.md`](./nursing-ipd.md) | Ward board, MAR, ADT, admissions desk, OT slate |
 | Front Desk | [`frontdesk.md`](./frontdesk.md) | Reception, walk-in booking, check-in, fee collection |
 | Voice | [`voice.md`](./voice.md) | Aria-Voice telephony sidecar + Command Centre |
+| Feedback | [`feedback.md`](./feedback.md) | Patient/employee/doctor feedback engine + leadership XM centre |
 
 > Keep these accurate against code. When a domain gains a router/service/
 > model/page, update its index here (the `/doc-feature` flow routes here).

@@ -54,6 +54,8 @@ env. Source of truth: `backend/app/config.py`. Frontend reads
 | `OLLAMA_BASE_URL`            | No  | `http://localhost:11434` | Local Ollama server for post-call analysis. |
 | `VOICE_ANALYTICS_TIMEOUT_SECONDS` | No | `20.0` | Hard cap on the local-model call (background work). |
 | `VOICE_ANALYTICS_INTERVAL_SECONDS`| No | `20` | Pending-row sweeper cadence (seconds). |
+| `FEEDBACK_GLOBAL_CAP_DAYS`   | No  | `7` | Feedback survey-fatigue governor: max one survey per **patient** per window across all trigger rules (IPD discharge instrument bypasses + supersedes). `0` disables. |
+| `FEEDBACK_K_MIN`             | No  | `5` | k-anonymity floor for employee-feedback aggregates (pulse/eNPS/scorecards/XM matrix) — department rows below this response count are suppressed for every caller. |
 
 ### 4.2 Frontend (build-time)
 
