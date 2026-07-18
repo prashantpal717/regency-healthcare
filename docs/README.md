@@ -57,6 +57,7 @@ accepted ADR — supersede it.
 |---|---|
 | [`runbooks/employee-hr-erp-demo-runbook.md`](./runbooks/employee-hr-erp-demo-runbook.md) | HR ERP click-through |
 | [`runbooks/ai-analytics-platform-mvp-demo-runbook.md`](./runbooks/ai-analytics-platform-mvp-demo-runbook.md) | Analytics MVP demo |
+| [`runbooks/feedback-ecosystem-demo-runbook.md`](./runbooks/feedback-ecosystem-demo-runbook.md) | Every feedback journey, click-through from zero |
 
 ## Archive (historical — do not update) — [`archive/`](./archive/)
 
