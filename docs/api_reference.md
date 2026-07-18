@@ -564,3 +564,60 @@ Ingest fails closed (503) when `VOICE_INGEST_SECRET` is unset, 401 on mismatch.
 Full behaviour: `backend/ARCHITECTURE.md §16`.
 
 ---
+
+### 2.23 Feedback ecosystem (`routers/feedback.py`, prefix `/api/feedback`)
+
+**Admin builder** — `get_current_admin`:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`/`POST` | `/admin/questions` | Bilingual question bank (repeated code auto-bumps version) |
+| `PATCH` | `/admin/questions/{id}` | Edit texts/domain/active (text locked once on a published template) |
+| `GET`/`POST` | `/admin/templates` · `GET /admin/templates/{id}` | Versioned survey templates |
+| `POST` | `/admin/templates/{id}/questions` | Attach a bank question (optional journey/drilldown `module` tag) |
+| `POST` | `/admin/templates/{id}/publish` | **i18n-parity gate** — 422 names any question missing Hindi |
+| `GET`/`POST` · `PATCH /{id}` | `/admin/trigger-rules` | Event → template wiring (delay, channel, frequency cap); `pulse_cycle` rules drive the employee pulse |
+| `POST` | `/admin/events` | Manual event fire (demo/testing) |
+| `GET` | `/admin/invitations` | Recent invitations |
+| `GET`/`POST` · `PATCH /{id}` | `/admin/service-edges` | Provider→consumer scorecard graph edges |
+| `GET` | `/admin/pulse/summary` · `/admin/scorecards/summary` | k-anonymous department aggregates (`FEEDBACK_K_MIN` floor) |
+| `GET`/`POST` | `/admin/review-slates` · `GET /{id}` | 360 slates (published `three_sixty` template; one open per subject) |
+| `POST` | `/admin/review-slates/{id}/raters` · `/{id}/approve` | Nominate raters; approve = auto-add graph raters + issue invitations |
+| `POST` | `/admin/review-slates/{id}/synthesis/draft` · `/synthesis/decision` | **HITL** AI synthesis — pending until explicitly accepted |
+
+**Public tokenised survey** — no login; the single-use token is the capability:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`  | `/invitations/{token}` | Render payload (journey-filtered questions + held-back drilldowns); 404 unknown, 410 dead |
+| `POST` | `/invitations/{token}/responses` | Submit (scale-aware validation; DPDP `consent_policy_version` required for patients; detractor auto-opens a grievance recovery item) |
+| `GET`  | `/portal/invitations` | Patient JWT, caregiver-aware (`X-Acting-For`) — pending surveys for the dashboard card |
+
+**Employee (ESS)** — staff JWT with a linked employee record (403 otherwise):
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET`  | `/employee/invitations` | Pending pulse/scorecard/360 surveys |
+| `GET`  | `/employee/colleagues` | Names-only picker for the high-five form |
+| `GET`/`POST` | `/employee/recognitions` | Identified org-wide recognition feed (no self-fives) |
+| `GET`  | `/employee/my-360` | Subject's own aggregates — anonymity floors (peer/cross-dept n≥3, upward n≥5); accepted synthesis only |
+
+**Doctor** — `get_current_doctor`:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/doctor/ops-flags` | Facility-support flag (category/severity/rating/note) → department signal; urgent or `patient_safety` also opens a grievance work item |
+| `GET`  | `/doctor/digest?days=` | 30-day NPS + per-domain averages + specialty comparison + mandatory case-mix caveat (no verbatims) |
+
+**Leadership XM** — role `leadership_analytics`/`admin`:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/xm/overview?days=` | Patient NPS · eNPS · ops score · response rate · recovery/SLA counts |
+| `GET` | `/xm/matrix?days=` | Per-department pulse × scorecard × ops-flags × patient (k-anon carried through) |
+| `GET` | `/xm/themes?days=` | Top negative themes (drill-down tags + implicit signals) |
+| `GET` | `/xm/recovery-queue` | Open closed-loop work items with age + 72 h SLA flags |
+
+Design: [`feedback-ecosystem-design.md`](./feedback-ecosystem-design.md); index: [`domains/feedback.md`](./domains/feedback.md).
+
+---

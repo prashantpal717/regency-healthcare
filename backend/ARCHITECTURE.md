@@ -149,6 +149,7 @@ for the full root-cause.
 | `attrition.py`       | `/api/hr/attrition` | **HR Phase 2** (role `hr_manager`/`admin`) — heuristic flight-risk scan + LLM briefing + **AI retention-action HITL** (acknowledge/dismiss) |
 | `inventory_portal.py`| `/api/inventory` | **Inventory portal Phases 1–6** (roles `inventory_manager`/`store_keeper`/`procurement_officer`/`admin`; reads `get_optional_user`, writes `get_current_inventory_staff`) — general (non-drug) supply chain: item master + store hierarchy + batch stock/dashboard (P1); vendors + GRN with GS1 scan-to-fill (P2); indents → FEFO inter-store transfers + cycle counts (P3); requisitions → POs (SoD) → receive-against-PO → vendor returns (P4); tiered expiry report + recall trace/quarantine + cold-chain & controlled registers (P5); analytics + CSV exports + **AI demand-forecast HITL** (P6). See §15 below. |
 | `voice.py`           | `/api/voice` | **Aria-Voice Command Centre (Phases 1–3)** — internal call-ingest (shared-secret `X-Voice-Ingest-Secret`, idempotent on `call_sid`): `POST /calls/start` · `/calls/{sid}/turn` · `/calls/{sid}/end` · `/health/heartbeat`; role-gated reads (`command_centre`/`admin`): `GET /calls` (filters), `/calls/{id}` (transcript + analytics), `/analytics/overview` (KPIs + series), `/health` (alerts), `/live` + `/live/stream` (SSE, JWT via `?token=`). See §16 below. |
+| `feedback.py`        | `/api/feedback` | **Feedback ecosystem (Phases 0–5)** — five routers in one file: `admin_router` `/api/feedback/admin/*` (`get_current_admin` — question bank, templates + **i18n-parity publish gate**, trigger rules, manual event fire, service edges, k-anon pulse/scorecard summaries, 360 review slates + HITL synthesis); `public_router` (tokenised survey `GET/POST /invitations/{token}` — **no login, single-use token is the capability**; caregiver-aware patient list `/portal/invitations`); `employee_router` `/api/feedback/employee/*` (ESS pending surveys, colleagues, recognition, my-360 with anonymity floors); `doctor_router` `/api/feedback/doctor/*` (ops-flags, monthly digest); `xm_router` `/api/feedback/xm/*` (`leadership_analytics`/`admin` — overview, department matrix, themes, recovery queue). Index: `docs/domains/feedback.md`. |
 
 Full endpoint tables: [`docs/api_reference.md`](../docs/api_reference.md).
 Router-writing conventions: [`backend/app/routers/CLAUDE.md`](./app/routers/CLAUDE.md).
@@ -225,6 +226,10 @@ at the end of the table rather than enumerated row-by-row.
 | `inventory_compliance_service.py` | **Inventory P5** — multi-tier expiry report (expired/≤7/≤30/≤90); recall quarantine + batch trace (locations + GRN provenance); cold-chain excursion auto-quarantine + release/discard; controlled-substance register (Sch. H1/X & NDPS ledger) |
 | `inventory_analytics_service.py`  | **Inventory P6** — analytics roll-up (value-by-category, ABC distribution, fast/slow movers from 90-day outflow), daily at-risk digest, CSV exports (valuation, expiry) |
 | `inventory_forecast_service.py`   | **Inventory P6** — statistical demand forecast from recent outflow + LLM briefing (`get_llm_client`, offline-safe); **HITL** — accept raises a draft requisition, never auto-orders |
+| `feedback_admin_service.py`  | **Feedback P0/P3** — question-bank versioning, template assembly + the i18n-parity publish gate (no publish with a missing Hindi string), trigger-rule CRUD, service-relationship edges, k-anonymous pulse/scorecard department aggregates (`FEEDBACK_K_MIN` floor applied in the query layer) |
+| `feedback_service.py`        | **Feedback P1–P4** — trigger engine (`handle_event`: per-rule caps + episode dedupe + patient-only global fatigue governor), journey-module assembler (emergency/ICU/OT/wait-time → frozen on the invitation), tokenised survey render/submit (scale-aware validation, DPDP consent for patients, detractor → grievance recovery in-transaction), employee cycles (scorecard edges + pulse), remind/expire lifecycle sweep, doctor ops-flags + monthly digest, clinical hooks (`fire_appointment_completed` / `fire_discharge_completed` — best-effort, never raise) |
+| `feedback_360_service.py`    | **Feedback P4** — 360 slates on the appraisal machinery: nomination → approval (auto-adds cross-department raters from the service graph) → collection; subject view with per-relation anonymity floors (peer/cross-dept n≥3, upward n≥5); **HITL** AI synthesis (`get_llm_client`) — pending until a human accepts |
+| `feedback_xm_service.py`     | **Feedback P5** — leadership XM reads: executive overview (patient NPS · eNPS · ops score · response rate · recovery/SLA), engagement↔experience department matrix (k-anon carried through), negative-theme ranking, closed-loop recovery queue (72 h SLA flags), idempotent implicit-signal ingestion (grievances + negative voice sentiment → `feedback_signals`) |
 
 Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/CLAUDE.md).
 
@@ -232,7 +237,7 @@ Service-writing conventions: [`backend/app/services/CLAUDE.md`](./app/services/C
 
 ## 6. Models & migrations
 
-70+ SQLAlchemy models in `app/models/`. Migration head: **0053**.
+70+ SQLAlchemy models in `app/models/`. Migration head: **0079**.
 
 Full field-by-field catalogue: [`docs/database_schema.md`](../docs/database_schema.md).
 Model-writing conventions: [`backend/app/models/CLAUDE.md`](./app/models/CLAUDE.md).
@@ -290,6 +295,7 @@ Recent migrations:
 - HR Phase-3 (moat) models live in `models/{credentialing,rostering,duty,locum}.py`; routers `credentialing` / `rostering` / `duty` (`oncall_router` + `cme_router`) / `locum`; services `credentialing_service` / `rostering_service` / `oncall_service` / `cme_service` / `locum_service`. See §14 + `docs/employee-hr-erp-portal-design.md` §9.
 - Nurse/IPD models live in `models/ipd.py` + `models/nursing.py`; routers `ipd_admissions` + `nurse_portal`; services `ipd_service` / `nurse_*`. See `docs/features_delivered.md §1.17`.
 - Billing routers: `billing_config` (catalogue, admin/finance), `billing_portal` (desk + IPD, billing-staff), `billing_claims` (TPA claims). Services under `app/services/billing/`. Money is **integer paise** everywhere — see `docs/billing-payments-portal-design.md`. Lab portal: `lab_portal` router + `lab_*` services — see `docs/lab-pathology-portal-design.md`.
+- Feedback-ecosystem models live in `models/feedback.py` (12 tables — question bank/templates/trigger rules · invitations/responses/answers · derived `feedback_signals` · `service_relationships` graph · `employee_recognitions` · 360 `review_slates`/`review_slate_raters`) across migrations `0077_feedback_foundation` / `0078_feedback_phase3` / `0079_feedback_phase4`. Router `feedback`; services `feedback_{admin,360,xm}_service` + `feedback_service`; job `feedback_lifecycle`. Index: `docs/domains/feedback.md`.
 
 ### Migration discipline
 
@@ -376,6 +382,7 @@ Auto-persisted telemetry — no HITL gate, never writes a patient record. See §
 | `opd_materialiser` | daily 02:00 + once at startup | M19.9-P2B/FIX2 — rolling 14-day top-up of **OPD sessions** (`opd_session_service.materialise_all`) **and Teleconsult slots** (`teleconsult_slot_service.materialise_all_teleconsult`) from doctor availability rules. `register_opd_materialiser(scheduler)`, wired in `main.py` after `start_scheduler()`. |
 | `queue_keepalive` | every 5 min | M19.9-P2D — `keepalive_recompute_active`: re-anchors waiting ETAs for ACTIVE OPD sessions running late, publishes the shift over SSE. `register_queue_keepalive(scheduler)`. On-time sessions skipped. |
 | `voice_analytics_drain` | every 20 s (`VOICE_ANALYTICS_INTERVAL_SECONDS`) + once at startup | **Aria-Voice Phase 3** — drains `voice_call_analytics` rows still `pending` through the offline-first post-call pipeline (the safety net behind the immediate analysis kicked off on call-end). `register_voice_analytics(scheduler)`; no-op when `VOICE_ANALYTICS_ENABLED=false`. |
+| `feedback_lifecycle` | every 30 min | **Feedback ecosystem** — three idempotent passes: invitation remind/expire sweep (P0); employee cycles — due scorecard edges + pulse rules, gated by per-edge/per-rule cadence stamps (P3); implicit-signal ingestion — grievances + negative voice sentiment → `feedback_signals`, deduped by per-row refs (P5). `register_feedback_lifecycle(scheduler)`. |
 
 Adding a job: drop a module in `app/tasks/` exposing `start(scheduler)`
 and `stop(scheduler)`, register both calls inside the `lifespan`

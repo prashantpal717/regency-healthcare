@@ -154,7 +154,13 @@ Single file, ~2,000 lines, single source of truth for:
   stores, batches, vendors, GRN + GS1 parse, indents, cycle counts,
   requisitions, POs, returns, reorder suggestions, expiry report, recalls +
   trace, cold-chain, controlled register, analytics, CSV-export URLs, demand
-  forecasts). Per-domain ownership: [`../docs/domains/`](../docs/domains/).
+  forecasts), and the feedback-ecosystem family — `feedbackApi` (builder) /
+  `feedbackPublicApi` (tokenised wizard) / `feedbackPortalApi` (patient card)
+  / `feedbackEmployeeApi` (ESS surveys + recognition + my-360) /
+  `feedbackGraphApi` (service edges + k-anon summaries) / `feedback360Api`
+  (slates) / `feedbackDoctorApi` (ops-flags + digest) / `feedbackXmApi`
+  (leadership XM) → `/api/feedback/*`.
+  Per-domain ownership: [`../docs/domains/`](../docs/domains/).
 - M19.9-P2B OPD booking: `sessionsApi.forDoctor` (OPD sessions +
   Teleconsult days) + `appointmentsApi.bookOpdToken` (token issuance,
   409 on full session). `AppointmentSummary` carries `token_number` /
@@ -316,7 +322,7 @@ The largest feature set. Lives in `app/(doctor)/doctor/*` +
 
 | Feature | Page | Components |
 |---|---|---|
-| Dashboard         | `/doctor/dashboard`         | KPI cards, today's queue glance, pending notes |
+| Dashboard         | `/doctor/dashboard`         | KPI cards, today's queue glance, pending notes; `DoctorFeedbackCards` (feedback P4 — ops-flag form + patient-feedback digest with case-mix caveat, `feedbackDoctorApi`) |
 | OPD Queue (legacy)| `/doctor/queue`             | `QueueBoard`, `QueuePatientCard`, `StatusDropdown`, `EmergencyInsertModal` |
 | Live OPD Queue    | `/doctor/queue/today`       | M19.9-P2C — token board: capacity stepper, Now-serving panel (Call Next / Complete / Skip), waiting list w/ live ETAs, walk-in dialog (`doctorQueueApi`) |
 | Patient Canvas    | `/doctor/patients/[id]`     | `PatientBanner`, `CanvasTabs`, `VitalsTable`, `MedicationsList`, `VisitHistory`, sticky `AICopilotSidebar` |
@@ -334,7 +340,7 @@ auto-saves. See `app/(doctor)/CLAUDE.md`.
 
 | Feature | Page | API |
 |---|---|---|
-| Dashboard       | `/portal`               | `portalApi.dashboard` |
+| Dashboard       | `/portal`               | `portalApi.dashboard`; `FeedbackInviteCard` (feedback P1 — self-hiding pending-survey banner, caregiver-keyed, `feedbackPortalApi`) |
 | Vitals          | `/portal/vitals`        | `portalApi.vitals` + `VitalsTrendChart` |
 | Medications     | `/portal/medications`   | `portalApi.medications` |
 | Prescriptions   | `/portal/prescriptions` | `patientPrescriptionsApi.list` / `.detail` / `.requestRefill` |
@@ -363,6 +369,7 @@ Page-specific conventions (cache keys, paging, hero usage): see
 | `/doctors` / `[id]`       | `doctorsApi.list` / `.detail` (with filters); `[id]` booking has **In-person (OPD) / Teleconsult** tabs — OPD = `OpdBookingPanel` (`sessionsApi` + `appointmentsApi.bookOpdToken`, M19.9-P2B), Teleconsult = slot picker |
 | `/appointments`           | `appointmentsApi.book` (guest patient creation flow) |
 | `/grievance`              | `grievanceApi.submit` |
+| `/feedback/[token]`       | `feedbackPublicApi.getSurvey` / `.submit` — tokenised one-question-per-screen survey wizard (feedback P1/P2): emoji likert, NPS chips, adaptive drill-downs, DPDP consent capture, bilingual; no auth (single-use token) |
 | `/staff-login`            | `staffAuthApi.login` |
 
 Aria chatbot widget is mounted at the `(public)/layout.tsx` level —
@@ -384,6 +391,8 @@ available on every public page.
 | `/portal/pharmacy-orders/[id]` | Patient JWT — 5-step tracking, token, invoice | ✅ Live |
 | `/nurse`                   | `<AdminGuard allow={["nurse"]}>` — 5 tabs: Ward Board (NEWS2 bed cards + escalations strip) / Tasks / Vitals Log / Meds (MAR, 5-rights) / Handover (SBAR + AI draft); per-patient Vitals · Chart (care-plan + I/O) · Escalate modals. `nurseApi` → `/api/nurse/*` + `/api/ipd/*` | ✅ Live (IPD P0–P4) |
 | `/admin/grievances`        | `<AdminGuard allow={["admin"]}>` | ✅ Live |
+| `/admin/feedback`          | `<AdminGuard allow={["admin"]}>` — feedback builder, 7 tabs: questions / templates (i18n publish gate) / trigger rules / invitations / service graph / pulse & scorecards (k-anon) / 360 reviews (HITL synthesis). `feedbackApi` + `feedbackGraphApi` + `feedback360Api` | ✅ Live (feedback P0–P4) |
+| `/analytics/experience`    | `<AdminGuard allow={["leadership_analytics","admin"]}>` — XM command centre: KPI tiles, engagement×experience department matrix (k-anon badges), negative themes, recovery queue w/ SLA flags. `feedbackXmApi` | ✅ Live (feedback P5) |
 | `/hr/credentialing`        | `<AdminGuard allow={["hr_manager","admin"]}>` — 3 tabs: dossiers (verify/reject) / privilege requests (grant/deny/revoke) / catalogue. `credentialingApi` | ✅ Live (HR P3.S1) |
 | `/hr/rostering`            | `<AdminGuard allow={["hr_manager","admin"]}>` — ward × date skill-mix safety board (safe/understaffed/unsafe). `rosteringApi` | ✅ Live (HR P3.S2) |
 | `/hr/duty`                 | `<AdminGuard allow={["hr_manager","admin"]}>` — 2 tabs: on-call rota / CME credit tracker (eligible · shortfall). `dutyApi` | ✅ Live (HR P3.S3) |

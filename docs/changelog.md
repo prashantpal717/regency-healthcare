@@ -3,6 +3,17 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Feedback ecosystem — Phases 0–5 (Jul 17–18 2026)
+
+- ✅ Strategy + architecture design doc — `docs/feedback-ecosystem-design.md` (PR #109/#111)
+- ✅ P0 foundation: 8-table engine schema, bilingual question bank, i18n-parity publish gate, data-driven trigger rules, tokenised invitations, lifecycle sweep, `/admin/feedback` builder — `models/feedback.py`, `routers/feedback.py`, migration `0077` (PR #111)
+- ✅ P1 patient loop: clinical completion hooks, one-tap survey wizard `/feedback/[token]`, dashboard banner, detractor → grievance recovery — PR #114
+- ✅ P2 journey intelligence: episode-derived module assembly, adaptive drill-downs, patient fatigue governor (`FEEDBACK_GLOBAL_CAP_DAYS`), discharge trigger, "you said, we did" notification — PR #115
+- ✅ P3 employee side: service-relationship graph + scorecard cycles, pulse + eNPS, k-anonymity query layer (`FEEDBACK_K_MIN`), recognition feed, ESS cards — migration `0078` (PR #116)
+- ✅ P4 individual subjects: 360 slates w/ graph auto-raters + anonymity floors + HITL AI synthesis; doctor ops-flags + monthly digest — migration `0079` (PR #117)
+- ✅ P5 leadership XM centre `/analytics/experience` + implicit-signal ingestion (grievances, negative voice sentiment) — PR #118
+- Tests: 40 across `test_feedback_{foundation,phase1..phase5}.py`; index `docs/domains/feedback.md`
+
 ### Operations Command Centre MVP redesign (Jul 17 2026)
 
 - ✅ `/operations` rebuilt as a multi-page command centre — network band, KPI band, census/occupancy trend charts, flow funnel, dept heat, IPD capacity, service-line + finance tiles — `frontend/app/(admin)/operations/page.tsx`, shared pieces `frontend/components/operations/*`

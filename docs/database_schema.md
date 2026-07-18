@@ -349,3 +349,28 @@ Endpoints in [`api_reference.md`](./api_reference.md) §2.22; feature detail in
 [`backend/ARCHITECTURE.md`](../backend/ARCHITECTURE.md) §16.
 
 ---
+
+### 3.16 Feedback ecosystem (migrations 0077–0079)
+
+All in `backend/app/models/feedback.py`; enums stored as VARCHAR.
+
+| Table | Purpose |
+|---|---|
+| `feedback_questions` | Versioned bilingual question bank (`code`+`version` unique; `text_en`/`text_hi`, scale type, CAHPS-style `domain`, population) |
+| `survey_templates` | Versioned instruments (`micro`/`opd`/`ipd`/`pulse`/`three_sixty`/`scorecard`), lifecycle `draft→published→retired`, invitation timing defaults |
+| `survey_template_questions` | Ordered attachment + journey/drilldown `module` tag + `is_required` |
+| `feedback_trigger_rules` | Event → template wiring: delay, channel, per-rule frequency cap; `last_fired_at` cycle stamp for `pulse_cycle` rules (0078) |
+| `feedback_invitations` | Single-use token, lifecycle `issued→reminded→completed\|expired\|cancelled`, respondent (patient/employee/doctor), nullable episode FKs (appointment/encounter/admission/grievance), frozen `context` JSON (journey modules, 360 subject/relation, scorecard subject) |
+| `feedback_responses` | 1:1 with invitation; language, DPDP `consent_policy_version` + `consent_granted_at`, department/doctor attribution |
+| `feedback_answers` | One per question: `score` \| `value_text` \| `value_json` (tags) |
+| `feedback_signals` | Derived analytics grain — polymorphic subject, `source` `survey`/`grievance`/`voice`/`ops_flag`, sentiment/themes JSON |
+| `service_relationships` | Provider→consumer department scorecard edges + `cadence_days` + `last_run_at` (0078) |
+| `employee_recognitions` | Identified peer high-fives (0078) |
+| `review_slates` | 360 slate per subject (optional `appraisal_cycles` link), lifecycle + HITL `synthesis_draft`/`synthesis_status` (0079) |
+| `review_slate_raters` | Slate raters by relation (`self`/`manager`/`peer`/`upward`/`cross_department`) linked to invitations (0079) |
+
+Endpoints in [`api_reference.md`](./api_reference.md) §2.23; feature detail in
+[`features_delivered.md`](./features_delivered.md) §1.28; index in
+[`domains/feedback.md`](./domains/feedback.md).
+
+---
