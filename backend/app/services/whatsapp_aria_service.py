@@ -655,7 +655,11 @@ async def handle_inbound_chat(
     # The wa_id is the channel's unique identity anchor (Phase 2 link) — one
     # resolve per turn personalises the greeting and lets the LLM address the
     # patient by name. ``None`` for unlinked contacts keeps every path generic.
-    patient = await whatsapp_identity_service.linked_patient(db, wa_id)
+    # Always the MAIN account holder: general (non-booking) conversation
+    # addresses the person holding the phone, never a dependent the most
+    # recent link/booking happened to point at — only the booking flow's own
+    # steps reference the selected patient's name.
+    patient = await whatsapp_identity_service.main_account_holder(db, wa_id)
     first_name = _first_name(patient.full_name) if patient is not None else None
 
     # Pure greeting → one fixed, brand-named message, zero-LLM (no per-turn

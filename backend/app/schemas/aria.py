@@ -353,6 +353,7 @@ class AriaManagedAppointment(BaseModel):
     id: UUID
     doctor_id: UUID       # needed by the reschedule picker to fetch new sessions/slots
     doctor_name: str
+    patient_name: Optional[str] = None  # whose appointment — family numbers hold several people's
     appt_type: Literal["opd", "teleconsult"]
     status: str
     date: str            # YYYY-MM-DD

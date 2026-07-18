@@ -913,6 +913,13 @@ class BookingFlow:
             lang=old.lang,
             members=old.members,
         )
+        # After booking for a family member, ``old.patient_name`` is that
+        # member's — but outside a booking's own steps the call always
+        # addresses the MAIN account holder (owner requirement), so a second
+        # "जी {name} जी" greeting must not carry the dependent's name over.
+        # The whom-for question below re-establishes the member per booking.
+        if s.registered and s.members:
+            s.patient_name = s.members[0]["name"]
         s.state = "specialty"
         s.start_text = text
         s.appt_type = _detect_appt_type(text)

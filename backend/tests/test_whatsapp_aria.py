@@ -648,12 +648,20 @@ async def test_webhook_book_at_other_hospital_gets_scope_guard(
 async def test_webhook_book_appointment_launches_button_booking_flow(
     client, db: AsyncSession, cardiology_kanpur_doctor: Doctor
 ) -> None:
-    """A "book appointment" message now starts the tap-only booking flow
-    (Phase 7) — the ``whatsapp_booking_service`` claims it before Aria and
-    replies with the specialty picker. Its own Confirm step is the DPDP gate,
-    superseding the old free-text consent prompt for appointment intents.
+    """A "book appointment" message from a *registered* number starts the
+    tap-only booking flow (Phase 7) — the ``whatsapp_booking_service`` claims
+    it before Aria and replies with the specialty picker (the number's single
+    patient is auto-selected by the identity gate). Its own Confirm step is
+    the DPDP gate, superseding the old free-text consent prompt for
+    appointment intents.
     """
     wa_id = "919812342002"
+    user = User(mobile="9812342002", role=UserRole.patient, is_active=True)
+    db.add(user)
+    await db.flush()
+    db.add(Patient(user_id=user.id, full_name="Ravi Kumar", ai_health_score=75, ai_score_delta=0))
+    await db.commit()
+
     text = "I want to book an appointment"
     body, headers = _signed_body(_inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, text))
     r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
@@ -666,6 +674,29 @@ async def test_webhook_book_appointment_launches_button_booking_flow(
     rows = sent.raw_payload["interactive"]["action"]["sections"][0]["rows"]
     # Specialty picker — every row is a namespaced booking action.
     assert rows and all(row["id"].startswith("bk:spec:") for row in rows)
+
+
+async def test_webhook_first_time_booker_gets_onboarding_not_specialty(
+    client, db: AsyncSession, cardiology_kanpur_doctor: Doctor
+) -> None:
+    """A number with NO registered patient must be onboarded before booking:
+    the first reply is the registration name prompt (the phone itself is
+    captured from the wa_id, never asked)."""
+    from app.services import whatsapp_booking_service
+
+    wa_id = "919812342045"
+    body, headers = _signed_body(
+        _inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, "I want to book an appointment")
+    )
+    r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
+    assert r.status_code == 200
+
+    outbound = await _outbound_messages(db, wa_id)
+    assert len(outbound) == 1
+    assert outbound[0].body_text in (
+        whatsapp_booking_service._COPY["en"]["reg_name_prompt"],
+        whatsapp_booking_service._COPY["hi"]["reg_name_prompt"],
+    )
 
 
 async def test_webhook_doctor_search_renders_an_interactive_list(

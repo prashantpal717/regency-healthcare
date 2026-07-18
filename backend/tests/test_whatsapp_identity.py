@@ -459,3 +459,47 @@ def test_is_stop_keyword_matches_english_and_hindi() -> None:
     assert whatsapp_identity_service._is_stop_keyword("कृपया बंद करें") is True
     assert whatsapp_identity_service._is_stop_keyword("hello") is False
     assert whatsapp_identity_service._is_stop_keyword(None) is False
+
+
+# ── Main account holder (general-conversation addressing) ───────────────────
+
+
+async def test_main_account_holder_is_the_oldest_own_patient(
+    db: AsyncSession,
+) -> None:
+    """General conversation must address the account holder even when the
+    most recent link points at a dependent (e.g. after a family-member
+    booking or a disambiguation tap picked the dependent)."""
+    wa_id = "919812345690"
+    holder, user = await _make_patient(db, mobile="9812345690", full_name="Shivani Kapoor")
+    dependent, _ = await _make_patient(db, mobile="9812345690", full_name="Rohit Kapoor")
+    # The dependent holds the most recent link — linked_patient follows it…
+    db.add(WhatsAppLink(wa_id=wa_id, patient_id=dependent.id, link_method="disambiguation_reply"))
+    await db.flush()
+    linked = await whatsapp_identity_service.linked_patient(db, wa_id)
+    assert linked is not None and linked.id == dependent.id
+
+    # …but the main-account-holder resolve returns the primary patient.
+    main = await whatsapp_identity_service.main_account_holder(db, wa_id)
+    assert main is not None
+    assert main.id == holder.id
+
+
+async def test_main_account_holder_falls_back_to_link_when_no_user_row(
+    db: AsyncSession,
+) -> None:
+    """A linked patient whose number never registered a ``User`` (legacy
+    link) still resolves through the link fallback."""
+    wa_id = "919812345691"
+    orphan = Patient(full_name="Linked Only", ai_health_score=70, ai_score_delta=0)
+    db.add(orphan)
+    await db.flush()
+    db.add(WhatsAppLink(wa_id=wa_id, patient_id=orphan.id, link_method="auto_verified_phone"))
+    await db.flush()
+
+    main = await whatsapp_identity_service.main_account_holder(db, wa_id)
+    assert main is not None and main.id == orphan.id
+
+
+async def test_main_account_holder_none_for_unknown_number(db: AsyncSession) -> None:
+    assert await whatsapp_identity_service.main_account_holder(db, "919812345699") is None

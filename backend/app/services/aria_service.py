@@ -682,25 +682,23 @@ async def find_appointments_for_management(
     from app.models.appointment import Appointment, AppointmentStatus
     from app.models.doctor import Doctor
     from app.models.patient import Patient
-    from app.models.user import User
+    from app.services import booking_identity
 
-    user = (
-        await db.execute(
-            select(User).where(User.mobile == normalize_mobile_for_matching(phone))
-        )
-    ).scalar_one_or_none()
-    if user is None:
-        return []
-
-    patient_ids = (
-        await db.execute(select(Patient.id).where(Patient.user_id == user.id))
-    ).scalars().all()
+    # The phone's full bookable roster — own patients AND active caregiver-
+    # linked dependents. Dependents have ``user_id IS NULL``, so the previous
+    # ``Patient.user_id == user.id`` filter made a dependent's appointment
+    # bookable (member pick) but never listable/cancellable from the same
+    # number — the exact trap the voice channel fixed in
+    # ``voice_service._patients_for_phone``.
+    roster = await booking_identity.roster(phone, db)
+    patient_ids = [UUID(p["id"]) for p in roster]
     if not patient_ids:
         return []
 
     stmt = (
-        select(Appointment, Doctor)
+        select(Appointment, Doctor, Patient)
         .join(Doctor, Appointment.doctor_id == Doctor.id)
+        .join(Patient, Appointment.patient_id == Patient.id)
         .where(
             Appointment.patient_id.in_(patient_ids),
             Appointment.status.in_([AppointmentStatus(s) for s in _ACTIVE_STATUSES]),
@@ -716,13 +714,16 @@ async def find_appointments_for_management(
             "id": appt.id,
             "doctor_id": appt.doctor_id,
             "doctor_name": doc.full_name,
+            # Whose appointment this is — family numbers hold bookings for
+            # several people, and the manage pickers must say which.
+            "patient_name": pat.full_name,
             "appt_type": appt.type.value,
             "status": appt.status.value,
             "date": appt.appointment_date.isoformat(),
             "time": appt.appointment_time.strftime("%H:%M"),
             "booking_reference": (appt.notes or "").replace("Aria booking ref: ", "") or None,
         }
-        for appt, doc in rows
+        for appt, doc, pat in rows
     ]
 
 

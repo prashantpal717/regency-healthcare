@@ -23,7 +23,8 @@ import pytest
 from app.redis_client import _MemoryRedis
 from app.schemas.aria import AriaBookingResponse
 from app.schemas.whatsapp import WhatsAppInboundMessage
-from app.services import aria_service, opd_booking_service, whatsapp_booking_service as bk
+from app.services import aria_service, booking_identity, opd_booking_service
+from app.services import whatsapp_booking_service as bk
 from app.services import whatsapp_identity_service, whatsapp_service
 
 
@@ -145,6 +146,38 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> dict:
     async def _name(db, wa_id, contact_name):
         return contact_name or "WhatsApp Patient"
 
+    # Identity gate (multi-account selection / onboarding). Default: exactly
+    # one registered patient under the number, so the gate auto-selects
+    # silently and the classic walkthroughs run unchanged. Tests override
+    # ``captured["roster"]`` for the multi-patient and first-time-user paths.
+    roster_patient_id = uuid.uuid4()
+    captured["roster_patient_id"] = roster_patient_id
+    captured["roster"] = [{"id": str(roster_patient_id), "name": "Ravi Kumar", "age": 34}]
+
+    async def _roster(phone, db):
+        return captured["roster"]
+
+    captured["resolved_ownership"] = None
+
+    async def _resolve_online(db, *, phone, patient_id, new_patient_name, new_patient_dob):
+        captured["resolved_ownership"] = {
+            "phone": phone, "patient_id": patient_id,
+            "name": new_patient_name, "dob": new_patient_dob,
+        }
+        return SimpleNamespace(
+            id=patient_id or uuid.uuid4(),
+            full_name=new_patient_name or "Ravi Kumar",
+        )
+
+    captured["linked"] = None
+
+    async def _link_patient(db, wa_id, patient_id):
+        captured["linked"] = {"wa_id": wa_id, "patient_id": patient_id}
+
+    monkeypatch.setattr(booking_identity, "roster", _roster)
+    monkeypatch.setattr(booking_identity, "resolve_online_patient", _resolve_online)
+    monkeypatch.setattr(whatsapp_identity_service, "link_patient", _link_patient)
+
     # OPD (token queue) collaborators.
     opd_session_id = uuid.uuid4()
     captured["opd_session_id"] = opd_session_id
@@ -160,8 +193,8 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> dict:
             "teleconsult_days": [],
         }
 
-    async def _book_token(db, session_id, *, patient_name=None, patient_phone=None, chief_complaint=None, is_walk_in=False):
-        captured["opd_booked"] = {"session_id": session_id, "patient_name": patient_name, "patient_phone": patient_phone}
+    async def _book_token(db, session_id, *, patient_id=None, patient_name=None, patient_phone=None, chief_complaint=None, is_walk_in=False):
+        captured["opd_booked"] = {"session_id": session_id, "patient_id": patient_id, "patient_name": patient_name, "patient_phone": patient_phone}
         return {
             "appointment_id": str(uuid.uuid4()), "token_number": 1,
             "estimated_visit_time": "2026-07-04T09:00:00", "queue_position": 1,
@@ -270,8 +303,13 @@ async def test_full_booking_walkthrough_books_the_chosen_doctor_and_slot(
     assert req.slot_id == backend["slot_id"]
     assert req.appt_type == "teleconsult"  # the mode the patient picked
     assert req.consent_given is True  # the Confirm tap is the DPDP/HITL gate
-    assert req.patient_phone == wa
-    assert req.patient_name == "Ravi"  # zero-typing name from the WhatsApp profile
+    # wa_id → bare-10-digit mobile so the booking links to an existing portal
+    # account instead of an orphan Patient (M19.9 sync fix).
+    assert req.patient_phone == "9000000001"
+    # Identity gate: the number's single registered patient was auto-selected
+    # and the booking is strictly theirs (id + name, not the profile name).
+    assert req.patient_id == backend["roster_patient_id"]
+    assert req.patient_name == "Ravi Kumar"
     assert await bk._load_session(redis, wa) is None  # cleared after booking
 
 
@@ -312,7 +350,9 @@ async def test_opd_flow_uses_session_token_not_slots(backend: dict, sent: list[d
 
     assert backend["opd_booked"] is not None, "Confirm must issue an OPD token"
     assert str(backend["opd_booked"]["session_id"]) == str(backend["opd_session_id"])
-    assert backend["opd_booked"]["patient_phone"] == wa
+    # Ownership re-validated against the phone's roster before the token write.
+    assert backend["opd_booked"]["patient_id"] == backend["roster_patient_id"]
+    assert backend["resolved_ownership"]["patient_id"] == backend["roster_patient_id"]
     assert backend["request"] is None  # the tele slot-booking path did not run
     assert await bk._load_session(redis, wa) is None
 
@@ -754,3 +794,239 @@ async def test_verified_account_also_queries_registered_mobile(
     redis = _MemoryRedis()
     await bk.handle_inbound_booking(_FakeDb(), redis, _text(wa, "my appointments"))
     assert backend["managed_lookups"] == [wa, "9000000020", "0512999888"]
+
+
+# ── Identity gate: multi-account selection (owner requirement 2026-07) ──────
+
+
+def _two_member_roster() -> list[dict]:
+    return [
+        {"id": str(uuid.uuid4()), "name": "Shivani Kapoor", "age": 34},
+        {"id": str(uuid.uuid4()), "name": "Rohit Kapoor", "age": 9},
+    ]
+
+
+async def test_multi_patient_number_asks_whom_to_book_for(
+    backend: dict, sent: list[dict]
+) -> None:
+    """>1 patient under the number → the flow must ask which person the
+    appointment is for before any booking step, and then book strictly for
+    the selected patient."""
+    wa = "919000000030"
+    redis = _MemoryRedis()
+    backend["roster"] = _two_member_roster()
+    dependent = backend["roster"][1]
+
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "book appointment"), "Shivani") is True
+    rows = sent[-1]["rows"]
+    assert [r["id"] for r in rows] == [f"bk:member:{p['id']}" for p in backend["roster"]]
+    assert (await bk._load_session(redis, wa))["step"] == bk.STEP_MEMBER
+
+    # Pick the dependent → flow resumes at the specialty step, for THEM.
+    await bk.handle_inbound_booking(None, redis, _tap(wa, f"bk:member:{dependent['id']}", "Rohit Kapoor"), "Shivani")
+    assert sent[-1]["rows"][0]["id"].startswith("bk:spec:")
+    session = await bk._load_session(redis, wa)
+    assert session["patient_id"] == dependent["id"]
+    assert session["patient_name"] == "Rohit Kapoor"
+
+    # Finish the booking — the write carries the dependent's id + name.
+    spec = sent[-1]["rows"][0]
+    await bk.handle_inbound_booking(None, redis, _tap(wa, spec["id"], spec["title"]), "Shivani")
+    city = next(r for r in sent[-1]["rows"] if r["title"] == "Kanpur")
+    await bk.handle_inbound_booking(None, redis, _tap(wa, city["id"], "Kanpur"), "Shivani")
+    doc = sent[-1]["rows"][0]
+    await bk.handle_inbound_booking(None, redis, _tap(wa, doc["id"], doc["title"]), "Shivani")
+    await bk.handle_inbound_booking(None, redis, _tap(wa, "bk:type:teleconsult", "Video consult", kind="button_reply"), "Shivani")
+    date = sent[-1]["rows"][0]
+    await bk.handle_inbound_booking(None, redis, _tap(wa, date["id"], date["title"]), "Shivani")
+    slot = sent[-1]["rows"][0]
+    await bk.handle_inbound_booking(None, redis, _tap(wa, slot["id"], slot["title"]), "Shivani")
+    # The confirm card names the selected patient (booking-scoped addressing).
+    assert "Rohit Kapoor" in sent[-1]["body"]
+    await bk.handle_inbound_booking(None, redis, _tap(wa, "bk:confirm", "Confirm", kind="button_reply"), "Shivani")
+
+    req = backend["request"]
+    assert req is not None
+    assert str(req.patient_id) == dependent["id"]
+    assert req.patient_name == "Rohit Kapoor"
+
+
+async def test_member_picker_accepts_a_typed_name(backend: dict, sent: list[dict]) -> None:
+    wa = "919000000031"
+    redis = _MemoryRedis()
+    backend["roster"] = _two_member_roster()
+    await bk.handle_inbound_booking(None, redis, _text(wa, "book appointment"))
+    assert (await bk._load_session(redis, wa))["step"] == bk.STEP_MEMBER
+
+    assert await bk.handle_inbound_booking(None, redis, _text(wa, "Rohit")) is True
+    session = await bk._load_session(redis, wa)
+    assert session["patient_id"] == backend["roster"][1]["id"]
+    assert sent[-1]["rows"][0]["id"].startswith("bk:spec:")
+
+
+async def test_spoofed_member_id_is_rejected(backend: dict, sent: list[dict]) -> None:
+    """A crafted ``bk:member:<uuid>`` not on this number's roster must never
+    become the booking's patient."""
+    wa = "919000000032"
+    redis = _MemoryRedis()
+    backend["roster"] = _two_member_roster()
+    await bk.handle_inbound_booking(None, redis, _text(wa, "book appointment"))
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, f"bk:member:{uuid.uuid4()}", "Someone Else"))
+    assert sent[-1]["text"] in (
+        bk._COPY["en"]["member_expired"], bk._COPY["hi"]["member_expired"]
+    )
+    assert await bk._load_session(redis, wa) is None
+
+
+async def test_doctor_tap_entry_also_passes_the_identity_gate(
+    backend: dict, sent: list[dict]
+) -> None:
+    """A doctor tapped from an Aria search list is a booking entry point too —
+    the member question must come before the consultation-type step."""
+    wa = "919000000033"
+    redis = _MemoryRedis()
+    backend["roster"] = _two_member_roster()
+    doctor_id = backend["doctor_id"]
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, f"bk:doc:{doctor_id}", "Dr. Test"))
+    assert sent[-1]["rows"][0]["id"].startswith("bk:member:")
+
+    picked = backend["roster"][0]
+    await bk.handle_inbound_booking(None, redis, _tap(wa, f"bk:member:{picked['id']}", "Shivani Kapoor"))
+    # resumes at the type picker (doctor already chosen), not specialty
+    assert {b["id"] for b in sent[-1]["rows"]} == {"bk:type:opd", "bk:type:teleconsult"}
+    session = await bk._load_session(redis, wa)
+    assert session["patient_id"] == picked["id"]
+    assert session["doctor_id"] == str(doctor_id)
+
+
+async def test_manage_picker_names_the_patient_on_family_numbers(
+    backend: dict, sent: list[dict]
+) -> None:
+    """Bookings for several family members → each row and the confirm label
+    say whose visit it is, so a tap can't hit the wrong person's appointment."""
+    wa = "919000000034"
+    redis = _MemoryRedis()
+    second_id = uuid.uuid4()
+    backend["managed_appts"][0]["patient_name"] = "Shivani Kapoor"
+    backend["managed_appts"] = backend["managed_appts"] + [{
+        "id": second_id, "doctor_id": backend["doctor_id"], "doctor_name": "Dr. Test",
+        "patient_name": "Rohit Kapoor", "appt_type": "teleconsult", "status": "confirmed",
+        "date": "2026-07-11", "time": "10:00", "booking_reference": "ARIA-2ND",
+    }]
+
+    await bk.handle_inbound_booking(None, redis, _text(wa, "cancel my appointment"))
+    rows = sent[-1]["rows"]
+    assert "Shivani" in rows[0]["description"]
+    assert "Rohit" in rows[1]["description"]
+
+    await bk.handle_inbound_booking(None, redis, _tap(wa, rows[1]["id"], rows[1]["title"]))
+    assert "Rohit Kapoor" in sent[-1]["body"]  # confirm prompt names the member
+
+
+# ── Identity gate: first-time-user onboarding (owner requirement 2026-07) ───
+
+
+class _RegDb:
+    """Just enough of an AsyncSession for the registration commit path."""
+
+    def __init__(self) -> None:
+        self.added: list = []
+
+    def add(self, obj) -> None:
+        self.added.append(obj)
+
+    async def commit(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
+        return None
+
+
+async def test_first_time_user_onboarding_walkthrough(
+    backend: dict, sent: list[dict]
+) -> None:
+    """No patient under the number → name → DOB → consent tap → registered
+    (phone auto-captured from the wa_id) → booking resumes at specialty."""
+    wa = "919000000040"
+    db = _RegDb()
+    redis = _MemoryRedis()
+    backend["roster"] = []
+
+    assert await bk.handle_inbound_booking(db, redis, _text(wa, "book appointment")) is True
+    assert sent[-1]["text"] in (
+        bk._COPY["en"]["reg_name_prompt"], bk._COPY["hi"]["reg_name_prompt"]
+    )
+    assert (await bk._load_session(redis, wa))["step"] == bk.STEP_REG_NAME
+
+    # Name (typed) → DOB prompt.
+    assert await bk.handle_inbound_booking(db, redis, _text(wa, "Rahul Sharma")) is True
+    assert "Rahul Sharma" in sent[-1]["text"]
+    assert (await bk._load_session(redis, wa))["step"] == bk.STEP_REG_DOB
+
+    # DOB (typed) → details card with the explicit consent button. The phone
+    # on the card is the wa_id's bare-mobile form — never typed by the user.
+    assert await bk.handle_inbound_booking(db, redis, _text(wa, "12/08/1990")) is True
+    assert {b["id"] for b in sent[-1]["rows"]} >= {"bk:regok", "bk:regedit"}
+    assert "Rahul Sharma" in sent[-1]["body"]
+    assert "9000000040" in sent[-1]["body"]
+
+    # Consent tap → registered + booking resumes at the specialty picker.
+    await bk.handle_inbound_booking(db, redis, _tap(wa, "bk:regok", "I agree ✅", kind="button_reply"))
+    reg = backend["resolved_ownership"]
+    assert reg is not None and reg["name"] == "Rahul Sharma"
+    assert reg["phone"] == "9000000040"          # auto-captured from the wa_id
+    assert str(reg["dob"]) == "1990-08-12"
+    from app.models.consent import Consent
+
+    consents = [o for o in db.added if isinstance(o, Consent)]
+    assert consents and consents[0].purpose == "whatsapp_registration"
+    assert backend["linked"] is not None          # wa_id linked to the new patient
+    assert sent[-1]["rows"][0]["id"].startswith("bk:spec:")
+    session = await bk._load_session(redis, wa)
+    assert session["patient_id"] and session["patient_name"] == "Rahul Sharma"
+
+
+async def test_onboarding_accepts_age_instead_of_dob(backend: dict, sent: list[dict]) -> None:
+    wa = "919000000041"
+    db = _RegDb()
+    redis = _MemoryRedis()
+    backend["roster"] = []
+    await bk.handle_inbound_booking(db, redis, _text(wa, "book appointment"))
+    await bk.handle_inbound_booking(db, redis, _text(wa, "Meena Devi"))
+    assert await bk.handle_inbound_booking(db, redis, _text(wa, "35")) is True
+    assert {b["id"] for b in sent[-1]["rows"]} >= {"bk:regok", "bk:regedit"}
+    assert "35" in sent[-1]["body"]  # the card echoes the age for confirmation
+
+
+async def test_onboarding_rejects_garbage_name_and_dob(backend: dict, sent: list[dict]) -> None:
+    wa = "919000000042"
+    db = _RegDb()
+    redis = _MemoryRedis()
+    backend["roster"] = []
+    await bk.handle_inbound_booking(db, redis, _text(wa, "book appointment"))
+
+    await bk.handle_inbound_booking(db, redis, _text(wa, "12345"))
+    assert sent[-1]["text"] in (
+        bk._COPY["en"]["reg_name_invalid"], bk._COPY["hi"]["reg_name_invalid"]
+    )
+    assert (await bk._load_session(redis, wa))["step"] == bk.STEP_REG_NAME
+
+    await bk.handle_inbound_booking(db, redis, _text(wa, "Rahul Sharma"))
+    await bk.handle_inbound_booking(db, redis, _text(wa, "yesterday maybe"))
+    assert sent[-1]["text"] in (
+        bk._COPY["en"]["reg_dob_invalid"], bk._COPY["hi"]["reg_dob_invalid"]
+    )
+    assert (await bk._load_session(redis, wa))["step"] == bk.STEP_REG_DOB
+
+
+def test_parse_dob_or_age_formats() -> None:
+    assert bk._parse_dob_or_age("12/08/1990") == {"dob": "1990-08-12", "age": None, "given": "dob"}
+    assert bk._parse_dob_or_age("1990-08-12")["dob"] == "1990-08-12"
+    parsed = bk._parse_dob_or_age("i am 35 years old")
+    assert parsed["age"] == 35 and parsed["given"] == "age"
+    assert bk._parse_dob_or_age("31/02/1990") is None   # impossible date
+    assert bk._parse_dob_or_age("12/08/2090") is None   # in the future
+    assert bk._parse_dob_or_age("300") is None          # impossible age
+    assert bk._parse_dob_or_age("no digits here") is None

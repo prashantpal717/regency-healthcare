@@ -9,12 +9,30 @@ session that remembers where the patient is in the flow.
 
 Flow (each arrow is one tap)::
 
-    [specialty] → [city] → [doctor] → [date] → [slot] → [Confirm ✅] → booked
+    [who is it for?] → [specialty] → [city] → [doctor] → [date] → [slot] → [Confirm ✅] → booked
 
 Entry points (both button-based):
   * Tapping a doctor in any Aria doctor-search list (row id ``bk:doc:<id>``)
     jumps straight to the date step — specialty/city/doctor already known.
   * A "book appointment" message with no doctor starts at the specialty step.
+
+Identity gate (runs first, at either entry point):
+  * **Multiple patients** registered under this number → a "who is this
+    appointment for?" picker; the flow then books strictly for the selected
+    patient (``patient_id``, ownership re-validated server-side at booking
+    time). One patient → selected silently.
+  * **No patient at all** (first-time WhatsApp user) → a short onboarding
+    detour mirroring the web Aria flow: ask their name, capture the mobile
+    number automatically from the ``wa_id`` (never typed), ask + confirm
+    DOB/age, and take an explicit DPDP consent tap before the details are
+    registered. Only then does the booking continue.
+  * Reschedule/cancel skip the gate — they act on an existing appointment,
+    whose patient is fixed.
+
+Addressing rule (owner requirement): only these booking steps reference the
+*selected* patient's name; general conversation (the Aria adapter, greeting)
+always addresses the main account holder
+(``whatsapp_identity_service.main_account_holder``).
 
 Manage flows (Phase 8 — parity with the web chat's ManageBookingFlow)::
 
@@ -87,6 +105,10 @@ _SESSION_TTL_SECONDS = settings.WHATSAPP_DISAMBIG_PROMPT_TTL_SECONDS
 _ID_PREFIX = "bk:"
 
 # Flow steps (stored in the session's ``step`` field).
+STEP_MEMBER = "choosing_patient"               # multi-patient number: whom for?
+STEP_REG_NAME = "onboarding_name"              # first-time user: name (typed)
+STEP_REG_DOB = "onboarding_dob"                # first-time user: DOB or age (typed)
+STEP_REG_CONFIRM = "onboarding_confirm"        # first-time user: details + consent tap
 STEP_SPECIALTY = "choosing_specialty"
 STEP_CITY = "choosing_city"
 STEP_DOCTOR = "choosing_doctor"
@@ -123,6 +145,55 @@ _COPY: dict[str, dict[str, str]] = {
         "support_footer": "📞 Need help? Call *92 2805 2805*",
         "manage_hint": "✍️ Message *reschedule* or *cancel appointment* anytime to make changes.",
         "book_hint": "✍️ Message *book appointment* anytime to start again.",
+        # Identity gate: whom is this appointment for?
+        "member_prompt": (
+            "🙋 *Who is this appointment for?*\n\n"
+            "Multiple patients are registered under this number.\n"
+            "Which person do you want me to proceed with the appointment for?"
+        ),
+        "member_button": "Choose patient",
+        "member_section": "Patients on this number",
+        "member_main_tag": "Account holder",
+        "member_expired": (
+            "⏳ *That selection didn't go through.*\n\n"
+            "✍️ Message *book appointment* to start again."
+        ),
+        # First-time-user onboarding (registration before the first booking)
+        "reg_name_prompt": (
+            "👋 *Welcome to Regency Healthcare!*\n\n"
+            "It looks like this is your first booking with us, so let me "
+            "quickly register you.\n\n"
+            "📱 Your mobile number is picked up automatically from this "
+            "WhatsApp account — no need to type it.\n\n"
+            "✍️ First, what's your *full name*?"
+        ),
+        "reg_name_invalid": "🤔 Please send just your name — for example, *Rahul Sharma*.",
+        "reg_dob_prompt": (
+            "📅 Thanks, *{name}*!\n\n"
+            "Now please share your *date of birth* (like *12/08/1990*) "
+            "or your *current age* in years (like *35*)."
+        ),
+        "reg_dob_invalid": (
+            "🤔 I couldn't read that.\n\n"
+            "Please send your date of birth like *12/08/1990*, "
+            "or just your age like *35*."
+        ),
+        "reg_confirm_prompt": (
+            "📋 *Please confirm your details*\n\n"
+            "👤 Name: *{name}*\n"
+            "📱 Mobile: *{phone}* (from this WhatsApp)\n"
+            "🎂 {dob_label}\n\n"
+            "🔒 By tapping *I agree* you consent to Regency Healthcare "
+            "storing these details to register you and manage your "
+            "appointments (DPDP Act 2023 — used only for this purpose)."
+        ),
+        "reg_agree_btn": "I agree ✅",
+        "reg_edit_btn": "Edit details",
+        "reg_done": "✅ *You're registered, {name}!*\n\nLet's continue with your booking…",
+        "reg_failed": (
+            "⚠️ *Couldn't complete your registration* just now.\n\n"
+            "📞 Need help? Call *92 2805 2805*"
+        ),
         # Booking steps
         "specialty_prompt": "🩺 *Let's book your appointment!*\n\nWhich department do you need?",
         "specialty_button": "Choose department",
@@ -225,6 +296,55 @@ _COPY: dict[str, dict[str, str]] = {
         "support_footer": "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें",
         "manage_hint": "✍️ बदलाव के लिए कभी भी *reschedule* या *cancel appointment* लिखें।",
         "book_hint": "✍️ दोबारा शुरू करने के लिए कभी भी *book appointment* लिखें।",
+        # Identity gate: whom is this appointment for?
+        "member_prompt": (
+            "🙋 *यह अपॉइंटमेंट किसके लिए है?*\n\n"
+            "इस नंबर पर एक से अधिक मरीज़ दर्ज हैं।\n"
+            "मैं किस व्यक्ति के लिए अपॉइंटमेंट आगे बढ़ाऊँ?"
+        ),
+        "member_button": "मरीज़ चुनें",
+        "member_section": "इस नंबर के मरीज़",
+        "member_main_tag": "खाताधारक",
+        "member_expired": (
+            "⏳ *वह चुनाव पूरा नहीं हो सका।*\n\n"
+            "✍️ दोबारा शुरू करने के लिए *book appointment* लिखें।"
+        ),
+        # First-time-user onboarding (registration before the first booking)
+        "reg_name_prompt": (
+            "👋 *Regency Healthcare में आपका स्वागत है!*\n\n"
+            "लगता है यह हमारे साथ आपकी पहली बुकिंग है, तो पहले मैं आपका "
+            "पंजीकरण कर लेती हूँ।\n\n"
+            "📱 आपका मोबाइल नंबर इसी WhatsApp खाते से अपने-आप ले लिया गया है "
+            "— टाइप करने की ज़रूरत नहीं।\n\n"
+            "✍️ सबसे पहले, आपका *पूरा नाम* क्या है?"
+        ),
+        "reg_name_invalid": "🤔 कृपया केवल अपना नाम भेजें — जैसे, *राहुल शर्मा*।",
+        "reg_dob_prompt": (
+            "📅 धन्यवाद, *{name}*!\n\n"
+            "अब कृपया अपनी *जन्म तिथि* भेजें (जैसे *12/08/1990*) "
+            "या अपनी *वर्तमान आयु* वर्षों में (जैसे *35*)।"
+        ),
+        "reg_dob_invalid": (
+            "🤔 यह समझ नहीं आया।\n\n"
+            "कृपया जन्म तिथि *12/08/1990* जैसे भेजें, "
+            "या केवल आयु जैसे *35*।"
+        ),
+        "reg_confirm_prompt": (
+            "📋 *कृपया अपनी जानकारी की पुष्टि करें*\n\n"
+            "👤 नाम: *{name}*\n"
+            "📱 मोबाइल: *{phone}* (इसी WhatsApp से)\n"
+            "🎂 {dob_label}\n\n"
+            "🔒 *सहमत हूँ* दबाने पर आप Regency Healthcare को पंजीकरण और "
+            "अपॉइंटमेंट प्रबंधन हेतु यह जानकारी सुरक्षित रखने की सहमति देते "
+            "हैं (DPDP Act 2023 — केवल इसी उद्देश्य के लिए)।"
+        ),
+        "reg_agree_btn": "सहमत हूँ ✅",
+        "reg_edit_btn": "जानकारी बदलें",
+        "reg_done": "✅ *आपका पंजीकरण हो गया, {name}!*\n\nचलिए आपकी बुकिंग आगे बढ़ाते हैं…",
+        "reg_failed": (
+            "⚠️ *अभी आपका पंजीकरण पूरा नहीं हो सका।*\n\n"
+            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+        ),
         # Booking steps
         "specialty_prompt": "🩺 *चलिए आपका अपॉइंटमेंट बुक करते हैं!*\n\nआपको कौन-सा विभाग चाहिए?",
         "specialty_button": "विभाग चुनें",
@@ -528,6 +648,293 @@ async def _resolve_patient_name(db: AsyncSession, wa_id: str, contact_name: Opti
     return "WhatsApp Patient"
 
 
+# ── Identity gate: whom is this appointment for? ────────────────────────────
+#
+# Runs once at every booking entry point (cold "book appointment" start AND a
+# doctor tapped straight from an Aria search list) before the first booking
+# step. Reschedule/cancel never pass through it — they act on an existing
+# appointment whose patient is fixed.
+
+
+def _display_name(name: Optional[str], contact_name: Optional[str]) -> str:
+    """Placeholder-safe display form of a roster name."""
+    n = (name or "").strip()
+    if n and not n.startswith("Patient "):
+        return n[:120]
+    if contact_name and len(contact_name.strip()) >= 2:
+        return contact_name.strip()[:120]
+    return n or "WhatsApp Patient"
+
+
+async def _ensure_patient_selected(
+    db: AsyncSession, redis: Any, wa_id: str, session: dict
+) -> bool:
+    """Resolve WHO the booking is for before any booking step runs.
+
+    Returns ``True`` when the patient is resolved (``session["patient_id"]``
+    set) and the flow may continue. Returns ``False`` when a prompt was just
+    sent — the member picker (>1 patient on this number) or the first
+    onboarding question (no patient at all) — and the flow is paused until
+    the contact answers.
+    """
+    from app.services import booking_identity
+
+    if session.get("patient_id"):
+        return True
+    lang = session["lang"]
+    phone = whatsapp_identity_service.to_mobile_format(wa_id)
+    roster = await booking_identity.roster(phone, db)
+
+    if not roster:
+        # First-time user: register (name → DOB/age → consent) before booking.
+        session["step"] = STEP_REG_NAME
+        await _save_session(redis, wa_id, session)
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "reg_name_prompt"))
+        return False
+
+    if len(roster) == 1:
+        session["patient_id"] = roster[0]["id"]
+        session["patient_name"] = _display_name(roster[0]["name"], session.get("contact_name"))
+        return True
+
+    # Multiple patients under one number — never guess; ask every booking.
+    session["step"] = STEP_MEMBER
+    # id → name map doubles as the tap-ownership check (only ids we listed
+    # for THIS wa_id are selectable), same boundary as the manage flows.
+    session["members"] = {p["id"]: p["name"] for p in roster[:10]}
+    rows = []
+    for i, p in enumerate(roster[:10]):
+        desc = _t(lang, "member_main_tag") if i == 0 else (
+            f"Age {p['age']}" if p.get("age") is not None and lang == "en"
+            else (f"आयु {p['age']}" if p.get("age") is not None else "")
+        )
+        rows.append(
+            {
+                "id": f"{_ID_PREFIX}member:{p['id']}",
+                "title": p["name"][:24],
+                **({"description": desc[:72]} if desc else {}),
+            }
+        )
+    await _save_session(redis, wa_id, session)
+    await whatsapp_service.send_interactive_list(
+        db, wa_id,
+        body_text=_t(lang, "member_prompt"),
+        button_text=_t(lang, "member_button"),
+        rows=rows,
+        section_title=_t(lang, "member_section"),
+    )
+    return False  # a prompt was sent; flow paused until the contact answers
+
+
+async def _resume_flow(db: AsyncSession, redis: Any, wa_id: str, session: dict) -> None:
+    """Continue to the step the booking was headed for before the identity
+    gate paused it (``resume`` is set at the entry point)."""
+    if session.get("resume") == "type":
+        await _send_type_picker(db, redis, wa_id, session)
+    else:
+        await _send_specialty_picker(db, redis, wa_id, session)
+
+
+def _match_member_by_text(text: str, members: dict[str, str]) -> Optional[str]:
+    """Typed (not tapped) member pick: exact or first-name match, else None."""
+    t = (text or "").strip().lower()
+    if not t:
+        return None
+    for pid, name in members.items():
+        n = (name or "").strip().lower()
+        if not n:
+            continue
+        if t == n or t == n.split()[0]:
+            return pid
+    return None
+
+
+def _parse_dob_or_age(text: str) -> Optional[dict]:
+    """Typed DOB or age → ``{"dob": iso, "age": int|None, "given": "dob"|"age"}``.
+
+    Accepts *DD/MM/YYYY* (also ``-``/``.`` separators), ISO *YYYY-MM-DD*, or
+    a bare age in years ("35", "35 years", "35 साल"). An age is converted to
+    an approximate DOB (same month/day, N years back) so the patient row
+    still gets a usable ``date_of_birth``. Returns ``None`` when nothing
+    plausible parses — the flow re-asks instead of storing garbage.
+    """
+    import re
+    from datetime import date as date_cls
+
+    t = (text or "").strip()
+    today = date_cls.today()
+
+    def _valid(d: date_cls) -> bool:
+        return date_cls(today.year - 120, 1, 1) < d <= today
+
+    m = re.search(r"\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})\b", t)
+    if m:
+        day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            dob = date_cls(year, month, day)
+        except ValueError:
+            return None
+        return {"dob": dob.isoformat(), "age": None, "given": "dob"} if _valid(dob) else None
+
+    m = re.search(r"\b(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})\b", t)
+    if m:
+        year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            dob = date_cls(year, month, day)
+        except ValueError:
+            return None
+        return {"dob": dob.isoformat(), "age": None, "given": "dob"} if _valid(dob) else None
+
+    m = re.search(r"(?<!\d)(\d{1,3})(?!\d)", t)
+    if m and not re.search(r"\d{4}", t):
+        age = int(m.group(1))
+        if 0 < age < 120:
+            year = today.year - age
+            try:
+                dob = date_cls(year, today.month, today.day)
+            except ValueError:  # Feb 29 birthday-of-today edge
+                dob = date_cls(year, today.month, 28)
+            return {"dob": dob.isoformat(), "age": age, "given": "age"}
+    return None
+
+
+def _reg_dob_label(session: dict, lang: str) -> str:
+    """Human line for the confirm card — echoes what the contact gave."""
+    if session.get("reg_given") == "age":
+        return (f"आयु: *{session['reg_age']} वर्ष*" if lang == "hi"
+                else f"Age: *{session['reg_age']} years*")
+    from datetime import date as date_cls
+
+    dob = date_cls.fromisoformat(session["reg_dob"])
+    label = dob.strftime("%d %b %Y")
+    return f"जन्म तिथि: *{label}*" if lang == "hi" else f"Date of birth: *{label}*"
+
+
+async def _send_reg_confirm(db: AsyncSession, redis: Any, wa_id: str, session: dict) -> None:
+    """Details + explicit DPDP consent tap — confirming the typed DOB/age and
+    authorising storage of the registration details in one gate."""
+    lang = session["lang"]
+    phone = whatsapp_identity_service.to_mobile_format(wa_id)
+    body = _t(lang, "reg_confirm_prompt").format(
+        name=session["reg_name"],
+        phone=phone,
+        dob_label=_reg_dob_label(session, lang),
+    )
+    session["step"] = STEP_REG_CONFIRM
+    await _save_session(redis, wa_id, session)
+    await whatsapp_service.send_interactive_buttons(
+        db, wa_id,
+        body_text=body,
+        buttons=[
+            {"id": f"{_ID_PREFIX}regok", "title": _t(lang, "reg_agree_btn")[:20]},
+            {"id": f"{_ID_PREFIX}regedit", "title": _t(lang, "reg_edit_btn")[:20]},
+            {"id": f"{_ID_PREFIX}cancel", "title": _t(lang, "cancel_btn")[:20]},
+        ],
+    )
+
+
+async def _do_register(db: AsyncSession, redis: Any, wa_id: str, session: dict) -> bool:
+    """Consent tap → create the User + Patient and continue the booking.
+
+    The consent tap on the details card is the DPDP capture moment: a
+    timestamped, policy-versioned ``Consent(purpose="whatsapp_registration")``
+    row plus an ``audit_logs`` row are written with the new patient. The
+    phone comes from the ``wa_id`` (Meta-authenticated), never typed — the
+    same "the number IS the identity" basis the whole WhatsApp channel rests
+    on. Returns ``True`` on success (session now carries the patient),
+    ``False`` after a failure reply.
+    """
+    import uuid as uuid_mod
+    from datetime import date as date_cls, datetime, timezone
+
+    from app.models.audit_log import AuditLog
+    from app.models.consent import Consent
+    from app.schemas.patient import DPDP_POLICY_VERSION
+    from app.services import booking_identity
+
+    lang = session["lang"]
+    if not session.get("reg_name") or not session.get("reg_dob"):
+        await _clear_session(redis, wa_id)
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "expired"))
+        return False
+    phone = whatsapp_identity_service.to_mobile_format(wa_id)
+    try:
+        patient = await booking_identity.resolve_online_patient(
+            db,
+            phone=phone,
+            patient_id=None,
+            new_patient_name=session["reg_name"],
+            new_patient_dob=date_cls.fromisoformat(session["reg_dob"]),
+        )
+        db.add(
+            Consent(
+                patient_id=patient.id,
+                purpose="whatsapp_registration",
+                version=DPDP_POLICY_VERSION,
+                granted_at=datetime.now(timezone.utc),
+                is_active=True,
+            )
+        )
+        db.add(
+            AuditLog(
+                id=uuid_mod.uuid4(),
+                user_id=None,  # webhook delivery — no authenticated actor
+                action="whatsapp.registration.created",
+                resource_type="patient",
+                resource_id=patient.id,
+                metadata_={"wa_id_suffix": _redact(wa_id), "policy_version": DPDP_POLICY_VERSION},
+            )
+        )
+        # Link the wa_id so greetings/manage flows recognise them immediately.
+        await whatsapp_identity_service.link_patient(db, wa_id, patient.id)
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        log.warning("whatsapp_registration_failed", wa_id_suffix=_redact(wa_id), error=str(exc))
+        await _clear_session(redis, wa_id)
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "reg_failed"))
+        return False
+
+    session["patient_id"] = str(patient.id)
+    session["patient_name"] = session["reg_name"]
+    await _save_session(redis, wa_id, session)
+    log.info("whatsapp_registration_created", wa_id_suffix=_redact(wa_id))
+    await whatsapp_service.send_text(
+        db, wa_id, _t(lang, "reg_done").format(name=session["reg_name"])
+    )
+    return True
+
+
+async def _handle_onboarding_text(
+    db: AsyncSession, redis: Any, wa_id: str, session: dict, text: str
+) -> None:
+    """Consume a typed answer for the onboarding steps (name, then DOB/age)."""
+    lang = session["lang"]
+    step = session.get("step")
+    if step == STEP_REG_NAME:
+        name = (text or "").strip()
+        # A name, not a sentence/number: 2-60 chars, has letters, no digits.
+        if not (2 <= len(name) <= 60) or any(ch.isdigit() for ch in name) or len(name.split()) > 5:
+            await whatsapp_service.send_text(db, wa_id, _t(lang, "reg_name_invalid"))
+            return
+        session["reg_name"] = name[:120]
+        session["step"] = STEP_REG_DOB
+        await _save_session(redis, wa_id, session)
+        await whatsapp_service.send_text(
+            db, wa_id, _t(lang, "reg_dob_prompt").format(name=session["reg_name"])
+        )
+        return
+    # STEP_REG_DOB
+    parsed = _parse_dob_or_age(text or "")
+    if parsed is None:
+        await whatsapp_service.send_text(db, wa_id, _t(lang, "reg_dob_invalid"))
+        return
+    session["reg_dob"] = parsed["dob"]
+    session["reg_age"] = parsed["age"]
+    session["reg_given"] = parsed["given"]
+    await _send_reg_confirm(db, redis, wa_id, session)
+
+
 # ── Step senders (build + transport one interactive message) ────────────────
 
 
@@ -727,9 +1134,15 @@ async def _send_confirm(db: AsyncSession, redis: Any, wa_id: str, session: dict)
         if session.get("mode") == "reschedule"
         else "🧾 *Confirm your appointment*"
     )
+    # The selected patient's name is booking-scoped by design: only these
+    # flow steps name them; general conversation addresses the main account
+    # holder (see module docstring).
+    patient_line_hi = f"🙋 मरीज़: *{session['patient_name']}*\n" if session.get("patient_name") else ""
+    patient_line_en = f"🙋 Patient: *{session['patient_name']}*\n" if session.get("patient_name") else ""
     if lang == "hi":
         body = (
             f"{headline_hi}\n\n"
+            f"{patient_line_hi}"
             f"👨‍⚕️ *{session['doctor_name']}*\n"
             f"🏥 {session.get('hospital', '')} ({session.get('city', '')})\n"
             f"🩺 {mode}\n"
@@ -741,6 +1154,7 @@ async def _send_confirm(db: AsyncSession, redis: Any, wa_id: str, session: dict)
     else:
         body = (
             f"{headline_en}\n\n"
+            f"{patient_line_en}"
             f"👨‍⚕️ *{session['doctor_name']}*\n"
             f"🏥 {session.get('hospital', '')} ({session.get('city', '')})\n"
             f"🩺 {mode}\n"
@@ -764,14 +1178,25 @@ async def _send_confirm(db: AsyncSession, redis: Any, wa_id: str, session: dict)
 # ── Manage flows: cancel + reschedule (Phase 8 — web ManageBookingFlow parity) ─
 
 
-def _manage_row_label(appt: dict, lang: str) -> str:
-    """One-line summary of an appointment for the confirm prompt."""
+def _manage_row_label(appt: dict, lang: str, *, show_patient: bool = False) -> str:
+    """One-line summary of an appointment for the confirm prompt.
+
+    ``show_patient`` prefixes whose appointment it is — set when the number's
+    bookings span more than one family member, so "cancel the first one" can
+    never silently hit the wrong person's visit.
+    """
     kind = (
         ("OPD" if appt["appt_type"] == "opd" else "वीडियो परामर्श")
         if lang == "hi"
         else ("OPD" if appt["appt_type"] == "opd" else "Video consult")
     )
-    return f"{appt['doctor_name']} — {appt['date']} {appt['time']} ({kind})"
+    label = f"{appt['doctor_name']} — {appt['date']} {appt['time']} ({kind})"
+    if show_patient and appt.get("patient_name"):
+        label = (
+            f"{appt['patient_name']} के लिए: {label}" if lang == "hi"
+            else f"For {appt['patient_name']}: {label}"
+        )
+    return label
 
 
 async def _gather_managed_appts(db: AsyncSession, wa_id: str) -> list[dict]:
@@ -831,6 +1256,11 @@ async def _send_manage_picker(
         await whatsapp_service.send_text(db, wa_id, _t(lang, "no_active_appts"))
         await _clear_session(redis, wa_id)
         return
+    # Bookings for more than one family member on this number → every row and
+    # confirm label says whose visit it is, so the tap can't hit the wrong
+    # person's appointment.
+    holders = {a.get("patient_name") for a in appts[:10] if a.get("patient_name")}
+    multi_holder = len(holders) > 1
     rows = [
         {
             "id": f"{_ID_PREFIX}{action}:{a['id']}",
@@ -839,6 +1269,7 @@ async def _send_manage_picker(
                 f"{a['date']} {a['time']} · "
                 + (("OPD" if a["appt_type"] == "opd" else "वीडियो") if lang == "hi"
                    else ("OPD" if a["appt_type"] == "opd" else "Video"))
+                + (f" · {a['patient_name'].split()[0]}" if multi_holder and a.get("patient_name") else "")
             )[:72],
         }
         for a in appts[:10]
@@ -850,9 +1281,10 @@ async def _send_manage_picker(
     # new target must come from the same doctor's sessions/slots).
     session["manage_appts"] = {
         str(a["id"]): {
-            "label": _manage_row_label(a, lang),
+            "label": _manage_row_label(a, lang, show_patient=multi_holder),
             "appt_type": a["appt_type"],
             "doctor_id": str(a["doctor_id"]),
+            "patient_name": a.get("patient_name"),
         }
         for a in appts[:10]
     }
@@ -1025,7 +1457,13 @@ async def _do_book(db: AsyncSession, redis: Any, wa_id: str, session: dict) -> N
 
 async def _book_tele_slot(db: AsyncSession, redis: Any, wa_id: str, session: dict) -> None:
     lang = session["lang"]
-    name = await _resolve_patient_name(db, wa_id, session.get("contact_name"))
+    name = session.get("patient_name") or await _resolve_patient_name(
+        db, wa_id, session.get("contact_name")
+    )
+    # The identity gate's pick rides along as patient_id — ``book_via_aria``
+    # re-validates it against this phone's roster (resolve_online_patient)
+    # before booking, so the write lands strictly on the selected patient.
+    patient_id = session.get("patient_id")
     req = AriaBookingRequest(
         doctor_id=UUID(session["doctor_id"]),
         slot_id=UUID(session["slot_id"]),
@@ -1035,6 +1473,7 @@ async def _book_tele_slot(db: AsyncSession, redis: Any, wa_id: str, session: dic
         # format so this booking links to an existing portal account
         # instead of creating an orphan Patient (M19.9 sync bug).
         patient_phone=whatsapp_identity_service.to_mobile_format(wa_id),
+        patient_id=UUID(patient_id) if patient_id else None,
         appt_type="teleconsult",
         language=lang,
         consent_given=True,  # the Confirm tap IS the consent + HITL gate
@@ -1046,9 +1485,11 @@ async def _book_tele_slot(db: AsyncSession, redis: Any, wa_id: str, session: dic
         # ``result.message`` — that string is shared with the web widget,
         # where phone-style bold/emoji layout would be wrong. Failure
         # messages ARE relayed: they carry the domain-specific reason.
+        patient_line = f"🙋 {'मरीज़' if lang == 'hi' else 'Patient'}: *{name}*\n" if name else ""
         if lang == "hi":
             msg = (
                 f"✅ *अपॉइंटमेंट कन्फर्म!*\n\n"
+                f"{patient_line}"
                 f"👨‍⚕️ *{session['doctor_name']}*\n"
                 f"🏥 {session.get('hospital', '')} ({session.get('city', '')})\n"
                 f"📅 {session.get('date', '')}\n"
@@ -1059,6 +1500,7 @@ async def _book_tele_slot(db: AsyncSession, redis: Any, wa_id: str, session: dic
         else:
             msg = (
                 f"✅ *Appointment confirmed!*\n\n"
+                f"{patient_line}"
                 f"👨‍⚕️ *{session['doctor_name']}*\n"
                 f"🏥 {session.get('hospital', '')} ({session.get('city', '')})\n"
                 f"📅 {session.get('date', '')}\n"
@@ -1084,16 +1526,33 @@ async def _book_opd_token(db: AsyncSession, redis: Any, wa_id: str, session: dic
     time. The Confirm tap is the consent + HITL gate.
     """
     lang = session["lang"]
-    name = await _resolve_patient_name(db, wa_id, session.get("contact_name"))
+    name = session.get("patient_name") or await _resolve_patient_name(
+        db, wa_id, session.get("contact_name")
+    )
+    phone = whatsapp_identity_service.to_mobile_format(wa_id)
     try:
+        # ``book_opd_token(patient_id=…)`` loads the row without a phone-
+        # ownership check, so the identity gate's pick is re-validated here
+        # against this number's roster first (resolve_online_patient) — the
+        # same server-side boundary the tele leg gets inside book_via_aria.
+        patient_id: Optional[UUID] = None
+        if session.get("patient_id"):
+            from app.services import booking_identity
+
+            patient = await booking_identity.resolve_online_patient(
+                db, phone=phone, patient_id=UUID(session["patient_id"]),
+                new_patient_name=None, new_patient_dob=None,
+            )
+            patient_id = patient.id
         res = await opd_booking_service.book_opd_token(
             db,
             UUID(session["opd_session_id"]),
+            patient_id=patient_id,
             patient_name=name,
             # Convert the 12-digit wa_id to the portal's bare-10-digit
             # mobile format so this booking links to an existing portal
             # account instead of creating an orphan Patient (M19.9 sync bug).
-            patient_phone=whatsapp_identity_service.to_mobile_format(wa_id),
+            patient_phone=phone,
             chief_complaint=_DEFAULT_COMPLAINT,
         )
     except (PermissionError, ValueError, LookupError) as exc:
@@ -1116,9 +1575,11 @@ async def _book_opd_token(db: AsyncSession, redis: Any, wa_id: str, session: dic
     qpos = res.get("queue_position", token)
     eta = res.get("estimated_visit_time", "")
     eta_hm = eta[11:16] if len(eta) >= 16 else eta  # ISO datetime → HH:MM
+    patient_line = f"🙋 {'मरीज़' if lang == 'hi' else 'Patient'}: *{name}*\n" if name else ""
     if lang == "hi":
         msg = (
             f"✅ *OPD टोकन बुक हो गया!*\n\n"
+            f"{patient_line}"
             f"🎟️ टोकन *#{token}*\n"
             f"👨‍⚕️ *{res['doctor_name']}*\n"
             f"📅 {res['session_date']}, {res['start_time']} बजे से\n"
@@ -1129,6 +1590,7 @@ async def _book_opd_token(db: AsyncSession, redis: Any, wa_id: str, session: dic
     else:
         msg = (
             f"✅ *OPD token booked!*\n\n"
+            f"{patient_line}"
             f"🎟️ Token *#{token}*\n"
             f"👨‍⚕️ *{res['doctor_name']}*\n"
             f"📅 {res['session_date']}, from {res['start_time']}\n"
@@ -1146,10 +1608,15 @@ async def _book_opd_token(db: AsyncSession, redis: Any, wa_id: str, session: dic
 async def start_booking(
     db: AsyncSession, redis: Any, message: WhatsAppInboundMessage, contact_name: Optional[str] = None
 ) -> None:
-    """Kick off a fresh booking session at the specialty step."""
+    """Kick off a fresh booking session — identity gate first, then specialty."""
     wa_id = message.from_
     lang = await whatsapp_lang_service.resolve(redis, wa_id, message.extract_text() or "")
-    session = {"step": STEP_SPECIALTY, "lang": lang, "contact_name": contact_name, "strays": 0}
+    session = {
+        "step": STEP_SPECIALTY, "lang": lang, "contact_name": contact_name,
+        "strays": 0, "resume": "specialty",
+    }
+    if not await _ensure_patient_selected(db, redis, wa_id, session):
+        return  # member picker / onboarding prompt sent; flow resumes on reply
     await _send_specialty_picker(db, redis, wa_id, session)
 
 
@@ -1193,6 +1660,9 @@ async def send_appointment_list(
         await whatsapp_service.send_text(db, wa_id, _t(lang, "no_active_appts"))
         return
 
+    # Family numbers hold several people's bookings — say whose each is.
+    holders = {a.get("patient_name") for a in appts[:10] if a.get("patient_name")}
+    multi_holder = len(holders) > 1
     lines = [_t(lang, "list_title").format(count=len(appts))]
     for i, a in enumerate(appts[:10], start=1):
         kind = (
@@ -1201,6 +1671,11 @@ async def send_appointment_list(
             else ("OPD" if a["appt_type"] == "opd" else "Video")
         )
         detail = f"    📅 {a['date']} · 🕐 {a['time']} · {kind}"
+        if multi_holder and a.get("patient_name"):
+            detail += (
+                f"\n    🙋 {a['patient_name']} के लिए" if lang == "hi"
+                else f"\n    🙋 For {a['patient_name']}"
+            )
         if a.get("booking_reference"):
             detail += f"\n    🆔 {a['booking_reference']}"
         lines.append(f"\n{i}. 👨‍⚕️ *{a['doctor_name']}*\n{detail}")
@@ -1241,6 +1716,28 @@ async def handle_inbound_booking(
             await _clear_session(redis, wa_id)
             await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "cancelled"))
             return True
+        # Onboarding steps are the flow's only typed answers — consume them
+        # before the stray counter can misread a name/DOB as chit-chat. An
+        # explicit "cancel/reschedule my appointment" still escapes (checked
+        # first below): its verb+noun shape can never be a name or a DOB.
+        if (
+            session.get("step") in (STEP_REG_NAME, STEP_REG_DOB)
+            and not _is_cancel_trigger(message)
+            and not _is_reschedule_trigger(message)
+        ):
+            await _handle_onboarding_text(db, redis, wa_id, session, message.extract_text() or "")
+            return True
+        # A typed (not tapped) member pick — "Rohit" while the "who is this
+        # appointment for?" list is open — resolves like the tap would.
+        if session.get("step") == STEP_MEMBER:
+            pid = _match_member_by_text(message.extract_text() or "", session.get("members", {}))
+            if pid is not None:
+                session["patient_id"] = pid
+                session["patient_name"] = _display_name(
+                    session["members"][pid], session.get("contact_name")
+                )
+                await _resume_flow(db, redis, wa_id, session)
+                return True
         # An explicit "cancel/reschedule my appointment" always wins over
         # whatever flow is currently live — most often a booking session the
         # patient started earlier and abandoned (still inside its ~1h TTL).
@@ -1405,7 +1902,46 @@ async def _dispatch_tap(
             await _clear_session(redis, wa_id)
             return
         session.update(info)  # doctor_id, doctor_name, specialty, city, hospital, fee
+        # A doctor tapped straight from an Aria search list is a booking
+        # entry point too — the identity gate must run before the first
+        # booking step, resuming at the type picker once resolved.
+        session["resume"] = "type"
+        if not await _ensure_patient_selected(db, redis, wa_id, session):
+            return
         await _send_type_picker(db, redis, wa_id, session)
+        return
+
+    if kind == "member":
+        # Re-derive the roster server-side rather than trusting the tapped
+        # row id — the same top-risk mitigation the identity disambiguation
+        # flow applies (the id round-trips through a webhook payload).
+        from app.services import booking_identity
+
+        listed = session.get("members", {})
+        phone = whatsapp_identity_service.to_mobile_format(wa_id)
+        roster = await booking_identity.roster(phone, db)
+        matched = next((p for p in roster if p["id"] == value), None)
+        if value not in listed or matched is None:
+            await _clear_session(redis, wa_id)
+            await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "member_expired"))
+            return
+        session["patient_id"] = matched["id"]
+        session["patient_name"] = _display_name(matched["name"], session.get("contact_name"))
+        await _resume_flow(db, redis, wa_id, session)
+        return
+
+    if kind == "regok":
+        if await _do_register(db, redis, wa_id, session):
+            await _resume_flow(db, redis, wa_id, session)
+        return
+
+    if kind == "regedit":
+        # Start the details over from the name — both fields re-collected.
+        session.pop("reg_name", None)
+        session.pop("reg_dob", None)
+        session["step"] = STEP_REG_NAME
+        await _save_session(redis, wa_id, session)
+        await whatsapp_service.send_text(db, wa_id, _t(session["lang"], "reg_name_prompt"))
         return
 
     if kind == "type":
