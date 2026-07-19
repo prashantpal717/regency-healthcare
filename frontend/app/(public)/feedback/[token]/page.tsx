@@ -24,7 +24,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
@@ -273,6 +273,7 @@ function isLowScore(q: PublicSurveyQuestion, score: number): boolean {
 function SurveyWizard({ survey }: { survey: PublicSurvey }) {
   const { t, lang, isHindi } = useI18n();
   const S = t.feedbackSurvey;
+  const queryClient = useQueryClient();
 
   // Drill-down questions are held out of the normal flow and spliced in
   // right after the first low rating — at most once, so the survey never
@@ -312,7 +313,18 @@ function SurveyWizard({ survey }: { survey: PublicSurvey }) {
         consent_policy_version: CONSENT_POLICY_VERSION,
       });
     },
-    onSuccess: () => setStep(steps.length),
+    onSuccess: () => {
+      setStep(steps.length);
+      // Refetch the pending-invites list now, in the background, so the
+      // cache is already correct by the time the patient returns to the
+      // dashboard. Plain invalidation isn't enough here: the dashboard
+      // card is unmounted while this page is open, so it counts as an
+      // "inactive" query — invalidateQueries only auto-refetches active
+      // ones by default, and the app sets refetchOnMount: false (so a
+      // later remount wouldn't fetch either). refetchType: "all" forces
+      // the inactive query to refetch too.
+      queryClient.invalidateQueries({ queryKey: ["portal", "feedback-invites"], refetchType: "all" });
+    },
   });
 
   /** Advance, or submit when the last question was just answered. */
