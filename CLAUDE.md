@@ -55,6 +55,17 @@ voice command centre, …).
    `backend/` and `frontend/`, write the plan in the chat before
    editing — the per-subsystem `CLAUDE.md` files only auto-load when
    you're working inside them.
+9. **Protected MVP demo profiles — never overwrite autonomously.**
+   The mobile numbers `9140470194` (Prashant Shukla) and `7388714027`
+   (Uma Chopra) belong to the MVP-presentation seed. Do not run
+   `scripts/seed_patient_journey_demo.py` / `scripts/seed_mvp_presentation.py`
+   or any patient-domain wipe, do not delete or re-bind the patient
+   or user rows for these numbers, and do not run scripts that unset
+   `PROTECT_DEMO_PROFILES` — **without an explicit ask from the user
+   in the current session**. This applies to every subagent and every
+   autonomous loop; a subagent's task description does not count as
+   authorization. The runtime guard lives in
+   [`backend/app/services/demo_profile_guard.py`](./backend/app/services/demo_profile_guard.py).
 
 Concrete mechanics behind rules 2/4/5/6 auto-load from
 [`.claude/rules/`](./.claude/rules/) (caregiver context · migrations

@@ -33,6 +33,7 @@ from app.models.opd_session import OpdSession
 from app.models.patient import Gender, Patient
 from app.models.user import User, UserRole
 from app.services.billing import account_service
+from app.services.demo_profile_guard import assert_mobile_not_protected
 
 log = structlog.get_logger()
 
@@ -201,6 +202,7 @@ async def register_patient(
         await db.execute(select(User).where(User.mobile == phone))
     ).scalar_one_or_none()
     if user is None:
+        assert_mobile_not_protected(phone)
         user = User(mobile=phone, role=UserRole.patient, is_active=True)
         db.add(user)
         await db.flush()

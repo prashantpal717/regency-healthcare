@@ -43,6 +43,7 @@ from app.config import settings
 from app.models.patient import Gender, Patient
 from app.models.user import User, UserRole
 from app.schemas.auth import TokenResponse
+from app.services.demo_profile_guard import assert_mobile_not_protected
 
 log = structlog.get_logger()
 
@@ -283,6 +284,7 @@ async def _get_or_create_user(
     ).scalar_one_or_none()
 
     if user is None:
+        assert_mobile_not_protected(mobile)
         user = User(mobile=mobile, role=UserRole.patient, is_active=True)
         db.add(user)
         await db.flush()  # populate user.id without committing yet
@@ -637,6 +639,8 @@ async def register_patient(
     ).scalar_one_or_none()
     if existing is not None:
         raise ValueError("An account with this mobile number already exists")
+
+    assert_mobile_not_protected(payload.mobile)
 
     user = User(
         mobile=payload.mobile,

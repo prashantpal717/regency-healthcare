@@ -70,7 +70,7 @@ const STATS = [
   { icon: Building2,   target: 7,      suffix: "",  labelKey: "facilities" as const },
   { icon: Bed,         target: 1000,   suffix: "+", labelKey: "beds"       as const },
   { icon: HeartPulse,  target: 100000, suffix: "+", labelKey: "surgeries"  as const },
-  { icon: Clock,       target: 29,     suffix: "+", labelKey: "trust"      as const },
+  { icon: Clock,       target: 30,     suffix: "+", labelKey: "trust"      as const },
   // NABH+NABL tile replaced May 2026 with the verified workforce footprint
   // — the trust signal moved into the Centers of Excellence accreditation
   // strip, freeing this slot for a number that better matches the rest of

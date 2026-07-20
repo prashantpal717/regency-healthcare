@@ -97,8 +97,11 @@ export function AriaChat({ greeting }: AriaChatProps) {
   // Single handler for the speaker icon — stops any in-flight playback and
   // flips the persistent mute preference. Clicking while Aria is speaking
   // acts as an immediate "shut up" without losing the toggle's mute role.
+  // `stopAudio` is unconditional and covers BOTH engines (backend MP3 and
+  // the booking panel's browser TTS via the shared queue) — the M20 fix
+  // for "the speaker icon didn't stop the voice-booking prompts".
   const handleVoiceToggle = () => {
-    if (voice.isSpeaking) voice.stopAudio();
+    voice.stopAudio();
     chat.toggleVoiceMuted();
   };
 
@@ -256,35 +259,28 @@ export function AriaChat({ greeting }: AriaChatProps) {
               // can see + hear the confirmation, then dismiss.
               window.setTimeout(() => setShowVoiceBooking(false), 4000);
             }}
-            onSpeak={(text, onEnded) => {
-              // Speak via browser TTS, honouring the user's global mute
-              // preference.
+            onSpeak={(text, onEnded, interrupt) => {
+              // Speak via the shared browser-TTS queue in `useAriaVoice`,
+              // honouring the user's global mute preference.
               //
-              // M19.1 — we used to call `speechSynthesis.cancel()` before
-              // every `.speak()`, which killed acks mid-stream when the
-              // next step prompt fired 250 ms later. Now we queue
-              // utterances back-to-back, so a "Got it — Cardiology" plays
-              // in full before "Which city?" starts. The audio gets
-              // flushed automatically when the panel unmounts (cancel
-              // call in the unmount effect below).
+              // M20 — the panel marks the FIRST utterance of each turn
+              // with `interrupt: true`, which flushes any stale queued
+              // speech from the previous turn (the "Aria keeps repeating
+              // old prompts" bug), while the follow-up prompt of the SAME
+              // turn queues behind the ack so "Got it — Cardiology" still
+              // plays in full before "Which city?" starts (the M19.1
+              // behaviour, kept). Identical already-queued text is deduped
+              // inside `speakText`.
               //
               // Phase 3 — `onEnded` drives the panel's hands-free mic
               // auto-restart. It must fire even when we bail out early
               // (muted / unsupported), or the mic would never come back
               // on and the patient would be stuck with no visible mic
-              // activity and no prompt.
+              // activity and no prompt. `speakText` handles the
+              // unsupported case; cancelled speech intentionally does NOT
+              // fire it (stop must stay stopped).
               if (chat.voiceMuted) { onEnded?.(); return; }
-              voice.stopAudio();
-              if (typeof window !== "undefined" && "speechSynthesis" in window) {
-                const utter = new SpeechSynthesisUtterance(text);
-                utter.lang = chat.language === "hi" ? "hi-IN" : "en-IN";
-                utter.rate = 0.95;
-                utter.onend = () => onEnded?.();
-                utter.onerror = () => onEnded?.();
-                window.speechSynthesis.speak(utter);
-              } else {
-                onEnded?.();
-              }
+              voice.speakText(text, { onEnded, interrupt });
             }}
           />
         )}

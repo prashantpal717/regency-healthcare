@@ -34,7 +34,11 @@ import aiohttp
 from loguru import logger
 
 PORTAL_BASE_URL = None  # resolved lazily — see portal_client.py for why
-_TIMEOUT_SECS = 5.0
+# Individual portal-HTTP cap. Tightened from 5→3s so a single slow backend
+# call caps caller dead-air at 3s per hop; a booking turn may chain 2–3 of
+# these, so the outer route_turn wrapper in bot.py also enforces a total
+# ceiling and speaks a filler if we cross it.
+_TIMEOUT_SECS = 3.0
 
 _HI_WEEKDAYS = {
     "Mon": "सोमवार", "Tue": "मंगलवार", "Wed": "बुधवार", "Thu": "गुरुवार",
@@ -217,10 +221,10 @@ EMERGENCY_KEYWORDS: tuple = (
 )
 
 EMERGENCY_REPLY = {
-    "hi": ("यह emergency हो सकती है — कृपया तुरंत हमारी 24x7 emergency helpline "
+    "hi": ("यह emergency हो सकती है — कृपया तुरंत हमारी 24 7 emergency helpline "
            "9228052805 पर call करें, या नज़दीकी Regency emergency में पहुँचें। "
            "देर मत कीजिए।"),
-    "en": ("This could be an emergency — please call our 24x7 emergency helpline "
+    "en": ("This could be an emergency — please call our 24 7 emergency helpline "
            "9228052805 right away, or go to the nearest Regency emergency. "
            "Please don't wait."),
 }

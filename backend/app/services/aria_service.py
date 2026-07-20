@@ -53,6 +53,7 @@ from app.schemas.aria import (
     AriaPatientHistoryResponse,
     AriaRescheduleRequest,
 )
+from app.services.demo_profile_guard import assert_mobile_not_protected
 from app.utils.validators import normalize_mobile_for_matching
 
 # Legacy imports kept so the older endpoints still resolve.
@@ -474,6 +475,7 @@ async def book_via_aria(
             ).scalar_one_or_none()
 
             if user is None:
+                assert_mobile_not_protected(phone)
                 # No staff bcrypt — we leave password_hash as None so this guest
                 # cannot log in until they complete OTP self-registration.
                 user = User(mobile=phone, role=UserRole.patient, is_active=True)

@@ -15,4 +15,11 @@ COPY . .
 # Port 8001 — the healthcare portal owns 8000 (and the frontend 3000).
 EXPOSE 8001
 
-CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8001"]
+# --ws-ping-interval / --ws-ping-timeout keep the Exotel WebSocket leg alive
+# during conversational pauses and detect a half-open peer within ~30s. Without
+# these, Starlette sends no server-initiated pings and NAT / tunnel / carrier
+# proxies idle-close the socket during dead-air — the "silent then dropped"
+# signature the StopAwareExotelSerializer already documents. Kept in sync with
+# the Makefile voice-local target.
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8001", \
+     "--ws-ping-interval", "20", "--ws-ping-timeout", "10"]

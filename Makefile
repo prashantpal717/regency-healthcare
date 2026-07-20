@@ -14,8 +14,14 @@ voice:
 	docker compose --profile voice up --build
 
 ## Run just the Aria-Voice sidecar locally (no Docker) against a running portal.
+## --ws-ping-interval / --ws-ping-timeout keep the Exotel leg alive during
+## conversational pauses (NAT / tunnel / carrier proxies otherwise idle-close
+## the socket, causing the "silent then dropped" call signature) and surface a
+## half-open peer within ~30s so the disconnect handler runs instead of the
+## call sitting mute. Values match the Docker CMD in voice/Dockerfile.
 voice-local:
-	cd voice && uvicorn server:app --host 0.0.0.0 --port 8001 --reload
+	cd voice && uvicorn server:app --host 0.0.0.0 --port 8001 --reload \
+		--ws-ping-interval 20 --ws-ping-timeout 10
 
 ## Run seed script (idempotent — safe to re-run). Refuses if real
 ## (CSV-imported) doctors exist, to protect them. Use seed-keep instead.

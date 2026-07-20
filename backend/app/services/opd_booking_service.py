@@ -56,6 +56,7 @@ from app.models.doctor_analytics import DoctorAnalytics
 from app.models.doctor_availability import AvailabilityMode
 from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.models.slot import Slot
+from app.services.demo_profile_guard import assert_mobile_not_protected
 from app.utils.validators import normalize_mobile_for_matching
 
 log = structlog.get_logger()
@@ -242,6 +243,7 @@ async def _resolve_patient(
         await db.execute(select(User).where(User.mobile == phone))
     ).scalar_one_or_none()
     if user is None:
+        assert_mobile_not_protected(phone)
         user = User(mobile=phone, role=UserRole.patient, is_active=True)
         db.add(user)
         await db.flush()

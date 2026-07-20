@@ -124,7 +124,8 @@ export interface VoiceBookingSlots {
  *  panel's "speak this" effect trigger even when the message text doesn't
  *  change. */
 export type VoiceFeedbackKey =
-  | "ack-consent" | "ack-mode" | "ack-doctor" | "ack-date" | "ack-slot" | "ack-session"
+  | "ack-consent" | "ack-mode" | "ack-specialty" | "ack-city"
+  | "ack-doctor" | "ack-date" | "ack-slot" | "ack-session"
   | "ack-name" | "ack-phone" | "ack-phone-redo" | "ack-complaint"
   | "ack-otp" | "ack-patient" | "ack-greeting-yes" | "ack-greeting-no"
   | "gathering-reply"
@@ -238,6 +239,11 @@ export interface UseVoiceBookingReturn {
   pickConsent: (accepted: boolean) => void;
   /** Tap-to-pick for the `gathering` mode sub-step (In-person / Video buttons). */
   pickMode: (mode: ConsultMode) => void;
+  /** Tap-to-pick a specialty chip (M20). Deterministic — resolves via
+   *  `/aria/booking/search` once city is also known, never the LLM. */
+  pickSpecialty: (name: string) => void;
+  /** Tap-to-pick a city chip (M20) — counterpart of `pickSpecialty`. */
+  pickCity: (name: string) => void;
   /** Tap-to-pick for an OPD session chip. */
   pickSession: (index: number) => void;
   /** Tap-to-pick for a roster entry at `patient_pick`. */
@@ -845,6 +851,58 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
     [step, advance],
   );
 
+  /** Deterministic doctor search for the tap path — the same
+   *  `/aria/booking/search` the manual form uses, never the LLM. Runs once
+   *  both specialty and city are known via chips; loads the doctor card
+   *  grid (`doctor_confirm`) or emits `no-doctors` so the patient can
+   *  re-pick a different combination. */
+  const searchDoctorsByTap = useCallback(
+    async (specialty: string, city: string) => {
+      setIsProcessing(true);
+      try {
+        const res = await ariaApi.bookingSearch({ specialty, city });
+        if (res.doctors.length === 0) {
+          retry("no-doctors");
+          return;
+        }
+        setDoctorCandidates(res.doctors);
+        setCandidateIndex(0);
+        setGatheringNeed("doctor_confirm");
+      } catch {
+        retry("no-doctors");
+      } finally {
+        setIsProcessing(false);
+      }
+    },
+    [retry],
+  );
+
+  const pickSpecialty = useCallback(
+    (name: string) => {
+      if (step !== "gathering" || gatheringNeed !== "specialty") return;
+      setSlots((s) => ({ ...s, specialty: name }));
+      setFailures(0);
+      feedbackIdRef.current += 1;
+      setFeedback({ messageKey: "ack-specialty", vars: { value: name }, tone: "ok", id: feedbackIdRef.current });
+      if (slots.city) void searchDoctorsByTap(name, slots.city);
+      else setGatheringNeed("city");
+    },
+    [step, gatheringNeed, slots.city, searchDoctorsByTap],
+  );
+
+  const pickCity = useCallback(
+    (name: string) => {
+      if (step !== "gathering" || gatheringNeed !== "city") return;
+      setSlots((s) => ({ ...s, city: name }));
+      setFailures(0);
+      feedbackIdRef.current += 1;
+      setFeedback({ messageKey: "ack-city", vars: { value: name }, tone: "ok", id: feedbackIdRef.current });
+      if (slots.specialty) void searchDoctorsByTap(slots.specialty, name);
+      else setGatheringNeed("specialty");
+    },
+    [step, gatheringNeed, slots.specialty, searchDoctorsByTap],
+  );
+
   const pickMode = useCallback(
     (mode: ConsultMode) => {
       if (step !== "gathering" || gatheringNeed !== "mode") return;
@@ -983,6 +1041,8 @@ export function useVoiceBooking(opts: UseVoiceBookingOpts): UseVoiceBookingRetur
     pickSlot,
     pickConsent,
     pickMode,
+    pickSpecialty,
+    pickCity,
     pickSession,
     pickPatient,
     pickAlternative,

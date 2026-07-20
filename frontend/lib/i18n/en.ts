@@ -354,6 +354,16 @@ export const en = {
         // M19.6 — tap-or-speak picker labels
         orTapBelow: "or tap one below",
         pickADoctor: "Pick a doctor",
+        // M20 — manual answer paths for every remaining voice-only step
+        pickASpecialty: "Pick a specialty",
+        pickACity: "Pick a city",
+        loadingSpecialties: "Loading specialties…",
+        typePlaceholder: "Or type your answer here…",
+        typeSend: "Send",
+        phoneYes: "Yes, correct",
+        phoneNo: "Re-enter number",
+        confirmYes: "Yes, book it",
+        confirmNo: "No, start over",
         availableDays: "Available days",
         availableSlots: "Available time slots",
         loadingDates: "Checking calendar…",
@@ -5978,6 +5988,12 @@ export const en = {
       none: "None",
     },
   },
-} as const;
+};
+// NOTE: deliberately NOT `as const`. With `as const` every string froze as
+// its literal type, so `hi: Translations` produced one TS2322 per translated
+// string (~4,800 errors) and buried real errors in `tsc --noEmit`. Plain
+// object-literal inference widens values to `string` / `string[]`, which is
+// the contract we actually want: `hi.ts` must match the KEY STRUCTURE of
+// `en.ts`, never its English values.
 
 export type Translations = typeof en;

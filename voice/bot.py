@@ -39,18 +39,36 @@ import booking_flow
 import knowledge
 import portal_client
 import pipecat.services.sarvam.tts as _sarvam_tts_module
+import sarvamai.speech_to_text_streaming.client as _sarvam_stt_stream_module
+import sarvamai.speech_to_text_translate_streaming.client as _sarvam_stt_translate_module
 
-# Fast zombie-socket detection for Sarvam TTS. On a live call (2026-07-16,
-# call f61e5656…) the TTS websocket silently died mid-answer — the server
-# stopped answering keepalive pings right as the reply audio should have
-# streamed. With the websockets-library defaults (ping every 20s, wait 20s
-# for the pong) the failure only surfaced ~40s later; the caller heard the
-# ack, then silence, and hung up before pipecat's auto-reconnect ever ran.
-# Tighter pings surface a dead socket in ≤15s so the reconnect can still
-# rescue the call. Patched at module level: pipecat exposes no ping params,
-# and this must apply to every TTS (re)connect in the process.
+# Fast zombie-socket detection for BOTH Sarvam sockets (STT + TTS).
+# On a live call (2026-07-16, call f61e5656…) the TTS websocket silently
+# died mid-answer — the server stopped answering keepalive pings right as
+# the reply audio should have streamed. With the websockets-library
+# defaults (ping every 20s, wait 20s for the pong) the failure only
+# surfaced ~40s later; the caller heard the ack, then silence, and hung up
+# before pipecat's auto-reconnect ever ran. Tighter pings surface a dead
+# socket in ≤15s so the reconnect can still rescue the call. Patched at
+# module level: neither pipecat nor the sarvamai SDK exposes ping params,
+# and this must apply to every (re)connect in the process.
+#
+# The STT path was originally left unpatched — it silently zombied on the
+# same class of network hiccup, producing the "caller speaks, nothing
+# transcribes, dead-air, drop" signature this fix is aimed at. Both the
+# transcription (`speech_to_text_streaming`) and translation
+# (`speech_to_text_translate_streaming`) client modules import
+# `websockets_client_connect` at module scope, so patching those attrs is
+# enough to cover every STT reconnect. The kwargs are common to both the
+# legacy and the modern `websockets` connect implementations.
 _sarvam_tts_module.websocket_connect = functools.partial(
     _sarvam_tts_module.websocket_connect, ping_interval=10, ping_timeout=5
+)
+_sarvam_stt_stream_module.websockets_client_connect = functools.partial(
+    _sarvam_stt_stream_module.websockets_client_connect, ping_interval=10, ping_timeout=5
+)
+_sarvam_stt_translate_module.websockets_client_connect = functools.partial(
+    _sarvam_stt_translate_module.websockets_client_connect, ping_interval=10, ping_timeout=5
 )
 from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
@@ -329,9 +347,30 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         message is already in the context (user aggregator), and the spoken
         reply re-enters it via the assistant aggregator when TTS runs — so
         the portal transcript stays complete without the LLM ever running.
+
+        Latency guard: booking turns can chain 2-3 portal HTTP calls (each
+        capped at 3s per booking_flow._TIMEOUT_SECS). If the total exceeds
+        ~3s we speak a short "एक second…" filler so the caller knows the
+        call is alive; if it exceeds a 6s hard ceiling we abandon the turn
+        and let the LLM path answer (better a generic reply than dead-air).
         """
+        booking_task = asyncio.create_task(self._booking.route_turn(user_text))
         try:
-            reply = await self._booking.route_turn(user_text)
+            # First 3s: silent. Between 3s and 6s: speak an on-hold cue so
+            # the caller doesn't think the call froze. After 6s: give up and
+            # fall through to the LLM path.
+            try:
+                reply = await asyncio.wait_for(asyncio.shield(booking_task), timeout=3.0)
+            except asyncio.TimeoutError:
+                filler = "एक second…" if self._lang != "en" else "One second…"
+                await self.push_frame(TTSSpeakFrame(filler), FrameDirection.DOWNSTREAM)
+                reply = await asyncio.wait_for(asyncio.shield(booking_task), timeout=3.0)
+        except asyncio.TimeoutError:
+            booking_task.cancel()
+            logger.warning(
+                "booking flow exceeded 6s ceiling; abandoning turn to LLM"
+            )
+            return False
         except Exception:  # booking must never kill the call — fall back to LLM
             logger.exception("booking flow failed; falling back to LLM")
             return False
@@ -381,6 +420,9 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             user_text = _last_user_text(frame.context.messages)
             grounding_source = "none"
             if user_text:
+                # Real user turn arrived — silent-watchdog can re-arm from
+                # scratch (any next 12s of dead-air will re-nudge, not drop).
+                self._report_state["silent_nudged"] = False
                 self._lang = booking_flow.detect_language(user_text, self._lang)
                 self._booking.session.lang = self._lang
                 await self._sync_tts_language()
@@ -500,6 +542,34 @@ class FastOpenAILLMService(OpenAILLMService):
             # Same runaway-answer cap as the Sarvam path (~2-3 sentences).
             params["max_tokens"] = 150
         return params
+
+    def create_client(self, api_key=None, base_url=None, **kwargs):
+        """Override to enforce an httpx-level request timeout on every OpenAI
+        call. Without this, a slow or hung OpenAI request blocks the whole
+        pipeline — caller hears silence for however long OpenAI takes. India
+        → OpenAI has periodic slowness that manifested as mid-call dead-air.
+        15s is a hard ceiling; the pipeline's idle watchdog (registered in
+        ``run_bot`` below) catches lesser stalls first. Pipecat's default
+        keepalive pool limits (tuned for streaming) are preserved.
+        """
+        from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+        import httpx
+
+        return AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            organization=kwargs.get("organization"),
+            project=kwargs.get("project"),
+            default_headers=kwargs.get("default_headers"),
+            http_client=DefaultAsyncHttpxClient(
+                limits=httpx.Limits(
+                    max_keepalive_connections=100,
+                    max_connections=1000,
+                    keepalive_expiry=None,
+                ),
+                timeout=httpx.Timeout(15.0, connect=5.0),
+            ),
+        )
 
 
 class FastSarvamLLMService(SarvamLLMService):
@@ -757,8 +827,20 @@ async def run_bot(
         ]
     )
 
+    # Silent-turn watchdog. `idle_timeout_frames` defaults to
+    # (BotSpeakingFrame, UserSpeakingFrame) — if NEITHER fires for
+    # ``idle_timeout_secs`` seconds, the pipeline is "silent". Historically
+    # this defaulted to a hard cancel; we set ``cancel_on_idle_timeout=False``
+    # so the on_idle_timeout handler below can first speak a "क्या आप वहाँ
+    # हैं?" nudge, and only if the caller stays silent for another window do
+    # we hard-drop the call (see _silent_watchdog_task). This turns the
+    # invisible silent-then-dropped signature into either recovery or an
+    # explicit, logged failure.
     worker = PipelineWorker(
         pipeline,
+        idle_timeout_secs=12.0,
+        cancel_on_idle_timeout=False,
+        cancel_runner_on_idle_timeout=False,
         params=PipelineParams(
             audio_in_sample_rate=8000,
             audio_out_sample_rate=8000,
@@ -768,6 +850,47 @@ async def run_bot(
             report_only_initial_ttfb=False,
         ),
     )
+
+    # State shared with the KnowledgeGroundingProcessor via report_state:
+    # `nudged` flips True the first time on_idle_timeout fires (we speak a
+    # gentle "क्या आप वहाँ हैं?"); it's reset to False on the next real
+    # user turn (see KnowledgeGroundingProcessor.process_frame). If the
+    # watchdog fires a SECOND time while still nudged, we drop the call
+    # cleanly with a diagnosable status instead of letting the caller sit
+    # in indefinite dead-air.
+    report_state["silent_nudged"] = False
+
+    @worker.event_handler("on_idle_timeout")
+    async def on_idle_timeout(worker):
+        if not report_state.get("silent_nudged"):
+            report_state["silent_nudged"] = True
+            logger.warning(
+                f"call {report_sid} — silent for 12s; prompting caller before hard-drop"
+            )
+            # Short bilingual nudge (same rationale as the greeting: whoever
+            # the caller is, one line lands in their language).
+            await worker.queue_frames([
+                TTSSpeakFrame("क्या आप वहाँ हैं? Are you still there?")
+            ])
+            return
+        # Second silent window elapsed. End the call with an explicit
+        # dropped / agent_silent_watchdog status so the Command Centre sees
+        # WHY the call died — instead of the caller just experiencing a
+        # mystery dead-air disconnect.
+        logger.warning(
+            f"call {report_sid} — silent-watchdog hard drop "
+            "(no bot/user speech across two idle windows)"
+        )
+        try:
+            await portal_client.report_call_end(
+                call_sid=report_sid,
+                status="dropped",
+                duration_seconds=int(time.monotonic() - started_at),
+                escalated=grounding_processor.escalated,
+                escalation_reason="agent_silent_watchdog",
+            )
+        finally:
+            await worker.cancel()
 
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, websocket):

@@ -36,6 +36,7 @@ from app.models.caregiver import (
 from app.models.patient import Patient
 from app.models.user import User, UserRole
 from app.services import auth_service
+from app.services.demo_profile_guard import assert_mobile_not_protected
 from app.utils.validators import normalize_mobile_for_matching
 
 log = structlog.get_logger()
@@ -182,6 +183,7 @@ async def resolve_online_patient(
     if not new_patient_name or not new_patient_name.strip():
         raise ValueError("Select a patient or add a new one with their name.")
     if user is None:
+        assert_mobile_not_protected(phone)
         user = User(mobile=phone, role=UserRole.patient, is_active=True)
         db.add(user)
         await db.flush()

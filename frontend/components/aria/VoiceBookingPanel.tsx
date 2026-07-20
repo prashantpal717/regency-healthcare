@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * VoiceBookingPanel — voice-only conversational booking UI.
+ * VoiceBookingPanel — voice-FIRST conversational booking UI.
  *
  * Renders a compact card with:
  *   - The current voice prompt (also spoken via TTS by the parent).
@@ -9,6 +9,15 @@
  *   - The live STT transcript while the patient speaks.
  *   - A filled-slots summary on the left, ✓ for what's done.
  *   - A "Cancel" and "Use the form instead" escape hatch.
+ *
+ * M20 — every question now also has an in-panel manual answer path, so a
+ * patient can mix voice and touch freely without leaving the flow:
+ *   consent/confirm/phone-confirm → tap buttons · mode/specialty/city →
+ *   chip grids · doctor/date/slot/session/patient → card grids (existing)
+ *   · phone/OTP/name/complaint → inline text input. Every manual answer
+ *   first aborts an open mic session WITHOUT submitting it (see
+ *   ``tap``/``abortListening``) so a half-captured utterance can't race
+ *   the tap as a second answer.
  *
  * The component is intentionally state-light — all of the state machine
  * logic lives in :func:`useVoiceBooking`. This component is the
@@ -19,18 +28,22 @@
  * patient can fall back to the manual ``<BookingFlow>``.
  */
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Mic, MicOff, Sparkles, X, FormInput, Loader2, CheckCircle2,
   XCircle, ChevronRight, RotateCcw, Stethoscope, Calendar, Clock,
   Star, Building2, Shield, Check, Hospital, Video, Ticket, History,
+  Send,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { useAriaVoice } from "./useAriaVoice";
 import { useVoiceBooking } from "./useVoiceBooking";
 import { cn } from "@/lib/utils";
+import { specialtiesApi, hospitalsApi } from "@/lib/api";
 import type { AriaOpdSession, AriaBookingSlot } from "@/lib/api";
 
 interface VoiceBookingPanelProps {
@@ -47,9 +60,22 @@ interface VoiceBookingPanelProps {
    *  Phase 3 — `onEnded` fires once that utterance finishes (or
    *  immediately, if the user has muted audio and nothing will play),
    *  so this panel can auto-restart the mic hands-free instead of
-   *  waiting for a tap. */
-  onSpeak: (text: string, onEnded?: () => void) => void;
+   *  waiting for a tap. It does NOT fire when speech is cancelled
+   *  (mic tap / speaker tap) — stop must stay stopped.
+   *  M20 — `interrupt: true` flushes stale queued speech first; the panel
+   *  sets it on the first utterance of each turn so Aria never keeps
+   *  reading prompts the flow has already moved past. */
+  onSpeak: (text: string, onEnded?: () => void, interrupt?: boolean) => void;
 }
+
+/** `gathering` sub-questions whose static prompt is fully covered by the
+ *  LLM's own `gathering-reply` ack ("Got it — cardiology. Which city?").
+ *  Speaking the static prompt on top of that reply every turn was the
+ *  "Aria repeats the question twice" complaint — for these needs the
+ *  static prompt stays visible in the panel but is not re-spoken.
+ *  `doctor_confirm`/`no_match` are excluded: their prompts carry the
+ *  candidate name + how-to-answer instructions the LLM reply lacks. */
+const NEEDS_COVERED_BY_LLM_REPLY = new Set(["mode", "specialty", "city", "time"]);
 
 /** Substitutes ``{key}`` placeholders inside a prompt template. */
 function fill(tpl: string, vars: Record<string, string | number>): string {
@@ -92,18 +118,64 @@ export function VoiceBookingPanel({
     voice.startListening();
   }, [machine.needsFallback, machine.step, machine.isProcessing, voice]);
 
-  /** Start a session on mount. Flush any queued TTS on unmount so
-   *  closing the panel mid-flow doesn't leave Aria still talking
-   *  in the background. */
+  /** Start a session on mount. Queued TTS is flushed on unmount by our
+   *  `useAriaVoice` instance's own cleanup (`stopAudio` cancels the
+   *  shared speechSynthesis queue), so closing the panel mid-flow
+   *  doesn't leave Aria still talking in the background. */
   useEffect(() => {
     machine.start();
-    return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Wrap a manual answer (tap or typed submit): silence an open mic
+   *  session first WITHOUT submitting its half-captured transcript, so
+   *  the manual answer is the only answer this turn. */
+  const tap = useCallback(
+    (fn: () => void) => () => {
+      voice.abortListening();
+      fn();
+    },
+    [voice],
+  );
+
+  // ── Manual chip data (M20) ─────────────────────────────────────────
+  // Same query keys as the manual <BookingFlow> so the catalogue cache is
+  // shared; fetched lazily only when the matching sub-question is open.
+  const needSpecialty = machine.step === "gathering" && machine.gatheringNeed === "specialty";
+  const needCity = machine.step === "gathering" && machine.gatheringNeed === "city";
+  const specialtiesQuery = useQuery({
+    queryKey: ["aria-booking-specialties"],
+    queryFn: () => specialtiesApi.list(),
+    enabled: needSpecialty,
+    staleTime: 5 * 60_000,
+  });
+  const hospitalsQuery = useQuery({
+    queryKey: ["aria-booking-hospitals"],
+    queryFn: () => hospitalsApi.list(),
+    enabled: needCity,
+    staleTime: 5 * 60_000,
+  });
+  const cityOptions = (hospitalsQuery.data ?? [])
+    .map((h) => h.city)
+    .filter((value, i, arr) => value && arr.indexOf(value) === i)
+    .sort((a, b) => a.localeCompare(b));
+
+  // Inline typed answer for the free-text steps (phone / OTP / name /
+  // complaint). Cleared whenever the step moves on.
+  const [manualText, setManualText] = useState("");
+  useEffect(() => { setManualText(""); }, [machine.step]);
+  const isTypedStep =
+    machine.step === "phone" || machine.step === "otp_verify" ||
+    machine.step === "name" || machine.step === "complaint";
+  const isNumericStep = machine.step === "phone" || machine.step === "otp_verify";
+
+  const handleManualSubmit = useCallback(() => {
+    const text = manualText.trim();
+    if (!text || machine.isProcessing) return;
+    voice.abortListening();
+    setManualText("");
+    void machine.submitVoice(text);
+  }, [manualText, machine, voice]);
 
   // M19.1 — Speak whenever feedback bumps (ack / retry / sideStep),
   // and speak the next prompt whenever the step OR candidateIndex
@@ -130,34 +202,56 @@ export function VoiceBookingPanel({
       : `${machine.step}:${machine.candidateIndex}`;
     const stepChanged = stepKey !== lastStepKeyRef.current;
     const isTerminal = machine.step === "booking" || machine.step === "done" || machine.step === "failed";
-    const willSpeakPrompt = stepChanged && !isTerminal && Boolean(buildPromptForStep(machine));
+
+    // M20 — the LLM's `gathering-reply` already acknowledges AND asks the
+    // next plain question in one natural sentence; re-reading the static
+    // prompt on top of it every turn was pure repetition. Suppress the
+    // static prompt's TTS (it stays visible in the panel) for those needs.
+    const feedbackBumped = Boolean(machine.feedback && machine.feedback.id !== lastFeedbackIdRef.current);
+    const skipPromptTts =
+      feedbackBumped &&
+      machine.feedback!.messageKey === "gathering-reply" &&
+      machine.step === "gathering" &&
+      NEEDS_COVERED_BY_LLM_REPLY.has(machine.gatheringNeed ?? "");
+
+    const willSpeakPrompt =
+      stepChanged && !isTerminal && !skipPromptTts && Boolean(buildPromptForStep(machine));
 
     // 1. If feedback bumped, speak the localized ack/retry message FIRST.
-    if (machine.feedback && machine.feedback.id !== lastFeedbackIdRef.current) {
-      lastFeedbackIdRef.current = machine.feedback.id;
-      const fbText = buildFeedbackText(machine.feedback);
-      if (fbText) onSpeak(fbText, willSpeakPrompt ? undefined : restartListeningIfHandsFree);
+    //    It interrupts (flushes) whatever stale speech the previous turn
+    //    left queued — the flow has moved on, so stale prompts are noise.
+    let spokeFeedback = false;
+    if (feedbackBumped) {
+      lastFeedbackIdRef.current = machine.feedback!.id;
+      const fbText = buildFeedbackText(machine.feedback!);
+      if (fbText) {
+        spokeFeedback = true;
+        onSpeak(fbText, willSpeakPrompt ? undefined : restartListeningIfHandsFree, true);
+      }
     }
 
     // 2. Then speak the prompt for the current step + candidate. We key
     //    on `step:candidateIndex` so cycling through doctors / slots
-    //    re-reads the new candidate's name.
+    //    re-reads the new candidate's name. When no ack preceded it, the
+    //    prompt itself interrupts stale speech; when one did, it queues
+    //    behind the ack so both play in full.
     if (stepChanged) {
       lastStepKeyRef.current = stepKey;
       // For terminal feedback states (booking, done, failed) the prompt
       // IS the feedback — don't double-speak.
       if (!isTerminal) {
         const prompt = buildPromptForStep(machine);
-        if (prompt) {
+        if (prompt && !skipPromptTts) {
+          const interrupt = !spokeFeedback;
           // Tiny delay so the ack ("Got it — Cardiology") finishes
           // before the next prompt ("Which city?") starts. 250ms is
           // shorter than the inter-word silence in our TTS prompts so
           // it doesn't feel sluggish.
-          window.setTimeout(() => onSpeak(prompt, restartListeningIfHandsFree), 250);
+          window.setTimeout(() => onSpeak(prompt, restartListeningIfHandsFree, interrupt), 250);
         }
       } else {
         const prompt = buildPromptForStep(machine);
-        if (prompt) onSpeak(prompt);
+        if (prompt) onSpeak(prompt, undefined, !spokeFeedback);
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -179,6 +273,8 @@ export function VoiceBookingPanel({
     const ackMap: Record<string, string | undefined> = {
       "ack-consent":     v.ack.consent,
       "ack-mode":        v.ack.mode,
+      "ack-specialty":   v.ack.specialty,
+      "ack-city":        v.ack.city,
       "ack-doctor":      v.ack.doctor,
       "ack-date":        v.ack.date,
       "ack-slot":        v.ack.slot,
@@ -419,7 +515,7 @@ export function VoiceBookingPanel({
             <div className="flex gap-2">
               <Button
                 size="sm"
-                onClick={() => machine.pickConsent(true)}
+                onClick={tap(() => machine.pickConsent(true))}
                 className="flex-1 h-9 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white text-[11px]"
               >
                 <Check className="h-3.5 w-3.5" aria-hidden />
@@ -428,7 +524,7 @@ export function VoiceBookingPanel({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => machine.pickConsent(false)}
+                onClick={tap(() => machine.pickConsent(false))}
                 className="flex-1 h-9 text-[11px]"
               >
                 <X className="h-3.5 w-3.5 mr-1" aria-hidden />
@@ -453,7 +549,7 @@ export function VoiceBookingPanel({
             <div className="flex gap-2">
               <Button
                 size="sm"
-                onClick={() => void machine.submitVoice("yes")}
+                onClick={tap(() => void machine.submitVoice("yes"))}
                 disabled={machine.isProcessing}
                 className="flex-1 h-9 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white text-[11px]"
               >
@@ -464,7 +560,7 @@ export function VoiceBookingPanel({
                 size="sm"
                 variant="outline"
                 disabled={machine.isProcessing}
-                onClick={() => void machine.submitVoice("no")}
+                onClick={tap(() => void machine.submitVoice("no"))}
                 className="flex-1 h-9 text-[11px]"
               >
                 {v.greetingNoLabel}
@@ -481,7 +577,7 @@ export function VoiceBookingPanel({
           <div className="space-y-1.5">
             <button
               type="button"
-              onClick={() => void machine.pickMode("opd")}
+              onClick={tap(() => void machine.pickMode("opd"))}
               className="w-full text-left rounded-lg border border-cyan-200/50 bg-white/70 hover:border-cyan-400 hover:bg-cyan-50/60 transition-colors p-2 flex items-center gap-2"
             >
               <div className="h-7 w-7 rounded-full bg-cyan-500/15 flex items-center justify-center shrink-0">
@@ -494,7 +590,7 @@ export function VoiceBookingPanel({
             </button>
             <button
               type="button"
-              onClick={() => void machine.pickMode("teleconsult")}
+              onClick={tap(() => void machine.pickMode("teleconsult"))}
               className="w-full text-left rounded-lg border border-cyan-200/50 bg-white/70 hover:border-cyan-400 hover:bg-cyan-50/60 transition-colors p-2 flex items-center gap-2"
             >
               <div className="h-7 w-7 rounded-full bg-violet-500/15 flex items-center justify-center shrink-0">
@@ -516,6 +612,73 @@ export function VoiceBookingPanel({
             resolves everything at once; these cards are the fast tap
             path for the same data, never routed through the LLM. */}
 
+        {/* M20 — specialty chip grid. Same catalogue the manual form's
+            dropdown uses; tapping resolves deterministically via
+            `pickSpecialty` (→ `/aria/booking/search` once city is known). */}
+        {needSpecialty && (
+          <div className="space-y-1.5">
+            <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
+              <Stethoscope className="h-2.5 w-2.5" aria-hidden />
+              {v.pickASpecialty} <span className="text-cyan-600 normal-case font-normal lowercase">— {v.orTapBelow}</span>
+            </p>
+            {specialtiesQuery.isLoading ? (
+              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground italic">
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                {v.loadingSpecialties}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+                {(specialtiesQuery.data ?? []).map((spec) => (
+                  <button
+                    key={spec.id}
+                    type="button"
+                    onClick={tap(() => machine.pickSpecialty(spec.name))}
+                    disabled={machine.isProcessing}
+                    className={cn(
+                      "rounded-lg border px-2 py-1.5 text-left transition-all flex items-center gap-1.5",
+                      "bg-white/70 hover:bg-cyan-50/80 hover:border-cyan-400 border-cyan-200/50",
+                      "disabled:opacity-50 disabled:cursor-not-allowed",
+                    )}
+                  >
+                    <span role="img" aria-hidden className="text-[12px] shrink-0">{spec.icon}</span>
+                    <span className="text-[10px] font-semibold leading-tight min-w-0 break-words">
+                      {language === "hi" ? spec.name_hi : spec.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* M20 — city chip grid, derived from the hospitals list (same
+            future-proofing rationale as the manual form's city dropdown). */}
+        {needCity && cityOptions.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[9px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
+              <Building2 className="h-2.5 w-2.5" aria-hidden />
+              {v.pickACity} <span className="text-cyan-600 normal-case font-normal lowercase">— {v.orTapBelow}</span>
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {cityOptions.map((cityName) => (
+                <button
+                  key={cityName}
+                  type="button"
+                  onClick={tap(() => machine.pickCity(cityName))}
+                  disabled={machine.isProcessing}
+                  className={cn(
+                    "rounded-lg border px-2 py-1.5 text-center transition-all",
+                    "bg-white/70 hover:bg-cyan-50/80 hover:border-cyan-400 border-cyan-200/50",
+                    "disabled:opacity-50 disabled:cursor-not-allowed",
+                  )}
+                >
+                  <span className="text-[10px] font-semibold">{cityName}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Doctor card grid */}
         {machine.step === "gathering" && machine.gatheringNeed === "doctor_confirm" && machine.doctorCandidates.length > 0 && (
           <div className="space-y-1.5">
@@ -528,7 +691,7 @@ export function VoiceBookingPanel({
                 <button
                   key={doc.id}
                   type="button"
-                  onClick={() => machine.pickDoctor(i)}
+                  onClick={tap(() => machine.pickDoctor(i))}
                   disabled={machine.isProcessing}
                   className={cn(
                     "w-full text-left rounded-lg border p-2 transition-all",
@@ -596,7 +759,7 @@ export function VoiceBookingPanel({
                     <button
                       key={d.date}
                       type="button"
-                      onClick={() => machine.pickDate(d.date)}
+                      onClick={tap(() => void machine.pickDate(d.date))}
                       disabled={machine.isProcessing}
                       className={cn(
                         "rounded-lg border px-2 py-1.5 text-center transition-all",
@@ -635,7 +798,7 @@ export function VoiceBookingPanel({
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => machine.pickSlot(i)}
+                  onClick={tap(() => machine.pickSlot(i))}
                   disabled={machine.isProcessing}
                   className={cn(
                     "rounded-lg border px-2 py-1.5 text-center transition-all",
@@ -679,7 +842,7 @@ export function VoiceBookingPanel({
                   <button
                     key={session.id}
                     type="button"
-                    onClick={() => machine.pickSession(i)}
+                    onClick={tap(() => machine.pickSession(i))}
                     disabled={machine.isProcessing || session.is_full}
                     className={cn(
                       "w-full text-left rounded-lg border px-2 py-1.5 transition-all flex items-center justify-between gap-1.5",
@@ -723,7 +886,7 @@ export function VoiceBookingPanel({
                   <button
                     key={isSession ? (opt as AriaOpdSession).id : (opt as AriaBookingSlot).id}
                     type="button"
-                    onClick={() => machine.pickAlternative(i)}
+                    onClick={tap(() => machine.pickAlternative(i))}
                     disabled={machine.isProcessing}
                     className={cn(
                       "w-full text-left rounded-lg border px-2 py-1.5 transition-all",
@@ -739,6 +902,59 @@ export function VoiceBookingPanel({
           </div>
         )}
 
+        {/* M20 — phone read-back tap buttons ("Yes, correct" / "Re-enter").
+            The spoken YES/NO still works; this is the guaranteed path when
+            the read-back revealed a mis-heard digit. */}
+        {machine.step === "phone_confirm" && (
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              onClick={tap(() => void machine.submitVoice("yes"))}
+              disabled={machine.isProcessing}
+              className="flex-1 h-8 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white text-[11px]"
+            >
+              <Check className="h-3 w-3" aria-hidden />
+              {v.phoneYes}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={machine.isProcessing}
+              onClick={tap(() => void machine.submitVoice("no"))}
+              className="flex-1 h-8 text-[11px]"
+            >
+              {v.phoneNo}
+            </Button>
+          </div>
+        )}
+
+        {/* M20 — final read-back tap buttons. The booking still only fires
+            through the machine's `confirm` step (same yes/no semantics as
+            the spoken path); this is a tap alias, not a bypass. */}
+        {machine.step === "confirm" && (
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              onClick={tap(() => void machine.submitVoice("yes"))}
+              disabled={machine.isProcessing}
+              className="flex-1 h-9 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white text-[11px]"
+            >
+              <Check className="h-3.5 w-3.5" aria-hidden />
+              {v.confirmYes}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={machine.isProcessing}
+              onClick={tap(() => void machine.submitVoice("no"))}
+              className="flex-1 h-9 text-[11px]"
+            >
+              <X className="h-3.5 w-3.5 mr-1" aria-hidden />
+              {v.confirmNo}
+            </Button>
+          </div>
+        )}
+
         {/* Phase 3 — patient confirm (single roster match) tap buttons.
             "Yes" books for that family member; "No" falls through to the
             `name` step to add someone new under this verified phone. */}
@@ -746,7 +962,7 @@ export function VoiceBookingPanel({
           <div className="flex gap-2">
             <Button
               size="sm"
-              onClick={() => void machine.submitVoice("yes")}
+              onClick={tap(() => void machine.submitVoice("yes"))}
               disabled={machine.isProcessing}
               className="flex-1 h-8 gap-1 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white text-[11px]"
             >
@@ -757,7 +973,7 @@ export function VoiceBookingPanel({
               size="sm"
               variant="outline"
               disabled={machine.isProcessing}
-              onClick={() => void machine.submitVoice("no")}
+              onClick={tap(() => void machine.submitVoice("no"))}
               className="flex-1 h-8 text-[11px]"
             >
               {v.notThem}
@@ -777,7 +993,7 @@ export function VoiceBookingPanel({
                 <button
                   key={patient.id}
                   type="button"
-                  onClick={() => machine.pickPatient(i)}
+                  onClick={tap(() => machine.pickPatient(i))}
                   disabled={machine.isProcessing}
                   className={cn(
                     "w-full text-left rounded-lg border p-2 transition-all flex items-center justify-between gap-1.5",
@@ -831,8 +1047,38 @@ export function VoiceBookingPanel({
             </p>
             {voice.transcript && (
               <p className="text-[11px] italic text-foreground/80 text-center w-full max-w-full break-words line-clamp-2">
-                "{voice.transcript}"
+                &quot;{voice.transcript}&quot;
               </p>
+            )}
+
+            {/* M20 — typed fallback for the free-text steps. Submits
+                through the same `submitVoice` turn the mic uses (the
+                extractor handles typed text identically), after aborting
+                any open mic session. */}
+            {isTypedStep && (
+              <form
+                onSubmit={(e) => { e.preventDefault(); handleManualSubmit(); }}
+                className="flex items-center gap-1.5 w-full"
+              >
+                <Input
+                  value={manualText}
+                  onChange={(e) => setManualText(e.target.value)}
+                  placeholder={v.typePlaceholder}
+                  inputMode={isNumericStep ? "numeric" : "text"}
+                  maxLength={machine.step === "phone" ? 10 : machine.step === "otp_verify" ? 4 : 120}
+                  disabled={machine.isProcessing}
+                  className="flex-1 min-w-0 h-8 text-[11px] px-2 bg-white/80 border-cyan-200/50 focus-visible:ring-cyan-400"
+                />
+                <Button
+                  type="submit"
+                  size="icon"
+                  aria-label={v.typeSend}
+                  disabled={!manualText.trim() || machine.isProcessing}
+                  className="h-8 w-8 shrink-0 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-white"
+                >
+                  <Send className="h-3 w-3" aria-hidden />
+                </Button>
+              </form>
             )}
           </div>
         )}

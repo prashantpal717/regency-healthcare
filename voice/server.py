@@ -29,6 +29,7 @@ import json
 import os
 import time
 
+import aiohttp
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from loguru import logger
 
@@ -58,14 +59,51 @@ def _rss_mb() -> float | None:
         return None
 
 
+async def _probe_sarvam_status() -> str:
+    """Cheap credits/auth probe against Sarvam's REST tier.
+
+    Returns "ok" on 2xx, "degraded" on 401/402/403 (credits exhausted or key
+    rotated — the well-documented "voicebot silent, containers healthy"
+    failure mode; see the sarvam-credits-outage memory), "unknown" otherwise
+    (network hiccup — no signal, not a diagnosis). Best-effort: caller
+    swallows exceptions. A HEAD to the STT endpoint costs nothing and gates
+    exactly what a real call would try to do next.
+    """
+    api_key = os.getenv("SARVAM_API_KEY")
+    if not api_key:
+        return "unknown"
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.head(
+                "https://api.sarvam.ai/speech-to-text",
+                headers={"api-subscription-key": api_key},
+                timeout=aiohttp.ClientTimeout(total=3.0),
+            ) as r:
+                if r.status in (401, 402, 403):
+                    return "degraded"
+                return "ok"
+    except Exception:
+        return "unknown"
+
+
 async def _heartbeat_loop() -> None:
     """Post an agent-health snapshot to the portal every interval, forever."""
     while True:
+        # Probe Sarvam BEFORE reporting so the dashboard sees credits/auth
+        # outages the moment they start (previously hardcoded "ok" hid the
+        # 402/credits outage that manifests as silent-mid-call drops).
+        sarvam_status = await _probe_sarvam_status()
+        if sarvam_status == "degraded":
+            logger.error(
+                "Sarvam API returned 401/402/403 — credits likely exhausted or "
+                "SARVAM_API_KEY rotated. Live calls will disconnect silently "
+                "until this is resolved."
+            )
         try:
             await portal_client.report_health(
                 {
                     "source": "voicebot",
-                    "sarvam_status": "ok",
+                    "sarvam_status": sarvam_status,
                     "exotel_webhook_ok": True,
                     "active_calls": _active_calls,
                     "uptime_seconds": int(time.monotonic() - _STARTED_AT),
