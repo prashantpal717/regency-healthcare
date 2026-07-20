@@ -14,7 +14,7 @@
  * Access: `<AdminGuard allow={["admin"]}>` (UX-level; API enforces roles).
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Ambulance, BedDouble, CalendarClock, RefreshCw, Slice, Timer,
@@ -143,6 +143,17 @@ function FlowPageInner() {
   });
   const hospitals =
     hospitalsData && hospitalsData.length > 0 ? hospitalsData : FALLBACK_HOSPITALS;
+
+  // If the live list arrives and our id isn't in it, snap to the first one.
+  useEffect(() => {
+    if (
+      hospitalsData &&
+      hospitalsData.length > 0 &&
+      !hospitalsData.some((h) => h.id === facilityId)
+    ) {
+      setFacilityId(hospitalsData[0].id);
+    }
+  }, [hospitalsData, facilityId]);
 
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["operations", "dashboard", facilityId],

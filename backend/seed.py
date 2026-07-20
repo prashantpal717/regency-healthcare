@@ -89,7 +89,10 @@ from app.schemas.payroll import PayrollRunRequest
 DEFAULT_PATIENT_PASSWORD = "1234"
 _DEFAULT_PASSWORD_HASH = hash_password(DEFAULT_PATIENT_PASSWORD)
 from app.models.encounter import Encounter, EncounterStatus, EncounterType, ConsultationNote, Diagnosis
-from app.models.ipd import Ward, Bed, Admission, WardType, BedStatus, AdmissionStatus
+from app.models.ipd import (
+    Ward, Bed, Admission, WardType, BedStatus, AdmissionStatus, DischargeType,
+    AdmissionType, AdmissionSource, PayerMode,
+)
 from app.models.nursing import (
     NursingTask, NursingTaskType, TaskPriority, NursingTaskStatus,
     CarePlanItem, CarePlanCategory, CarePlanStatus,
@@ -341,6 +344,67 @@ PATIENTS_DATA = [
         vitals=dict(bp_systolic=124, bp_diastolic=80, blood_sugar=96, heart_rate=74, spo2=98, weight_kg=Decimal("55.0")),
     ),
 ]
+
+# ── IPD-only patient pool ───────────────────────────────────────────────────
+# Lightweight patients used purely to fill wards/beds across all 3 hospitals
+# in ``seed_ipd`` — no ``User``/login, no vitals/consent at seed time (the
+# admit loop adds its own nurse-recorded vitals for whoever is admitted).
+# (full_name, dob, gender, blood_group, conditions)
+IPD_EXTRA_PATIENTS_DATA = [
+    ("Anil Chaturvedi", date(1962, 2, 11), Gender.male, "O+", ["Hypertension"]),
+    ("Rekha Bhatnagar", date(1979, 6, 23), Gender.female, "B+", ["Type 2 Diabetes"]),
+    ("Suresh Pandey", date(1958, 9, 4), Gender.male, "A+", ["Coronary Artery Disease"]),
+    ("Meera Tiwari", date(1988, 12, 30), Gender.female, "AB-", []),
+    ("Om Prakash Yadav", date(1970, 4, 17), Gender.male, "B-", ["COPD"]),
+    ("Kiran Devi", date(1965, 8, 9), Gender.female, "O-", ["Hypertension", "Osteoarthritis"]),
+    ("Vinod Kumar Srivastava", date(1982, 1, 25), Gender.male, "A-", []),
+    ("Shalini Chauhan", date(1994, 5, 6), Gender.female, "B+", ["Anemia"]),
+    ("Devendra Nath Mishra", date(1954, 11, 14), Gender.male, "O+", ["Chronic Kidney Disease"]),
+    ("Poonam Rawat", date(1976, 3, 2), Gender.female, "A+", ["Hypothyroidism"]),
+    ("Ashok Kumar Dwivedi", date(1968, 7, 19), Gender.male, "AB+", ["Type 2 Diabetes", "Hypertension"]),
+    ("Nirmala Devi", date(1960, 10, 28), Gender.female, "B+", ["Osteoporosis"]),
+    ("Rajendra Prasad Tripathi", date(1973, 2, 8), Gender.male, "O+", []),
+    ("Sarita Singh", date(1985, 9, 21), Gender.female, "A-", ["Migraine"]),
+    ("Manoj Kumar Yadav", date(1991, 6, 13), Gender.male, "B+", []),
+    ("Usha Rani", date(1957, 12, 5), Gender.female, "O+", ["Hypertension", "Cataract"]),
+    ("Brijesh Kumar Awasthi", date(1980, 4, 30), Gender.male, "A+", ["Asthma"]),
+    ("Geeta Devi Maurya", date(1969, 8, 16), Gender.female, "B-", ["Type 2 Diabetes"]),
+    ("Ram Naresh Chaudhary", date(1951, 5, 27), Gender.male, "O-", ["Coronary Artery Disease", "COPD"]),
+    ("Anjali Srivastava", date(1998, 1, 9), Gender.female, "AB+", []),
+    ("Harish Chandra Pandey", date(1964, 11, 2), Gender.male, "A+", ["Hypertension"]),
+    ("Vandana Mishra", date(1977, 7, 24), Gender.female, "B+", ["PCOS"]),
+    ("Sanjay Kumar Verma", date(1986, 3, 15), Gender.male, "O+", []),
+    ("Pushpa Devi Yadav", date(1959, 9, 30), Gender.female, "A-", ["Type 2 Diabetes", "Hypertension"]),
+    ("Dinesh Chandra Joshi", date(1971, 12, 19), Gender.male, "B+", ["Chronic Kidney Disease"]),
+    ("Kavita Rani Gupta", date(1993, 5, 11), Gender.female, "O+", []),
+    ("Yogendra Singh", date(1966, 2, 27), Gender.male, "AB-", ["Coronary Artery Disease"]),
+    ("Radha Kishori Devi", date(1955, 10, 8), Gender.female, "B+", ["Osteoarthritis", "Hypertension"]),
+    ("Arvind Kumar Pathak", date(1989, 8, 3), Gender.male, "A+", []),
+    ("Sushma Lata", date(1974, 4, 22), Gender.female, "O-", ["Hypothyroidism"]),
+]
+
+
+async def seed_extra_ipd_patients(db: AsyncSession) -> list[Patient]:
+    """Lightweight ``Patient`` rows (no ``User``) purely to fill IPD wards.
+
+    Kept separate from :func:`seed_patients` because these never need to
+    log in — ``Patient.user_id`` is nullable precisely for this
+    (caregiver-dependent) case.
+    """
+    patients = []
+    for full_name, dob, gender, blood_group, conditions in IPD_EXTRA_PATIENTS_DATA:
+        patient = Patient(
+            full_name=full_name,
+            date_of_birth=dob,
+            gender=gender,
+            blood_group=blood_group,
+            conditions=conditions,
+        )
+        db.add(patient)
+        patients.append(patient)
+    await db.flush()
+    print(f"✓ Seeded {len(patients)} lightweight patients for IPD census")
+    return patients
 
 
 def _foreign_key_graph(sync_session) -> tuple[list[str], list[tuple[str, str]]]:
@@ -1580,22 +1644,78 @@ async def seed_operations(
         ("er_load", "ER Load", "%", 68, 100, TrendDirection.down, Decimal("-3.0"), AlertLevel.ok),
     ]
 
-    dept_templates = [
-        ("Cardiology", 88),
-        ("Neurology", 72),
-        ("Orthopedics", 65),
-        ("General Medicine", 90),
-        ("Emergency", 78),
-        ("Oncology", 55),
-        ("Gynecology", 80),
-    ]
+    # ── Department Load Today — (name, load_percent, current_patients, avg_wait_minutes) ──
+    # Hand-tuned per hospital rather than shared across all three: Kanpur is
+    # the tertiary flagship (busiest across the board), Gorakhpur is the
+    # smaller, non-NABH facility — thin specialist depth shows up as a
+    # strained General Medicine ward and a nearly-idle Oncology service,
+    # which is what actually happens at a smaller regional hospital.
+    dept_templates_by_hospital = {
+        "regency-kanpur": [
+            ("Cardiology", 88, 24, 35),
+            ("Neurology", 72, 15, 28),
+            ("Orthopedics", 65, 18, 22),
+            ("General Medicine", 90, 38, 42),
+            ("Emergency", 78, 21, 15),
+            ("Oncology", 55, 12, 30),
+            ("Gynecology", 80, 22, 25),
+        ],
+        "regency-lucknow": [
+            ("Cardiology", 74, 16, 26),
+            ("Neurology", 60, 10, 20),
+            ("Orthopedics", 70, 14, 24),
+            ("General Medicine", 82, 27, 33),
+            ("Emergency", 66, 14, 12),
+            ("Oncology", 45, 8, 22),
+            ("Gynecology", 85, 19, 20),
+        ],
+        "regency-gorakhpur": [
+            ("Cardiology", 58, 9, 18),
+            ("Neurology", 48, 6, 15),
+            ("Orthopedics", 76, 12, 26),
+            ("General Medicine", 92, 22, 48),
+            ("Emergency", 70, 10, 20),
+            ("Oncology", 30, 3, 15),
+            ("Gynecology", 68, 11, 18),
+        ],
+    }
 
-    alert_templates = [
-        (AlertLevel.warn, "High Bed Occupancy", "Bed occupancy at 82%. Consider discharge reviews.", "Review eligible patients for early discharge."),
-        (AlertLevel.ok, "OPD Running Smoothly", "Average wait time within acceptable range.", None),
-    ]
+    # ── AI Operational Alerts — distinct per hospital, mixed severity, some
+    # already resolved (so the Alert Centre's resolved history isn't empty).
+    # ``hours_ago`` is when it fired; ``resolved_hours_ago`` (if set) is when
+    # it closed — both render via ``generated_at``/``resolved_at``.
+    alert_templates_by_hospital = {
+        "regency-kanpur": [
+            (AlertLevel.critical, "ICU Near Capacity", "ICU occupancy at 75% with 2 pending admission requests from the ER.", "Coordinate with bed management on step-down transfers.", 1, None),
+            (AlertLevel.warn, "High Bed Occupancy", "Bed occupancy at 82%. Consider discharge reviews.", "Review eligible patients for early discharge.", 3, None),
+            (AlertLevel.warn, "ER Wait Time Rising", "Average ER wait has climbed to 42 minutes over the last 2 hours.", "Pull in the on-call triage nurse.", 2, None),
+            (AlertLevel.warn, "Discharge Backlog", "12 patients cleared for discharge are awaiting final billing sign-off.", "Escalate to billing desk for same-day clearance.", 6, None),
+            (AlertLevel.critical, "Ventilator Utilisation High", "7 of 8 ICU ventilators in use; 1 spare unit under maintenance.", "Confirm backup ventilator availability with biomedical engineering.", 26, 20),
+            (AlertLevel.warn, "Staffing Shortfall — Night Shift", "General Ward 2 is short 1 nurse for the 8 PM–8 AM shift.", "Request on-call float staff from HR roster.", 14, 9),
+            (AlertLevel.ok, "Ambulance Diversion Lifted", "ER diversion status cleared after bed availability improved.", None, 30, 27),
+            (AlertLevel.ok, "Medication Stockout — Restocked", "Ceftriaxone 1g stockout in pharmacy resolved via emergency purchase.", None, 48, 44),
+            (AlertLevel.ok, "OPD Running Smoothly", "Average wait time within acceptable range.", None, 5, None),
+        ],
+        "regency-lucknow": [
+            (AlertLevel.warn, "High Bed Occupancy", "Bed occupancy at 74%. Monitor admission pace through the evening.", "Review eligible patients for early discharge.", 4, None),
+            (AlertLevel.warn, "Housekeeping Turnaround Delayed", "3 beds pending terminal cleaning for over 90 minutes.", "Follow up with housekeeping shift lead.", 3, None),
+            (AlertLevel.critical, "Blood Bank O- Stock Low", "O-negative units below reorder threshold (4 units remaining).", "Trigger emergency request to the regional blood bank.", 10, None),
+            (AlertLevel.ok, "Infection Control — Isolation Bed Freed", "Isolation bed GW2-04 cleared after negative repeat culture.", None, 20, 16),
+            (AlertLevel.ok, "OT Utilisation Normalised", "OT turnover time back to target after morning backlog.", None, 15, 11),
+            (AlertLevel.ok, "OPD Running Smoothly", "Average wait time within acceptable range.", None, 7, None),
+            (AlertLevel.warn, "Cold Chain Excursion — Vaccine Fridge", "Pharmacy fridge #2 briefly exceeded 8°C during a power flicker.", "Verify vaccine stock integrity with pharmacy in-charge.", 36, 33),
+        ],
+        "regency-gorakhpur": [
+            (AlertLevel.warn, "General Medicine Overloaded", "General Medicine census at 92% — limited specialist backup on-site.", "Consider tele-consult support from Kanpur specialists.", 2, None),
+            (AlertLevel.warn, "Staffing Shortfall — Night Shift", "Emergency ward short-staffed for tonight's shift.", "Request on-call float staff from HR roster.", 5, None),
+            (AlertLevel.ok, "Ambulance Diversion Lifted", "ER diversion status cleared after bed availability improved.", None, 22, 18),
+            (AlertLevel.ok, "Medication Stockout — Restocked", "Paracetamol IV stockout resolved via inter-facility transfer from Lucknow.", None, 40, 34),
+            (AlertLevel.ok, "OPD Running Smoothly", "Average wait time within acceptable range.", None, 6, None),
+            (AlertLevel.warn, "Oncology Referral Queue Building", "4 patients awaiting onward referral to Kanpur's oncology service.", "Coordinate transfer scheduling with Kanpur front desk.", 12, None),
+        ],
+    }
 
-    for hosp in hospitals.values():
+    for slug, hosp in hospitals.items():
         for mt, disp, unit, val, tot, trend, tval, level in metric_templates:
             db.add(OperationsMetric(
                 hospital_id=hosp.id,
@@ -1608,14 +1728,18 @@ async def seed_operations(
                 alert_level=level,
             ))
 
-        for dept, load in dept_templates:
+        dept_templates = dept_templates_by_hospital.get(slug, dept_templates_by_hospital["regency-kanpur"])
+        for dept, load, patients, wait_min in dept_templates:
             db.add(DepartmentLoad(
                 hospital_id=hosp.id,
                 department_name=dept,
                 load_percent=load,
+                current_patients=patients,
+                average_wait_minutes=wait_min,
             ))
 
-        for level, title, desc, action in alert_templates:
+        alert_templates = alert_templates_by_hospital.get(slug, alert_templates_by_hospital["regency-kanpur"])
+        for level, title, desc, action, hours_ago, resolved_hours_ago in alert_templates:
             db.add(AIAlert(
                 hospital_id=hosp.id,
                 alert_level=level,
@@ -1623,6 +1747,8 @@ async def seed_operations(
                 description=desc,
                 action_required=action,
                 is_active=True,
+                generated_at=dt(hours_ago / 24),
+                resolved_at=dt(resolved_hours_ago / 24) if resolved_hours_ago is not None else None,
             ))
 
     await db.flush()
@@ -1970,7 +2096,8 @@ async def seed_support_data_preserving_doctors() -> None:
         await seed_patient_lifecycle(db, patients, doctors, hospitals)
 
         print("\nSeeding IPD wards, beds, and admissions...")
-        await seed_ipd(db, patients, doctors, hospitals)
+        ipd_extra_patients = await seed_extra_ipd_patients(db)
+        await seed_ipd(db, patients + ipd_extra_patients, doctors, hospitals)
 
         print("\nSeeding operations data...")
         await seed_operations(db, hospitals)
@@ -2016,65 +2143,138 @@ async def seed_support_data_preserving_doctors() -> None:
     print("=" * 60 + "\n")
 
 
+
+# Per-hospital ward layout + bed-status plan for ``seed_ipd``. Ward sizes
+# scale with hospital size (Kanpur is the tertiary flagship, Gorakhpur the
+# smallest); each hospital keeps ICU running near-full (realistic — ICUs
+# rarely sit empty) while GW/PVT carry the vacant/cleaning/blocked spread
+# so the bed board shows every status, not just occupied/vacant.
+#   ward_beds:  (icu, gw2, pvt) bed counts
+#   occupy:     [(ward_code, bed_idx), …] beds to admit a patient into
+#   special:    [(ward_code, bed_idx, BedStatus), …] non-vacant, non-admitted
+#   n_discharged: historical discharged admissions to backfill for ALOS
+_HOSPITAL_IPD_PLAN = {
+    "regency-kanpur": dict(
+        ward_beds=(4, 6, 4),
+        occupy=[("ICU", 0), ("ICU", 1), ("ICU", 2), ("ICU", 3),
+                ("GW2", 0), ("GW2", 1), ("GW2", 2), ("GW2", 3), ("GW2", 4),
+                ("PVT", 0), ("PVT", 1)],
+        special=[("PVT", 3, BedStatus.blocked)],
+        n_discharged=5,
+    ),
+    "regency-lucknow": dict(
+        ward_beds=(3, 5, 3),
+        occupy=[("ICU", 0), ("ICU", 1), ("ICU", 2),
+                ("GW2", 0), ("GW2", 1), ("GW2", 2),
+                ("PVT", 0)],
+        special=[("GW2", 3, BedStatus.cleaning)],
+        n_discharged=4,
+    ),
+    "regency-gorakhpur": dict(
+        ward_beds=(2, 4, 2),
+        occupy=[("ICU", 0), ("ICU", 1), ("GW2", 0), ("PVT", 0)],
+        special=[("GW2", 1, BedStatus.cleaning)],
+        n_discharged=3,
+    ),
+}
+_DEFAULT_IPD_PLAN = dict(
+    ward_beds=(4, 6, 4),
+    occupy=[("ICU", 0), ("GW2", 0), ("GW2", 1), ("PVT", 0)],
+    special=[("PVT", 3, BedStatus.blocked)],
+    n_discharged=0,
+)
+
+_ICU_DIAGNOSES = [
+    "Acute coronary syndrome — NSTEMI", "Post-cardiac arrest care", "Septic shock",
+    "Diabetic ketoacidosis", "Severe pneumonia with respiratory failure",
+    "Post-op cardiac surgery monitoring",
+]
+_GW_DIAGNOSES = [
+    "Community-acquired pneumonia", "Acute gastroenteritis with dehydration",
+    "Cellulitis — IV antibiotics", "Chronic kidney disease — fluid management",
+    "Urinary tract infection with sepsis workup", "Dengue fever with thrombocytopenia",
+    "COPD exacerbation",
+]
+_PVT_DIAGNOSES = [
+    "Post-operative recovery — cholecystectomy", "Elective knee replacement — POD2",
+    "Post-operative recovery — appendectomy", "Cardiac catheterization — observation",
+    "Post-operative recovery — hysterectomy",
+]
+_DEFAULT_DIAGNOSES = {
+    ("ICU", 0): "Acute coronary syndrome — NSTEMI",
+    ("GW2", 0): "Community-acquired pneumonia",
+    ("GW2", 1): "Acute gastroenteritis with dehydration",
+    ("PVT", 0): "Post-operative recovery — cholecystectomy",
+}
+_MED_SPECS = [
+    ("Ceftriaxone 1g", "1 g", "Twice daily"),
+    ("Paracetamol 650mg", "650 mg", "Three times daily"),
+    ("Metronidazole 400mg", "400 mg", "Thrice daily"),
+    ("Insulin Regular", "6 units", "Before meals"),
+    ("Amlodipine 5mg", "5 mg", "Once daily"),
+    ("Salbutamol Nebulization", "2.5 mg", "Four times daily"),
+]
+
+
+def _ipd_diagnosis(ward_code: str, bed_idx: int, plan_key: str) -> str:
+    if plan_key not in _HOSPITAL_IPD_PLAN:
+        return _DEFAULT_DIAGNOSES.get((ward_code, bed_idx), "General observation")
+    pool = {"ICU": _ICU_DIAGNOSES, "GW2": _GW_DIAGNOSES, "PVT": _PVT_DIAGNOSES}[ward_code]
+    return pool[bed_idx % len(pool)]
+
+
+def _ipd_flavor(ward_code: str, i: int) -> tuple[AdmissionType, AdmissionSource, PayerMode]:
+    """Deterministic, ward-appropriate (type, source, payer) mix."""
+    if ward_code == "ICU":
+        return (
+            AdmissionType.emergency, AdmissionSource.er,
+            [PayerMode.insurance, PayerMode.tpa_cashless, PayerMode.self_pay][i % 3],
+        )
+    if ward_code == "PVT":
+        return (
+            AdmissionType.planned,
+            [AdmissionSource.opd, AdmissionSource.direct][i % 2],
+            [PayerMode.tpa_cashless, PayerMode.corporate, PayerMode.insurance][i % 3],
+        )
+    return (
+        AdmissionType.emergency if i % 3 == 0 else AdmissionType.planned,
+        [AdmissionSource.opd, AdmissionSource.referral, AdmissionSource.er][i % 3],
+        [PayerMode.self_pay, PayerMode.insurance][i % 2],
+    )
+
+
 async def seed_ipd(
     db: AsyncSession,
     patients: list[Patient],
     doctors: list[Doctor],
     hospitals: dict[str, Hospital],
 ) -> None:
-    """Seed IPD wards, beds, and live admissions (nurse-portal Phase 0 +
-    IPD-portal Phase 2 bed-class/tariff additions).
+    """Seed IPD wards, beds, and both live and discharged admissions across
+    every hospital (nurse-portal Phase 0 + IPD-portal Phase 2 bed-class/
+    tariff additions).
 
-    Creates a realistic ward layout for the primary hospital and admits the
-    first few seeded patients into beds — giving the nurse, doctor, billing,
-    and front-desk portals a shared, DB-backed in-patient census to render.
-    A couple of nurse-recorded vitals are added per admitted patient so the
-    doctor-portal IPD detail (and the future nurse vitals log) is populated.
+    Ward layout scales with hospital size (see ``_HOSPITAL_IPD_PLAN``); each
+    hospital gets its own occupancy mix (ICU near-full, GW/PVT carrying the
+    vacant/cleaning/blocked spread) plus a handful of already-discharged
+    admissions in the trailing 30 days so ``ipd_analytics_service``'s ALOS
+    query has real data, and ``expected_discharge_at`` set on a few current
+    admissions so the today/tomorrow EDD counts aren't always zero.
+
+    A shared ``patients`` pool is consumed hospital-by-hospital (advancing a
+    cursor) so no patient is "admitted" at two hospitals at once; when the
+    pool runs out (as in the single-patient unit test), later slots are
+    simply skipped rather than erroring.
 
     Also assigns a :class:`BedClass` to every seeded bed and maps the
     hospital's bed classes to the D2 reference tariff rows (BED-GEN/…) via
     :class:`BedClassTariff` — the "reference bed map, seeded via script"
     decision (D1/D2, docs/ipd-portal-design.md §9). The full per-hospital
     D1 bed counts (Gen ×30 / Semi ×12 / Pvt ×8 / ICU ×8 / HDU ×4 / …) stay a
-    follow-up seed-data pass; this keeps the existing demo ward layout
-    (3 wards, 14 beds) intact so downstream tests/fixtures don't churn.
+    follow-up seed-data pass.
     """
     from app.models.billing_catalog import Tariff
     from app.models.ipd import BedClass, BedClassTariff
 
-    hosp = list(hospitals.values())[0]
-
-    # ── Ward layout: ICU (4 beds), General Ward 2 (6), Private (4) ──────────
-    ward_specs = [
-        ("ICU", "Intensive Care Unit", "गहन चिकित्सा इकाई", WardType.icu, "2", 4, BedClass.icu),
-        ("GW2", "General Ward 2", "जनरल वार्ड 2", WardType.general, "1", 6, BedClass.general),
-        ("PVT", "Private Rooms", "निजी कमरे", WardType.private, "3", 4, BedClass.private),
-    ]
-    beds_by_ward: dict[str, list[Bed]] = {}
-    for code, name_en, name_hi, wtype, floor, n_beds, bed_class in ward_specs:
-        ward = Ward(
-            hospital_id=hosp.id, code=code, name_en=name_en, name_hi=name_hi,
-            ward_type=wtype, floor=floor, is_active=True,
-        )
-        db.add(ward)
-        await db.flush()
-        beds: list[Bed] = []
-        for i in range(1, n_beds + 1):
-            bed = Bed(
-                ward_id=ward.id,
-                bed_number=f"{code}-{i:02d}",
-                status=BedStatus.vacant,
-                bed_class=bed_class,
-            )
-            db.add(bed)
-            beds.append(bed)
-        await db.flush()
-        beds_by_ward[code] = beds
-
-    # Mark one bed out of service so the bed board shows every status.
-    beds_by_ward["PVT"][-1].status = BedStatus.blocked
-
-    # ── Bed-class → tariff mapping (D2 reference rate card) ─────────────────
     class_tariff_codes = {
         BedClass.general: "BED-GEN",
         BedClass.semi_private: "BED-SEMI",
@@ -2086,128 +2286,226 @@ async def seed_ipd(
         await db.execute(select(Tariff).where(Tariff.code.in_(class_tariff_codes.values())))
     ).scalars().all()
     tariff_by_code = {t.code: t for t in tariff_rows}
-    for bed_class, code in class_tariff_codes.items():
-        tariff = tariff_by_code.get(code)
-        if tariff is None:
-            continue
-        db.add(BedClassTariff(hospital_id=hosp.id, bed_class=bed_class, tariff_id=tariff.id))
-    await db.flush()
 
-    # ── Admit the first patients into beds ──────────────────────────────────
-    admit_plan = [
-        ("ICU", 0, "Acute coronary syndrome — NSTEMI"),
-        ("GW2", 0, "Community-acquired pneumonia"),
-        ("GW2", 1, "Acute gastroenteritis with dehydration"),
-        ("PVT", 0, "Post-operative recovery — cholecystectomy"),
-    ]
-    for idx, (ward_code, bed_idx, diagnosis) in enumerate(admit_plan):
-        if idx >= len(patients):
-            break
-        patient = patients[idx]
-        doctor = doctors[idx % len(doctors)]
-        bed = beds_by_ward[ward_code][bed_idx]
-        bed.status = BedStatus.occupied
-        admission = Admission(
-            patient_id=patient.id,
-            hospital_id=hosp.id,
-            bed_id=bed.id,
-            attending_doctor_id=doctor.id,
-            status=AdmissionStatus.admitted,
-            admission_diagnosis=diagnosis,
-            admitted_at=dt(2 + idx),
-        )
-        db.add(admission)
-        await db.flush()  # populate admission.id before tasks FK into it
+    cursor = 0  # advances across the whole shared patient pool
+    total_admitted = 0
+    total_discharged = 0
 
-        # An active inpatient medication so the MAR (Phase 3) has doses to give.
-        med_specs = [
-            ("Ceftriaxone 1g", "1 g", "Twice daily"),
-            ("Paracetamol 650mg", "650 mg", "Three times daily"),
+    for slug, hosp in hospitals.items():
+        plan = _HOSPITAL_IPD_PLAN.get(slug, _DEFAULT_IPD_PLAN)
+        icu_n, gw_n, pvt_n = plan["ward_beds"]
+
+        # ── Ward + bed layout ────────────────────────────────────────────
+        ward_specs = [
+            ("ICU", "Intensive Care Unit", "गहन चिकित्सा इकाई", WardType.icu, "2", icu_n, BedClass.icu),
+            ("GW2", "General Ward 2", "जनरल वार्ड 2", WardType.general, "1", gw_n, BedClass.general),
+            ("PVT", "Private Rooms", "निजी कमरे", WardType.private, "3", pvt_n, BedClass.private),
         ]
-        med_name, med_dose, med_freq = med_specs[idx % len(med_specs)]
-        db.add(
-            Medication(
+        beds_by_ward: dict[str, list[Bed]] = {}
+        for code, name_en, name_hi, wtype, floor, n_beds, bed_class in ward_specs:
+            ward = Ward(
+                hospital_id=hosp.id, code=code, name_en=name_en, name_hi=name_hi,
+                ward_type=wtype, floor=floor, is_active=True,
+            )
+            db.add(ward)
+            await db.flush()
+            beds: list[Bed] = []
+            for i in range(1, n_beds + 1):
+                bed = Bed(
+                    ward_id=ward.id,
+                    bed_number=f"{code}-{i:02d}",
+                    status=BedStatus.vacant,
+                    bed_class=bed_class,
+                )
+                db.add(bed)
+                beds.append(bed)
+            await db.flush()
+            beds_by_ward[code] = beds
+
+        for ward_code, bed_idx, status in plan["special"]:
+            if bed_idx < len(beds_by_ward[ward_code]):
+                beds_by_ward[ward_code][bed_idx].status = status
+
+        # ── Bed-class → tariff mapping (D2 reference rate card) ─────────────
+        for bed_class, code in class_tariff_codes.items():
+            tariff = tariff_by_code.get(code)
+            if tariff is None:
+                continue
+            db.add(BedClassTariff(hospital_id=hosp.id, bed_class=bed_class, tariff_id=tariff.id))
+        await db.flush()
+
+        # ── Active admissions ────────────────────────────────────────────
+        occupy = plan["occupy"]
+        n_edd_today = min(3, max(1, len(occupy) // 4)) if occupy else 0
+        n_edd_tomorrow = min(2, max(1, len(occupy) // 5)) if occupy else 0
+
+        for i, (ward_code, bed_idx) in enumerate(occupy):
+            if cursor >= len(patients):
+                break
+            patient = patients[cursor]
+            cursor += 1
+
+            hosp_doctors = [doc for doc in doctors if getattr(doc, "hospital_id", None) == hosp.id] or doctors
+            doctor = hosp_doctors[i % len(hosp_doctors)]
+            bed = beds_by_ward[ward_code][bed_idx]
+            bed.status = BedStatus.occupied
+            diagnosis = _ipd_diagnosis(ward_code, bed_idx, slug)
+            adm_type, adm_source, payer = _ipd_flavor(ward_code, i)
+
+            expected_discharge_at = None
+            if i < n_edd_today:
+                expected_discharge_at = datetime.now(timezone.utc) + timedelta(hours=3 + i * 2)
+            elif i < n_edd_today + n_edd_tomorrow:
+                expected_discharge_at = datetime.now(timezone.utc) + timedelta(days=1, hours=i)
+
+            admission = Admission(
                 patient_id=patient.id,
-                prescribed_by=doctor.id,
-                name=med_name,
-                dose=med_dose,
-                frequency=med_freq,
-                with_food=False,
-                status=MedicationStatus.active,
-                prescribed_at=d(-idx - 1),
+                hospital_id=hosp.id,
+                bed_id=bed.id,
+                attending_doctor_id=doctor.id,
+                status=AdmissionStatus.admitted,
+                admission_diagnosis=diagnosis,
+                admitted_at=dt(0.3 if i == 0 else (i % 6) + 0.5),
+                admission_type=adm_type,
+                admission_source=adm_source,
+                payer_mode=payer,
+                expected_discharge_at=expected_discharge_at,
             )
-        )
+            db.add(admission)
+            await db.flush()  # populate admission.id before tasks FK into it
+            total_admitted += 1
 
-        # A couple of nursing tasks per admitted patient (Phase 2 demo).
-        task_specs = [
-            ("Administer IV antibiotics", NursingTaskType.medication, TaskPriority.high, 1),
-            ("4-hourly vitals monitoring", NursingTaskType.vitals, TaskPriority.medium, 3),
-        ]
-        for _ti, (desc, ttype, prio, due_h) in enumerate(task_specs):
+            sidx = i % 6  # bounded severity index so vitals stay plausible
+
+            med_name, med_dose, med_freq = _MED_SPECS[i % len(_MED_SPECS)]
             db.add(
-                NursingTask(
-                    admission_id=admission.id,
+                Medication(
                     patient_id=patient.id,
-                    description=desc,
-                    task_type=ttype,
-                    priority=prio,
-                    status=NursingTaskStatus.pending,
-                    due_at=datetime.now(timezone.utc) + timedelta(hours=due_h),
+                    prescribed_by=doctor.id,
+                    name=med_name,
+                    dose=med_dose,
+                    frequency=med_freq,
+                    with_food=False,
+                    status=MedicationStatus.active,
+                    prescribed_at=d(-1 if i == 0 else -((i % 4) + 1)),
                 )
             )
 
-        # Two nurse-recorded vitals per admitted patient (most recent last).
-        for h_ago in (6, 2):
+            # A couple of nursing tasks per admitted patient (Phase 2 demo).
+            task_specs = [
+                ("Administer IV antibiotics", NursingTaskType.medication, TaskPriority.high, 1),
+                ("4-hourly vitals monitoring", NursingTaskType.vitals, TaskPriority.medium, 3),
+            ]
+            for desc, ttype, prio, due_h in task_specs:
+                db.add(
+                    NursingTask(
+                        admission_id=admission.id,
+                        patient_id=patient.id,
+                        description=desc,
+                        task_type=ttype,
+                        priority=prio,
+                        status=NursingTaskStatus.pending,
+                        due_at=datetime.now(timezone.utc) + timedelta(hours=due_h),
+                    )
+                )
+
+            # Two nurse-recorded vitals per admitted patient (most recent last).
+            for h_ago in (6, 2):
+                db.add(
+                    Vital(
+                        patient_id=patient.id,
+                        recorded_at=datetime.now(timezone.utc) - timedelta(hours=h_ago),
+                        bp_systolic=118 + sidx * 4,
+                        bp_diastolic=76 + sidx,
+                        heart_rate=72 + sidx * 3,
+                        spo2=97 - (sidx % 4),
+                        temperature_c=Decimal(str(round(36.8 + sidx * 0.15, 1))),
+                        blood_sugar=110 + sidx * 8,
+                        recorded_by=RecordedBy.nurse,
+                    )
+                )
+
+            # Phase 4 demo — care plan, intake/output, and (for the sickest
+            # ICU patient in each hospital) an open escalation to the attending.
+            for cat, desc in [
+                (CarePlanCategory.goal, "Maintain SpO₂ above 94%"),
+                (CarePlanCategory.intervention, "2-hourly position change to prevent pressure sores"),
+            ]:
+                db.add(
+                    CarePlanItem(
+                        admission_id=admission.id, patient_id=patient.id,
+                        category=cat, description=desc, status=CarePlanStatus.open,
+                    )
+                )
+            for kind, etype, vol, h_ago in [
+                (IOKind.intake, "iv", 500, 5),
+                (IOKind.intake, "oral", 200, 2),
+                (IOKind.output, "urine", 350, 3),
+            ]:
+                db.add(
+                    IntakeOutputEvent(
+                        admission_id=admission.id, patient_id=patient.id,
+                        kind=kind, event_type=etype, volume_ml=vol,
+                        recorded_at=datetime.now(timezone.utc) - timedelta(hours=h_ago),
+                    )
+                )
+            if ward_code == "ICU" and bed_idx == 0:
+                db.add(
+                    ClinicalEscalation(
+                        admission_id=admission.id, patient_id=patient.id,
+                        attending_doctor_id=doctor.id,
+                        severity=EscalationSeverity.high,
+                        reason="Rising heart rate and dropping SpO₂ — please review.",
+                        vitals_summary="BP 130/85, HR 110, SpO₂ 93% (NEWS2≈5)",
+                        status=EscalationStatus.open,
+                    )
+                )
+
+        # ── Discharged history (trailing 30 days) — feeds the ALOS query ──
+        for j in range(plan["n_discharged"]):
+            if cursor >= len(patients):
+                break
+            patient = patients[cursor]
+            cursor += 1
+
+            hosp_doctors = [doc for doc in doctors if getattr(doc, "hospital_id", None) == hosp.id] or doctors
+            doctor = hosp_doctors[j % len(hosp_doctors)]
+            ward_code = ["ICU", "GW2", "PVT"][j % 3]
+            diagnosis = _ipd_diagnosis(ward_code, j, slug)
+            los_days = 2 + (j % 4) * 2  # 2, 4, 6, 8 day stays
+            discharged_days_ago = 1 + j * 5  # spread across the trailing month
+            admitted_days_ago = discharged_days_ago + los_days
+            discharge_type = DischargeType.lama if (slug == "regency-gorakhpur" and j == 0) else DischargeType.routine
+            adm_type, adm_source, payer = _ipd_flavor(ward_code, j + 1)
+
             db.add(
-                Vital(
+                Admission(
                     patient_id=patient.id,
-                    recorded_at=datetime.now(timezone.utc) - timedelta(hours=h_ago),
-                    bp_systolic=118 + idx * 4,
-                    bp_diastolic=76 + idx,
-                    heart_rate=72 + idx * 3,
-                    spo2=97 - (idx % 3),
-                    temperature_c=Decimal(str(36.8 + idx * 0.3)),
-                    blood_sugar=110 + idx * 5,
-                    recorded_by=RecordedBy.nurse,
-                )
-            )
-
-        # Phase 4 demo — care plan, intake/output, and (for the sickest
-        # patient) an open escalation to the attending.
-        for cat, desc in [
-            (CarePlanCategory.goal, "Maintain SpO₂ above 94%"),
-            (CarePlanCategory.intervention, "2-hourly position change to prevent pressure sores"),
-        ]:
-            db.add(
-                CarePlanItem(
-                    admission_id=admission.id, patient_id=patient.id,
-                    category=cat, description=desc, status=CarePlanStatus.open,
-                )
-            )
-        for kind, etype, vol, h_ago in [
-            (IOKind.intake, "iv", 500, 5),
-            (IOKind.intake, "oral", 200, 2),
-            (IOKind.output, "urine", 350, 3),
-        ]:
-            db.add(
-                IntakeOutputEvent(
-                    admission_id=admission.id, patient_id=patient.id,
-                    kind=kind, event_type=etype, volume_ml=vol,
-                    recorded_at=datetime.now(timezone.utc) - timedelta(hours=h_ago),
-                )
-            )
-        if idx == 0:
-            db.add(
-                ClinicalEscalation(
-                    admission_id=admission.id, patient_id=patient.id,
+                    hospital_id=hosp.id,
                     attending_doctor_id=doctor.id,
-                    severity=EscalationSeverity.high,
-                    reason="Rising heart rate and dropping SpO₂ — please review.",
-                    vitals_summary="BP 130/85, HR 110, SpO₂ 93% (NEWS2≈5)",
-                    status=EscalationStatus.open,
+                    status=AdmissionStatus.discharged,
+                    admission_diagnosis=diagnosis,
+                    admitted_at=dt(admitted_days_ago),
+                    discharged_at=dt(discharged_days_ago),
+                    admission_type=adm_type,
+                    admission_source=adm_source,
+                    payer_mode=payer,
+                    discharge_type=discharge_type,
+                    discharge_notes=(
+                        "Left against medical advice — counselled on risks."
+                        if discharge_type == DischargeType.lama
+                        else "Discharged in stable condition with follow-up advice."
+                    ),
                 )
             )
-    await db.flush()
+            total_discharged += 1
+
+        await db.flush()
+
+    print(
+        f"✓ Seeded IPD wards/beds for {len(hospitals)} hospitals "
+        f"({total_admitted} active admissions, {total_discharged} discharged)"
+    )
 
 
 async def main() -> None:
@@ -2286,7 +2584,8 @@ async def main() -> None:
         await seed_patient_lifecycle(db, patients, doctors, hospitals)
 
         print("\nSeeding IPD wards, beds, and admissions...")
-        await seed_ipd(db, patients, doctors, hospitals)
+        ipd_extra_patients = await seed_extra_ipd_patients(db)
+        await seed_ipd(db, patients + ipd_extra_patients, doctors, hospitals)
 
         print("\nSeeding operations data...")
         await seed_operations(db, hospitals)

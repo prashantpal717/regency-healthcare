@@ -99,8 +99,7 @@ class DashboardAlert(BaseModel):
 
 
 class DashboardDepartmentLoad(BaseModel):
-    """Department bar; patient/wait figures default to 0 until an
-    ingestion source provides them (the ORM stores only the load %)."""
+    """Department bar — load %, plus current census and average wait."""
 
     department_name: str
     load_percent: int

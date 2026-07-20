@@ -15,7 +15,7 @@
  * Access: `<AdminGuard allow={["admin"]}>` (UX-level; API enforces roles).
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle, RefreshCw } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
@@ -57,6 +57,17 @@ function AlertCentreInner() {
   });
   const hospitals =
     hospitalsData && hospitalsData.length > 0 ? hospitalsData : FALLBACK_HOSPITALS;
+
+  // If the live list arrives and our id isn't in it, snap to the first one.
+  useEffect(() => {
+    if (
+      hospitalsData &&
+      hospitalsData.length > 0 &&
+      !hospitalsData.some((h) => h.id === facilityId)
+    ) {
+      setFacilityId(hospitalsData[0].id);
+    }
+  }, [hospitalsData, facilityId]);
 
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["operations", "dashboard", facilityId],

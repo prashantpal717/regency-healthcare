@@ -181,9 +181,14 @@ export function MetricCard({ metric }: { metric: OperationsMetric }) {
     case "opd_queue":        return <OpdQueueCard metric={metric} />;
     case "icu_availability": return <IcuAvailabilityCard metric={metric} />;
     case "surgeries_today":  return <SurgeriesCard metric={metric} />;
-    default:                 return <KpiShell metric={metric}>
-      <p className="text-3xl font-bold tabular-nums">{metric.value_current}</p>
-      {metric.sub_label && <p className="text-xs text-muted-foreground mt-1.5">{metric.sub_label}</p>}
-    </KpiShell>;
+    default: {
+      const rounded = Math.round(metric.value_current);
+      return <KpiShell metric={metric}>
+        <p className="text-3xl font-bold tabular-nums truncate" title={String(rounded)}>
+          {rounded}{metric.unit === "%" ? "%" : ""}
+        </p>
+        {metric.sub_label && <p className="text-xs text-muted-foreground mt-1.5 truncate">{metric.sub_label}</p>}
+      </KpiShell>;
+    }
   }
 }

@@ -167,7 +167,7 @@ async def _network_band(db: AsyncSession) -> list[dict[str, Any]]:
             if beds and beds.value_total
             else 0
         )
-        icu = mm.get("icu_availability")
+        icu = mm.get("icu_availability") or mm.get("icu_occupancy")
         opd = mm.get("opd_queue") or mm.get("opd_today")
         critical_alerts = int(critical_counts.get(h.id, 0))
         levels = {_enum_value(m.alert_level) for m in mm.values()}
@@ -182,7 +182,11 @@ async def _network_band(db: AsyncSession) -> list[dict[str, Any]]:
                 "name": h.name_en,
                 "city": h.city,
                 "occupancy_pct": occupancy,
-                "icu_free": int(float(icu.value_current)) if icu else 0,
+                "icu_free": (
+                    int(round(float(icu.value_total) - float(icu.value_current)))
+                    if icu and icu.value_total
+                    else int(float(icu.value_current)) if icu else 0
+                ),
                 "opd_waiting": int(float(opd.value_current)) if opd else 0,
                 "critical_alerts": critical_alerts,
                 "status": status,
@@ -201,7 +205,12 @@ async def get_dashboard(facility_id: UUID, db: AsyncSession) -> dict[str, Any]:
         "metrics": [_metric_wire(m) for m in metrics],
         "alerts": [_alert_wire(a) for a in alerts],
         "department_loads": [
-            {"department_name": d.department_name, "load_percent": d.load_percent}
+            {
+                "department_name": d.department_name,
+                "load_percent": d.load_percent,
+                "current_patients": d.current_patients,
+                "average_wait_minutes": d.average_wait_minutes,
+            }
             for d in loads
         ],
         "network": await _network_band(db),

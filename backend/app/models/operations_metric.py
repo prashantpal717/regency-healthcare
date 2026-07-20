@@ -41,6 +41,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -110,6 +111,12 @@ class DepartmentLoad(Base, TimestampMixin):
     )
     department_name: Mapped[str] = mapped_column(String, nullable=False)
     load_percent: Mapped[int] = mapped_column(Integer, nullable=False)
+    current_patients: Mapped[int] = mapped_column(
+        Integer, server_default=text("0"), nullable=False
+    )
+    average_wait_minutes: Mapped[int] = mapped_column(
+        Integer, server_default=text("0"), nullable=False
+    )
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

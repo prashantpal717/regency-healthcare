@@ -157,7 +157,8 @@ async def client(db: AsyncSession, fake_redis: FakeRedis) -> AsyncGenerator[http
     app.dependency_overrides[get_db] = _db
     app.dependency_overrides[get_redis] = _redis
 
-    async with httpx.AsyncClient(app=app, base_url="http://test") as ac:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
 
     app.dependency_overrides.clear()

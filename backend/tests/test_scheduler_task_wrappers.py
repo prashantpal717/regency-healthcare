@@ -46,7 +46,10 @@ async def test_leave_accrual_job_and_registration(db):
 
 
 async def test_metrics_jitter_helpers_and_scheduler_lifecycle(db):
-    assert _jitter(100.0, 0.05) >= 0.0
+    # ``_jitter`` mean-reverts a value toward a baseline (rather than
+    # compounding noise on itself forever, which decays toward zero over
+    # many ticks) — baseline == value here just smoke-tests the call shape.
+    assert _jitter(100.0, 100.0, 0.05) >= 0.0
     await _jitter_metrics()  # empty DB — no OperationsMetric/DepartmentLoad rows
 
     sched = start_scheduler()
