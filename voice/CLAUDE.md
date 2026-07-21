@@ -11,11 +11,20 @@ only share the persona.
 
 ## Workflow Commands
 
+The sidecar and its Exotel-facing ngrok tunnel run on the **host** (not
+Docker) — the Pipecat/audio image was ~2.3 GB. Other services (backend,
+frontend, postgres, redis, meili, whatsapp ngrok) stay in Docker.
+
 | Task | Command |
 |---|---|
-| Run full stack incl. sidecar (Docker) | `make voice` (repo root) |
-| Run sidecar alone against a running portal | `make voice-local` → uvicorn on **:8001** |
-| Ports | backend :8000 · frontend :3000 · **sidecar :8001** |
+| Show run instructions | `make voice` (repo root) |
+| Run the sidecar from host venv | `make voice-local` → uvicorn on **:8001** |
+| Open the Exotel ngrok tunnel | `make voice-tunnel` → reserved `NGROK_VOICE_DOMAIN` |
+| Ports | backend :8000 · frontend :3000 · **sidecar :8001 (host)** |
+
+Run `voice-local` and `voice-tunnel` in two terminals. `PORTAL_BASE_URL` in
+`voice/.env` already points at `http://127.0.0.1:8000` for the dockerized
+backend published on the host.
 
 ## Local Invariants
 

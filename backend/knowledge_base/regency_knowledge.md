@@ -140,19 +140,19 @@ Ask me "where is Regency Lucknow" / "phone for Regency Gorakhpur" / "address of 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-T1
 INTENT: regency_info
-KEYWORDS: kanpur, tower 1, tower-1, sarvodaya nagar, flagship, main hospital, regency hospital kanpur, address, phone, beds, nabh, 0512 3501111
-TRIGGERS: "regency kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is regency kanpur"
-LANG_ALIASES: कानपुर अस्पताल, सर्वोदय नगर, मुख्य अस्पताल
+KEYWORDS: kanpur, tower 1, tower-1, sarvodaya nagar, a2 sarvodaya, flagship, main hospital, regency hospital kanpur, address, pin code, pincode, 208005, phone, beds, 215 beds, staff, nabh, 0512 3501111, 0512 350 1111
+TRIGGERS: "regency kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is regency kanpur", "pin code tower 1", "tower 1 pin code", "208005", "how many beds kanpur", "sarvodaya nagar address", "a2 sarvodaya"
+LANG_ALIASES: कानपुर अस्पताल, सर्वोदय नगर, मुख्य अस्पताल, टावर 1, टावर 1 का पता, टावर 1 पिन कोड, कानपुर का पता, पिन कोड कानपुर
 ---
 
 ## Regency Hospital, Tower-1 — Kanpur (flagship)
 
 The original Regency facility, opened in **1995** in central Kanpur.
 
-- **Address:** A2, Sarvodaya Nagar, Kanpur, Uttar Pradesh.
+- **Address:** A2, Sarvodaya Nagar, Kanpur, Uttar Pradesh — **208005**.
 - **Phone:** **9228052805** (24×7 helpline) · **0512 3501111** (Tower-1 reception).
 - **Email:** info@regencyhealthcare.in
-- **Capacity:** ~350 beds, ICU, 24×7 emergency + trauma.
+- **Capacity:** **215 beds**, ICU, 24×7 emergency + trauma. Staffed by **~140 expert doctors** and **~945 healthcare staff**.
 - **Accreditation:** NABH accredited.
 - **Specialties on site:** Cardiology, Cardiac surgery, Neurology, Neurosurgery, Orthopedics, Pulmonology, ENT, Internal Medicine, Pediatrics, OB-GYN, Dermatology, Ophthalmology, Endocrinology, Rheumatology, Plastic surgery, Pathology, Radiology, Blood Bank, Dental.
 
@@ -161,16 +161,16 @@ This is the network's flagship — most major surgeries, ICU admissions, and ter
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-T2
 INTENT: regency_info
-KEYWORDS: kanpur, tower 2, tower-2, cancer care, oncology, gastro, gastroenterology, sarvodaya nagar, 0512 3502525, cancer hospital kanpur
-TRIGGERS: "tower 2", "tower-2", "cancer care kanpur", "oncology kanpur", "gastro kanpur", "where to go for cancer", "gi surgery kanpur"
-LANG_ALIASES: कैंसर अस्पताल कानपुर, ऑन्कोलॉजी, जठरांत्र विज्ञान कानपुर
+KEYWORDS: kanpur, tower 2, tower-2, cancer care, oncology, gastro, gastroenterology, sarvodaya nagar, a4 sarvodaya, pin code, pincode, 208005, 0512 3502525, 0512 350 2525, cancer hospital kanpur
+TRIGGERS: "tower 2", "tower-2", "cancer care kanpur", "oncology kanpur", "gastro kanpur", "where to go for cancer", "gi surgery kanpur", "pin code tower 2", "tower 2 pin code", "cancer centre address", "a4 sarvodaya"
+LANG_ALIASES: कैंसर अस्पताल कानपुर, ऑन्कोलॉजी, जठरांत्र विज्ञान कानपुर, टावर 2, कैंसर सेंटर कानपुर, टावर 2 का पता, टावर 2 पिन कोड
 ---
 
 ## Regency Hospital — Cancer & Gastro Care Centre (Tower-2), Kanpur
 
 A dedicated super-specialty wing focused on oncology and gastrointestinal disease, alongside Tower-1.
 
-- **Address:** A4, Sarvodaya Nagar, Kanpur, Uttar Pradesh.
+- **Address:** A4, Sarvodaya Nagar, Kanpur, Uttar Pradesh — **208005**.
 - **Phone:** **9228052805** · **0512 3502525** (Tower-2 reception).
 - **Email:** info@regencyhealthcare.in
 - **Focus:** medical and surgical oncology (chemotherapy, radiation referral, PET-CT), gastroenterology (endoscopy, ERCP), surgical gastroenterology (HPB, colorectal).
@@ -179,16 +179,16 @@ A dedicated super-specialty wing focused on oncology and gastrointestinal diseas
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-RENAL
 INTENT: regency_info
-KEYWORDS: kanpur, renal, nephrology, kidney, dialysis, hemodialysis, peritoneal dialysis, transplant, kidney transplant, dialysis center, dialysis kanpur, kidney hospital, swaroop nagar, regency renal sciences, 0512 3501616
-TRIGGERS: "renal hospital kanpur", "kidney hospital", "dialysis kanpur", "where can i do dialysis", "where is dialysis", "nephrology kanpur", "regency renal sciences", "kidney transplant kanpur", "dialysis centre", "dialysis center kanpur", "where to get dialysis"
-LANG_ALIASES: किडनी अस्पताल कानपुर, गुर्दा रोग, डायलिसिस, डायलिसिस कानपुर, नेफ्रोलॉजी, गुर्दा प्रत्यारोपण
+KEYWORDS: kanpur, renal, nephrology, kidney, dialysis, hemodialysis, peritoneal dialysis, transplant, kidney transplant, dialysis center, dialysis kanpur, kidney hospital, swaroop nagar, 113/104a swaroop nagar, regency renal sciences, pin code, pincode, 208002, 0512 3501616, 0512 350 1616
+TRIGGERS: "renal hospital kanpur", "kidney hospital", "dialysis kanpur", "where can i do dialysis", "where is dialysis", "nephrology kanpur", "regency renal sciences", "kidney transplant kanpur", "dialysis centre", "dialysis center kanpur", "where to get dialysis", "renal sciences address", "pin code renal", "renal pin code", "208002", "swaroop nagar"
+LANG_ALIASES: किडनी अस्पताल कानपुर, गुर्दा रोग, डायलिसिस, डायलिसिस कानपुर, नेफ्रोलॉजी, गुर्दा प्रत्यारोपण, स्वरूप नगर, रीनल साइंसेज का पता, स्वरूप नगर का पता
 ---
 
 ## Regency Renal Sciences Hospital — Kanpur
 
 A super-specialty hospital dedicated entirely to kidney care — the **first kidney-dedicated hospital in Uttar Pradesh**. This is where Regency does **dialysis** (hemodialysis + peritoneal), **kidney transplant** workup, and all nephrology + dialysis-access surgery.
 
-- **Address:** 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh.
+- **Address:** 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh — **208002**.
 - **Phone:** **9228052805** · **0512 3501616** (Renal Sciences direct line).
 - **Email:** info@regencyhealthcare.in
 - **Services on site:**
@@ -202,16 +202,16 @@ If you or a family member needs dialysis in Kanpur, this is the Regency facility
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-SUPER
 INTENT: regency_info
-KEYWORDS: kanpur, superspeciality clinic, opd, outpatient, ppn market, 14/122, 0512 3501818
-TRIGGERS: "superspeciality clinic kanpur", "ppn market kanpur", "regency clinic kanpur", "opd clinic kanpur"
-LANG_ALIASES: सुपरस्पेशियलिटी क्लिनिक कानपुर, ओपीडी
+KEYWORDS: kanpur, superspeciality clinic, opd, outpatient, ppn market, opposite ppn market, 14/122, pin code, pincode, 208001, 0512 3501818, 0512 350 1818
+TRIGGERS: "superspeciality clinic kanpur", "ppn market kanpur", "ppn market", "regency clinic kanpur", "opd clinic kanpur", "pin code clinic kanpur", "clinic pin code", "opposite ppn", "208001", "14/122"
+LANG_ALIASES: सुपरस्पेशियलिटी क्लिनिक कानपुर, ओपीडी, पीपीएन मार्केट, क्लिनिक का पता, पीपीएन मार्केट का पता
 ---
 
 ## Regency Superspeciality Clinic — Kanpur
 
 A dedicated outpatient (OPD) facility offering super-specialty consultations without the overhead of an inpatient hospital.
 
-- **Address:** 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh.
+- **Address:** 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh — **208001**.
 - **Phone:** **9228052805** · **0512 3501818**.
 - **Email:** info@regencyhealthcare.in
 - **Best for:** specialist follow-ups, second opinions, diagnostic consultations.
@@ -219,16 +219,16 @@ A dedicated outpatient (OPD) facility offering super-specialty consultations wit
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-GOVIND
 INTENT: regency_info
-KEYWORDS: govind nagar, kanpur, community hospital, 0512 3502222, block k, 16/17
-TRIGGERS: "regency govind nagar", "kanpur govind nagar hospital", "address govind nagar kanpur"
-LANG_ALIASES: गोविन्द नगर अस्पताल कानपुर
+KEYWORDS: govind nagar, kanpur, community hospital, pin code, pincode, 208006, 0512 3502222, 0512 350 2222, block k, 16/17
+TRIGGERS: "regency govind nagar", "govind nagar", "kanpur govind nagar hospital", "address govind nagar kanpur", "pin code govind nagar", "govind nagar pin code", "govind nagar pincode", "208006", "block k"
+LANG_ALIASES: गोविन्द नगर अस्पताल कानपुर, ब्लॉक K, गोविन्द नगर का पता, गोविन्द नगर पिन कोड
 ---
 
 ## Regency Hospital — Govind Nagar, Kanpur
 
 A community multi-specialty hospital serving south-west Kanpur.
 
-- **Address:** 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh.
+- **Address:** 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh — **208006**.
 - **Phone:** **9228052805** · **0512 3502222**.
 - **Email:** info@regencyhealthcare.in
 - **Best for:** primary + secondary care, emergency, routine surgery, OPD for the Govind Nagar catchment.
@@ -236,38 +236,40 @@ A community multi-specialty hospital serving south-west Kanpur.
 ---
 CHUNK_ID: RH-FACILITY-LUCKNOW
 INTENT: regency_info
-KEYWORDS: lucknow, regency hospital lucknow, superspeciality hospital lucknow, khurram nagar, ring road, 0522 3503232, mahanagar, address lucknow
-TRIGGERS: "regency lucknow", "address lucknow hospital", "phone lucknow", "where is regency in lucknow", "lucknow hospital"
-LANG_ALIASES: लखनऊ अस्पताल, खुर्रम नगर, महानगर
+KEYWORDS: lucknow, regency hospital lucknow, superspeciality hospital lucknow, khurram nagar, tedhi pulia, tedhi pulia ring road, ring road, hotel vijay paradise, opposite hotel vijay paradise, pin code, pincode, 226022, 0522 3503232, 0522 350 3232, mahanagar, address lucknow, 75 beds, icu beds, kidney transplant lucknow
+TRIGGERS: "regency lucknow", "address lucknow hospital", "lucknow address", "phone lucknow", "where is regency in lucknow", "lucknow hospital", "pin code lucknow", "lucknow pin code", "lucknow pincode", "lucknow pin", "226022", "how many beds lucknow", "tedhi pulia", "vijay paradise", "opposite vijay paradise", "kidney transplant lucknow"
+LANG_ALIASES: लखनऊ अस्पताल, खुर्रम नगर, महानगर, टेढ़ी पुलिया, विजय पैराडाइज़, लखनऊ का पता
 ---
 
 ## Regency Superspeciality Hospital — Lucknow
 
 The network's Lucknow flagship, established **2003**.
 
-- **Address:** Khurram Nagar Ring Road, Lucknow, Uttar Pradesh.
+- **Address:** Khurram Nagar, Tedhi Pulia Ring Road, Lucknow, Uttar Pradesh — **226022** (opposite Hotel Vijay Paradise).
 - **Phone:** **9228052805** · **0522 3503232**.
 - **Email:** info@regencyhealthcare.in
-- **Capacity:** ~250 beds, ICU, 24×7 emergency.
+- **Capacity:** **75+ beds** including **13 ICU beds**, 24×7 emergency.
 - **Accreditation:** NABH accredited.
+- **Focus:** Kidney Transplant workflows, advanced Urology, Hepatology, Neurosurgery, Non-Invasive Cardiology.
 - **Specialties:** Cardiology + cardiac surgery, Neurology + neurosurgery, Orthopedics, Oncology, GI sciences, Nephrology + dialysis, Pulmonology, Pediatrics, OB-GYN, Critical Care, Endocrinology, Urology, Plastic surgery, Ophthalmology, ENT, Internal Medicine.
 
 ---
 CHUNK_ID: RH-FACILITY-GORAKHPUR
 INTENT: regency_info
-KEYWORDS: gorakhpur, regency hospital gorakhpur, medical college road, 08090578811, eastern up, address gorakhpur
-TRIGGERS: "regency gorakhpur", "address gorakhpur hospital", "phone gorakhpur", "where is regency in gorakhpur", "gorakhpur hospital"
-LANG_ALIASES: गोरखपुर अस्पताल, मेडिकल कॉलेज रोड
+KEYWORDS: gorakhpur, regency hospital gorakhpur, medical college road, jhungia bazar, pin code, pincode, 273013, 08090578811, 080905 78811, eastern up, address gorakhpur, 250 beds, pet ct, operation theaters, modular ot, polytrauma
+TRIGGERS: "regency gorakhpur", "address gorakhpur hospital", "gorakhpur address", "phone gorakhpur", "where is regency in gorakhpur", "gorakhpur hospital", "pin code gorakhpur", "gorakhpur pin code", "gorakhpur pincode", "gorakhpur pin", "273013", "how many beds gorakhpur", "jhungia bazar", "pet ct gorakhpur"
+LANG_ALIASES: गोरखपुर अस्पताल, मेडिकल कॉलेज रोड, झुंगिया बाज़ार, गोरखपुर का पता
 ---
 
 ## Regency Hospital — Gorakhpur
 
 The network's eastern UP flagship, established **2010**.
 
-- **Address:** Medical College Road, Gorakhpur, Uttar Pradesh.
+- **Address:** Medical College Road, Jhungia Bazar, Gorakhpur, Uttar Pradesh — **273013**.
 - **Phone:** **9228052805** · **08090578811** (Gorakhpur reception).
 - **Email:** info.gkp@regencyhealthcare.in
-- **Capacity:** ~180 beds, ICU, 24×7 emergency.
+- **Capacity:** **250+ beds**, multiple specialized ICU beds, **8 modular Operation Theaters**, 24×7 emergency.
+- **Focus:** advanced Medical & Surgical Oncology (integrated **PET-CT** scan systems), Minimally Invasive Urology, Complex Polytrauma Management.
 - **Specialties:** Cardiology, Neurology, Orthopedics, Oncology, Gastroenterology, Nephrology, Pulmonology, Pediatrics, OB-GYN, Critical Care, Internal Medicine, Urology, ENT, Ophthalmology, Dermatology.
 
 Serves Gorakhpur city + the surrounding eastern Uttar Pradesh region.
@@ -275,16 +277,16 @@ Serves Gorakhpur city + the surrounding eastern Uttar Pradesh region.
 ---
 CHUNK_ID: RH-FACILITY-KANNAUJ
 INTENT: regency_info
-KEYWORDS: kannauj, regency clinic kannauj, kazi tola, satellite, 209725, 08381833324
-TRIGGERS: "regency kannauj", "address kannauj", "phone kannauj"
-LANG_ALIASES: कन्नौज क्लिनिक
+KEYWORDS: kannauj, regency clinic kannauj, kazi tola, satellite, pin code, pincode, 209725, 08381833324, 083818 33324
+TRIGGERS: "regency kannauj", "address kannauj", "kannauj address", "phone kannauj", "pin code kannauj", "kannauj pin code", "kannauj pincode", "kannauj pin", "209725", "kazi tola"
+LANG_ALIASES: कन्नौज क्लिनिक, काज़ी टोला, कन्नौज का पता, कन्नौज क्लिनिक का पता, कन्नौज पिन कोड
 ---
 
 ## Regency Clinic — Kannauj
 
 A satellite OPD clinic that extends Regency's reach to the Kannauj region for routine consultations and specialist follow-ups.
 
-- **Address:** Kazi Tola, Kannauj, Uttar Pradesh 209725.
+- **Address:** Kazi Tola, Kannauj, Uttar Pradesh — **209725**.
 - **Phone:** **9228052805** · **08381833324**.
 - **Email:** info.rck@regencyhealthcare.in
 - **Best for:** OPD consultations, prescription refills, lab sample collection, follow-ups for patients treated at the main Kanpur facilities.

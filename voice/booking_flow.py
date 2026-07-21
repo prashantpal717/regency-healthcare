@@ -1069,9 +1069,17 @@ class BookingFlow:
             s.city = self.last_terms["city"]
 
         if not s.specialty:
+            # Advance state so the NEXT caller utterance routes to
+            # ``_on_specialty`` (which knows how to parse a specialty name),
+            # not back to ``_on_member`` (which would treat "neurologist" as
+            # a guest-name attempt and re-loop through this same prompt —
+            # exactly the trap observed on call 8ca39b8a… on 2026-07-21).
+            s.state = "specialty"
             return self._t(
-                "किस specialist से appointment चाहिए — जैसे cardiologist, orthopedic?",
-                "Which specialist would you like — for example a cardiologist or orthopedic?",
+                "किस specialist से appointment चाहिए — "
+                "जैसे cardiologist, neurologist, dermatologist या कोई और?",
+                "Which specialist would you like — for example a cardiologist, "
+                "neurologist, dermatologist, or any other?",
             )
         return await self._find_doctors()
 
@@ -1158,8 +1166,10 @@ class BookingFlow:
             # Anything else (a question, chit-chat) → LLM, flow stays parked.
             if _mentions_any(text, ("डॉक्टर", "doctor", "specialist", "विशेषज्ञ", "दिखाना")):
                 return self._t(
-                    "माफ़ कीजिए, समझ नहीं पाई। कौन से specialist — जैसे cardiologist, dermatologist?",
-                    "Sorry, I didn't catch that. Which specialist — for example a cardiologist or dermatologist?",
+                    "माफ़ कीजिए, समझ नहीं पाई। कौन से specialist — "
+                    "जैसे cardiologist, neurologist, dermatologist या कोई और?",
+                    "Sorry, I didn't catch that. Which specialist — for example a "
+                    "cardiologist, neurologist, dermatologist, or any other?",
                 )
             return None
         return await self._find_doctors()

@@ -196,110 +196,191 @@ def retrieve_knowledge(query: str, skip_fuzzy: bool = False) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 SPECIALTY_KEYWORDS: dict[str, str] = {
+    # Cardiology
     "cardio": "cardiology", "heart": "cardiology", "chest pain": "cardiology",
     "angioplasty": "cardiology", "bypass": "cardiology", "pacemaker": "cardiology",
+    # Neurology
     "neurology": "neurology", "neuro": "neurology", "stroke": "neurology",
     "epilepsy": "neurology", "headache": "neurology", "migraine": "neurology",
+    # Neurosurgery
     "neurosurg": "neurosurgery", "brain surgery": "neurosurgery",
+    "spine surgery": "neurosurgery",
+    # Orthopedics
     "ortho": "orthopedics", "bone": "orthopedics", "joint": "orthopedics",
     "knee": "orthopedics", "hip": "orthopedics", "fracture": "orthopedics",
     "back pain": "orthopedics", "spine": "orthopedics",
+    # Gastroenterology
     "gastro": "gastroenterology", "stomach": "gastroenterology",
     "liver": "gastroenterology", "acidity": "gastroenterology",
+    "endoscop": "gastroenterology",
+    # Pulmonology
     "lung": "pulmonology", "asthma": "pulmonology", "breath": "pulmonology",
     "pulmo": "pulmonology", "cough": "pulmonology",
+    # Endocrinology
     "diabet": "endocrinology", "thyroid": "endocrinology",
     "hormone": "endocrinology", "endocrin": "endocrinology",
+    # Nephrology
     "kidney": "nephrology", "dialysis": "nephrology", "renal": "nephrology",
     "nephro": "nephrology",
+    # Urology
     "urolog": "urology", "prostate": "urology", "bladder": "urology",
     "stone": "urology",
+    # Oncology
     "cancer": "oncology", "oncolog": "oncology", "tumor": "oncology",
     "tumour": "oncology", "chemo": "oncology",
+    # Gynecology
     "gyne": "gynecology", "pregnan": "gynecology", "delivery": "gynecology",
     "obstet": "gynecology", "menstr": "gynecology", "ivf": "gynecology",
     "fertility": "gynecology",
+    # Pediatrics
     "pediatr": "pediatrics", "paediatr": "pediatrics", "child": "pediatrics",
     "baby": "pediatrics", "newborn": "pediatrics", "kid": "pediatrics",
+    # Dermatology
     "skin": "dermatology", "derma": "dermatology", "acne": "dermatology",
     "rash": "dermatology", "eczema": "dermatology",
+    # ENT
     "ent": "ent", "ear": "ent", "nose": "ent", "throat": "ent",
     "sinus": "ent", "hearing": "ent",
+    # Ophthalmology
     "eye": "ophthalmology", "ophthal": "ophthalmology", "vision": "ophthalmology",
     "cataract": "ophthalmology", "retina": "ophthalmology",
+    # Dentistry
     "tooth": "dentistry", "dental": "dentistry", "dentist": "dentistry",
+    # Rheumatology
     "arthrit": "rheumatology", "rheuma": "rheumatology", "joint pain": "rheumatology",
+    # Plastic surgery
     "plastic surg": "plastic-surgery", "cosmetic": "plastic-surgery",
-    "reconstruct": "plastic-surgery",
+    "reconstruct": "plastic-surgery", "cosmetic surg": "plastic-surgery",
+    # General medicine
     "general phys": "general-medicine", "general medic": "general-medicine",
     "fever": "general-medicine", "physician": "general-medicine",
+    "family doctor": "general-medicine", "family physician": "general-medicine",
+    # Emergency
     "emergency": "emergency", "trauma": "emergency", "casualty": "emergency",
 }
 
 SPECIALTY_KEYWORDS_HI: dict[str, str] = {
+    # Cardiology
     "हृदय रोग": "cardiology", "हृदय": "cardiology",
     "दिल का दौरा": "cardiology", "दिल": "cardiology",
     "हार्ट": "cardiology", "कार्डियो": "cardiology",
     "सीने में दर्द": "cardiology",
+    "कार्डियोलॉजी": "cardiology", "कार्डियोलॉजिस्ट": "cardiology",
+    "हृदय रोग विशेषज्ञ": "cardiology", "दिल के डॉक्टर": "cardiology",
+    # Neurology
     "तंत्रिका": "neurology", "मस्तिष्क": "neurology",
     "दिमाग": "neurology", "नस": "neurology",
     "सिरदर्द": "neurology", "माइग्रेन": "neurology",
     "मिर्गी": "neurology", "स्ट्रोक": "neurology",
+    "न्यूरो": "neurology", "न्यूरोलॉजी": "neurology",
+    "न्यूरोलॉजिस्ट": "neurology",
+    # Neurosurgery
     "न्यूरो सर्जरी": "neurosurgery", "ब्रेन सर्जरी": "neurosurgery",
+    "न्यूरोसर्जरी": "neurosurgery", "न्यूरोसर्जन": "neurosurgery",
+    "न्यूरो सर्जन": "neurosurgery", "दिमाग के सर्जन": "neurosurgery",
+    # Orthopedics
     "हड्डी रोग": "orthopedics", "हड्डी": "orthopedics",
     "जोड़ों का दर्द": "orthopedics", "जोड़": "orthopedics",
     "घुटना": "orthopedics", "कूल्हा": "orthopedics",
     "कमर दर्द": "orthopedics", "पीठ दर्द": "orthopedics",
     "फ्रैक्चर": "orthopedics", "रीढ़": "orthopedics",
     "ऑर्थो": "orthopedics", "आर्थो": "orthopedics",
+    "ऑर्थोपेडिक": "orthopedics", "ऑर्थोपेडिक्स": "orthopedics",
+    "ऑर्थोपेडिस्ट": "orthopedics", "आर्थोपेडिक": "orthopedics",
+    "हड्डी विशेषज्ञ": "orthopedics", "हड्डी के डॉक्टर": "orthopedics",
+    # Gastroenterology
     "पेट रोग": "gastroenterology", "पेट": "gastroenterology",
     "लिवर": "gastroenterology", "जिगर": "gastroenterology",
     "गैस्ट्रो": "gastroenterology", "एसिडिटी": "gastroenterology",
+    "गैस्ट्रोएंटेरोलॉजी": "gastroenterology",
+    "गैस्ट्रोएंटेरोलॉजिस्ट": "gastroenterology",
+    "जठरांत्र": "gastroenterology", "पेट के डॉक्टर": "gastroenterology",
+    # Pulmonology
     "फेफड़े": "pulmonology", "फेफड़ा": "pulmonology",
     "दमा": "pulmonology", "अस्थमा": "pulmonology",
     "सांस": "pulmonology", "श्वास": "pulmonology",
     "खांसी": "pulmonology", "खाँसी": "pulmonology",
+    "पल्मोनोलॉजी": "pulmonology", "पल्मोनोलॉजिस्ट": "pulmonology",
+    "छाती विशेषज्ञ": "pulmonology", "छाती के डॉक्टर": "pulmonology",
+    # Endocrinology
     "मधुमेह": "endocrinology", "डायबिटीज": "endocrinology",
     "शुगर": "endocrinology", "थायरॉइड": "endocrinology",
     "थायराइड": "endocrinology", "हार्मोन": "endocrinology",
+    "एंडोक्राइनोलॉजी": "endocrinology",
+    "एंडोक्राइनोलॉजिस्ट": "endocrinology",
+    # Nephrology
     "किडनी रोग": "nephrology", "किडनी": "nephrology",
     "गुर्दे": "nephrology", "गुर्दा": "nephrology",
     "डायलिसिस": "nephrology", "नेफ्रो": "nephrology",
+    "नेफ्रोलॉजी": "nephrology", "नेफ्रोलॉजिस्ट": "nephrology",
+    "किडनी विशेषज्ञ": "nephrology", "किडनी के डॉक्टर": "nephrology",
+    # Urology
     "मूत्र रोग": "urology", "मूत्र": "urology",
     "पथरी": "urology", "प्रोस्टेट": "urology",
     "यूरोलॉजी": "urology",
+    "यूरोलॉजिस्ट": "urology", "मूत्र रोग विशेषज्ञ": "urology",
+    # Oncology
     "कैंसर": "oncology", "ट्यूमर": "oncology",
     "ऑन्कोलॉजी": "oncology", "कीमोथेरेपी": "oncology",
     "कीमो": "oncology",
+    "ऑन्कोलॉजिस्ट": "oncology", "कैंसर विशेषज्ञ": "oncology",
+    "कैंसर के डॉक्टर": "oncology",
+    # Gynecology
     "स्त्री रोग": "gynecology", "स्त्री": "gynecology",
     "महिला रोग": "gynecology", "महिला": "gynecology",
     "स्त्री विशेषज्ञ": "gynecology",
+    "स्त्री रोग विशेषज्ञ": "gynecology",
+    "महिला रोग विशेषज्ञ": "gynecology",
     "गायनेकोलॉजी": "gynecology", "गायनी": "gynecology",
+    "गायनेकोलॉजिस्ट": "gynecology",
     "ज़नाना": "gynecology", "जनाना": "gynecology",
     "गर्भावस्था": "gynecology", "गर्भ": "gynecology",
     "प्रसूति": "gynecology", "प्रसव": "gynecology",
     "आईवीएफ": "gynecology", "बांझपन": "gynecology",
+    # Pediatrics
     "बाल रोग": "pediatrics", "बच्चे": "pediatrics",
     "बच्चा": "pediatrics", "बच्चों": "pediatrics",
     "शिशु": "pediatrics", "नवजात": "pediatrics",
     "बाल विशेषज्ञ": "pediatrics",
+    "बाल रोग विशेषज्ञ": "pediatrics", "बाल रोग डॉक्टर": "pediatrics",
+    "पीडियाट्रिशियन": "pediatrics", "पीडियाट्रिक्स": "pediatrics",
+    # Dermatology
     "त्वचा रोग": "dermatology", "त्वचा": "dermatology",
     "चर्म रोग": "dermatology", "स्किन": "dermatology",
     "डर्मा": "dermatology", "मुहांसे": "dermatology",
+    "डर्मेटोलॉजी": "dermatology", "डर्मेटोलॉजिस्ट": "dermatology",
+    "त्वचा विशेषज्ञ": "dermatology", "स्किन डॉक्टर": "dermatology",
+    # ENT
     "कान नाक गला": "ent", "ईएनटी": "ent",
     "कान": "ent", "नाक": "ent", "गला": "ent",
+    "नाक कान गला": "ent", "ईएनटी विशेषज्ञ": "ent",
+    "ईएनटी डॉक्टर": "ent",
+    # Ophthalmology
     "नेत्र रोग": "ophthalmology", "नेत्र": "ophthalmology",
     "आँख": "ophthalmology", "आंख": "ophthalmology",
     "मोतियाबिंद": "ophthalmology", "रेटिना": "ophthalmology",
+    "ऑप्थैलमोलॉजिस्ट": "ophthalmology",
+    "नेत्र विशेषज्ञ": "ophthalmology",
+    "आँख का डॉक्टर": "ophthalmology", "आंख का डॉक्टर": "ophthalmology",
+    # Dentistry
     "दंत रोग": "dentistry", "दंत": "dentistry",
     "दांत": "dentistry", "दाँत": "dentistry",
-    "डेंटिस्ट": "dentistry",
+    "डेंटिस्ट": "dentistry", "डेंटल": "dentistry",
+    "दांत का डॉक्टर": "dentistry", "दाँत का डॉक्टर": "dentistry",
+    # Rheumatology
     "गठिया": "rheumatology", "अर्थराइटिस": "rheumatology",
     "रूमेटोलॉजी": "rheumatology",
+    "रूमेटोलॉजिस्ट": "rheumatology", "गठिया विशेषज्ञ": "rheumatology",
+    # Plastic surgery
     "प्लास्टिक सर्जरी": "plastic-surgery", "कॉस्मेटिक": "plastic-surgery",
+    "प्लास्टिक सर्जन": "plastic-surgery",
+    "कॉस्मेटिक सर्जन": "plastic-surgery",
+    # General medicine
     "सामान्य चिकित्सक": "general-medicine", "फिजिशियन": "general-medicine",
     "फिजीशियन": "general-medicine", "जनरल फिजिशियन": "general-medicine",
     "बुखार": "general-medicine",
+    "जनरल डॉक्टर": "general-medicine", "फैमिली डॉक्टर": "general-medicine",
+    # Emergency
     "आपातकालीन": "emergency", "इमरजेंसी": "emergency",
     "आपात": "emergency",
 }
@@ -341,7 +422,20 @@ DOCTOR_GENERIC_KEYWORDS: tuple = DOCTOR_SPECIFIC_KEYWORDS + (
     "सहायता", "मिलना", "सूची", "उपलब्ध", "कौन",
 )
 
-DOCTOR_SUFFIX_HINTS: tuple = ("ologist", "iatrist", "ician", "surgeon")
+DOCTOR_SUFFIX_HINTS: tuple = (
+    # English profession suffixes
+    "ologist", "iatrist", "ician", "surgeon",
+    "pedist",  # orthopedist
+    "dentist",  # dentist (as a whole word, not just "tist" which is too generic)
+    # Devanagari profession suffixes — expanded 2026-07-21 so bare Hindi
+    # utterances like "पल्मोनोलॉजिस्ट" or "प्लास्टिक सर्जन" pass the
+    # extract_search_terms gate (previously they fell through to the LLM
+    # extractor, adding a full round-trip of latency per turn).
+    "लॉजिस्ट",  # डर्मेटोलॉजिस्ट / पल्मोनोलॉजिस्ट / नेफ्रोलॉजिस्ट / …
+    "सर्जन",   # प्लास्टिक सर्जन / न्यूरो सर्जन / कॉस्मेटिक सर्जन
+    "शियन",   # पीडियाट्रिशियन
+    "डेंटिस्ट",  # डेंटिस्ट (bare Hindi form)
+)
 
 # Fee / timing questions ("Vijay Reddy की fees और slot timing?") name a doctor
 # without a specialty keyword, so extract_search_terms finds nothing, no
@@ -585,13 +679,48 @@ def detect_connect_intent(message: str) -> bool:
 
 
 def _first_match(text_lower: str, table: dict[str, str]) -> Optional[str]:
+    # Word-boundary matcher — script-aware so both classes of live traps
+    # observed on 2026-07-21 are blocked without breaking the medical-
+    # prefix design the Latin table relies on:
+    #
+    #   • Latin table entries like "cardio", "neuro", "ortho" are Greek
+    #     prefixes meant to match the full form ("cardiologist", "neurology",
+    #     "orthopedics"), so the keyword must START at a word boundary but
+    #     may continue into the word. This is what caught "cardio" inside
+    #     "cardiologist" for years. What we ADD is the start-boundary
+    #     check itself — before this fix "urolog" (substring of
+    #     ne-UROLOG-ist) sorted ahead of "neuro" by length and routed
+    #     "neurologist" callers into the Urology flow.
+    #
+    #   • Devanagari table entries like "कान" (ear → ENT) are full words,
+    #     not prefixes — they must be flanked by boundaries on BOTH sides,
+    #     or "कान" matches inside "कानपुर" (Kanpur, a city name) and tags
+    #     every Kanpur-mentioning Hindi utterance as ENT intent.
+    #
+    #   • Very short (≤3-char) Latin keys like "ear", "eye", "ent", "hip"
+    #     keep the original both-sides rule so "hip" doesn't match
+    #     "hippocampus" or "ent" match "gentle" — the same guard the
+    #     pre-fix code had, just expressed in the same shape as the new
+    #     boundary check.
+    def _is_word_char(c: str) -> bool:
+        return c.isalnum() or c == "_"
+
+    def _is_devanagari(s: str) -> bool:
+        return any("ऀ" <= ch <= "ॿ" for ch in s)
+
     for kw in sorted(table.keys(), key=len, reverse=True):
-        if len(kw) <= 3:
-            padded = f" {text_lower} "
-            if any(f"{lhs}{kw}{rhs}" in padded for lhs in " (,.!?\n" for rhs in " (,.!?\n"):
-                return table[kw]
-        elif kw in text_lower:
-            return table[kw]
+        require_end_boundary = _is_devanagari(kw) or len(kw) <= 3
+        start = text_lower.find(kw)
+        while start != -1:
+            before = text_lower[start - 1] if start > 0 else " "
+            if not _is_word_char(before):
+                if not require_end_boundary:
+                    return table[kw]
+                end = start + len(kw)
+                after = text_lower[end] if end < len(text_lower) else " "
+                if not _is_word_char(after):
+                    return table[kw]
+            start = text_lower.find(kw, start + 1)
     return None
 
 
@@ -659,9 +788,30 @@ async def search_doctors(
     doctors = data.get("doctors", [])
     if not doctors:
         return None, []
-    return "Available doctors matching the request:\n" + "\n".join(
-        _doctor_fact_line(d) for d in doctors[:4]
-    ), doctors[:4]
+    # Cap the LLM-visible list to 3 doctors + a tail note about the rest
+    # (call 2473ab3b… on 2026-07-21: a "list all neurologists" turn returned
+    # 4 doctors with fees + ratings + experience each, and the LLM
+    # enumerated the whole list — the caller sat through ~40s of TTS,
+    # said "Hello" thinking the bot was stuck, and hung up).
+    # The tail note is a directive to Aria (not a fact) so it survives the
+    # SYSTEM_PROMPT's "never invent facts" rule while telling the model to
+    # stop enumerating and offer more on request. The full row list still
+    # flows back to callers via ``doctor_rows`` for pronoun resolution and
+    # per-doctor availability follow-ups — no data is lost, only the
+    # spoken-in-one-breath count is capped.
+    top = doctors[:3]
+    extra = max(0, len(doctors) - len(top))
+    header = "Available doctors matching the request:\n" + "\n".join(
+        _doctor_fact_line(d) for d in top
+    )
+    if extra:
+        header += (
+            f"\nNote to Aria: {extra} more doctor(s) also match. "
+            "Name at most 2 doctors this turn (hospital + city only, "
+            "not fees or ratings unless asked), then invite the caller "
+            "to hear more or pick one to book."
+        )
+    return header, doctors[:4]
 
 
 def _doctor_fact_line(d: dict) -> str:

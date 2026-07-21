@@ -1,27 +1,42 @@
-.PHONY: dev seed seed-keep migrate test lint docs-check clean logs build shell analytics-mvp voice voice-local
+.PHONY: dev seed seed-keep migrate test lint docs-check clean logs build shell analytics-mvp voice voice-local voice-tunnel
 
 ## Start full stack (first run: builds images)
 dev:
 	@cp -n .env.example .env 2>/dev/null || true
 	docker compose up --build
 
-## Start the full stack WITH the Aria-Voice telephony sidecar (port 8001).
-## Pulls heavy Pipecat/Sarvam deps — kept out of the default `dev` target.
-## Set SARVAM_API_KEY + VOICE_INGEST_SECRET in .env first. Expose :8001 to
-## Exotel with a free tunnel (see voice/README.md), e.g. `cloudflared tunnel --url http://localhost:8001`.
+## Aria-Voice runs LOCALLY on the host (removed from Docker to reclaim ~2.3 GB
+## of Pipecat/audio image). Backend/frontend/postgres/redis/meili and the
+## whatsapp ngrok tunnel stay in Docker as before. Bring the stack up with
+## `make dev`, then start these two in separate terminals:
 voice:
-	@cp -n .env.example .env 2>/dev/null || true
-	docker compose --profile voice up --build
+	@echo "Aria-Voice now runs on the host, not Docker. In separate terminals:"
+	@echo ""
+	@echo "  Terminal 1 (sidecar):  make voice-local"
+	@echo "  Terminal 2 (tunnel) :  make voice-tunnel"
+	@echo ""
+	@echo "Prereqs: voice/.venv activated deps installed, SARVAM_API_KEY +"
+	@echo "VOICE_INGEST_SECRET in .env, NGROK_AUTHTOKEN_VOICE + NGROK_VOICE_DOMAIN"
+	@echo "in .env, and the Docker backend up on :8000 (make dev)."
 
-## Run just the Aria-Voice sidecar locally (no Docker) against a running portal.
+## Run the Aria-Voice sidecar from the host venv against the running portal.
 ## --ws-ping-interval / --ws-ping-timeout keep the Exotel leg alive during
 ## conversational pauses (NAT / tunnel / carrier proxies otherwise idle-close
 ## the socket, causing the "silent then dropped" call signature) and surface a
 ## half-open peer within ~30s so the disconnect handler runs instead of the
-## call sitting mute. Values match the Docker CMD in voice/Dockerfile.
+## call sitting mute.
 voice-local:
-	cd voice && uvicorn server:app --host 0.0.0.0 --port 8001 --reload \
+	cd voice && . .venv/bin/activate && uvicorn server:app --host 0.0.0.0 --port 8001 --reload \
 		--ws-ping-interval 20 --ws-ping-timeout 10
+
+## Open the Exotel-facing ngrok tunnel for the local sidecar. Reads the
+## authtoken + reserved domain from the root .env (NGROK_AUTHTOKEN_VOICE,
+## NGROK_VOICE_DOMAIN) and passes them per-invocation so it does NOT modify
+## the host's global ngrok config — that keeps it independent of the still-
+## dockerized whatsapp tunnel (which uses a different ngrok account).
+voice-tunnel:
+	@set -a && . ./.env && set +a && \
+		ngrok http --authtoken=$$NGROK_AUTHTOKEN_VOICE --domain=$$NGROK_VOICE_DOMAIN 8001
 
 ## Run seed script (idempotent — safe to re-run). Refuses if real
 ## (CSV-imported) doctors exist, to protect them. Use seed-keep instead.

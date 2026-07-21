@@ -31,6 +31,7 @@ import json
 import os
 import sys
 import time
+from collections import deque
 
 from dotenv import load_dotenv
 from loguru import logger
@@ -70,17 +71,21 @@ _sarvam_stt_stream_module.websockets_client_connect = functools.partial(
 _sarvam_stt_translate_module.websockets_client_connect = functools.partial(
     _sarvam_stt_translate_module.websockets_client_connect, ping_interval=10, ping_timeout=5
 )
-from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
-from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.frames.frames import (
+    ErrorFrame,
     Frame,
     LLMContextFrame,
+    LLMFullResponseStartFrame,
+    TranscriptionFrame,
     TTSSpeakFrame,
     TTSUpdateSettingsFrame,
+    UserStartedSpeakingFrame,
+    UserStoppedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
 )
+from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import (
-    TurnAnalyzerUserTurnStopStrategy,
     UserTurnStrategies,
     default_user_turn_start_strategies,
 )
@@ -233,6 +238,77 @@ def _trim_llm_context(context, max_user_turns: int = _CONTEXT_MAX_TURNS) -> None
     if len(user_positions) > max_user_turns:
         convo = convo[user_positions[-max_user_turns]:]
     msgs[:] = msgs[:head] + convo
+
+
+class TurnStallGuard(FrameProcessor):
+    """Belt-and-braces cap on how long a user turn can hang before answer.
+
+    Root-cause fix (2026-07-21): even with the pure-VAD stop strategy, if
+    something upstream stalls (STT socket hiccup, aggregator holding for a
+    late transcript, etc.) the pipeline can sit between UserStartedSpeaking
+    and the LLMContextFrame indefinitely, which the caller perceives as
+    dead-air. This processor arms a timer on UserStartedSpeaking and cancels
+    it on either UserStoppedSpeaking or LLMContextFrame. If the timer fires,
+    we WARN — the log line ('turn-stall-guard fired after Ns') is the flag
+    the next silent-then-dropped incident will pivot on. We deliberately do
+    NOT synthesise a stop frame here: pushing UserStoppedSpeakingFrame from
+    a mid-pipeline processor bypasses the aggregator's state machine and
+    caused double-turn logging in dev. The observability alone lets us tell
+    whether the stall is upstream (STT/VAD) or downstream (LLM/TTS) so the
+    real fix can be targeted. Also emits DEBUG timestamps at the four
+    transitions previously invisible in live logs: UserStartedSpeaking,
+    TranscriptionFrame, LLMContextFrame push, LLMFullResponseStart.
+    """
+
+    _TURN_STALL_SECS = 5.0
+
+    def __init__(self):
+        super().__init__()
+        self._turn_started_at: float | None = None
+        self._stall_task: asyncio.Task | None = None
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, UserStartedSpeakingFrame):
+            self._turn_started_at = time.monotonic()
+            logger.debug("turn-stall-guard: UserStartedSpeaking — arming 5s timer")
+            self._cancel_stall_task()
+            self._stall_task = asyncio.create_task(self._stall_watchdog())
+        elif isinstance(frame, TranscriptionFrame):
+            elapsed = self._elapsed()
+            logger.debug(f"turn-stall-guard: TranscriptionFrame at {elapsed}")
+        elif isinstance(frame, (UserStoppedSpeakingFrame, LLMContextFrame)):
+            elapsed = self._elapsed()
+            if isinstance(frame, LLMContextFrame):
+                logger.debug(f"turn-stall-guard: LLMContextFrame push at {elapsed}")
+            self._cancel_stall_task()
+            self._turn_started_at = None
+        elif isinstance(frame, LLMFullResponseStartFrame):
+            logger.debug(f"turn-stall-guard: LLM first token at {self._elapsed()}")
+
+        await self.push_frame(frame, direction)
+
+    def _elapsed(self) -> str:
+        if self._turn_started_at is None:
+            return "n/a"
+        return f"{time.monotonic() - self._turn_started_at:.2f}s from UserStartedSpeaking"
+
+    def _cancel_stall_task(self):
+        if self._stall_task and not self._stall_task.done():
+            self._stall_task.cancel()
+        self._stall_task = None
+
+    async def _stall_watchdog(self):
+        try:
+            await asyncio.sleep(self._TURN_STALL_SECS)
+        except asyncio.CancelledError:
+            return
+        logger.warning(
+            f"turn-stall-guard fired after {self._TURN_STALL_SECS}s — "
+            "no UserStoppedSpeaking / LLMContextFrame followed UserStartedSpeaking. "
+            "Likely stall in STT/VAD (upstream) or aggregator; see prior DEBUG lines."
+        )
 
 
 class KnowledgeGroundingProcessor(FrameProcessor):
@@ -470,13 +546,35 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                     ack = phrases[self._ack_index % len(phrases)]
                     self._ack_index += 1
                     await self.push_frame(TTSSpeakFrame(ack), direction)
-                grounding, grounding_source, doctor_rows, used_terms = (
-                    await knowledge.get_grounding_detailed(
+                # Doctor-search grounding calls the portal over HTTP and can
+                # take several seconds on a slow backend / cold cache. Mirror
+                # the booking flow's "एक second…" filler pattern (see
+                # ``KnowledgeGroundingProcessor._try_booking_turn``) so the
+                # caller hears a working-on-it cue instead of dead-air
+                # between the ack and the LLM's first tokens. 2s matches the
+                # threshold above which callers on live audits started
+                # asking "hello?".
+                grounding_task = asyncio.create_task(
+                    knowledge.get_grounding_detailed(
                         user_text,
                         recent_doctors=self._recent_doctors,
                         last_terms=self._last_terms,
                     )
                 )
+                try:
+                    grounding, grounding_source, doctor_rows, used_terms = (
+                        await asyncio.wait_for(
+                            asyncio.shield(grounding_task), timeout=2.0
+                        )
+                    )
+                except asyncio.TimeoutError:
+                    filler = "एक second…" if self._lang != "en" else "One second…"
+                    await self.push_frame(
+                        TTSSpeakFrame(filler), FrameDirection.DOWNSTREAM
+                    )
+                    grounding, grounding_source, doctor_rows, used_terms = (
+                        await grounding_task
+                    )
                 self._note_doctors(doctor_rows, user_text)
                 if used_terms:
                     self._last_terms.update(used_terms)
@@ -572,6 +670,249 @@ class FastOpenAILLMService(OpenAILLMService):
         )
 
 
+class ReconnectingSarvamSTTService(SarvamSTTService):
+    """SarvamSTTService with recovery for BOTH observed live failure modes.
+
+    Pipecat's upstream ``SarvamSTTService`` has no recovery at all: its
+    ``_do_reconnect()`` is the base-class no-op, and send exceptions in
+    ``run_stt`` only yield ``ErrorFrame(fatal=False)``.
+
+    Failure mode 1 — zombie socket (call 9d1530a8…, 2026-07-21): the ping
+    tightening (10s/5s) detects the dead socket in ~15s and the next send
+    yields an ErrorFrame, but nothing reconnects; the call wedges into
+    ``agent_silent_watchdog``. Recovery: the ErrorFrame triggers a
+    reconnect request.
+
+    Failure mode 2 — server-side mute (call 60fd8eae…, 2026-07-21): the
+    websocket stays fully healthy (pings answered, sends succeed) but
+    Sarvam emits ZERO messages for the whole call — no transcript, no
+    error, nothing to hook. Verified against the live API: when Sarvam's
+    server-side VAD classifies the received audio as non-speech it sends
+    no response at all, not even on flush; a wedged serving backend looks
+    identical. Reproduced locally 2026-07-21: the same fake-caller audio
+    transcribed fine at 15:13 and got a fully deaf session at 15:31 —
+    it is nondeterministic per session, which is why live calls have been
+    failing intermittently. Recovery: a transcript-liveness watchdog.
+    Every local VAD-stop flushes Sarvam (upstream behaviour) and arms a
+    timer; if the server sends nothing within
+    ``_STT_LIVENESS_TIMEOUT_SECS`` we reconnect AND replay the rolling
+    buffer of recently-sent audio into the fresh session, so the caller's
+    swallowed utterance is still transcribed and the turn is salvaged
+    instead of the call hard-dropping.
+
+    Both paths route through pipecat's ``_request_reconnect()`` (now
+    functional because ``_do_reconnect`` is overridden below): it defers
+    the reconnect while the caller is mid-utterance and buffers + replays
+    audio frames that arrive during the reconnect window, so we never
+    tear the socket down under live speech. ``_stt_reconnect_in_progress``
+    and a cooldown prevent thrashing when several triggers stack up.
+
+    Diagnosis aids (this failure class is invisible in default logs):
+    per-utterance audio accounting at INFO (seconds + peak amplitude of
+    what was actually sent to Sarvam), and ``VOICE_DUMP_STT_AUDIO=1``
+    dumps the exact outbound PCM to /tmp for offline listening.
+    """
+
+    _STT_RECONNECT_COOLDOWN_SECS: float = 3.0
+    # Sarvam's finalize latency after flush is ~0.15-0.5s live; 3s is far
+    # past p99 yet still leaves room for reconnect + the caller's retry
+    # before the 5s turn safety-net and the 8s idle nudge fire.
+    _STT_LIVENESS_TIMEOUT_SECS: float = 3.0
+    # Rolling buffer of outbound audio kept for replay into a fresh session
+    # after a deaf-session reconnect — long enough for any utterance plus
+    # the liveness window, small enough to be trivial memory (~480 KB @8k).
+    _STT_REPLAY_MAX_SECS: float = 30.0
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._stt_reconnect_in_progress: bool = False
+        self._stt_last_reconnect_ts: float = 0.0
+        self._stt_last_server_msg_ts: float = 0.0
+        self._stt_liveness_task: asyncio.Task | None = None
+        self._stt_replay_buffer: deque[bytes] = deque()
+        self._stt_replay_bytes: int = 0
+        self._stt_replay_pending: bool = False
+        # Per-utterance outbound-audio accounting (reset on every flush).
+        self._stt_tap_bytes: int = 0
+        self._stt_tap_peak: int = 0
+        self._stt_dump_file = None
+
+    async def run_stt(self, audio):
+        self._tap_outbound_audio(audio)
+        self._stt_replay_buffer.append(audio)
+        self._stt_replay_bytes += len(audio)
+        max_bytes = int(self._STT_REPLAY_MAX_SECS * self.sample_rate * 2)
+        while self._stt_replay_bytes > max_bytes and self._stt_replay_buffer:
+            self._stt_replay_bytes -= len(self._stt_replay_buffer.popleft())
+        async for frame in super().run_stt(audio):
+            if self._should_trigger_reconnect(frame):
+                # Set the guard flag BEFORE spawning the task so a concurrent
+                # audio-frame yielded on the same tick cannot also spawn one.
+                self._stt_reconnect_in_progress = True
+                # This audio chunk is the one that just failed to send — it
+                # never reached Sarvam, so (like the mode-2 deaf-session
+                # path) the fresh session needs the replay to avoid silently
+                # losing whatever the caller said while the socket was dead.
+                self._stt_replay_pending = True
+                asyncio.create_task(
+                    self._trigger_stt_reconnect("send error on STT websocket")
+                )
+            yield frame
+
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        # Upstream just flushed Sarvam for this VAD-stop; arm the liveness
+        # watchdog — ANY server message (data or event) since this instant
+        # counts as alive.
+        if isinstance(frame, VADUserStoppedSpeakingFrame):
+            self._log_and_reset_audio_tap()
+            self._arm_liveness_watchdog()
+
+    async def _handle_message(self, message):
+        self._stt_last_server_msg_ts = time.monotonic()
+        await super()._handle_message(message)
+
+    async def _do_reconnect(self):
+        # Upstream leaves this as the base no-op, which makes pipecat's
+        # whole _request_reconnect/buffer/replay machinery do nothing for
+        # Sarvam. Wire it to the service's real teardown + dial.
+        await self._disconnect()
+        await self._connect()
+        if self._socket_client is None:
+            # _connect() swallows failures into push_error; surface one
+            # here so _reconnect() logs it and the watchdogs keep working.
+            raise RuntimeError("Sarvam STT reconnect: _connect() did not yield a socket")
+        if self._stt_replay_pending:
+            self._stt_replay_pending = False
+            await self._replay_buffered_audio()
+
+    async def _replay_buffered_audio(self):
+        """Salvage the lost utterance: resend the rolling buffer + flush.
+
+        A deaf session already swallowed the caller's words; the fresh
+        session gets them again (faster than realtime — Sarvam handles
+        burst sends fine) so the transcript still reaches the aggregator
+        and the caller does not have to repeat themselves.
+        """
+        replay = b"".join(self._stt_replay_buffer)
+        if not replay:
+            return
+        try:
+            logger.info(
+                f"SarvamSTT: replaying {len(replay) / (self.sample_rate * 2):.1f}s "
+                "of buffered caller audio into the fresh session"
+            )
+            # _send_keepalive() is the base helper that base64s raw PCM and
+            # sends it via the live socket's transcribe() — reuse it as the
+            # send path, in 200ms slices to stay well under message limits.
+            slice_bytes = int(self.sample_rate * 2 * 0.2)
+            for i in range(0, len(replay), slice_bytes):
+                await self._send_keepalive(replay[i : i + slice_bytes])
+            await self._socket_client.flush()
+        except Exception as e:
+            logger.warning(f"SarvamSTT: replay after reconnect failed (non-fatal): {e}")
+
+    def _arm_liveness_watchdog(self):
+        if self._stt_liveness_task and not self._stt_liveness_task.done():
+            self._stt_liveness_task.cancel()
+        self._stt_liveness_task = asyncio.create_task(
+            self._liveness_watchdog(time.monotonic())
+        )
+
+    async def _liveness_watchdog(self, flushed_at: float):
+        try:
+            await asyncio.sleep(self._STT_LIVENESS_TIMEOUT_SECS)
+        except asyncio.CancelledError:
+            return
+        if self._stt_last_server_msg_ts >= flushed_at:
+            return  # server responded since the flush — stream is alive
+        if self._stt_reconnect_in_progress:
+            return
+        if (
+            time.monotonic() - self._stt_last_reconnect_ts
+            < self._STT_RECONNECT_COOLDOWN_SECS
+        ):
+            return
+        self._stt_reconnect_in_progress = True
+        self._stt_replay_pending = True
+        await self._trigger_stt_reconnect(
+            f"no Sarvam message within {self._STT_LIVENESS_TIMEOUT_SECS}s of flush "
+            "(deaf session: socket healthy but server sends nothing)"
+        )
+
+    def _should_trigger_reconnect(self, frame) -> bool:
+        if not isinstance(frame, ErrorFrame):
+            return False
+        if self._stt_reconnect_in_progress:
+            return False
+        if (
+            time.monotonic() - self._stt_last_reconnect_ts
+            < self._STT_RECONNECT_COOLDOWN_SECS
+        ):
+            return False
+        error_text = str(getattr(frame, "error", "")).lower()
+        return "sending audio to sarvam" in error_text
+
+    async def _trigger_stt_reconnect(self, reason: str):
+        try:
+            logger.warning(
+                f"SarvamSTT: {reason} — requesting STT websocket reconnect "
+                "(would otherwise wedge the call into agent_silent_watchdog)"
+            )
+            # Defers while the caller is mid-utterance, buffers + replays
+            # audio across the reconnect window (see _do_reconnect).
+            await self._request_reconnect()
+        except Exception as e:
+            logger.error(
+                f"SarvamSTT: reconnect FAILED — silent-watchdog will "
+                f"drop the call cleanly: {e}"
+            )
+        finally:
+            self._stt_last_reconnect_ts = time.monotonic()
+            self._stt_reconnect_in_progress = False
+
+    # ── outbound-audio evidence tap ─────────────────────────────────────
+    def _tap_outbound_audio(self, audio: bytes):
+        self._stt_tap_bytes += len(audio)
+        if audio:
+            import array
+
+            samples = array.array("h")
+            samples.frombytes(audio[: len(audio) - (len(audio) % 2)])
+            if samples:
+                self._stt_tap_peak = max(
+                    self._stt_tap_peak, max(samples), -min(samples)
+                )
+        if os.getenv("VOICE_DUMP_STT_AUDIO") == "1":
+            if self._stt_dump_file is None:
+                path = f"/tmp/stt_outbound_{int(time.time())}.pcm"
+                self._stt_dump_file = open(path, "ab")
+                logger.info(
+                    f"SarvamSTT: dumping outbound audio to {path} "
+                    f"(play: ffplay -f s16le -ar {self.sample_rate} -ac 1 {path})"
+                )
+            self._stt_dump_file.write(audio)
+            self._stt_dump_file.flush()
+
+    def _log_and_reset_audio_tap(self):
+        secs = self._stt_tap_bytes / max(1, self.sample_rate * 2)
+        logger.info(
+            f"SarvamSTT: flushed after sending {secs:.1f}s audio "
+            f"(peak amplitude {self._stt_tap_peak}/32767) — awaiting transcript"
+        )
+        self._stt_tap_bytes = 0
+        self._stt_tap_peak = 0
+
+    async def _disconnect(self):
+        if self._stt_dump_file is not None:
+            try:
+                self._stt_dump_file.close()
+            except Exception:
+                pass
+            self._stt_dump_file = None
+        await super()._disconnect()
+
+
 class FastSarvamLLMService(SarvamLLMService):
     """SarvamLLMService that disables sarvam-30b's reasoning phase entirely.
 
@@ -649,6 +990,12 @@ Hard rules, never break these:
 - Keep every response to 1-2 short sentences. Let the caller drive the call.
 - Your words are SPOKEN aloud: plain conversational sentences only — never
   lists, bullet points, numbering, markdown, or emojis.
+- When the facts note contains MULTIPLE doctors, name at most 2 by hospital
+  and city ("Dr. X (Kanpur) और Dr. Y (Lucknow) available हैं"), then invite
+  the caller to hear more or pick one — never enumerate the full list in one
+  breath, and never speak consultation fees, ratings, or years of experience
+  unless the caller specifically asks. A 40-second monologue lost a live
+  caller on 2026-07-21; keep the exchange conversational.
 - Every turn includes a system note stating the caller's CURRENT language.
   Write your ENTIRE reply in that one language — never mix Hindi and English
   sentences in one reply, and never switch language on your own. Only that
@@ -737,7 +1084,7 @@ async def run_bot(
         ),
     )
 
-    stt = SarvamSTTService(
+    stt = ReconnectingSarvamSTTService(
         api_key=os.getenv("SARVAM_API_KEY"),
         model="saaras:v3",
         params=SarvamSTTService.InputParams(
@@ -780,27 +1127,33 @@ async def run_bot(
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     context = LLMContext(messages)
 
-    # ── Turn-end latency fix ────────────────────────────────────────────────
-    # Pipecat's default user-turn STOP strategy is the smart-turn ML model
-    # (LocalSmartTurnAnalyzerV3) with stop_secs=3.0. On Hindi/Hinglish speech
-    # that model almost always returns INCOMPLETE, so every turn fell back to
-    # the full 3-second silence ceiling BEFORE the LLM was even called — logged
-    # on the live call as "End of Turn complete due to stop_secs. Silence in ms:
-    # 3000.0". Capping that ceiling makes Aria start answering seconds sooner
-    # per turn (and cuts the dead-air that triggers restart-cascades). 0.45s
-    # is the demo tuning: sub-0.4 starts clipping callers who pause mid-
-    # sentence in Hindi; raise toward 0.8 if live calls show cut-offs.
-    # Turn START detection (VAD) is unchanged, so the agent still yields the
-    # moment the caller starts speaking.
+    # ── Turn-end reliability + latency fix (2026-07-21) ─────────────────────
+    # Pipecat's default stop strategy is TurnAnalyzerUserTurnStopStrategy
+    # wrapping LocalSmartTurnAnalyzerV3. On Hindi/Hinglish phone audio that
+    # model returned EndOfTurnState.INCOMPLETE ~all the time, so the turn only
+    # ended when the stop_secs silence ceiling elapsed. On flaky phone-line
+    # VAD (breath, HVAC hum, tunnel jitter) the silence timer kept resetting,
+    # so ~95% of live calls stalled mid-conversation — the caller heard
+    # 5–10s of dead-air and then the pipeline's idle watchdog hard-dropped
+    # the call. We remove the ML classifier entirely and use pipecat's pure
+    # VAD + STT-timing strategy instead: it fires end-of-turn once VAD has
+    # been quiet for ``user_speech_timeout`` AND at least one transcript
+    # has arrived, with a bounded STT safety-net timer. Deterministic, no
+    # INCOMPLETE loop possible.
+    #
+    # Latency budget (owner SLA: first audio ≤ 600–800ms after caller stops):
+    #   Silero VAD stop_secs (0.2s) + user_speech_timeout (0.5s) + ack TTS
+    #   TTFB (~0.25s) ≈ 950ms perceived; often better when Sarvam STT
+    #   finalizes ≤200ms after VAD-stop and the two waits overlap. 0.5s
+    #   matches the old smart-turn ``stop_secs=0.45`` behaviour that ran for
+    #   weeks with no clip complaints — sub-0.4 starts clipping Hindi callers
+    #   who pause mid-sentence (e.g. "मुझे…" [pause] "cardiologist के साथ
+    #   appointment चाहिए"), which is a worse UX than the extra 100ms. Turn
+    #   START detection stays on VAD so the agent still yields the moment
+    #   the caller starts speaking.
     fast_turn_strategies = UserTurnStrategies(
         start=default_user_turn_start_strategies(),
-        stop=[
-            TurnAnalyzerUserTurnStopStrategy(
-                turn_analyzer=LocalSmartTurnAnalyzerV3(
-                    params=SmartTurnParams(stop_secs=0.45)
-                )
-            )
-        ],
+        stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.5)],
     )
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
@@ -814,11 +1167,14 @@ async def run_bot(
         report_sid, report_state, caller_number
     )
 
+    turn_stall_guard = TurnStallGuard()
+
     pipeline = Pipeline(
         [
             transport.input(),
             stt,
             user_aggregator,
+            turn_stall_guard,
             grounding_processor,
             llm,
             tts,
@@ -833,12 +1189,16 @@ async def run_bot(
     # this defaulted to a hard cancel; we set ``cancel_on_idle_timeout=False``
     # so the on_idle_timeout handler below can first speak a "क्या आप वहाँ
     # हैं?" nudge, and only if the caller stays silent for another window do
-    # we hard-drop the call (see _silent_watchdog_task). This turns the
-    # invisible silent-then-dropped signature into either recovery or an
-    # explicit, logged failure.
+    # we hard-drop the call. This turns the invisible silent-then-dropped
+    # signature into either recovery or an explicit, logged failure.
+    # Tuned 2026-07-21: down from 12s to 8s. Total worst-case caller
+    # experience is now nudge@8s → drop@~16s (vs the previous ~24s), which
+    # keeps the call short of the ~15s at which carriers start to auto-drop
+    # idle Exotel legs on their own — so we always drop with a diagnosable
+    # status instead of losing the leg to the carrier.
     worker = PipelineWorker(
         pipeline,
-        idle_timeout_secs=12.0,
+        idle_timeout_secs=8.0,
         cancel_on_idle_timeout=False,
         cancel_runner_on_idle_timeout=False,
         params=PipelineParams(
@@ -865,7 +1225,7 @@ async def run_bot(
         if not report_state.get("silent_nudged"):
             report_state["silent_nudged"] = True
             logger.warning(
-                f"call {report_sid} — silent for 12s; prompting caller before hard-drop"
+                f"call {report_sid} — silent for 8s; prompting caller before hard-drop"
             )
             # Short bilingual nudge (same rationale as the greeting: whoever
             # the caller is, one line lands in their language).

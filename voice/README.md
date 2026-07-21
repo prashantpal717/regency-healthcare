@@ -46,32 +46,51 @@ Reporting is **best-effort**: if the portal is down, the call continues
 normally and the data is simply not logged. Nothing here is on the
 latency-critical path.
 
-## Run locally
+## Run locally (host, not Docker)
 
-The portal owns ports **8000** (backend) and **3000** (frontend), so the
-sidecar runs on **8001**.
+The sidecar and its Exotel-facing ngrok tunnel run on the **host** — the
+Docker image was ~2.3 GB of Pipecat/audio deps. The rest of the stack
+(backend, frontend, postgres, redis, meili, whatsapp ngrok) still runs in
+Docker via `make dev`. The portal owns ports **8000** (backend) and **3000**
+(frontend), so the sidecar keeps **8001**.
 
 ```bash
 cd voice
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # fill in SARVAM_API_KEY + VOICE_INGEST_SECRET
-uvicorn server:app --host 0.0.0.0 --port 8001
+```
+
+Then, from the repo root, in two terminals:
+
+```bash
+make voice-local     # uvicorn server:app on :8001 (host venv)
+make voice-tunnel    # ngrok http on the reserved NGROK_VOICE_DOMAIN → :8001
 ```
 
 `VOICE_INGEST_SECRET` **must match** the portal's `.env` value, or the portal
 rejects call logging with 401.
 
-## Expose to Exotel — free, local only (no paid infra)
+## Expose to Exotel
 
-Exotel needs a public `wss://` URL. Use a **free** tunnel:
+Exotel needs a public `wss://` URL. This repo uses a **reserved ngrok domain**
+(paid ngrok tier: `NGROK_VOICE_DOMAIN`) so the Exotel App Bazaar URL doesn't
+change between restarts. Both the authtoken and the domain are read from the
+root `.env` and passed per-invocation, so nothing is written to your global
+`~/.ngrok2/ngrok.yml` (which keeps this account independent of the
+whatsapp tunnel that still runs in Docker under a different ngrok account):
 
 ```bash
-# Recommended: Cloudflare Tunnel — free, more stable hostname, pick a nearby region.
+make voice-tunnel     # ngrok http --authtoken=… --domain=$NGROK_VOICE_DOMAIN 8001
+```
+
+Free-tier alternatives if you don't have the reserved domain:
+
+```bash
+# Cloudflare Tunnel — free, more stable hostname.
 cloudflared tunnel --url http://localhost:8001
 
-# Alternative: ngrok free tier — note the URL CHANGES on every restart, so the
-# Exotel App Bazaar config must be updated each time (a known demo risk).
+# ngrok free tier — URL changes on every restart, so Exotel App Bazaar must be updated.
 ngrok http 8001
 ```
 
