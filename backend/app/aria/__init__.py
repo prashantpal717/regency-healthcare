@@ -7,7 +7,6 @@ Package layout
 ``prompts.py``    System prompt, intent prompt, consent / scope templates.
 ``nodes.py``      Pure-function LangGraph nodes (no FastAPI / HTTP coupling).
 ``graph.py``      ``StateGraph`` wiring + compiled-graph singleton.
-``tts.py``        OpenAI TTS-1 wrapper that emits base64 MP3.
 
 Design contract
 ---------------

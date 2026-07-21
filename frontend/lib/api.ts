@@ -3058,12 +3058,11 @@ export const feedbackPublicApi = {
     ),
 };
 
-// ── Aria (LangGraph chat + voice + in-chat booking) ──────────────────────────
+// ── Aria (LangGraph chat + in-chat booking) ──────────────────────────────────
 //
-// The new Aria API is JSON-only (no SSE). The chat round-trip returns
-// `audio_base64` when the request opts into voice. Booking helpers wrap the
-// in-chat appointment flow so guests can book without holding a JWT — the
-// backend creates a lightweight patient record keyed by phone.
+// The Aria API is JSON-only (no SSE). Booking helpers wrap the in-chat
+// appointment flow so guests can book without holding a JWT — the backend
+// creates a lightweight patient record keyed by phone.
 
 export interface AriaHistoryTurn {
   role: "user" | "assistant" | "system";
@@ -3122,18 +3121,6 @@ export interface AriaBookingSlotsResponse {
   slots: AriaBookingSlot[];
 }
 
-/** One day's availability summary for the voice-booking date picker. */
-export interface AriaBookingAvailableDate {
-  date:       string;   // ISO YYYY-MM-DD
-  weekday:    string;   // "Mon" / "Tue" / ... — English short form
-  slot_count: number;
-}
-
-export interface AriaBookingAvailableDatesResponse {
-  doctor_id: string;
-  dates:     AriaBookingAvailableDate[];
-}
-
 /** One bookable OPD session — a token queue, not a clock-time slot.
  *  See `opd_booking_service.list_doctor_sessions` (M19.9 Phase 2B). */
 export interface AriaOpdSession {
@@ -3158,7 +3145,7 @@ export interface AriaTeleconsultDay {
 }
 
 /** Dual-mode availability for a doctor — backs the mode/session step of
- *  both the chip flow (`BookingFlow`) and the voice flow (`useVoiceBooking`). */
+ *  the chip flow (`BookingFlow`). */
 export interface AriaDoctorSessionsResponse {
   doctor_id: string;
   opd_sessions: AriaOpdSession[];
@@ -3172,17 +3159,9 @@ export interface AriaBookingRequest {
   slot_id?: string;
   session_id?: string;
   chief_complaint: string;
-  // Chat: always a new/updated name. Voice (Phase 3): exactly one of
-  // `patient_name` (new family member) or `patient_id` (picked from the
-  // phone's OTP-verified roster) — see `appt_source`.
   patient_name?: string;
   patient_phone: string;
-  patient_id?: string;
   appt_type: "opd" | "teleconsult";
-  // "chat" (default) — no OTP, matches the flow live since Phase 1.
-  // "voice" — `patient_phone` must already be OTP-verified via
-  // `appointmentsApi.identify` before this call, or the backend rejects it.
-  appt_source?: "chat" | "voice";
   language: string;
   consent_given: boolean;
 }
@@ -3201,34 +3180,12 @@ export interface AriaBookingResponse {
 export const ariaApi = {
   /** Legacy SSE URL — old AriaWidget. Kept so existing imports don't break. */
   chatUrl: "/api/aria/chat-stream",
-  /** New LangGraph round-trip — JSON in, JSON (+ optional base64 mp3) out. */
+  /** New LangGraph round-trip — JSON in, JSON out. */
   chat: (body: AriaChatRequest) => post<AriaChatResponse>("/aria/chat", body),
-  transcribe: async (audio: Blob): Promise<{ text: string }> => {
-    const form = new FormData();
-    form.append("audio", audio, "voice.webm");
-    const token = useAppStore.getState().token;
-    const res = await fetch(`${BASE}/aria/transcribe`, {
-      method: "POST",
-      body: form,
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
-    if (!res.ok) throw new ApiError(res.status, await res.text().catch(() => res.statusText));
-    return res.json();
-  },
   bookingSearch: (body: AriaBookingSearchRequest) =>
     post<AriaBookingSearchResponse>("/aria/booking/search", body),
   bookingSlots: (doctorId: string, date: string) =>
     get<AriaBookingSlotsResponse>(`/aria/booking/slots?doctor_id=${doctorId}&date=${date}`),
-  /** Days within the next ``days`` window where the doctor has at least
-   *  one bookable slot. Used by the voice-booking date picker so the
-   *  patient sees only valid choices (M19.6). */
-  bookingAvailableDates: (doctorId: string, days = 14) =>
-    get<AriaBookingAvailableDatesResponse>(
-      `/aria/booking/available-dates?doctor_id=${doctorId}&days=${days}`,
-    ),
-  /** OPD sessions (token queue) + Teleconsult day counts for a doctor.
-   *  Reuses the existing public `/api/doctors/{id}/sessions` endpoint
-   *  (M19.9 Phase 2B) rather than duplicating it under `/aria/*`. */
   doctorSessions: (doctorId: string, days = 14) => {
     const today = new Date();
     const to = new Date(today);
@@ -3240,24 +3197,12 @@ export const ariaApi = {
   },
   bookingConfirm: (body: AriaBookingRequest) =>
     post<AriaBookingResponse>("/aria/booking/confirm", body),
-  /** Extract a single booking slot from a voice utterance. Used by the
-   *  `useVoiceBooking` state machine — see `components/aria/useVoiceBooking.ts`. */
-  bookingExtract: (body: BookingExtractRequest) =>
-    post<BookingExtractResponse>("/aria/booking/extract", body),
-  /** Phase 2 — reschedule/cancel. No JWT required; phone is the identity
-   *  anchor, same as the rest of the booking facade. */
   bookingLookup: (body: AriaManageLookupRequest) =>
     post<AriaManageLookupResponse>("/aria/booking/lookup", body),
   bookingCancel: (body: AriaCancelRequest) =>
     post<AriaBookingResponse>("/aria/booking/cancel", body),
   bookingReschedule: (body: AriaRescheduleRequest) =>
     post<AriaBookingResponse>("/aria/booking/reschedule", body),
-  /** Phase 5 — one LLM-driven `gathering` turn. */
-  bookingConverse: (body: AriaBookingConverseRequest) =>
-    post<AriaBookingConverseResponse>("/aria/booking/converse", body),
-  /** Phase 5 — powers the `greeting_repeat` personalization step. */
-  bookingHistory: (patientId: string) =>
-    get<AriaPatientHistoryResponse>(`/aria/booking/history?patient_id=${patientId}`),
 };
 
 export interface AriaManageLookupRequest {
@@ -3292,79 +3237,6 @@ export interface AriaRescheduleRequest {
   slot_id?: string;
   session_id?: string;
   language: string;
-}
-
-// ── Phase 5 — LLM-driven `gathering` turn ─────────────────────────────────
-//
-// Replaces the one-field-per-turn wizard feel: one call understands
-// whatever a natural utterance volunteers at once ("cardiologist in Kanpur
-// tomorrow between 9 and 10"). The LLM only extracts slots — matching a
-// stated time preference against real availability and deciding what's
-// still missing (`need`) is deterministic backend logic, never a model
-// guess. See `useVoiceBooking.ts`'s `gathering` step.
-
-export interface AriaBookingConverseSlots {
-  mode?: "opd" | "teleconsult" | null;
-  specialty?: string | null;
-  city?: string | null;
-  doctor_id?: string | null;
-  doctor_name?: string | null;
-  date?: string | null;         // ISO YYYY-MM-DD
-  start_time?: string | null;   // HH:MM
-  end_time?: string | null;     // HH:MM
-  complaint?: string | null;
-}
-
-export interface AriaBookingConverseRequest {
-  text: string;
-  locale: "en" | "hi";
-  state: AriaBookingConverseSlots;
-}
-
-export type AriaBookingConverseNeed =
-  | "specialty" | "city" | "doctor_confirm" | "mode" | "time"
-  | "complaint" | "ready_to_confirm" | "no_match";
-
-export interface AriaBookingConverseResponse {
-  updated_slots: AriaBookingConverseSlots;
-  reply_text: string;
-  need: AriaBookingConverseNeed;
-  doctor_options: AriaBookingDoctor[];
-  /** Same shape as `AriaOpdSession` — populated once a doctor + OPD mode are known. */
-  session_options: AriaOpdSession[];
-  slot_options: AriaBookingSlot[];
-  /** A session dict (OPD) or slot dict (Teleconsult) once a time preference resolved. */
-  matched_target: (AriaOpdSession | AriaBookingSlot) | null;
-  alternatives: (AriaOpdSession | AriaBookingSlot)[];
-}
-
-export interface AriaPatientHistoryResponse {
-  has_last_doctor: boolean;
-  last_doctor_id?: string | null;
-  last_doctor_name?: string | null;
-  last_specialty?: string | null;
-  last_mode?: "opd" | "teleconsult" | null;
-  last_city?: string | null;
-  has_upcoming_appointment: boolean;
-}
-
-export type VoiceBookingField =
-  | "specialty" | "city" | "date" | "phone" | "otp"
-  | "name" | "complaint" | "yes_no" | "index";
-
-export interface BookingExtractRequest {
-  field: VoiceBookingField;
-  text: string;
-  locale: "en" | "hi";
-  candidates?: string[];
-}
-
-export interface BookingExtractResponse {
-  field: VoiceBookingField;
-  value: string | null;
-  confidence: number;
-  alternatives: string[];
-  message: string | null;
 }
 
 // ── Search ────────────────────────────────────────────────────────────────────

@@ -2,8 +2,7 @@
 
 Wire contracts
 --------------
-* ``AriaChatRequest`` / ``AriaChatResponse``  — text + voice round-trip.
-* ``AriaTranscribeResponse``                  — Whisper STT result.
+* ``AriaChatRequest`` / ``AriaChatResponse``  — text chat round-trip.
 * ``AriaBookingRequest`` / ``AriaBookingResponse``
   — in-chat appointment booking helpers (search → slots → book).
 
@@ -83,10 +82,10 @@ class AriaChatRequest(BaseModel):
     language
         Client hint. Will be overridden by ``langdetect`` on the server.
     voice_response
-        When true, the response includes a base64 MP3 of the reply.
-        Defaults to true so every Aria turn is spoken aloud by default;
-        the frontend can opt out per-message when the user has muted
-        audio via the speaker toggle in the chat header.
+        Legacy no-op. Kept for wire compatibility so callers (WhatsApp
+        service, web widget) that still send the field don't 422. Aria is
+        text-only on every channel now; the response ``audio_base64`` is
+        always empty.
     consent_given
         Latched in the frontend after the user accepts the DPDP modal.
         Required before PII-touching intents (appointment / billing) hit
@@ -98,21 +97,12 @@ class AriaChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     session_id: str = Field(..., min_length=8, max_length=64)
     language: str = "en"
-    # When True, ``language`` is authoritative and the graph skips per-message
-    # re-detection — used by the WhatsApp channel to persist one language for the
-    # whole conversation. Web/voice leave it False (per-turn detection).
     language_locked: bool = False
     # Delivery channel. "whatsapp" adds phone-friendly formatting (bold labels,
-    # bullets, emojis) to info answers; "web"/"voice" keep plain prose (voice is
-    # spoken aloud, where markdown symbols read badly).
+    # bullets, emojis) to info answers; "web" keeps plain prose.
     channel: str = "web"
-    voice_response: bool = True
+    voice_response: bool = False
     consent_given: bool = False
-    # Identified patient's first name, when the channel knows who it is
-    # talking to (WhatsApp resolves it from the number's Phase 2 identity
-    # link). Lets the LLM address the patient personally; ``None`` keeps the
-    # conversation anonymous (web/voice default — they have no pre-verified
-    # identity at chat time). First name only, per DPDP data minimisation.
     customer_name: Optional[str] = Field(default=None, max_length=40)
     conversation_history: list[AriaHistoryTurn] = Field(default_factory=list, max_length=8)
 
@@ -123,13 +113,10 @@ class AriaChatResponse(BaseModel):
     intent: str
     language: str
     requires_handoff: bool = False
+    # Legacy field — always empty now that Aria is text-only. Retained so
+    # existing frontend/WhatsApp clients that still read the key don't break.
     audio_base64: str = ""
     session_id: str
-
-
-class AriaTranscribeResponse(BaseModel):
-    """Whisper STT result for ``POST /api/aria/transcribe``."""
-    text: str
 
 
 class AriaHealthResponse(BaseModel):
@@ -189,31 +176,6 @@ class AriaBookingSlotsResponse(BaseModel):
     slots: list[AriaBookingSlotOption]
 
 
-class AriaBookingAvailableDate(BaseModel):
-    """One day's availability projection for a doctor.
-
-    Exposes the date, the local weekday name (English short form —
-    "Mon", "Tue", …) so the front-end can render a labelled chip
-    without re-parsing ISO dates, and the slot count so the UI can show
-    "9 slots" / "3 left" without a second round-trip.
-    """
-    date: str            # YYYY-MM-DD
-    weekday: str         # "Mon" / "Tue" / ... — English short form
-    slot_count: int
-
-
-class AriaBookingAvailableDatesResponse(BaseModel):
-    """Response shape for ``GET /api/aria/booking/available-dates``.
-
-    Only days with at least one bookable slot are returned, sorted
-    chronologically. Used by the voice-booking panel's date picker so
-    the patient can SEE which days the doctor works instead of guessing
-    and getting "no slots, try another day" feedback loops.
-    """
-    doctor_id: UUID
-    dates: list[AriaBookingAvailableDate]
-
-
 class AriaBookingRequest(BaseModel):
     """Final booking payload — fired when the in-chat picker confirms.
 
@@ -224,13 +186,10 @@ class AriaBookingRequest(BaseModel):
     be set, matching ``appt_type`` — enforced below so a mismatched
     payload 422s at the router instead of silently booking the wrong mode.
 
-    ``appt_source`` (Phase 3) distinguishes the chat/chip flow (``"chat"``,
-    the Phase 1 default — no OTP, matches the flow that's been live since
-    launch) from the voice flow (``"voice"`` — always OTP-verified before
-    this fires; see ``book_via_aria``). Only ``voice`` requires
-    ``patient_phone`` to already be verified server-side and accepts
-    ``patient_id`` for an existing family member under that phone instead
-    of always creating a new one from ``patient_name``.
+    ``patient_id`` is optional and used by the Aria-Voice phone sidecar
+    (family-member pick from the caller's roster) and by WhatsApp identity
+    resolution; the public-website chat flow always leaves it unset and
+    supplies ``patient_name`` instead.
     """
     doctor_id: UUID
     slot_id: Optional[UUID] = None
@@ -240,7 +199,6 @@ class AriaBookingRequest(BaseModel):
     patient_phone: str = Field(..., min_length=10, max_length=15)
     patient_id: Optional[UUID] = None
     appt_type: Literal["opd", "teleconsult"] = "opd"
-    appt_source: Literal["chat", "voice"] = "chat"
     language: str = "en"
     consent_given: bool
 
@@ -250,10 +208,7 @@ class AriaBookingRequest(BaseModel):
             raise ValueError("session_id is required when appt_type is 'opd'")
         if self.appt_type == "teleconsult" and self.slot_id is None:
             raise ValueError("slot_id is required when appt_type is 'teleconsult'")
-        if self.appt_source == "voice":
-            if (self.patient_id is None) == (not self.patient_name):
-                raise ValueError("Exactly one of patient_id or patient_name is required for voice bookings")
-        elif not self.patient_name:
+        if self.patient_id is None and not self.patient_name:
             raise ValueError("patient_name is required")
         return self
 
@@ -273,63 +228,6 @@ class AriaBookingResponse(BaseModel):
     token_number: Optional[int] = None
     estimated_visit_time: Optional[str] = None
     queue_position: Optional[int] = None
-
-
-# ── Voice-driven booking extractors ─────────────────────────────────────
-
-
-# Set of slots the voice-booking state machine on the frontend can ask
-# the backend to extract from a raw utterance. Keeping this as a Literal
-# means a misspelled `field` payload becomes a 422 at the router, not
-# a runtime branch we forgot to write.
-VoiceBookingField = Literal[
-    "specialty",
-    "city",
-    "date",
-    "phone",
-    "otp",       # 4-digit spoken code (Phase 3 — voice identity verification)
-    "name",
-    "complaint",
-    "yes_no",
-    "index",     # "1" / "first" / "next" / "एक" — used to pick from a list
-]
-
-
-class BookingExtractRequest(BaseModel):
-    """Body of ``POST /api/aria/booking/extract``.
-
-    The frontend ``useVoiceBooking`` hook calls this once per voice turn
-    with the raw STT text + the slot it's currently filling. The
-    backend returns the canonical value (so the UI never has to ship
-    fuzzy-matching logic) or ``null`` to signal "could not extract,
-    please retry".
-    """
-    field: VoiceBookingField
-    text: str = Field(..., min_length=1, max_length=500)
-    locale: Literal["en", "hi"] = "en"
-    # Optional list of valid candidates when picking from a closed set
-    # (e.g. doctor names returned by booking/search or slot times).
-    # When provided, the extractor restricts its match to these.
-    candidates: Optional[list[str]] = None
-
-
-class BookingExtractResponse(BaseModel):
-    """Result of a slot extraction attempt.
-
-    - ``value``      — canonical string ready for the next API call
-                       (e.g. specialty name in English, ISO date,
-                       10-digit phone, index "0"/"1"/"2", "yes"/"no").
-    - ``confidence`` — 0.0 to 1.0 heuristic. The frontend treats <0.6
-                       as ambiguous and reads back for confirmation.
-    - ``alternatives`` — for partial matches, up to 3 other candidates
-                       the user might have meant. Useful for "did you
-                       mean…" disambiguation.
-    """
-    field: VoiceBookingField
-    value: Optional[str] = None
-    confidence: float = 0.0
-    alternatives: list[str] = Field(default_factory=list)
-    message: Optional[str] = None
 
 
 # ── Manage booking (Phase 2 — reschedule/cancel) ──────────────────────────
@@ -392,90 +290,3 @@ class AriaRescheduleRequest(BaseModel):
         return self
 
 
-# ── Intelligent voice booking (Phase 5) ───────────────────────────────────
-#
-# Replaces the one-field-per-turn wizard feel with a single LLM turn that
-# extracts whatever slots a natural utterance ("cardiologist in Kanpur
-# tomorrow between 9 and 10") volunteers at once. The LLM's job stops at
-# extraction — matching a stated time range against real availability is a
-# deterministic DB query (`booking_agent.resolve_time_preference`), and the
-# booking decision itself is unchanged (still gated on the same explicit
-# confirm step). See `app/aria/booking_agent.py`.
-
-
-class AriaBookingConverseSlots(BaseModel):
-    """Slots known so far in a `gathering` conversation.
-
-    Sent by the frontend as its current state and returned (merged) by the
-    backend as `updated_slots` — the frontend does the merge, mirroring how
-    `useVoiceBooking` already treats `VoiceBookingSlots`. `date` is always
-    an ISO `YYYY-MM-DD` — the LLM only ever returns a raw phrase; resolving
-    it to a real date is deterministic (`booking_voice.extract_date`), never
-    trusted to the model's arithmetic.
-    """
-    mode: Optional[Literal["opd", "teleconsult"]] = None
-    specialty: Optional[str] = None
-    city: Optional[str] = None
-    doctor_id: Optional[UUID] = None
-    doctor_name: Optional[str] = None
-    date: Optional[str] = None
-    start_time: Optional[str] = None
-    end_time: Optional[str] = None
-    complaint: Optional[str] = None
-
-
-class AriaBookingConverseRequest(BaseModel):
-    """One turn of the `gathering` step — ``POST /api/aria/booking/converse``."""
-    text: str = Field(..., min_length=1, max_length=500)
-    locale: Literal["en", "hi"] = "en"
-    state: AriaBookingConverseSlots = Field(default_factory=AriaBookingConverseSlots)
-
-
-# What the frontend should do next, driven off a closed set so rendering
-# stays deterministic (same discipline as `VoiceBookingStep`).
-AriaBookingConverseNeed = Literal[
-    "specialty", "city", "doctor_confirm", "mode", "time",
-    "complaint", "ready_to_confirm", "no_match",
-]
-
-
-class AriaBookingConverseResponse(BaseModel):
-    """Result of one `gathering` turn.
-
-    ``doctor_options`` is populated once specialty+city are known (mirrors
-    the existing chip-flow doctor picker). ``session_options`` /
-    ``slot_options`` populate once a doctor + mode are known — same shape as
-    ``list_doctor_sessions`` / ``list_slots_for_aria`` so the frontend can
-    feed them straight into the card/chip grids it already renders.
-    ``matched_target`` / ``alternatives`` are populated once a time
-    preference was stated and resolved against real availability
-    (`resolve_time_preference`) — a session dict (OPD) or slot dict
-    (Teleconsult) depending on ``updated_slots.mode``.
-    """
-    updated_slots: AriaBookingConverseSlots
-    reply_text: str
-    need: AriaBookingConverseNeed
-    doctor_options: list[AriaBookingDoctorOption] = Field(default_factory=list)
-    session_options: list[dict] = Field(default_factory=list)
-    slot_options: list[AriaBookingSlotOption] = Field(default_factory=list)
-    matched_target: Optional[dict] = None
-    alternatives: list[dict] = Field(default_factory=list)
-
-
-class AriaPatientHistoryRequest(BaseModel):
-    patient_id: UUID
-
-
-class AriaPatientHistoryResponse(BaseModel):
-    """Drives the `greeting_repeat` personalization step.
-
-    ``has_last_doctor`` lets the frontend render a single boolean check
-    without treating an all-``None`` payload as ambiguous.
-    """
-    has_last_doctor: bool = False
-    last_doctor_id: Optional[UUID] = None
-    last_doctor_name: Optional[str] = None
-    last_specialty: Optional[str] = None
-    last_mode: Optional[Literal["opd", "teleconsult"]] = None
-    last_city: Optional[str] = None
-    has_upcoming_appointment: bool = False

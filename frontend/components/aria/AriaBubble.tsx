@@ -12,7 +12,7 @@
  * avatar. Five+ bubbles fit on screen without scrolling.
  */
 
-import { Phone, Volume2 } from "lucide-react";
+import { Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { AriaIcon } from "./AriaIcon";
@@ -21,7 +21,6 @@ import { cn } from "@/lib/utils";
 
 interface AriaBubbleProps {
   message: AriaMessage;
-  onReplayAudio?: (base64: string) => void;
   isLastAria?: boolean;
 }
 
@@ -64,7 +63,7 @@ function renderInline(text: string): React.ReactNode {
   );
 }
 
-export function AriaBubble({ message, onReplayAudio, isLastAria }: AriaBubbleProps) {
+export function AriaBubble({ message, isLastAria }: AriaBubbleProps) {
   const { t } = useI18n();
   const isUser = message.role === "user";
   const isSystem = message.role === "system";
@@ -107,33 +106,19 @@ export function AriaBubble({ message, onReplayAudio, isLastAria }: AriaBubblePro
           {renderMarkdownLite(message.content)}
         </div>
 
-        {/* Aria-only affordances: TTS replay + handoff CTA */}
-        {!isUser && (message.audioBase64 || message.requiresHandoff) && (
+        {!isUser && message.requiresHandoff && (
           <div className="flex gap-1.5 items-center pl-1">
-            {message.audioBase64 && onReplayAudio && (
-              <button
-                type="button"
-                onClick={() => onReplayAudio(message.audioBase64!)}
-                aria-label={t.aria.replayAudio}
-                className="inline-flex items-center gap-0.5 text-[10px] text-cyan-700 hover:text-cyan-900 dark:text-cyan-300"
-              >
-                <Volume2 className="h-2.5 w-2.5" aria-hidden />
-                {t.aria.replayAudio}
-              </button>
-            )}
-            {message.requiresHandoff && (
-              <Button
-                asChild
-                size="sm"
-                variant="outline"
-                className="h-5 gap-0.5 text-[10px] border-cyan-400/60 text-cyan-700 hover:bg-cyan-50 px-1.5 py-0"
-              >
-                <a href="tel:+919228052805" aria-label={t.aria.callUs}>
-                  <Phone className="h-2.5 w-2.5" aria-hidden />
-                  {t.aria.callUs}
-                </a>
-              </Button>
-            )}
+            <Button
+              asChild
+              size="sm"
+              variant="outline"
+              className="h-5 gap-0.5 text-[10px] border-cyan-400/60 text-cyan-700 hover:bg-cyan-50 px-1.5 py-0"
+            >
+              <a href="tel:+919228052805" aria-label={t.aria.callUs}>
+                <Phone className="h-2.5 w-2.5" aria-hidden />
+                {t.aria.callUs}
+              </a>
+            </Button>
           </div>
         )}
       </div>
