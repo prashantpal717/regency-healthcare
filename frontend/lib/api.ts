@@ -3161,9 +3161,24 @@ export interface AriaBookingRequest {
   chief_complaint: string;
   patient_name?: string;
   patient_phone: string;
+  patient_id?: string;
   appt_type: "opd" | "teleconsult";
   language: string;
   consent_given: boolean;
+  /** Origin channel — stamps the DPDP consent purpose. The browser voice
+   *  flow sends `"voice"`; chat/WhatsApp keep the default `"chat"`. */
+  channel?: "chat" | "voice" | "whatsapp";
+}
+
+/** Rule-based triage result — maps spoken/typed symptoms to a specialty.
+ *  Backs the "Book by Voice" specialty-routing step. See
+ *  `backend/app/ai/symptom_router.py` (deterministic, no LLM call). */
+export interface AriaTriageResponse {
+  severity: "emergency" | "urgent" | "routine";
+  recommended_specialty: string;
+  specialty_id: string | null;
+  emergency: boolean;
+  confidence: number;
 }
 
 export interface AriaBookingResponse {
@@ -3182,6 +3197,9 @@ export const ariaApi = {
   chatUrl: "/api/aria/chat-stream",
   /** New LangGraph round-trip — JSON in, JSON out. */
   chat: (body: AriaChatRequest) => post<AriaChatResponse>("/aria/chat", body),
+  /** Rule-based symptom → specialty routing for the voice booking flow. */
+  triage: (symptoms: string, language: "en" | "hi") =>
+    post<AriaTriageResponse>("/aria/triage", { symptoms, language }),
   bookingSearch: (body: AriaBookingSearchRequest) =>
     post<AriaBookingSearchResponse>("/aria/booking/search", body),
   bookingSlots: (doctorId: string, date: string) =>

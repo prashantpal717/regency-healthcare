@@ -39,6 +39,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/hooks/useI18n";
 import { cn } from "@/lib/utils";
 
+import { useBookingRoster } from "./useBookingRoster";
+
 type Step = "search" | "mode" | "slots" | "confirm" | "done";
 type ConsultMode = "opd" | "teleconsult";
 
@@ -90,6 +92,18 @@ export function BookingFlow({
   const [patientName, setPatientName] = useState("");
   const [patientPhone, setPatientPhone] = useState("");
   const [chiefComplaint, setChiefComplaint] = useState("");
+
+  // ── Family-member roster (signed-in patients only) ────────────────────
+  // `memberChoice` holds a roster member's patient_id, "other" for a manual
+  // guest entry, or null until the default (self) is applied on load.
+  const roster = useBookingRoster();
+  const [memberChoice, setMemberChoice] = useState<string | "other" | null>(null);
+  useEffect(() => {
+    if (roster.enabled && memberChoice === null && roster.members.length > 0) {
+      setMemberChoice(roster.members[0].patientId);
+    }
+  }, [roster.enabled, roster.members, memberChoice]);
+  const usingMember = roster.enabled && memberChoice !== null && memberChoice !== "other";
 
   // ── Dropdown option queries ──────────────────────────────────────────
   // Specialties: backend already returns a sorted list with name_en / name_hi.
@@ -167,6 +181,10 @@ export function BookingFlow({
     if (mode === "opd" && !selectedSession) return;
     if (mode === "teleconsult" && !selectedSlot) return;
 
+    // Signed-in family-member booking: send the chosen `patient_id` + the
+    // account phone; the backend re-validates ownership against the roster.
+    // Guests (or "someone else") keep the manual name/phone path.
+    const member = roster.members.find((m) => m.patientId === memberChoice);
     const res = await confirmMutation.mutateAsync({
       doctor_id: selectedDoctor.id,
       appt_type: mode,
@@ -174,8 +192,9 @@ export function BookingFlow({
         ? { session_id: selectedSession!.id }
         : { slot_id: selectedSlot!.id }),
       chief_complaint: chiefComplaint.trim() || "General consultation",
-      patient_name: patientName.trim(),
-      patient_phone: patientPhone.trim(),
+      ...(usingMember && member
+        ? { patient_id: member.patientId, patient_name: member.name, patient_phone: roster.phone ?? "" }
+        : { patient_name: patientName.trim(), patient_phone: patientPhone.trim() }),
       language,
       consent_given: true,
     });
@@ -517,6 +536,43 @@ export function BookingFlow({
               </p>
             </div>
 
+            {/* Family-member picker — signed-in patients can book for themselves
+                or a caregiver dependent without re-typing name/phone. */}
+            {roster.enabled && roster.members.length > 0 && (
+              <div className="space-y-1">
+                <label className="block text-[10px] font-medium">{b.member.bookingFor}</label>
+                <div className="flex flex-wrap gap-1">
+                  {roster.members.map((m) => (
+                    <button
+                      key={m.patientId}
+                      type="button"
+                      onClick={() => setMemberChoice(m.patientId)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[10px] font-medium border transition-colors",
+                        memberChoice === m.patientId
+                          ? "border-cyan-500 bg-cyan-500 text-white"
+                          : "border-cyan-200/60 hover:border-cyan-400",
+                      )}
+                    >
+                      {m.isSelf ? b.member.you : m.name}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setMemberChoice("other")}
+                    className={cn(
+                      "rounded-full px-2.5 py-1 text-[10px] font-medium border transition-colors",
+                      memberChoice === "other"
+                        ? "border-cyan-500 bg-cyan-500 text-white"
+                        : "border-cyan-200/60 hover:border-cyan-400",
+                    )}
+                  >
+                    {b.member.someoneElse}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Inline DPDP consent — always shown when consent missing,
                 stays in-viewport with the form so user never loses sight. */}
             {!consentGiven && (
@@ -557,20 +613,25 @@ export function BookingFlow({
               </div>
             )}
 
-            <Input
-              placeholder={b.namePlaceholder}
-              value={patientName}
-              onChange={(e) => setPatientName(e.target.value)}
-              className="h-7 text-[11px]"
-            />
-            <Input
-              placeholder={b.phonePlaceholder}
-              value={patientPhone}
-              onChange={(e) => setPatientPhone(e.target.value.replace(/[^\d+]/g, ""))}
-              inputMode="tel"
-              maxLength={15}
-              className="h-7 text-[11px]"
-            />
+            {/* Manual name/phone only when NOT booking for a roster member. */}
+            {!usingMember && (
+              <>
+                <Input
+                  placeholder={b.namePlaceholder}
+                  value={patientName}
+                  onChange={(e) => setPatientName(e.target.value)}
+                  className="h-7 text-[11px]"
+                />
+                <Input
+                  placeholder={b.phonePlaceholder}
+                  value={patientPhone}
+                  onChange={(e) => setPatientPhone(e.target.value.replace(/[^\d+]/g, ""))}
+                  inputMode="tel"
+                  maxLength={15}
+                  className="h-7 text-[11px]"
+                />
+              </>
+            )}
             <Input
               placeholder={b.complaintPlaceholder}
               value={chiefComplaint}
@@ -583,9 +644,8 @@ export function BookingFlow({
               className="w-full h-7 bg-gradient-to-br from-cyan-500 to-violet-600 hover:from-cyan-600 hover:to-violet-700 text-[11px]"
               disabled={
                 confirmMutation.isPending ||
-                !patientName.trim() ||
-                patientPhone.trim().length < 10 ||
-                !chiefComplaint.trim()
+                !chiefComplaint.trim() ||
+                (!usingMember && (!patientName.trim() || patientPhone.trim().length < 10))
               }
               onClick={submitBooking}
             >

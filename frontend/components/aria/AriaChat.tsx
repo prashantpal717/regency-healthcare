@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Send, CalendarClock, Loader2, ClipboardList } from "lucide-react";
+import { Send, CalendarClock, Loader2, ClipboardList, Mic } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,7 @@ import { AriaBubble } from "./AriaBubble";
 import { ConsentDialog } from "./ConsentDialog";
 import { LanguageSelector } from "./LanguageSelector";
 import { BookingFlow } from "./BookingFlow";
+import { VoiceBookingFlow } from "./VoiceBookingFlow";
 import { ManageBookingFlow } from "./ManageBookingFlow";
 
 interface AriaChatProps {
@@ -38,6 +39,7 @@ export function AriaChat({ greeting }: AriaChatProps) {
   const [input, setInput] = useState("");
   const [pendingConsent, setPendingConsent] = useState(false);
   const [showBooking, setShowBooking] = useState(false);
+  const [showVoiceBooking, setShowVoiceBooking] = useState(false);
   const [showManageBooking, setShowManageBooking] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -126,6 +128,15 @@ export function AriaChat({ greeting }: AriaChatProps) {
           />
         )}
 
+        {showVoiceBooking && (
+          <VoiceBookingFlow
+            consentGiven={chat.consentGiven}
+            onGrantConsent={chat.grantConsent}
+            onClose={() => setShowVoiceBooking(false)}
+            onBooked={(msg) => chat.pushAriaMessage(msg)}
+          />
+        )}
+
         {showManageBooking && (
           <ManageBookingFlow
             language={chat.language}
@@ -147,6 +158,7 @@ export function AriaChat({ greeting }: AriaChatProps) {
           type="button"
           onClick={() => {
             setShowManageBooking(false);
+            setShowVoiceBooking(false);
             setShowBooking((v) => !v);
           }}
           className={cn(
@@ -164,6 +176,25 @@ export function AriaChat({ greeting }: AriaChatProps) {
           type="button"
           onClick={() => {
             setShowBooking(false);
+            setShowManageBooking(false);
+            setShowVoiceBooking((v) => !v);
+          }}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+            "bg-gradient-to-r from-emerald-500/15 to-cyan-500/15 text-emerald-700",
+            "ring-1 ring-emerald-300/50 hover:from-emerald-500/25 hover:to-cyan-500/25",
+            "dark:text-emerald-300 transition-colors",
+          )}
+        >
+          <Mic className="h-2.5 w-2.5" aria-hidden />
+          {t.aria.voiceBooking.chipLabel}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowBooking(false);
+            setShowVoiceBooking(false);
             setShowManageBooking((v) => !v);
           }}
           className={cn(

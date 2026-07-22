@@ -274,6 +274,42 @@ export const en = {
       accept: "I consent",
       decline: "No thanks",
     },
+    // ── Book by Voice — hands-free, voice-first booking flow ────────────
+    voiceBooking: {
+      chipLabel: "Book by Voice",
+      title: "Book by Voice",
+      unsupportedNotice:
+        "Voice isn't available on this browser. Please tap the options below to book.",
+      orTapBelow: "…or tap an option below",
+      notRecognized: "Sorry, I didn't catch that. Please tap an option below.",
+      detectedPrefix: "That sounds like a matter for",
+      emergencySpoken:
+        "This may be an emergency. Please call the emergency number shown on screen right away.",
+      mic: {
+        tapToSpeak: "Tap to speak",
+        listening: "Listening…",
+        tapToStop: "Tap to stop",
+        speaking: "Aria is speaking",
+        tapToInterrupt: "Tap to interrupt",
+      },
+      prompt: {
+        language: "Which language would you like — English or Hindi?",
+        symptom: "What's troubling you today? Tell me your symptoms.",
+        city: "Which city would you like to visit — Kanpur, Lucknow, or Gorakhpur?",
+        doctor: "Here are the doctors available. Which one would you like?",
+        mode: "Would you like to visit in person, or a video consultation?",
+        session: "Please choose a session for your visit.",
+        slot: "Please choose a time for your video consultation.",
+        name: "What is your full name?",
+        phone: "Please say your 10-digit mobile number.",
+        review: "Shall I confirm this booking? Say yes to book.",
+      },
+      ask: {
+        nameHeard: "I heard",
+        phoneHeard: "I heard the number",
+        isThatRight: "Is that right?",
+      },
+    },
     booking: {
       title: "Book an appointment",
       searchHint: "Tell me which specialty or city you need.",
@@ -309,6 +345,13 @@ export const en = {
         tokensLeft: "left",
         yourToken: "Your token number",
         estimatedVisit: "Estimated visit time",
+      },
+      // ── Family-member / roster picker (signed-in patients) ─────────────
+      member: {
+        who: "Who is this appointment for?",
+        bookingFor: "Booking for",
+        you: "Myself",
+        someoneElse: "Someone else",
       },
       // ── Manage an existing booking — reschedule/cancel (Phase 2) ───────
       manage: {

@@ -35,59 +35,120 @@ from app.models.specialty import Specialty
 log = structlog.get_logger()
 
 # (keyword_patterns, specialty_slug, confidence)
+#
+# Keywords are matched as case-insensitive substrings, first rule wins. Each
+# rule carries English synonyms, native Hindi terms, AND common Devanagari
+# transliterations of the English word — the Aria voice flow runs STT in
+# ``hi-IN`` when the caller picks Hindi, so an English word like "cancer" comes
+# back as "कैंसर". Without the transliterations every Hindi-mode symptom fell
+# through to ``general-medicine`` (the bug this map fixes). Slugs must match the
+# ``specialties`` table exactly (verified against the seeded catalogue).
 RULE_MAP: list[tuple[tuple[str, ...], str, float]] = [
     (
-        ("chest", "heart", "cardiac", "palpitation", "angina", "सीने"),
+        ("chest", "heart", "cardiac", "palpitation", "angina", "heart rate",
+         "heartbeat", "blood pressure", "hypertension", "bp high",
+         "सीने", "दिल", "धड़कन", "हृदय", "हार्ट", "बीपी", "रक्तचाप", "ब्लड प्रेशर"),
         "cardiology",
         0.90,
     ),
     (
-        ("brain", "neuro", "seizure", "stroke", "headache", "migraine", "सिरदर्द", "दौरा"),
+        ("lung", "breath", "breathing", "breathless", "asthma", "cough",
+         "wheeze", "tuberculosis", " tb ", "pneumonia", "respiratory",
+         "फेफड़", "सांस", "साँस", "खांसी", "खाँसी", "दमा", "टीबी", "अस्थमा"),
+        "pulmonology",
+        0.85,
+    ),
+    (
+        ("brain", "neuro", "seizure", "stroke", "headache", "migraine",
+         "dizziness", "paralysis", "fits", "epilepsy", "numbness",
+         "सिरदर्द", "सिर दर्द", "दौरा", "चक्कर", "लकवा", "माइग्रेन", "मिर्गी", "बेहोशी"),
         "neurology",
         0.88,
     ),
     (
-        ("back", "spine", "knee", "joint", "bone", "fracture", "ortho", "घुटने", "कमर"),
+        ("back", "spine", "knee", "joint", "bone", "fracture", "ortho",
+         "sprain", "slip disc", "shoulder pain",
+         "घुटने", "घुटना", "कमर", "हड्डी", "जोड़", "फ्रैक्चर", "पीठ", "मोच"),
         "orthopedics",
         0.82,
     ),
     (
-        ("kidney", "renal", "urine", "dialysis", "creatinine", "किडनी", "गुर्दा"),
-        "nephrology",
+        ("arthritis", "rheumat", "gout", "lupus", "joint swelling",
+         "गठिया", "जोड़ों में सूजन", "जोड़ों में दर्द"),
+        "rheumatology",
+        0.80,
+    ),
+    (
+        ("teeth", "tooth", "dental", "dentist", "gums", "cavity", "toothache",
+         "दांत", "दाँत", "मसूड़", "कैविटी", "दंत"),
+        "dentistry",
         0.85,
     ),
     (
-        ("stomach", "liver", "digestion", "gastro", "abdomen", "acidity", "bowel", "पेट"),
-        "gastroenterology",
-        0.78,
+        ("ear pain", "earache", "hearing", "sore throat", "throat", "tonsil",
+         "sinus", "runny nose", "nasal", "blocked nose",
+         "कान", "गला", "गले", "नाक", "टॉन्सिल", "साइनस", "सुनाई", "ईएनटी"),
+        "ent",
+        0.82,
     ),
     (
-        ("skin", "rash", "derma", "eczema", "psoriasis", "त्वचा"),
+        ("eye", "vision", "eyesight", "cataract", "blurred", "blurry",
+         "आँख", "आंख", "आँखों", "आंखों", "नज़र", "नजर", "दृष्टि", "मोतियाबिंद"),
+        "ophthalmology",
+        0.82,
+    ),
+    (
+        ("skin", "rash", "derma", "eczema", "psoriasis", "acne", "itching", "pimple",
+         "त्वचा", "चर्म", "खुजली", "दाने", "फुंसी", "मुहांसे", "एलर्जी"),
         "dermatology",
         0.80,
     ),
     (
-        ("child", "pediatric", "infant", "baby", "toddler", "बच्चे"),
-        "pediatrics",
-        0.88,
-    ),
-    (
-        ("pregnancy", "gynec", "period", "menstrual", "obstetric", "गर्भ"),
-        "gynecology-obstetrics",
+        ("kidney", "renal", "dialysis", "creatinine",
+         "किडनी", "गुर्दा", "गुर्दे", "डायलिसिस"),
+        "nephrology",
         0.85,
     ),
     (
-        ("cancer", "tumor", "oncology", "chemo", "biopsy"),
-        "oncology",
-        0.88,
+        ("urine", "urinary", "urination", "prostate", "bladder", " uti",
+         "पेशाब", "मूत्र", "प्रोस्टेट", "मूत्राशय"),
+        "urology",
+        0.80,
     ),
     (
-        ("diabetes", "sugar", "insulin", "glucose", "मधुमेह"),
+        ("stomach", "liver", "digestion", "gastro", "abdomen", "acidity",
+         "bowel", "constipation", "diarrhea", "diarrhoea", "vomit", "nausea",
+         "पेट", "जिगर", "लिवर", "अपच", "एसिडिटी", "कब्ज", "दस्त", "उल्टी", "गैस"),
+        "gastroenterology",
+        0.78,
+    ),
+    (
+        ("diabetes", "diabetic", "sugar", "insulin", "glucose", "thyroid",
+         "मधुमेह", "शुगर", "इंसुलिन", "थायराइड", "थायरॉइड", "डायबिटीज"),
         "endocrinology",
         0.82,
     ),
     (
-        ("anxiety", "depression", "mental", "psychiatry", "stress", "मानसिक"),
+        ("cancer", "tumor", "tumour", "oncology", "chemo", "biopsy", "lump",
+         "malignant", "कैंसर", "ट्यूमर", "गाँठ", "गांठ", "रसौली", "कीमो"),
+        "oncology",
+        0.85,
+    ),
+    (
+        ("pregnancy", "pregnant", "gynec", "period", "menstrual", "obstetric",
+         "menopause", "गर्भ", "गर्भावस्था", "माहवारी", "मासिक", "पीरियड", "प्रसव"),
+        "gynecology",
+        0.85,
+    ),
+    (
+        ("child", "pediatric", "paediatric", "infant", "baby", "toddler",
+         "बच्चे", "बच्चा", "शिशु", "नवजात"),
+        "pediatrics",
+        0.88,
+    ),
+    (
+        ("anxiety", "depression", "mental", "psychiatry", "stress", "insomnia",
+         "मानसिक", "तनाव", "अवसाद", "चिंता", "नींद", "डिप्रेशन"),
         "psychiatry",
         0.78,
     ),

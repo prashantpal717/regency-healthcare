@@ -201,6 +201,11 @@ class AriaBookingRequest(BaseModel):
     appt_type: Literal["opd", "teleconsult"] = "opd"
     language: str = "en"
     consent_given: bool
+    # Origin channel — only used to stamp the right DPDP consent purpose on
+    # the audit trail (``aria_voice_booking`` for the browser voice flow vs
+    # the default ``aria_booking`` for chat/WhatsApp). Optional so every
+    # existing caller keeps its current behaviour untouched.
+    channel: Literal["chat", "voice", "whatsapp"] = "chat"
 
     @model_validator(mode="after")
     def _check_target_matches_mode(self) -> "AriaBookingRequest":

@@ -553,10 +553,14 @@ async def book_via_aria(
         from app.models.consent import Consent
         from app.schemas.patient import DPDP_POLICY_VERSION
 
+        # Stamp the browser voice flow with its own purpose so the DPDP
+        # audit trail distinguishes it from chat/WhatsApp bookings; every
+        # other channel keeps the historical ``aria_booking`` purpose.
+        consent_purpose = "aria_voice_booking" if body.channel == "voice" else "aria_booking"
         db.add(
             Consent(
                 patient_id=patient.id,
-                purpose="aria_booking",
+                purpose=consent_purpose,
                 version=DPDP_POLICY_VERSION,
                 granted_at=datetime.now(timezone.utc),
                 is_active=True,
