@@ -110,39 +110,41 @@ I am an AI assistant — for emergencies, please use the phone. **Don't wait for
 ---
 CHUNK_ID: RH-FACILITIES-001
 INTENT: regency_info
-KEYWORDS: hospitals, facilities, locations, branches, centres, kanpur, lucknow, gorakhpur, kannauj, address, where, network, list of hospitals
-TRIGGERS: "where are you located", "hospital locations", "regency hospitals", "branches", "facilities", "centres", "which cities", "list hospitals", "all hospitals"
-LANG_ALIASES: अस्पताल कहाँ है, शाखाएँ, स्थान, पते, कानपुर, लखनऊ, गोरखपुर, कन्नौज
+KEYWORDS: hospitals, facilities, locations, branches, centres, kanpur, lucknow, gorakhpur, kannauj, address, addresses, pata, where, kahan, network, list of hospitals, all hospitals, hospital kahan hain, aapka pata, address chahiye, pata batao, kahan kahan hai
+TRIGGERS: "where are you located", "hospital locations", "regency hospitals", "your hospital", "your hospitals", "saare hospital", "sare hospital", "branches", "facilities", "centres", "which cities", "list hospitals", "all hospitals", "kahan hain", "kahan hai", "kaha hai", "kaha hain", "aap kahan", "aap kaha", "hospital kahan", "hospital kaha", "kahan par", "kaha par", "kaha kaha", "kahan kahan", "pata kya", "pata bata", "pata batao", "pata chahiye", "address chahiye", "address kya", "address bata", "address of", "full address", "hospitals address", "hospital address", "hospital ka address", "hospitals ka address", "regency located", "hospital located", "where located", "aap kanpur", "aap lucknow", "aap gorakhpur", "aap kannauj", "एड्रेस", "एड्रेस बताओ", "एड्रेस चाहिए", "हॉस्पिटल एड्रेस", "हॉस्पिटल का पता", "हॉस्पिटल्स एड्रेस", "आप कहाँ", "आप कहां", "कहाँ हैं", "कहाँ है", "कहां है", "पता क्या", "पता बता", "पता बताओ", "पता बताइए", "पता चाहिए", "कहाँ कहाँ", "अस्पताल कहाँ"
+LANG_ALIASES: अस्पताल कहाँ है, शाखाएँ, स्थान, पते, पता, कानपुर, लखनऊ, गोरखपुर, कन्नौज, hospital kahan hain, aapka pata kya hai, mujhe address chahiye, pata batao, kahan kahan hai, aap kahan ho
 ---
 
 ## Hospital network overview
 
 Regency Healthcare operates **6 hospitals + 1 satellite clinic** across **4 Uttar Pradesh cities**. Every facility runs 24×7 emergency. The single helpline **9228052805** reaches all of them; local landlines are listed in the per-hospital chunks below.
 
+These are the exact, complete addresses for every Regency facility. When a caller asks for a hospital's address in any city, read back the matching one directly — this is the authoritative source, do not defer to another line. For a bare "Regency Hospital" in Kanpur, the flagship is Tower-1.
+
 **Kanpur (headquarters — 5 facilities)**
-1. **Regency Hospital, Tower-1** — A2, Sarvodaya Nagar — multi-specialty flagship (1995).
-2. **Regency Cancer & Gastro Care Centre, Tower-2** — A4, Sarvodaya Nagar — oncology + GI.
-3. **Regency Renal Sciences Hospital** — 113/104A, Swaroop Nagar — nephrology, dialysis, kidney transplant.
-4. **Regency Superspeciality Clinic** — 14/122, Opp. PPN Market — outpatient super-specialty.
-5. **Regency Hospital, Govind Nagar** — 16/17, Block K, Govind Nagar — community multi-specialty.
+1. **Regency Hospital, Tower-1** — A2, Sarvodaya Nagar, Kanpur, Uttar Pradesh — 208005 — multi-specialty flagship (1995).
+2. **Regency Cancer & Gastro Care Centre, Tower-2** — A4, Sarvodaya Nagar, Kanpur, Uttar Pradesh — 208005 — oncology + GI.
+3. **Regency Renal Sciences Hospital** — 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh — 208002 — nephrology, dialysis, kidney transplant.
+4. **Regency Superspeciality Clinic** — 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh — 208001 — outpatient super-specialty.
+5. **Regency Hospital, Govind Nagar** — 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh — 208006 — community multi-specialty.
 
 **Lucknow**
-6. **Regency Superspeciality Hospital** — Khurram Nagar Ring Road (2003).
+6. **Regency Superspeciality Hospital** — Khurram Nagar, Tedhi Pulia Ring Road, Lucknow, Uttar Pradesh — 226022 (2003).
 
 **Gorakhpur**
-7. **Regency Hospital** — Medical College Road (2010).
+7. **Regency Hospital** — Medical College Road, Jhungia Bazar, Gorakhpur, Uttar Pradesh — 273013 (2010).
 
 **Kannauj (satellite OPD)**
-8. **Regency Clinic** — Kazi Tola, Kannauj 209725.
+8. **Regency Clinic** — Kazi Tola, Kannauj, Uttar Pradesh — 209725.
 
-Ask me "where is Regency Lucknow" / "phone for Regency Gorakhpur" / "address of Tower-2 Kanpur" and I'll read back the exact details. You can also browse all hospitals on the **Hospitals** page of the public site.
+The 24×7 helpline **9228052805** reaches every location.
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-T1
 INTENT: regency_info
 KEYWORDS: kanpur, tower 1, tower-1, sarvodaya nagar, a2 sarvodaya, flagship, main hospital, regency hospital kanpur, address, pin code, pincode, 208005, phone, beds, 215 beds, staff, nabh, 0512 3501111, 0512 350 1111
-TRIGGERS: "regency kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is regency kanpur", "pin code tower 1", "tower 1 pin code", "208005", "how many beds kanpur", "sarvodaya nagar address", "a2 sarvodaya"
-LANG_ALIASES: कानपुर अस्पताल, सर्वोदय नगर, मुख्य अस्पताल, टावर 1, टावर 1 का पता, टावर 1 पिन कोड, कानपुर का पता, पिन कोड कानपुर
+TRIGGERS: "regency kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is regency kanpur", "pin code tower 1", "tower 1 pin code", "208005", "how many beds kanpur", "sarvodaya nagar address", "a2 sarvodaya", "kanpur ka pata", "kanpur ka address", "kanpur kahan", "kanpur mein hospital", "kanpur hospital kahan", "kanpur hospital", "kanpur address", "hospital in kanpur", "कानपुर हॉस्पिटल", "कानपुर एड्रेस", "कानपुर का पता", "कानपुर कहाँ"
+LANG_ALIASES: कानपुर अस्पताल, सर्वोदय नगर, मुख्य अस्पताल, टावर 1, टावर 1 का पता, टावर 1 पिन कोड, कानपुर का पता, पिन कोड कानपुर, kanpur ka pata, kanpur ka address, kanpur kahan hai
 ---
 
 ## Regency Hospital, Tower-1 — Kanpur (flagship)
@@ -237,7 +239,7 @@ A community multi-specialty hospital serving south-west Kanpur.
 CHUNK_ID: RH-FACILITY-LUCKNOW
 INTENT: regency_info
 KEYWORDS: lucknow, regency hospital lucknow, superspeciality hospital lucknow, khurram nagar, tedhi pulia, tedhi pulia ring road, ring road, hotel vijay paradise, opposite hotel vijay paradise, pin code, pincode, 226022, 0522 3503232, 0522 350 3232, mahanagar, address lucknow, 75 beds, icu beds, kidney transplant lucknow
-TRIGGERS: "regency lucknow", "address lucknow hospital", "lucknow address", "phone lucknow", "where is regency in lucknow", "lucknow hospital", "pin code lucknow", "lucknow pin code", "lucknow pincode", "lucknow pin", "226022", "how many beds lucknow", "tedhi pulia", "vijay paradise", "opposite vijay paradise", "kidney transplant lucknow"
+TRIGGERS: "regency lucknow", "address lucknow hospital", "lucknow address", "phone lucknow", "where is regency in lucknow", "lucknow hospital", "pin code lucknow", "lucknow pin code", "lucknow pincode", "lucknow pin", "226022", "how many beds lucknow", "tedhi pulia", "vijay paradise", "opposite vijay paradise", "kidney transplant lucknow", "lucknow ka pata", "lucknow ka address", "lucknow kahan", "lucknow mein hospital", "lucknow hospital kahan", "hospital in lucknow", "लखनऊ हॉस्पिटल", "लखनऊ एड्रेस", "लखनऊ का पता", "लखनऊ कहाँ"
 LANG_ALIASES: लखनऊ अस्पताल, खुर्रम नगर, महानगर, टेढ़ी पुलिया, विजय पैराडाइज़, लखनऊ का पता
 ---
 
@@ -257,7 +259,7 @@ The network's Lucknow flagship, established **2003**.
 CHUNK_ID: RH-FACILITY-GORAKHPUR
 INTENT: regency_info
 KEYWORDS: gorakhpur, regency hospital gorakhpur, medical college road, jhungia bazar, pin code, pincode, 273013, 08090578811, 080905 78811, eastern up, address gorakhpur, 250 beds, pet ct, operation theaters, modular ot, polytrauma
-TRIGGERS: "regency gorakhpur", "address gorakhpur hospital", "gorakhpur address", "phone gorakhpur", "where is regency in gorakhpur", "gorakhpur hospital", "pin code gorakhpur", "gorakhpur pin code", "gorakhpur pincode", "gorakhpur pin", "273013", "how many beds gorakhpur", "jhungia bazar", "pet ct gorakhpur"
+TRIGGERS: "regency gorakhpur", "address gorakhpur hospital", "gorakhpur address", "phone gorakhpur", "where is regency in gorakhpur", "gorakhpur hospital", "pin code gorakhpur", "gorakhpur pin code", "gorakhpur pincode", "gorakhpur pin", "273013", "how many beds gorakhpur", "jhungia bazar", "pet ct gorakhpur", "gorakhpur ka pata", "gorakhpur ka address", "gorakhpur kahan", "gorakhpur mein hospital", "gorakhpur hospital kahan", "hospital in gorakhpur", "गोरखपुर हॉस्पिटल", "गोरखपुर एड्रेस", "गोरखपुर का पता", "गोरखपुर कहाँ"
 LANG_ALIASES: गोरखपुर अस्पताल, मेडिकल कॉलेज रोड, झुंगिया बाज़ार, गोरखपुर का पता
 ---
 
@@ -278,7 +280,7 @@ Serves Gorakhpur city + the surrounding eastern Uttar Pradesh region.
 CHUNK_ID: RH-FACILITY-KANNAUJ
 INTENT: regency_info
 KEYWORDS: kannauj, regency clinic kannauj, kazi tola, satellite, pin code, pincode, 209725, 08381833324, 083818 33324
-TRIGGERS: "regency kannauj", "address kannauj", "kannauj address", "phone kannauj", "pin code kannauj", "kannauj pin code", "kannauj pincode", "kannauj pin", "209725", "kazi tola"
+TRIGGERS: "regency kannauj", "address kannauj", "kannauj address", "phone kannauj", "pin code kannauj", "kannauj pin code", "kannauj pincode", "kannauj pin", "209725", "kazi tola", "kannauj ka pata", "kannauj ka address", "kannauj kahan", "kannauj mein hospital", "kannauj hospital kahan", "kannauj hospital", "kannauj address", "hospital in kannauj", "कन्नौज हॉस्पिटल", "कन्नौज एड्रेस", "कन्नौज का पता", "कन्नौज कहाँ"
 LANG_ALIASES: कन्नौज क्लिनिक, काज़ी टोला, कन्नौज का पता, कन्नौज क्लिनिक का पता, कन्नौज पिन कोड
 ---
 

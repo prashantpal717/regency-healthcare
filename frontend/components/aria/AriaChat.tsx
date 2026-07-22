@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Send, CalendarClock, Loader2, ClipboardList, Mic } from "lucide-react";
+import { Send, CalendarClock, Loader2, ClipboardList, Mic, Square } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ import { useI18n } from "@/lib/hooks/useI18n";
 import { cn } from "@/lib/utils";
 
 import { useAriaChat } from "./useAriaChat";
+import { useVoiceEngine } from "./useVoiceEngine";
 import { AriaBubble } from "./AriaBubble";
 import { ConsentDialog } from "./ConsentDialog";
 import { LanguageSelector } from "./LanguageSelector";
@@ -35,6 +36,7 @@ interface AriaChatProps {
 export function AriaChat({ greeting }: AriaChatProps) {
   const { t } = useI18n();
   const chat = useAriaChat();
+  const voice = useVoiceEngine();
 
   const [input, setInput] = useState("");
   const [pendingConsent, setPendingConsent] = useState(false);
@@ -66,6 +68,20 @@ export function AriaChat({ greeting }: AriaChatProps) {
     if (!text || chat.isLoading) return;
     setInput("");
     await chat.sendMessage(text);
+  };
+
+  // Dictate into the input box (voice-to-text) using the chat's active
+  // language. We fill the field rather than auto-send so the user can review
+  // or edit a mis-heard message before sending. Tapping while listening stops.
+  const handleMic = async () => {
+    if (voice.state === "listening") {
+      voice.stopListening();
+      return;
+    }
+    const heard = await voice.listenOnce(chat.language);
+    if (!heard) return;
+    setInput((prev) => (prev ? `${prev} ${heard}` : heard).slice(0, 500));
+    inputRef.current?.focus();
   };
 
   const ariaState = useMemo<"idle" | "thinking">(
@@ -222,6 +238,30 @@ export function AriaChat({ greeting }: AriaChatProps) {
           disabled={chat.isLoading}
           className="flex-1 min-w-0 h-7 text-[11px] px-2 bg-white dark:bg-slate-800 border-cyan-200/50 focus-visible:ring-cyan-400"
         />
+        {voice.supported && (
+          <Button
+            type="button"
+            size="icon"
+            onClick={() => void handleMic()}
+            disabled={chat.isLoading}
+            aria-label={
+              voice.state === "listening"
+                ? t.aria.voiceBooking.mic.listening
+                : t.aria.voiceBooking.mic.tapToSpeak
+            }
+            aria-pressed={voice.state === "listening"}
+            className={cn(
+              "h-7 w-7 shrink-0 transition-colors",
+              voice.state === "listening"
+                ? "bg-rose-500 hover:bg-rose-600 text-white motion-safe:animate-pulse"
+                : "bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-700 dark:text-cyan-300",
+            )}
+          >
+            {voice.state === "listening"
+              ? <Square className="h-3 w-3" aria-hidden />
+              : <Mic className="h-3 w-3" aria-hidden />}
+          </Button>
+        )}
         <Button
           type="submit"
           size="icon"

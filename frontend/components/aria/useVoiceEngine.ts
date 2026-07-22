@@ -71,6 +71,15 @@ function getRecognitionCtor(): SpeechRecognitionCtor | null {
 /** Longest a single utterance may run before we force-stop (ms). */
 const UTTERANCE_CAP_MS = 8000;
 
+// Map an app language code to a BCP-47 recogniser/voice tag. Covers every
+// language the Aria chat offers; anything unknown falls back to Indian English.
+const LANG_TAG: Record<string, string> = {
+  en: "en-IN", hi: "hi-IN", ta: "ta-IN", te: "te-IN", bn: "bn-IN", mr: "mr-IN",
+};
+function bcp47(language: string): string {
+  return LANG_TAG[language] ?? "en-IN";
+}
+
 export type VoiceEngineState = "idle" | "listening" | "speaking" | "unsupported";
 
 export interface UseVoiceEngineReturn {
@@ -79,9 +88,9 @@ export interface UseVoiceEngineReturn {
   /** Last error code surfaced by recognition (e.g. `"no-speech"`), or null. */
   error: string | null;
   /** Speak `text`; resolves when playback ends. Hard-mutes the mic meanwhile. */
-  speak: (text: string, language: "en" | "hi") => Promise<void>;
+  speak: (text: string, language: string) => Promise<void>;
   /** Capture one utterance; resolves with the final transcript (or ""). */
-  listenOnce: (language: "en" | "hi") => Promise<string>;
+  listenOnce: (language: string) => Promise<string>;
   /** Stop an in-flight capture (user tapped while listening). */
   stopListening: () => void;
   /** Stop TTS on a speaker-button tap. Does NOT open the mic (no echo loop). */
@@ -145,7 +154,7 @@ export function useVoiceEngine(): UseVoiceEngineReturn {
       window.speechSynthesis.cancel();
 
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = language === "hi" ? "hi-IN" : "en-IN";
+      utter.lang = bcp47(language);
       utter.rate = 0.95; // a touch slower — the audience skews elderly
       const done = () => {
         setState((prev) => (prev === "speaking" ? "idle" : prev));
@@ -173,7 +182,7 @@ export function useVoiceEngine(): UseVoiceEngineReturn {
         settleRef.current = resolve;
 
         const recognition = new Ctor();
-        recognition.lang = language === "hi" ? "hi-IN" : "en-IN";
+        recognition.lang = bcp47(language);
         recognition.continuous = false; // one utterance only — see module docs
         recognition.interimResults = false;
         recognition.maxAlternatives = 1;
