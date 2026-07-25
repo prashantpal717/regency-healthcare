@@ -125,9 +125,13 @@ function ManagingBanner() {
 
   function exit() {
     setActive(null);
-    // Invalidate every portal cache so the next render reflects the
-    // signed-in user's own data rather than a stale dependent payload.
-    qc.invalidateQueries({ queryKey: ["portal"] });
+    // refetchType: "none" — same reasoning as ProfileSwitcher's
+    // switchToDependent: an eager refetch here would run against the
+    // still-mounted, old-keyed ("portal", ..., <dependent id>) query
+    // observer using the *already-cleared* store, caching the caregiver's
+    // own data under the dependent's key. The new "self" key mounts on
+    // next render and fetches fresh on its own.
+    qc.invalidateQueries({ queryKey: ["portal"], refetchType: "none" });
     qc.invalidateQueries({ queryKey: ["billing"] });
     qc.invalidateQueries({ queryKey: ["lab-reports"] });
     qc.invalidateQueries({ queryKey: ["prescriptions"] });

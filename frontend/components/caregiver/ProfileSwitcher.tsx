@@ -52,7 +52,15 @@ export function ProfileSwitcher() {
     } else {
       setActiveDependent(null);
     }
-    qc.invalidateQueries({ queryKey: ["portal"] });
+    // refetchType: "none" — every ``["portal", ...]`` query is already
+    // keyed by ``acting ?? "self"``, so switching context mounts a fresh,
+    // never-fetched query that fetches correctly on its own. Refetching
+    // eagerly here would run against the *still-mounted* old-keyed query
+    // observer (React hasn't re-rendered with the new id yet) while
+    // ``request()`` already reads the just-updated store — caching the
+    // new dependent's data under the OLD key, which then gets served
+    // back (wrong name) the next time that key is active again.
+    qc.invalidateQueries({ queryKey: ["portal"], refetchType: "none" });
     qc.invalidateQueries({ queryKey: ["billing"] });
     qc.invalidateQueries({ queryKey: ["lab-reports"] });
     qc.invalidateQueries({ queryKey: ["prescriptions"] });
