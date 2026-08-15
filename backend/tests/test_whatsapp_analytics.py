@@ -344,3 +344,162 @@ async def test_turn_context_survives_redis_failure(db: AsyncSession) -> None:
 
     # Must not raise — this runs on the webhook's critical path.
     await analytics.record_turn_context(_BrokenRedis(), "wamid.test", intent="faq")
+
+
+# ── DPDP retention + erasure of the analytics layer (M7 release gate) ─────────
+
+
+async def test_purge_redacts_analytics_free_text_but_keeps_scores(
+    db: AsyncSession,
+) -> None:
+    """The split that makes long-range analytics and DPDP compatible.
+
+    Free text derived from patient messages dies on the message clock; the
+    derived scores that trend lines are computed from survive it.
+    """
+    from app.config import settings
+    from app.services import whatsapp_retention_service as retention
+
+    wa_id = _wa_id()
+    old = datetime.now(timezone.utc) - timedelta(
+        days=settings.WHATSAPP_MESSAGE_RETENTION_DAYS + 10
+    )
+    db.add(
+        WhatsAppMessage(
+            wa_id=wa_id, direction="inbound", message_type="text", status="received",
+            body_text="do you do robotic surgery",
+            meta_message_id=f"wamid.{uuid.uuid4().hex}", created_at=old,
+        )
+    )
+    await db.flush()
+    await analytics.process_pending(db, redis=None)
+
+    conv = (await _conversations(db, wa_id))[0]
+    row = (
+        await db.execute(
+            select(WhatsAppConversationAnalytics).where(
+                WhatsAppConversationAnalytics.conversation_id == conv.id
+            )
+        )
+    ).scalar_one()
+    row.summary = "Patient asked about robotic surgery."
+    row.unresolved_query = "do you do robotic surgery"
+    await db.commit()
+
+    await retention.purge_expired_messages(db)
+    await db.refresh(row)
+
+    # Free text gone…
+    assert row.summary is None
+    assert row.unresolved_query is None
+    # …derived signal retained, so historical trends survive the purge.
+    assert row.overall_sentiment is not None
+    assert row.processing_status == WhatsAppAnalyticsStatus.done.value
+
+
+async def test_purge_redaction_is_idempotent(db: AsyncSession) -> None:
+    """A daily re-run must not keep re-counting rows it already redacted."""
+    from app.config import settings
+    from app.services import whatsapp_retention_service as retention
+
+    wa_id = _wa_id()
+    old = datetime.now(timezone.utc) - timedelta(
+        days=settings.WHATSAPP_MESSAGE_RETENTION_DAYS + 10
+    )
+    db.add(
+        WhatsAppMessage(
+            wa_id=wa_id, direction="inbound", message_type="text", status="received",
+            body_text="question", meta_message_id=f"wamid.{uuid.uuid4().hex}",
+            created_at=old,
+        )
+    )
+    await db.flush()
+    await analytics.process_pending(db, redis=None)
+
+    conv = (await _conversations(db, wa_id))[0]
+    row = (
+        await db.execute(
+            select(WhatsAppConversationAnalytics).where(
+                WhatsAppConversationAnalytics.conversation_id == conv.id
+            )
+        )
+    ).scalar_one()
+    row.summary = "something"
+    await db.commit()
+
+    first = await retention._redact_expired_analytics_text(db, datetime.now(timezone.utc))
+    await db.commit()
+    second = await retention._redact_expired_analytics_text(db, datetime.now(timezone.utc))
+    assert first >= 1
+    assert second == 0
+
+
+async def test_erasure_removes_analytics_for_unshared_number(db: AsyncSession) -> None:
+    from app.models.patient import Patient
+    from app.models.user import User, UserRole
+    from app.models.whatsapp_link import WhatsAppLink
+    from app.services import whatsapp_retention_service as retention
+
+    wa_id = _wa_id()
+    user = User(mobile=f"9{uuid.uuid4().int % 10**9:09d}", role=UserRole.patient, is_active=True)
+    db.add(user)
+    await db.flush()
+    patient = Patient(
+        user_id=user.id, full_name="Test Patient", ai_health_score=70, ai_score_delta=0
+    )
+    db.add(patient)
+    await db.flush()
+    db.add(WhatsAppLink(wa_id=wa_id, patient_id=patient.id, link_method="auto_verified_phone"))
+    await _msg(db, wa_id=wa_id, body="hello", minutes_ago=5)
+    await analytics.process_pending(db, redis=None)
+
+    assert len(await _conversations(db, wa_id)) == 1
+
+    counts = await retention.erase_patient_whatsapp_data(db, patient.id)
+
+    assert counts["conversations"] == 1
+    assert counts["contact_profiles"] == 1
+    assert await _conversations(db, wa_id) == []
+    remaining = (
+        await db.execute(
+            select(WhatsAppContactProfile).where(WhatsAppContactProfile.wa_id == wa_id)
+        )
+    ).scalars().all()
+    assert remaining == []
+
+
+async def test_erasure_keeps_shared_number_analytics_but_unlinks_patient(
+    db: AsyncSession,
+) -> None:
+    """A family number still serving another patient keeps its conversations."""
+    from app.models.patient import Patient
+    from app.models.user import User, UserRole
+    from app.models.whatsapp_link import WhatsAppLink
+    from app.services import whatsapp_retention_service as retention
+
+    wa_id = _wa_id()
+    patients = []
+    for name in ("Patient A", "Patient B"):
+        user = User(
+            mobile=f"9{uuid.uuid4().int % 10**9:09d}", role=UserRole.patient, is_active=True
+        )
+        db.add(user)
+        await db.flush()
+        p = Patient(user_id=user.id, full_name=name, ai_health_score=70, ai_score_delta=0)
+        db.add(p)
+        await db.flush()
+        db.add(WhatsAppLink(wa_id=wa_id, patient_id=p.id, link_method="auto_verified_phone"))
+        patients.append(p)
+    await db.flush()
+
+    await _msg(db, wa_id=wa_id, body="shared family number", minutes_ago=5)
+    await analytics.process_pending(db, redis=None)
+
+    counts = await retention.erase_patient_whatsapp_data(db, patients[0].id)
+
+    # The other patient's history must survive intact.
+    assert counts["conversations"] == 0
+    convs = await _conversations(db, wa_id)
+    assert len(convs) == 1
+    # …but it must no longer point at the erased patient.
+    assert convs[0].patient_id != patients[0].id

@@ -29,7 +29,8 @@ import {
   CalendarPlus, CalendarRange, CheckSquare, ClipboardCheck, ClipboardList,
   ClipboardPlus, DoorOpen, Droplet, FileSignature, FileText, FlaskConical, FlaskRound,
   GraduationCap, HeartPulse, History, Home, Hourglass, IndianRupee, Landmark,
-  LayoutDashboard, LayoutGrid, LineChart, LockKeyhole, MessageSquareWarning,
+  LayoutDashboard, LayoutGrid, LineChart, LockKeyhole, MessageCircle,
+  MessageSquareWarning,
   Microscope, MonitorCheck, PhoneCall, Pill, Radio, Receipt, ScanLine, Search,
   Settings2, ShieldCheck, ShoppingCart, Sparkles, Star, Stethoscope, Tent,
   Thermometer, Timer, Tv, Undo2, UserCircle, UserCog, UserPlus, UserSearch,
@@ -190,7 +191,7 @@ export type HubGroup = "clinical" | "operations" | "business" | "workforce";
 export type StaffPortalId =
   | "doctor" | "frontdesk" | "lab" | "bloodBank" | "employee" | "pharmacy"
   | "billing" | "hr" | "inventory" | "operations" | "nurse" | "grievance"
-  | "analytics" | "commandCentre" | "ipd" | "hub";
+  | "analytics" | "commandCentre" | "whatsappCentre" | "ipd" | "hub";
 
 export interface StaffPortalDef {
   id: StaffPortalId;
@@ -619,6 +620,32 @@ export const STAFF_PORTALS: Record<StaffPortalId, StaffPortalDef> = {
     roles: ["command_centre", "admin"], hubGroup: "operations",
     nav: [
       { items: [{ href: "/command-centre", icon: Radio, label: (t) => t.staffShell.nav.commandCentre }] },
+    ],
+  },
+
+  /**
+   * Aria-on-WhatsApp Phase 7. A sibling of `commandCentre` rather than a tab
+   * inside it: the two channels share an audience (`command_centre`/`admin`)
+   * but not a shape — six tabs, different filters, and a conversation
+   * drill-down that has no voice equivalent. Folding it in would make one page
+   * own two channels' state.
+   */
+  whatsappCentre: {
+    id: "whatsappCentre", accent: "emerald", icon: MessageCircle,
+    homeHref: "/whatsapp-centre", loginRedirect: "/staff-login",
+    name: (t) => t.staffPortal.cards.whatsappCentre.title,
+    description: (t) => t.staffPortal.cards.whatsappCentre.description,
+    roles: ["command_centre", "admin"], hubGroup: "operations",
+    nav: [
+      {
+        items: [
+          {
+            href: "/whatsapp-centre",
+            icon: MessageCircle,
+            label: (t) => t.staffShell.nav.whatsappCentre,
+          },
+        ],
+      },
     ],
   },
 
