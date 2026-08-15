@@ -137,17 +137,29 @@ def get_pool() -> "aioredis.ConnectionPool":  # type: ignore[name-defined]
     return _pool
 
 
+def get_redis_client():
+    """Return a Redis-compatible client directly (no dependency-injection).
+
+    :func:`get_redis` is an async-generator FastAPI dependency, which a
+    background job outside the request lifecycle cannot use. Scheduler tasks and
+    fire-and-forget analytics work call this instead. Callers own closing a real
+    client; the in-memory fallback is a shared singleton and needs no close.
+    """
+    if not settings.redis_enabled or not _HAS_REDIS:
+        return _get_memory_redis()
+    return aioredis.Redis(connection_pool=get_pool())  # type: ignore[attr-defined]
+
+
 async def get_redis() -> AsyncIterator:
     """FastAPI dependency that yields a Redis-compatible client.
 
     Returns a real Redis connection when REDIS_URL is configured, otherwise
     returns the in-memory fallback so all callers work without changes.
     """
+    client = get_redis_client()
     if not settings.redis_enabled or not _HAS_REDIS:
-        yield _get_memory_redis()
+        yield client
         return
-
-    client: aioredis.Redis = aioredis.Redis(connection_pool=get_pool())  # type: ignore[attr-defined]
     try:
         yield client
     finally:

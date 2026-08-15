@@ -357,6 +357,43 @@ class Settings(BaseSettings):
     # How often the retention purge job runs.
     WHATSAPP_RETENTION_SWEEP_INTERVAL_HOURS: int = 24
 
+    # ── Aria-on-WhatsApp (Phase 7 — analytics & conversation dashboard) ──
+    # Offline-first, exactly like the Aria-Voice post-call pipeline: with
+    # WHATSAPP_ANALYTICS_MODEL empty the deterministic rule-based analyser runs
+    # alone (zero setup, zero cost). Set it to a local Ollama tag (e.g.
+    # "qwen2.5:3b") to upgrade quality — on-device only, so patient message text
+    # never leaves the machine. There is deliberately NO cloud tier here (owner
+    # decision, 2026-08-15): sending patient message bodies to a third-party
+    # processor is a DPDP consent question, not a config flag.
+    WHATSAPP_ANALYTICS_ENABLED: bool = True
+    WHATSAPP_ANALYTICS_MODEL: str = ""              # empty → rule-based only
+    WHATSAPP_ANALYTICS_TIMEOUT_SECONDS: float = 20.0
+    # How often the stitch/analyse sweeper runs. Slower than the voice
+    # equivalent (20s) because WhatsApp has no live-call surface waiting on it;
+    # the dashboard's own polling interval is the real freshness bound.
+    WHATSAPP_ANALYTICS_INTERVAL_SECONDS: int = 120
+    # Max messages stitched and max conversations analysed per sweeper pass —
+    # bounds one tick's work so a large backlog drains over several passes
+    # instead of blocking the scheduler.
+    WHATSAPP_ANALYTICS_BATCH_SIZE: int = 200
+    # How long per-turn LLM telemetry (intent, tokens, latency) captured on the
+    # hot path waits in Redis for the stitcher to collect it. Only needs to
+    # outlive the sweeper interval; kept well above it for restart tolerance.
+    WHATSAPP_ANALYTICS_TURN_CTX_TTL_SECONDS: int = 3600
+    # Conversation-level sentiment at or below this raises a front-desk
+    # notification. −1.0 … +1.0 scale.
+    WHATSAPP_ANALYTICS_NEGATIVE_ALERT_THRESHOLD: float = -0.5
+    # Stamped on every conversation so a prompt/graph change's effect on
+    # containment and sentiment stays measurable. Bump it whenever the Aria
+    # prompts or graph shape change — it cannot be reconstructed later.
+    WHATSAPP_ANALYTICS_PROMPT_VERSION: str = "aria-wa-v1"
+    # Blended Claude Sonnet pricing in micro-rupees (₹1 = 1_000_000) per 1K
+    # tokens, used to turn token counts into an indicative spend figure. These
+    # are display-only estimates for the dashboard's cost panel — Meta's own
+    # per-conversation billing is separate and authoritative for finance.
+    WHATSAPP_ANALYTICS_COST_PER_1K_PROMPT_MICRO_INR: int = 250_000
+    WHATSAPP_ANALYTICS_COST_PER_1K_COMPLETION_MICRO_INR: int = 1_250_000
+
     # ── Aria-on-WhatsApp (Phase 6 — background dispatcher) ───────────────
     # Notification-driven sends are enqueued (DB-only) and drained by a worker
     # so no Meta HTTP call sits on the triggering request's latency path.

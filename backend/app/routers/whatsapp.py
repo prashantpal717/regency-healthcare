@@ -48,6 +48,7 @@ from app.dependencies import require_whatsapp_signature
 from app.redis_client import get_redis
 from app.schemas.whatsapp import WhatsAppWebhookPayload
 from app.services import (
+    whatsapp_analytics_service,
     whatsapp_aria_service,
     whatsapp_booking_service,
     whatsapp_identity_service,
@@ -126,6 +127,12 @@ async def receive_webhook(
                             await whatsapp_aria_service.handle_inbound_chat(
                                 db, redis, message, contact_name
                             )
+                    # Phase 7 — nudge the analytics stitcher. Fire-and-forget:
+                    # it spawns a task with its own session and returns
+                    # immediately, so the 200 ack Meta needs is never delayed.
+                    # If it is skipped (exception above, no running loop), the
+                    # periodic sweeper picks the message up regardless.
+                    whatsapp_analytics_service.schedule_ingest()
                 except Exception:
                     await db.rollback()
                     log.exception("whatsapp_inbound_processing_failed")

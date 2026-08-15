@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from app.ai.client import LLMClient
+from app.ai.client import LLMClient, LLMUsage
 
 
 @lru_cache(maxsize=1)
@@ -36,4 +36,4 @@ def get_llm_client() -> LLMClient:
     return DemoClient()
 
 
-__all__ = ["LLMClient", "get_llm_client"]
+__all__ = ["LLMClient", "LLMUsage", "get_llm_client"]

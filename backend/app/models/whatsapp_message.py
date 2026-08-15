@@ -32,7 +32,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from sqlalchemy import DateTime, JSON, String, Text, Uuid
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base, TimestampMixin
@@ -91,20 +91,31 @@ class WhatsAppMessage(Base, TimestampMixin):
     """
 
     __tablename__ = "whatsapp_messages"
+    __table_args__ = (
+        # Both already existed in migration 0064 / 0082 but were never declared
+        # on the model, so `alembic check` reported them as drift and an
+        # --autogenerate run would have proposed dropping them.
+        Index("ix_whatsapp_messages_created_at", "created_at"),
+        # Backs the analytics stitcher's per-contact scan and the dashboard's
+        # thread ordering.
+        Index("ix_whatsapp_messages_wa_id_created_at", "wa_id", "created_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True, native_uuid=True), primary_key=True, default=uuid.uuid4
     )
 
     # ── Identity (Phase 2 adds patient linkage via whatsapp_links) ───────
-    wa_id: Mapped[str] = mapped_column(String(24), nullable=False)
+    wa_id: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
 
     direction: Mapped[str] = mapped_column(String(12), nullable=False)
     message_type: Mapped[str] = mapped_column(String(16), nullable=False)
-    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
 
     # Meta's own message id (``wamid....``) — present once Meta accepts it.
-    meta_message_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    meta_message_id: Mapped[Optional[str]] = mapped_column(
+        String(128), nullable=True, unique=True, index=True
+    )
     # Set on outbound template sends so failures are traceable to a template
     # name without re-parsing raw_payload.
     template_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -121,3 +132,21 @@ class WhatsAppMessage(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # ── Phase 7 (analytics) — assigned asynchronously, never on the hot path ──
+    #
+    # Both are nullable by design. The Meta webhook writes this row
+    # synchronously before its 200 ack; the analytics stitcher assigns these
+    # seconds later from a background task. Making either NOT NULL would drag
+    # conversation resolution into the webhook request, which is exactly the
+    # latency the Phase 7 design exists to avoid — and would require a
+    # backfill of all historical rows before the migration could even apply.
+    conversation_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True, native_uuid=True),
+        ForeignKey("whatsapp_conversations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # 1-based position within the conversation, for stable transcript ordering
+    # when two messages share a timestamp.
+    seq: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)

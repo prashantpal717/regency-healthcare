@@ -87,6 +87,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -104,6 +105,7 @@ from app.schemas.whatsapp import WhatsAppInboundMessage
 from app.services import (
     aria_service,
     notification_service,
+    whatsapp_analytics_service,
     whatsapp_booking_service,
     whatsapp_identity_service,
     whatsapp_lang_service,
@@ -745,7 +747,26 @@ async def handle_inbound_chat(
         customer_name=None if cache_candidate else first_name,
         conversation_history=history[-settings.WHATSAPP_ARIA_MAX_HISTORY_TURNS :],
     )
+    # Phase 7 analytics: time the graph call. ``perf_counter`` around a call
+    # that already happens costs nothing measurable, and this is the only place
+    # the per-turn latency a patient actually feels can be observed.
+    _t0 = time.perf_counter()
     result = await aria_service.run_chat(request)
+    _llm_latency_ms = int((time.perf_counter() - _t0) * 1000)
+
+    # Stash the signals the graph already computed (and that the routing below
+    # already depends on) for the analytics stitcher to collect out-of-band.
+    # Fire-and-forget into Redis — never awaited work that could delay the
+    # reply, and never a failure that could cost the patient their answer.
+    await whatsapp_analytics_service.record_turn_context(
+        redis,
+        message.id,
+        intent=result.intent,
+        language=result.language,
+        requires_handoff=result.requires_handoff,
+        llm_latency_ms=_llm_latency_ms,
+        graph_path=[result.intent] if result.intent else [],
+    )
 
     # Appointment intent → hand off to the button-based booking flow (Phase 7)
     # instead of a free-text answer. Subsequent taps arrive as ``bk:*``
