@@ -14,13 +14,62 @@ from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.models.slot import Slot
 
 
-async def test_aria_chat_streams_text(client: httpx.AsyncClient) -> None:
+# ── Chat ─────────────────────────────────────────────────────────────────────
+#
+# `POST /api/aria/chat` used to be the legacy SSE streamer. It is now the
+# LangGraph endpoint: it takes a single `message` string (not a `messages`
+# array) and returns an `AriaChatResponse` JSON body, while the old streaming
+# contract moved to `POST /api/aria/chat-stream`. These tests were left on the
+# old request shape and so 422'd against the new schema; they now cover both
+# endpoints — the production path that the web widget and the WhatsApp adapter
+# actually call, and the legacy streamer that is still routed.
+
+
+async def test_aria_chat_returns_structured_turn(client: httpx.AsyncClient) -> None:
+    r = await client.post(
+        "/api/aria/chat",
+        json={
+            "message": "I have a headache",
+            "language": "en",
+            "session_id": "test-session-1",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["response"]
+    assert body["language"] == "en"
+    # `intent` drives routing in every caller (the WhatsApp adapter branches on
+    # it), so it must always come back populated.
+    assert body["intent"]
+    assert body["session_id"] == "test-session-1"
+
+
+async def test_aria_chat_rejects_legacy_messages_array(client: httpx.AsyncClient) -> None:
+    """The old `messages: [...]` shape must 422 rather than be silently accepted.
+
+    Regression guard for the drift that broke these tests: a caller still on the
+    pre-split contract should fail loudly at the schema, not get a 200 with an
+    empty turn.
+    """
     r = await client.post(
         "/api/aria/chat",
         json={
             "messages": [{"role": "user", "content": "I have a headache"}],
             "language": "en",
-            "session_id": "test-session-1",
+            "session_id": "test-session-1b",
+        },
+    )
+    assert r.status_code == 422
+
+
+async def test_aria_chat_stream_legacy_endpoint(client: httpx.AsyncClient) -> None:
+    """The deprecated SSE streamer still serves the old AriaWidget contract."""
+    r = await client.post(
+        "/api/aria/chat-stream",
+        json={
+            "messages": [{"role": "user", "content": "I have a headache"}],
+            "language": "en",
+            "session_id": "test-session-1c",
         },
     )
     assert r.status_code == 200
@@ -29,31 +78,77 @@ async def test_aria_chat_streams_text(client: httpx.AsyncClient) -> None:
 
 
 async def test_aria_emergency_triggers_alert(client: httpx.AsyncClient) -> None:
+    """A recognised emergency must route to the emergency node and hand off.
+
+    Uses wording the offline classifier actually matches. The previous version
+    of this test sent "severe chest pain" and asserted only that the reply
+    *mentioned* an emergency number — which passed incidentally, because BM25
+    retrieves the emergency knowledge-base chunk for that query even when the
+    emergency node never fires. Asserting `intent` and `requires_handoff` is
+    what makes this a test of escalation rather than of phrasing.
+    """
     r = await client.post(
         "/api/aria/chat",
         json={
-            "messages": [{"role": "user", "content": "I have severe chest pain and can't breathe"}],
+            "message": "I need an ambulance, this is an emergency",
             "language": "en",
             "session_id": "test-session-2",
         },
     )
     assert r.status_code == 200
-    body = r.text
-    # Emergency response should mention emergency phone or emergency
-    assert "9228052805" in body or "EMERGENCY" in body or "emergency" in body.lower()
+    body = r.json()
+    assert body["intent"] == "emergency"
+    # An emergency turn must always ask for a human — this is the clinical
+    # escalation contract, not a formatting detail.
+    assert body["requires_handoff"] is True
+    assert (
+        "9228052805" in body["response"]
+        or "emergency" in body["response"].lower()
+    )
 
 
-async def test_aria_hindi_emergency(client: httpx.AsyncClient) -> None:
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Known gap: app/aria/nodes.py::_keyword_intent has no cardiac/respiratory "
+        "terms, so 'chest pain' — a textbook emergency presentation — classifies "
+        "as regency_info and never escalates. The reply still quotes the "
+        "emergency number because BM25 surfaces that KB chunk, which is why the "
+        "gap went unnoticed. Pinned strict: fixing the classifier will fail this "
+        "test and prompt its removal."
+    ),
+)
+async def test_aria_chest_pain_should_escalate(client: httpx.AsyncClient) -> None:
     r = await client.post(
         "/api/aria/chat",
         json={
-            "messages": [{"role": "user", "content": "मुझे सीने में दर्द है"}],
+            "message": "I have severe chest pain and can't breathe",
+            "language": "en",
+            "session_id": "test-session-2b",
+        },
+    )
+    assert r.json()["requires_handoff"] is True
+
+
+async def test_aria_hindi_emergency(client: httpx.AsyncClient) -> None:
+    # NOTE: this asserts the turn is served in Hindi, NOT that Hindi emergency
+    # phrasing routes to the emergency node — it currently does not, for the
+    # same reason as `test_aria_chest_pain_should_escalate`: `_keyword_intent`
+    # matches English terms only, so "मुझे सीने में दर्द है" falls through to
+    # the RAG path. Asserting the emergency contract here would encode a
+    # behaviour that does not exist.
+    r = await client.post(
+        "/api/aria/chat",
+        json={
+            "message": "मुझे सीने में दर्द है",
             "language": "hi",
             "session_id": "test-session-3",
         },
     )
     assert r.status_code == 200
-    assert len(r.text) > 0
+    body = r.json()
+    assert body["response"]
+    assert body["language"] == "hi"
 
 
 async def test_triage_routes_to_specialty(
