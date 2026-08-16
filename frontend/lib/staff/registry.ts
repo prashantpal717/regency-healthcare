@@ -668,7 +668,7 @@ export const HUB_GROUPS: HubGroup[] = ["clinical", "operations", "business", "wo
 /** Tile order within the hub — mirrors the pre-redesign card order per group. */
 export const HUB_PORTAL_ORDER: StaffPortalId[] = [
   "doctor", "nurse", "ipd", "pharmacy", "lab", "bloodBank",
-  "frontdesk", "operations", "grievance", "commandCentre", "analytics",
+  "frontdesk", "operations", "grievance", "commandCentre", "whatsappCentre", "analytics",
   "billing", "inventory",
   "employee", "hr",
 ];
