@@ -119,6 +119,52 @@ def test_classifier_still_routes_regency_booking_to_appointment() -> None:
     assert out["intent"] == "appointment"
 
 
+# ── Graph layer: emergency pre-empts everything, including the scope guard ──
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("I have severe chest pain", id="en-chest-pain"),
+        pytest.param("मुझे सीने में दर्द है", id="hi-chest-pain"),
+        pytest.param("seene me dard ho raha hai", id="hinglish-chest-pain"),
+        pytest.param("please call 112 immediately", id="emergency-number"),
+    ],
+)
+def test_classifier_forces_emergency_before_any_llm_call(text: str) -> None:
+    """Emergency is decided deterministically, never left to the model.
+
+    The LLM fallback only runs when the model is absent, raises, or returns an
+    unrecognised label — a *valid but wrong* label would otherwise stand. This
+    override is what stops escalation depending on a nano-tier model reading
+    Hindi or Hinglish correctly.
+    """
+    assert classify_intent_node(_state(text))["intent"] == "emergency"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("chest pain, should I go to Apollo?", id="en"),
+        pytest.param("इमरजेंसी है, अपोलो ले जाऊं?", id="hi"),
+    ],
+)
+def test_emergency_outranks_the_other_facility_guard(text: str) -> None:
+    """A patient in distress who names a competitor still gets help.
+
+    The scope guard exists to stop us booking at or speculating about another
+    facility — not to withhold emergency numbers from someone describing an
+    emergency. Deliberate ordering, so it is pinned.
+    """
+    assert classify_intent_node(_state(text))["intent"] == "emergency"
+
+
+def test_non_emergency_competitor_mention_still_off_scope() -> None:
+    """Bounding the override above — it must not swallow the scope guard."""
+    out = classify_intent_node(_state("book appointment with appolo hospital"))
+    assert out["intent"] == "off_scope"
+
+
 # ── Off-topic / vulgar guard ────────────────────────────────────────────────
 
 

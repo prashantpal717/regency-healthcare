@@ -198,6 +198,31 @@ def classify_intent_node(state: AriaConversationState) -> dict:
     text = _last_user_message(state)
     pii = _contains_pii(text)
 
+    # Emergency override — deterministic, zero tokens, evaluated before
+    # everything else including the scope guard (see ``_is_emergency_text``).
+    #
+    # Why this pre-empts the LLM rather than backstopping it
+    # ------------------------------------------------------
+    # The fallback below only runs when the model is absent, raises, or returns
+    # an unrecognised label. A *valid but wrong* label — "regency_info" for
+    # "मुझे सीने में दर्द है" — passes the INTENT_LABELS membership check and
+    # becomes final, so before this override there was no deterministic safety
+    # net under emergency detection whenever OpenAI was reachable. Escalating a
+    # patient in distress must not depend on a nano-tier model classifying
+    # Hindi or Hinglish correctly.
+    #
+    # This mirrors the scope guard immediately below, which already pre-empts
+    # the LLM for a commercial concern (never discuss another facility). A
+    # clinical concern warrants at least the same treatment.
+    #
+    # Ordering: emergency wins over the scope guard on purpose. "chest pain,
+    # should I go to Apollo?" must return Regency's emergency numbers, not the
+    # "we only serve Regency" redirect — the scope guard exists to stop us
+    # booking or speculating about a competitor, not to withhold help from
+    # someone describing an emergency.
+    if _is_emergency_text(text):
+        return {"intent": "emergency", "pii_detected": pii}
+
     # Scope guardrails — deterministic, zero tokens, identical across
     # web / voice / WhatsApp and offline demo mode:
     #   * a message naming another hospital (Apollo, Fortis, AIIMS, "civil
@@ -316,6 +341,18 @@ _EMERGENCY_KEYWORDS: tuple[str, ...] = (
 _EMERGENCY_NUMBER_RE = re.compile(r"\b(?:112|1337)\b")
 
 
+def _is_emergency_text(text: str) -> bool:
+    """Deterministic emergency detection. Zero tokens, identical everywhere.
+
+    Single source of truth for both callers — the pre-LLM override in
+    :func:`classify_intent_node` and the offline fallback in
+    :func:`_keyword_intent_fallback`. Kept as one function so the two can never
+    disagree about what counts as an emergency.
+    """
+    t = text.lower()
+    return any(w in t for w in _EMERGENCY_KEYWORDS) or bool(_EMERGENCY_NUMBER_RE.search(t))
+
+
 def _keyword_intent_fallback(text: str) -> str:
     """Cheap keyword classifier used when OpenAI is unavailable, or when
     the LLM's label can't be normalised. Defaults to ``regency_info`` for
@@ -326,7 +363,7 @@ def _keyword_intent_fallback(text: str) -> str:
     ``emergency`` is checked before everything (see ``_EMERGENCY_KEYWORDS``).
     """
     t = text.lower()
-    if any(w in t for w in _EMERGENCY_KEYWORDS) or _EMERGENCY_NUMBER_RE.search(t):
+    if _is_emergency_text(text):
         return "emergency"
     # Note: bare "opd" is deliberately NOT here — "OPD timings"/"OPD hours"
     # is a facility-info question, not a booking. "book an OPD slot" still

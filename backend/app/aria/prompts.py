@@ -4,7 +4,11 @@ Token budget rationale
 ----------------------
 * ``ARIA_SYSTEM``  — ~280 tokens. Leaves ~400 for context, ~80 for history,
   ~50 for the user message, ~200 for the response. Total ≤ 800.
-* ``INTENT_PROMPT`` — ~50 tokens in, ``max_tokens=5`` out → ~55 total.
+* ``INTENT_PROMPT`` — ~75 tokens in, ``max_tokens=5`` out → ~80 total.
+  (Grew from ~50 when the Hindi/Hinglish exemplars were added. Net cost is
+  lower than before, not higher: ``classify_intent_node`` now short-circuits
+  recognised emergencies deterministically, so those turns skip the call
+  entirely.)
 * ``CONSENT_TEMPLATES`` / ``SCOPE_GUARD`` / emergency response —
   zero-LLM paths; rendered directly without an API call.
 
@@ -127,6 +131,8 @@ def language_name(code: str) -> str:
 # off_scope. Each line is one-word-cheap but disambiguates intent.
 INTENT_PROMPT = """Classify this user message about the Regency Healthcare platform
 into EXACTLY ONE label. Output only the label, nothing else.
+The message may be English, Hindi (Devanagari) or Hinglish (Hindi in Latin
+script) — classify by meaning, not by language.
 
 Labels (pick the most specific match):
 - greeting          : hi/hello/namaste, "who are you", small talk
@@ -135,7 +141,9 @@ Labels (pick the most specific match):
                       caregivers, registration, login, languages, privacy,
                       "what can you do", "how do I", "tell me about"
 - appointment       : book, cancel, reschedule, slots, doctor visit
-- emergency         : ambulance, chest pain, stroke, severe bleeding, urgent
+- emergency         : ambulance, chest pain, stroke, severe bleeding, urgent,
+                      "सीने में दर्द", "साँस नहीं", "बेहोश",
+                      "seene me dard", "saans nahi", "behosh"
 - lab_report        : lab/blood test results, "what does my report mean"
 - billing           : invoice, payment, bill, outstanding, cost
 - consent_response  : isolated yes/no/agree/decline replies to a prompt
