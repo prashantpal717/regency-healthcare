@@ -82,18 +82,33 @@ def test_emergency_precision_bounds_the_over_triggering_bias(floor) -> None:
 
 
 def test_deterministic_floor_accuracy_does_not_regress(floor) -> None:
-    # Measured at 82.4% when the harness landed. Pinned a little below so
-    # ordinary dataset growth doesn't trip it, but a real regression does.
-    assert floor["accuracy"] >= 78.0, floor["failures"]
+    # 82.4% when the harness landed, 93.2% once every label gained Devanagari
+    # vocabulary. Pinned a little below so ordinary dataset growth doesn't trip
+    # it, but a real regression does.
+    assert floor["accuracy"] >= 90.0, floor["failures"]
 
 
 def test_devanagari_floor_does_not_regress(floor) -> None:
-    """Hindi is the weakest script on the deterministic path — pin it explicitly.
+    """Hindi was the weakest script on the deterministic path; it no longer is.
 
-    It sits well below English because ``_keyword_intent_fallback``'s
-    non-emergency vocabulary is still Latin-script only (romanised Hinglish
-    accidentally matches those English keywords; Devanagari cannot). Emergency
-    is exempt — it has full Devanagari coverage and is asserted at 100% above.
-    Tracked as a known gap; this guard stops it getting *worse*.
+    It sat at 61.9% while ``_keyword_intent_fallback`` carried Latin-script
+    vocabulary for every label except emergency — romanised Hinglish matched
+    those English keywords by accident, Devanagari could not. With per-label
+    Devanagari tuples it reaches 100% on this set. Pinned high deliberately:
+    the failure mode being guarded against is someone extending an English
+    tuple and forgetting its Devanagari counterpart, which would show up here
+    immediately.
     """
-    assert floor["by_language"]["hi"]["accuracy"] >= 55.0
+    assert floor["by_language"]["hi"]["accuracy"] >= 95.0, [
+        f for f in floor["failures"] if f["lang"] == "hi"
+    ]
+
+
+def test_no_language_is_left_far_behind(floor) -> None:
+    """Spread across scripts, not just the average.
+
+    A high overall number can hide one script doing badly, which is exactly how
+    the Hindi gap survived unnoticed until it was measured.
+    """
+    accuracies = [s["accuracy"] for s in floor["by_language"].values()]
+    assert max(accuracies) - min(accuracies) <= 15.0, floor["by_language"]

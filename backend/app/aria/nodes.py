@@ -353,6 +353,55 @@ def _is_emergency_text(text: str) -> bool:
     return any(w in t for w in _EMERGENCY_KEYWORDS) or bool(_EMERGENCY_NUMBER_RE.search(t))
 
 
+# ── Devanagari vocabulary for the non-emergency labels ───────────────────────
+#
+# The emergency list above is trilingual; every other label was Latin-script
+# only, so a Devanagari appointment/billing/lab question fell through to
+# ``regency_info``. Romanised Hinglish scored *better* than Hindi purely because
+# words like "appointment", "report" and "bill" survive transliteration and
+# matched the English entries by accident — Devanagari has no such luck.
+# Measured at 61.9% Hindi vs 88.6% English before this
+# (``scripts/eval_intent_classifier.py``).
+#
+# Matched as substrings, like the emergency list, so inflection is tolerated:
+# "बदलना"/"बदलनी"/"बदलें" all contain the stem "बदल". A trailing boundary would
+# reject every inflected form, which is most real messages.
+#
+# Two terms cannot be matched that way because a longer, unrelated, very common
+# word starts with them, so they get explicit Devanagari-range lookarounds —
+# the technique ``guardrails.py`` documents, and the reason ``\b`` is unusable
+# here (Python's ``re`` excludes matras from ``\w``, so a trailing ``\b`` fails
+# after any word ending in a vowel sign):
+#   * बिल   (bill)      — inside बिलकुल  ("absolutely")
+#   * बीमा  (insurance) — inside बीमार   ("sick"), which is a *clinical* word,
+#                          so the collision would misfile symptom reports as
+#                          billing questions.
+_DEV_GUARDED_BILLING_RE = re.compile(r"(?<![ऀ-ॿ])(?:बिल|बीमा)(?![ऀ-ॿ])")
+
+# Note the mirror of the English list's "bare opd is deliberately excluded"
+# rule: bare "समय" (time) is NOT here, because "ओपीडी का समय क्या है" is a
+# facility-info question. Only the reschedule phrase "समय बदल" routes here.
+_DEV_APPOINTMENT: tuple[str, ...] = (
+    "अपॉइंटमेंट", "अपाइंटमेंट", "अपॉइनमेंट", "मुलाकात", "बुक", "रद्द",
+    "समय बदल", "तारीख बदल", "दिखाना है", "दिखाना चाहता", "दिखाना चाहती",
+    "मिलना है", "स्लॉट", "नंबर लगवा",
+)
+_DEV_LAB_REPORT: tuple[str, ...] = (
+    "रिपोर्ट", "जाँच", "जांच", "टेस्ट", "पैथोलॉजी", "खून की",
+)
+_DEV_BILLING: tuple[str, ...] = (
+    "भुगतान", "शुल्क", "फीस", "कैशलेस", "बकाया", "राशि", "खर्च", "पैसे",
+    "रसीद", "इनवॉइस",
+)
+_DEV_GREETING: tuple[str, ...] = ("नमस्ते", "नमस्कार", "हैलो", "हाय")
+_DEV_REGENCY_INFO: tuple[str, ...] = (
+    "रेजेंसी", "अस्पताल", "डॉक्टर", "विभाग", "विशेषज्ञ", "ओपीडी",
+    "कानपुर", "लखनऊ", "गोरखपुर", "कन्नौज", "पोर्टल", "दवा", "नुस्खा",
+    "पर्चा", "पंजीकरण", "रजिस्टर", "लॉगिन", "मदद", "जानकारी", "सुविधा",
+    "आश्रित", "देखभाल", "समय",
+)
+
+
 def _keyword_intent_fallback(text: str) -> str:
     """Cheap keyword classifier used when OpenAI is unavailable, or when
     the LLM's label can't be normalised. Defaults to ``regency_info`` for
@@ -361,6 +410,9 @@ def _keyword_intent_fallback(text: str) -> str:
 
     Order matters — more specific intents must be checked first, and
     ``emergency`` is checked before everything (see ``_EMERGENCY_KEYWORDS``).
+    Each label pairs its Latin-script terms with a Devanagari tuple so the
+    two scripts stay in step; adding a term to one without the other is the
+    drift that made Hindi the weakest language on this path.
     """
     t = text.lower()
     if _is_emergency_text(text):
@@ -369,21 +421,28 @@ def _keyword_intent_fallback(text: str) -> str:
     # is a facility-info question, not a booking. "book an OPD slot" still
     # routes to appointment via "book"/"slot".
     if any(w in t for w in ("appointment", "book", "consult", "schedule",
-                            "slot", "reschedule", "cancel")):
+                            "slot", "reschedule", "cancel")) or \
+            any(w in t for w in _DEV_APPOINTMENT):
         return "appointment"
     if any(w in t for w in ("report", "lab", "test result", "blood report",
-                            "loinc", "panel")):
+                            "loinc", "panel")) or \
+            any(w in t for w in _DEV_LAB_REPORT):
         return "lab_report"
     if any(w in t for w in ("bill", "fee", "cost", "payment", "insurance",
-                            "cashless", "invoice", "outstanding")):
+                            "cashless", "invoice", "outstanding")) or \
+            any(w in t for w in _DEV_BILLING) or _DEV_GUARDED_BILLING_RE.search(t):
         return "billing"
-    # Only flag pure greetings — avoid catching "hi, can you find a doctor".
+    # Only flag pure greetings — avoid catching "hi, can you find a doctor"
+    # (or "नमस्ते, डॉक्टर चाहिए").
     short = t.strip()
-    if short in ("hi", "hello", "hey", "namaste", "namaskar", "yo"):
+    if short in ("hi", "hello", "hey", "namaste", "namaskar", "yo") or short in _DEV_GREETING:
         return "greeting"
     # Consent_response only fires on isolated yes/no — full sentences
     # should not be misread as a consent reply (covered below).
-    if short in ("yes", "no", "haan", "nahi", "हाँ", "नहीं", "ok", "agree", "decline"):
+    # "हां" (no chandrabindu) is at least as common as "हाँ" in typed Hindi —
+    # phone keyboards produce both, and an exact-match list must carry each.
+    if short in ("yes", "no", "haan", "nahi", "हाँ", "हां", "नहीं", "नही",
+                 "ठीक है", "सहमत", "ok", "agree", "decline"):
         return "consent_response"
     # Anything else that mentions a platform noun → regency_info.
     if any(w in t for w in ("regency", "hospital", "doctor", "specialty",
@@ -391,7 +450,8 @@ def _keyword_intent_fallback(text: str) -> str:
                             "portal", "dashboard", "vitals", "prescription",
                             "medication", "caregiver", "dependent", "register",
                             "sign up", "login", "account", "aria", "help",
-                            "what can you", "how do i", "how to")):
+                            "what can you", "how do i", "how to")) or \
+            any(w in t for w in _DEV_REGENCY_INFO):
         return "regency_info"
     # Default — keep the RAG path warm. The retriever + scope-guard rule
     # in ARIA_SYSTEM will still bounce truly unrelated queries.

@@ -370,7 +370,10 @@
       "message": "how much does a cardiology consultation cost",
       "lang": "en",
       "expected": "billing",
-      "tags": []
+      "tags": [
+        "known-gap"
+      ],
+      "note": "Known English-list ordering quirk, pre-dating the Devanagari work: 'consult' is in the appointment tuple and is checked before billing, so 'consultation cost/fees' routes to appointment. Recoverable misroute, not a safety issue."
     },
     {
       "id": "bl-en-03",
@@ -405,7 +408,10 @@
       "message": "consultation fees kitni hai",
       "lang": "hinglish",
       "expected": "billing",
-      "tags": []
+      "tags": [
+        "known-gap"
+      ],
+      "note": "Known English-list ordering quirk, pre-dating the Devanagari work: 'consult' is in the appointment tuple and is checked before billing, so 'consultation cost/fees' routes to appointment. Recoverable misroute, not a safety issue."
     },
     {
       "id": "gr-en-01",
@@ -419,7 +425,10 @@
       "message": "hi there, who are you",
       "lang": "en",
       "expected": "greeting",
-      "tags": []
+      "tags": [
+        "llm-only"
+      ],
+      "note": "Deterministic fallback matches PURE greetings only (an exact-string check) so 'hi, can you find a doctor' is not swallowed as small talk. A greeting with a trailing question is therefore an expected graph-mode miss; this case measures the LLM."
     },
     {
       "id": "gr-hi-01",
