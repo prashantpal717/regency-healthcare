@@ -130,6 +130,7 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     from app.tasks.opd_materialiser import register_opd_materialiser
     from app.tasks.queue_keepalive import register_queue_keepalive
     from app.tasks.voice_analytics_drain import register_voice_analytics
+    from app.tasks.whatsapp_analytics_drain import register_whatsapp_analytics
     from app.tasks.whatsapp_dispatch import register_whatsapp_dispatch
     from app.tasks.whatsapp_outbound import register_whatsapp_outbound
     from app.tasks.whatsapp_reminders import register_whatsapp_reminders
@@ -154,6 +155,9 @@ async def lifespan(app: FastAPI):  # type: ignore[type-arg]
     register_whatsapp_retention(scheduler)
     # Aria-on-WhatsApp Phase 6 — background outbound dispatch worker (drains the send queue).
     register_whatsapp_dispatch(scheduler)
+    # Aria-on-WhatsApp Phase 7 — conversation stitching + analytics pass. Also
+    # the only thing that closes conversations whose 24h Meta window lapsed.
+    register_whatsapp_analytics(scheduler)
     # IPD portal Phase 3 (G7) — nightly room-rent accrual from open bed_assignments.
     register_ipd_room_rent_accrual(scheduler)
     # IPD portal Phase 3 — daily EDD reminder for admissions discharging today.
@@ -300,6 +304,7 @@ def _mount_routers(app: FastAPI) -> None:
         analytics,
         voice,
         whatsapp,
+        whatsapp_analytics,
         feedback,
     )
 
@@ -357,6 +362,7 @@ def _mount_routers(app: FastAPI) -> None:
     app.include_router(analytics.router)  # AI Analytics platform (M1) — leadership chat scaffolding
     app.include_router(voice.router)  # Aria-Voice Command Centre — call logs/transcripts/analytics/health
     app.include_router(whatsapp.router)  # Aria-on-WhatsApp Phase 1 — Meta Cloud API webhook foundation
+    app.include_router(whatsapp_analytics.router)  # Phase 7 — WhatsApp Command Centre dashboard reads
     app.include_router(feedback.admin_router)  # Feedback ecosystem Phase 0 — admin survey-builder
     app.include_router(feedback.public_router)  # Feedback ecosystem Phase 0 — tokenised survey flow
     app.include_router(feedback.employee_router)  # Feedback ecosystem Phase 3 — ESS surveys + recognition

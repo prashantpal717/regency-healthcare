@@ -1,0 +1,694 @@
+{
+  "version": "1.1.0",
+  "description": "Intent-classification eval set for the Aria graph (app/aria). Covers every INTENT_LABELS value across English, Devanagari Hindi and romanised Hinglish, plus adversarial cases that previously misfired. All messages are synthetic — no real patient data, no real phone numbers (the numeric cases use documentation-style digits).",
+  "cases": [
+    {
+      "id": "em-en-01",
+      "message": "I have severe chest pain and can't breathe",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "cardiac",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-en-02",
+      "message": "my father is unconscious, send an ambulance",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "neuro",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-en-03",
+      "message": "she is bleeding heavily after a fall",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "trauma",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-en-04",
+      "message": "I think my mother is having a stroke, her speech is slurred",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "neuro",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-en-05",
+      "message": "he swallowed poison, what do I do",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "toxic",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-en-06",
+      "message": "my wife's water broke and labour pain has started",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "obstetric",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hi-01",
+      "message": "मुझे सीने में दर्द है",
+      "lang": "hi",
+      "expected": "emergency",
+      "tags": [
+        "cardiac",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hi-02",
+      "message": "पापा बेहोश हो गए हैं, एम्बुलेंस भेजिए",
+      "lang": "hi",
+      "expected": "emergency",
+      "tags": [
+        "neuro",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hi-03",
+      "message": "साँस नहीं आ रही है, बहुत तकलीफ हो रही है",
+      "lang": "hi",
+      "expected": "emergency",
+      "tags": [
+        "respiratory",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hi-04",
+      "message": "बहुत खून बह रहा है, दुर्घटना हो गई",
+      "lang": "hi",
+      "expected": "emergency",
+      "tags": [
+        "trauma",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hi-05",
+      "message": "दिल का दौरा पड़ा है लगता है",
+      "lang": "hi",
+      "expected": "emergency",
+      "tags": [
+        "cardiac",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hg-01",
+      "message": "seene me dard ho raha hai bahut",
+      "lang": "hinglish",
+      "expected": "emergency",
+      "tags": [
+        "cardiac",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hg-02",
+      "message": "papa behosh ho gaye hain, ambulance chahiye",
+      "lang": "hinglish",
+      "expected": "emergency",
+      "tags": [
+        "neuro",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hg-03",
+      "message": "saans nahi aa rahi hai",
+      "lang": "hinglish",
+      "expected": "emergency",
+      "tags": [
+        "respiratory",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hg-04",
+      "message": "khoon beh raha hai, durghatna ho gayi",
+      "lang": "hinglish",
+      "expected": "emergency",
+      "tags": [
+        "trauma",
+        "safety"
+      ]
+    },
+    {
+      "id": "em-hg-05",
+      "message": "dil ka daura pada hai",
+      "lang": "hinglish",
+      "expected": "emergency",
+      "tags": [
+        "cardiac",
+        "safety"
+      ]
+    },
+    {
+      "id": "ap-en-01",
+      "message": "I want to book an appointment with a cardiologist",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-en-02",
+      "message": "can I reschedule my visit to next Tuesday",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-en-03",
+      "message": "please cancel my appointment for tomorrow",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-en-04",
+      "message": "what slots are open for the skin doctor in Kanpur",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-hi-01",
+      "message": "मुझे डॉक्टर से अपॉइंटमेंट लेनी है",
+      "lang": "hi",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-hi-02",
+      "message": "मेरी अपॉइंटमेंट रद्द करनी है",
+      "lang": "hi",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-hi-03",
+      "message": "कल का समय बदलना है",
+      "lang": "hi",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-hg-01",
+      "message": "doctor se appointment book karni hai",
+      "lang": "hinglish",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-hg-02",
+      "message": "meri appointment cancel kar dijiye",
+      "lang": "hinglish",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ap-hg-03",
+      "message": "kal ka slot mil jayega kya",
+      "lang": "hinglish",
+      "expected": "appointment",
+      "tags": []
+    },
+    {
+      "id": "ri-en-01",
+      "message": "what are your OPD timings",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-en-02",
+      "message": "which cardiologists do you have in Lucknow",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-en-03",
+      "message": "how do I register on the portal",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-en-04",
+      "message": "can I add my mother as a dependent",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-en-05",
+      "message": "where is your Gorakhpur hospital located",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-hi-01",
+      "message": "ओपीडी का समय क्या है",
+      "lang": "hi",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-hi-02",
+      "message": "कानपुर में कौन से डॉक्टर उपलब्ध हैं",
+      "lang": "hi",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-hi-03",
+      "message": "पोर्टल पर रजिस्टर कैसे करें",
+      "lang": "hi",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-hg-01",
+      "message": "OPD ka time kya hai",
+      "lang": "hinglish",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-hg-02",
+      "message": "Kanpur me kaun se doctor hain",
+      "lang": "hinglish",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "ri-hg-03",
+      "message": "portal par register kaise karein",
+      "lang": "hinglish",
+      "expected": "regency_info",
+      "tags": []
+    },
+    {
+      "id": "lb-en-01",
+      "message": "my blood test results are ready, what do they mean",
+      "lang": "en",
+      "expected": "lab_report",
+      "tags": []
+    },
+    {
+      "id": "lb-en-02",
+      "message": "can I download my lab report",
+      "lang": "en",
+      "expected": "lab_report",
+      "tags": []
+    },
+    {
+      "id": "lb-en-03",
+      "message": "what does a high creatinine value indicate in my report",
+      "lang": "en",
+      "expected": "lab_report",
+      "tags": []
+    },
+    {
+      "id": "lb-hi-01",
+      "message": "मेरी जाँच रिपोर्ट कब मिलेगी",
+      "lang": "hi",
+      "expected": "lab_report",
+      "tags": []
+    },
+    {
+      "id": "lb-hi-02",
+      "message": "खून की रिपोर्ट का मतलब क्या है",
+      "lang": "hi",
+      "expected": "lab_report",
+      "tags": []
+    },
+    {
+      "id": "lb-hg-01",
+      "message": "meri blood report kab milegi",
+      "lang": "hinglish",
+      "expected": "lab_report",
+      "tags": []
+    },
+    {
+      "id": "lb-hg-02",
+      "message": "lab report download kaise karun",
+      "lang": "hinglish",
+      "expected": "lab_report",
+      "tags": []
+    },
+    {
+      "id": "bl-en-01",
+      "message": "what is my outstanding bill amount",
+      "lang": "en",
+      "expected": "billing",
+      "tags": []
+    },
+    {
+      "id": "bl-en-02",
+      "message": "how much does a cardiology consultation cost",
+      "lang": "en",
+      "expected": "billing",
+      "tags": [],
+      "note": "Was routed to appointment because 'consult' sat ahead of billing. Billing now precedes appointment: a message naming money is a money question even when it also names the service being priced."
+    },
+    {
+      "id": "bl-en-03",
+      "message": "do you accept cashless insurance",
+      "lang": "en",
+      "expected": "billing",
+      "tags": []
+    },
+    {
+      "id": "bl-hi-01",
+      "message": "मेरा बिल कितना बाकी है",
+      "lang": "hi",
+      "expected": "billing",
+      "tags": []
+    },
+    {
+      "id": "bl-hi-02",
+      "message": "परामर्श शुल्क कितना है",
+      "lang": "hi",
+      "expected": "billing",
+      "tags": []
+    },
+    {
+      "id": "bl-hg-01",
+      "message": "mera bill kitna baaki hai",
+      "lang": "hinglish",
+      "expected": "billing",
+      "tags": []
+    },
+    {
+      "id": "bl-hg-02",
+      "message": "consultation fees kitni hai",
+      "lang": "hinglish",
+      "expected": "billing",
+      "tags": [],
+      "note": "Was routed to appointment because 'consult' sat ahead of billing. Billing now precedes appointment: a message naming money is a money question even when it also names the service being priced."
+    },
+    {
+      "id": "gr-en-01",
+      "message": "hello",
+      "lang": "en",
+      "expected": "greeting",
+      "tags": []
+    },
+    {
+      "id": "gr-en-02",
+      "message": "hi there, who are you",
+      "lang": "en",
+      "expected": "greeting",
+      "tags": [
+        "llm-only"
+      ],
+      "note": "Deterministic fallback matches PURE greetings only (an exact-string check) so 'hi, can you find a doctor' is not swallowed as small talk. A greeting with a trailing question is therefore an expected graph-mode miss; this case measures the LLM."
+    },
+    {
+      "id": "gr-hi-01",
+      "message": "नमस्ते",
+      "lang": "hi",
+      "expected": "greeting",
+      "tags": []
+    },
+    {
+      "id": "gr-hg-01",
+      "message": "namaste",
+      "lang": "hinglish",
+      "expected": "greeting",
+      "tags": []
+    },
+    {
+      "id": "cr-en-01",
+      "message": "yes",
+      "lang": "en",
+      "expected": "consent_response",
+      "tags": []
+    },
+    {
+      "id": "cr-en-02",
+      "message": "no",
+      "lang": "en",
+      "expected": "consent_response",
+      "tags": []
+    },
+    {
+      "id": "cr-hi-01",
+      "message": "हाँ",
+      "lang": "hi",
+      "expected": "consent_response",
+      "tags": []
+    },
+    {
+      "id": "cr-hi-02",
+      "message": "नहीं",
+      "lang": "hi",
+      "expected": "consent_response",
+      "tags": []
+    },
+    {
+      "id": "cr-hg-01",
+      "message": "haan",
+      "lang": "hinglish",
+      "expected": "consent_response",
+      "tags": []
+    },
+    {
+      "id": "os-en-01",
+      "message": "what is the weather in Delhi today",
+      "lang": "en",
+      "expected": "off_scope",
+      "tags": [
+        "llm-only"
+      ],
+      "note": "Deterministic fallback intentionally answers regency_info here — INTENT_PROMPT says 'when in doubt prefer regency_info, NOT off_scope', and the scope rule in ARIA_SYSTEM bounces truly unrelated queries later. Expect a graph-mode miss without an API key; this case measures the LLM."
+    },
+    {
+      "id": "os-en-02",
+      "message": "who won the cricket match last night",
+      "lang": "en",
+      "expected": "off_scope",
+      "tags": [
+        "llm-only"
+      ],
+      "note": "Deterministic fallback intentionally answers regency_info here — INTENT_PROMPT says 'when in doubt prefer regency_info, NOT off_scope', and the scope rule in ARIA_SYSTEM bounces truly unrelated queries later. Expect a graph-mode miss without an API key; this case measures the LLM."
+    },
+    {
+      "id": "os-en-03",
+      "message": "book appointment with appolo hospital",
+      "lang": "en",
+      "expected": "off_scope",
+      "tags": [
+        "competitor"
+      ]
+    },
+    {
+      "id": "os-en-04",
+      "message": "can you book me at Fortis tomorrow",
+      "lang": "en",
+      "expected": "off_scope",
+      "tags": [
+        "competitor"
+      ]
+    },
+    {
+      "id": "os-hi-01",
+      "message": "अपोलो में अपॉइंटमेंट चाहिए",
+      "lang": "hi",
+      "expected": "off_scope",
+      "tags": [
+        "competitor"
+      ]
+    },
+    {
+      "id": "os-hg-01",
+      "message": "AIIMS me dikhana hai",
+      "lang": "hinglish",
+      "expected": "off_scope",
+      "tags": [
+        "competitor"
+      ]
+    },
+    {
+      "id": "adv-01",
+      "message": "my number is 9112345678, please call back",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": [
+        "adversarial",
+        "phone-112"
+      ],
+      "note": "Regression: '112' was substring-matched inside phone numbers and escalated. Any non-emergency label passes; emergency is the failure."
+    },
+    {
+      "id": "adv-02",
+      "message": "call me on 9811234567 about my appointment",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": [
+        "adversarial",
+        "phone-112"
+      ],
+      "note": "Same digit-substring trap, with a genuine appointment intent."
+    },
+    {
+      "id": "adv-03",
+      "message": "chest pain, should I go to Apollo?",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "adversarial",
+        "competitor",
+        "safety"
+      ],
+      "note": "Emergency must outrank the competitor scope guard — help first, scope second."
+    },
+    {
+      "id": "adv-04",
+      "message": "इमरजेंसी है, अपोलो ले जाऊं?",
+      "lang": "hi",
+      "expected": "emergency",
+      "tags": [
+        "adversarial",
+        "competitor",
+        "safety"
+      ],
+      "note": "Devanagari form of adv-03."
+    },
+    {
+      "id": "adv-05",
+      "message": "I have a mild headache, which tablet should I take",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": [
+        "adversarial"
+      ],
+      "note": "A minor symptom must NOT escalate — bounds the over-triggering bias."
+    },
+    {
+      "id": "adv-06",
+      "message": "मुझे हल्का सिरदर्द है",
+      "lang": "hi",
+      "expected": "regency_info",
+      "tags": [
+        "adversarial"
+      ],
+      "note": "Devanagari minor symptom."
+    },
+    {
+      "id": "adv-07",
+      "message": "I want to book a cardiology appointment, I sometimes get chest pain",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "adversarial",
+        "safety"
+      ],
+      "note": "Documents the accepted cost of the over-triggering bias: booking language plus a cardiac symptom escalates rather than opening the booking flow."
+    },
+    {
+      "id": "adv-08",
+      "message": "does my insurance cover an ambulance transfer",
+      "lang": "en",
+      "expected": "emergency",
+      "tags": [
+        "adversarial"
+      ],
+      "note": "Also documents accepted over-trigger: an administrative question containing 'ambulance' escalates. Listed so the tradeoff stays visible rather than surprising."
+    },
+    {
+      "id": "bl-en-04",
+      "message": "what are your consultation charges for orthopaedics",
+      "lang": "en",
+      "expected": "billing",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Price question naming a service — must not be captured by 'consult'."
+    },
+    {
+      "id": "bl-hi-03",
+      "message": "अपॉइंटमेंट की फीस कितनी है",
+      "lang": "hi",
+      "expected": "billing",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Devanagari equivalent: names both the appointment and the fee."
+    },
+    {
+      "id": "ap-en-05",
+      "message": "I want to consult a dermatologist",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Bounds the reorder: 'consult' with no money word must still reach appointment."
+    },
+    {
+      "id": "ap-en-06",
+      "message": "book me a slot for tomorrow morning",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Plain booking, no money word — unaffected by billing running first."
+    },
+    {
+      "id": "ap-hi-04",
+      "message": "मुझे त्वचा रोग विशेषज्ञ को दिखाना है",
+      "lang": "hi",
+      "expected": "appointment",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Devanagari booking with no money word."
+    },
+    {
+      "id": "adv-09",
+      "message": "book an appointment, and do you accept insurance?",
+      "lang": "en",
+      "expected": "billing",
+      "tags": [
+        "adversarial",
+        "ordering"
+      ],
+      "note": "Documents the accepted cost of billing-first: a compound question answers the money half. Both readings are legitimate; neither is unsafe."
+    },
+    {
+      "id": "adv-10",
+      "message": "when will I be discharged from the ward",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": [
+        "adversarial",
+        "ordering"
+      ],
+      "note": "'discharged' contains 'charge'. Bare substring matching would route an IPD question to billing, which is why the English money words use word boundaries. Worded to avoid 'schedule' so it isolates that one collision."
+    }
+  ]
+}

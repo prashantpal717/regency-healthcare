@@ -66,6 +66,13 @@ class NotificationEventType(str, enum.Enum):
     # Desk when the graph sets requires_handoff (emergency / off-scope /
     # consent-declined), the same escalation contract as web Aria.
     whatsapp_aria_handoff = "whatsapp_aria_handoff"
+    # Aria-on-WhatsApp Phase 7 — the analytics pipeline flagged a conversation
+    # whose sentiment crossed WHATSAPP_ANALYTICS_NEGATIVE_ALERT_THRESHOLD.
+    # Distinct from whatsapp_aria_handoff: that one fires live when the graph
+    # asks for a human, this one fires after the fact on a conversation nobody
+    # escalated but that went badly anyway — the ones that would otherwise be
+    # discovered only in a monthly report, if at all.
+    whatsapp_negative_sentiment = "whatsapp_negative_sentiment"
     # IPD portal Phase 3 — nightly EDD reminder job. VARCHAR enum → no
     # migration needed to add members.
     ipd_edd_reminder = "ipd_edd_reminder"

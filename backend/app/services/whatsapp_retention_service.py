@@ -24,7 +24,26 @@ Shared-number safety
 ``whatsapp_messages`` are keyed by ``wa_id``, not ``patient_id`` (a family
 number can serve several patients). Erasing one patient therefore deletes the
 channel message log only for numbers that, once *this* patient's link is gone,
-are no longer linked to anyone — never another linked patient's messages.
+are no longer linked to anyone — never another linked patient's messages. The
+Phase 7 analytics tables follow the same rule; where a number survives because
+it still serves someone else, its conversations are merely unlinked from the
+erased patient rather than deleted.
+
+Phase 7 — the derived-analytics split
+-------------------------------------
+The analytics layer (``whatsapp_conversations`` and friends) is derived from
+message content, so without explicit handling it would become an un-purgeable
+shadow copy of exactly the data this module exists to delete. Instead:
+
+  - **Free text** (conversation ``summary`` / ``unresolved_query`` /
+    ``entities``, and the contact's Meta ``display_name``) is personal data and
+    is nulled on the *same clock* as the messages.
+  - **Derived scores and labels** (sentiment, intent, token counts, latency,
+    counters) are not personal data and are retained, so the dashboard keeps
+    its long-range trends after the conversations themselves are gone.
+
+Per-message analytics needs no explicit handling: its ``message_id`` FK is
+``ON DELETE CASCADE``, so purging a message takes its telemetry with it.
 
 Audit: both operations write an ``audit_logs`` row (``user_id=None`` — a
 scheduler tick or a rights-flow call, the same actorless pattern Phases 1–5
@@ -38,12 +57,17 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import structlog
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.audit_log import AuditLog
 from app.models.consent import Consent
+from app.models.whatsapp_analytics import (
+    WhatsAppContactProfile,
+    WhatsAppConversation,
+    WhatsAppConversationAnalytics,
+)
 from app.models.whatsapp_link import WhatsAppLink
 from app.models.whatsapp_message import WhatsAppMessage
 from app.models.whatsapp_noshow_check import WhatsAppNoShowCheck
@@ -87,6 +111,11 @@ async def purge_expired_messages(db: AsyncSession) -> int:
     The cutoff comparison runs in SQL (no Python tz-compare), so it behaves the
     same on Postgres and the SQLite test DB. A purge is audited only when it
     actually removed rows.
+
+    Phase 7 also redacts the derived analytics free text on the same clock (see
+    :func:`_redact_expired_analytics_text`) — without that, the analytics layer
+    would quietly become an un-purgeable second copy of exactly the personal
+    data this job exists to delete.
     """
     cutoff = datetime.now(timezone.utc) - timedelta(
         days=settings.WHATSAPP_MESSAGE_RETENTION_DAYS
@@ -95,7 +124,10 @@ async def purge_expired_messages(db: AsyncSession) -> int:
         delete(WhatsAppMessage).where(WhatsAppMessage.created_at < cutoff)
     )
     count = result.rowcount or 0
-    if count:
+
+    redacted = await _redact_expired_analytics_text(db, cutoff)
+
+    if count or redacted:
         _audit(
             db,
             action="whatsapp.retention.purged",
@@ -103,13 +135,65 @@ async def purge_expired_messages(db: AsyncSession) -> int:
             resource_id=None,  # bulk op — no single row; count is in metadata
             metadata={
                 "purged_count": count,
+                "analytics_redacted": redacted,
                 "retention_days": settings.WHATSAPP_MESSAGE_RETENTION_DAYS,
             },
         )
     await db.commit()
-    if count:
-        log.info("whatsapp_messages_purged", count=count)
+    if count or redacted:
+        log.info("whatsapp_messages_purged", count=count, analytics_redacted=redacted)
     return count
+
+
+async def _redact_expired_analytics_text(db: AsyncSession, cutoff: datetime) -> int:
+    """Null the free-text columns on expired analytics rows. Returns rows touched.
+
+    The Phase 7 split, and the reason long-range analytics and DPDP minimisation
+    are compatible here rather than opposed:
+
+      - **Free text** (``summary``, ``unresolved_query``, ``entities``, and the
+        contact's Meta ``display_name``) is derived from patient messages, so it
+        is personal data and dies on the same clock as the messages.
+      - **Derived scores and labels** (sentiment, intent, token counts, latency,
+        counters) are not personal data and are retained, so the dashboard keeps
+        its multi-year trends after the underlying conversations are gone.
+
+    Redaction, not deletion: dropping the analytics row would also drop the
+    aggregate that the trend lines are computed from, which is the outcome this
+    design specifically avoids. The conversation row itself is kept for the same
+    reason — it holds only counts and timings once its messages are purged, and
+    the ON DELETE CASCADE from ``whatsapp_messages`` has already removed the
+    per-message telemetry that did contain text.
+    """
+    expired_conversations = select(WhatsAppConversation.id).where(
+        WhatsAppConversation.last_message_at < cutoff
+    )
+
+    result = await db.execute(
+        update(WhatsAppConversationAnalytics)
+        .where(
+            WhatsAppConversationAnalytics.conversation_id.in_(expired_conversations),
+            # Idempotent: only touch rows that still hold text, so a daily
+            # re-run doesn't inflate the audited count forever.
+            or_(
+                WhatsAppConversationAnalytics.summary.is_not(None),
+                WhatsAppConversationAnalytics.unresolved_query.is_not(None),
+            ),
+        )
+        .values(summary=None, unresolved_query=None, entities={})
+    )
+    redacted = result.rowcount or 0
+
+    stale_contacts = select(WhatsAppContactProfile.wa_id).where(
+        WhatsAppContactProfile.last_seen_at < cutoff,
+        WhatsAppContactProfile.display_name.is_not(None),
+    )
+    name_result = await db.execute(
+        update(WhatsAppContactProfile)
+        .where(WhatsAppContactProfile.wa_id.in_(stale_contacts))
+        .values(display_name=None)
+    )
+    return redacted + (name_result.rowcount or 0)
 
 
 async def erase_patient_whatsapp_data(
@@ -128,6 +212,11 @@ async def erase_patient_whatsapp_data(
         "noshow_checks": 0,
         "dispatches": 0,
         "consents": 0,
+        # Phase 7 — the analytics layer is erased under the same shared-number
+        # rule as the message log, so a rights request cannot leave a derived
+        # copy behind.
+        "conversations": 0,
+        "contact_profiles": 0,
     }
 
     links = (
@@ -151,6 +240,35 @@ async def erase_patient_whatsapp_data(
                 delete(WhatsAppMessage).where(WhatsAppMessage.wa_id == wa_id)
             )
             counts["messages"] += res.rowcount or 0
+
+            # Same shared-number rule for the Phase 7 analytics layer. Deleting
+            # the conversation cascades to its per-message and per-conversation
+            # analytics and its funnel events, so one delete clears the whole
+            # derived footprint for that number.
+            res = await db.execute(
+                delete(WhatsAppConversation).where(WhatsAppConversation.wa_id == wa_id)
+            )
+            counts["conversations"] += res.rowcount or 0
+
+            res = await db.execute(
+                delete(WhatsAppContactProfile).where(
+                    WhatsAppContactProfile.wa_id == wa_id
+                )
+            )
+            counts["contact_profiles"] += res.rowcount or 0
+        else:
+            # The number still serves another patient, so its conversations
+            # stay — but they must stop pointing at the erased patient.
+            await db.execute(
+                update(WhatsAppConversation)
+                .where(WhatsAppConversation.patient_id == patient_id)
+                .values(patient_id=None)
+            )
+            await db.execute(
+                update(WhatsAppContactProfile)
+                .where(WhatsAppContactProfile.patient_id == patient_id)
+                .values(patient_id=None)
+            )
 
     res = await db.execute(
         delete(WhatsAppNoShowCheck).where(WhatsAppNoShowCheck.patient_id == patient_id)

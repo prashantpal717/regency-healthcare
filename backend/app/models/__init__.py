@@ -442,6 +442,23 @@ from app.models.whatsapp_noshow_check import WhatsAppNoShowCheck, WhatsAppNoShow
 from app.models.whatsapp_outbound_dispatch import WhatsAppOutboundDispatch
 # Aria-on-WhatsApp programme — Phase 6: background outbound send queue.
 from app.models.whatsapp_outbound_queue import WhatsAppOutboundQueue
+# Aria-on-WhatsApp programme — Phase 7: analytics & conversation dashboard.
+from app.models.whatsapp_analytics import (
+    WhatsAppAnalyticsEvent,
+    WhatsAppAnalyticsEventType,
+    WhatsAppAnalyticsStatus,
+    WhatsAppContactProfile,
+    WhatsAppConversation,
+    WhatsAppConversationAnalytics,
+    WhatsAppConversationEndReason,
+    WhatsAppConversationStatus,
+    WhatsAppEntryStage,
+    WhatsAppFallbackReason,
+    WhatsAppLifecycleStage,
+    WhatsAppMessageAnalytics,
+    WhatsAppResolution,
+    WhatsAppSentiment,
+)
 # Feedback ecosystem Phase 0 — shared engine foundation (question bank,
 # templates, trigger rules, invitations, responses, derived signals).
 from app.models.feedback import (
@@ -836,6 +853,21 @@ __all__ = [
     "WhatsAppNoShowStatus",
     "WhatsAppOutboundDispatch",
     "WhatsAppOutboundQueue",
+    # Aria-on-WhatsApp programme Phase 7 — analytics & conversation dashboard
+    "WhatsAppConversation",
+    "WhatsAppConversationStatus",
+    "WhatsAppConversationEndReason",
+    "WhatsAppEntryStage",
+    "WhatsAppMessageAnalytics",
+    "WhatsAppConversationAnalytics",
+    "WhatsAppAnalyticsEvent",
+    "WhatsAppAnalyticsEventType",
+    "WhatsAppAnalyticsStatus",
+    "WhatsAppContactProfile",
+    "WhatsAppLifecycleStage",
+    "WhatsAppSentiment",
+    "WhatsAppResolution",
+    "WhatsAppFallbackReason",
     # Feedback ecosystem Phase 0 — shared engine foundation
     "EmployeeRecognition",
     "RaterRelation",

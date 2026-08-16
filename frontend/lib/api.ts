@@ -2415,6 +2415,262 @@ export const voiceApi = {
     `${BASE}/voice/live/stream?token=${encodeURIComponent(token)}`,
 };
 
+// ── WhatsApp Command Centre (Aria-on-WhatsApp Phase 7) ────────────────────────
+//
+// Conversation analytics for the WhatsApp bot. Role-gated to
+// `command_centre` / `admin` server-side, the same identity the voice Command
+// Centre uses.
+//
+// Note the PII contract these types encode: list rows carry `wa_id_masked`
+// only, and `wa_id` exists solely on the detail payload — the endpoint that
+// serves it writes an audit row naming the reader. Don't reintroduce a raw
+// number into a list type.
+
+export interface WaLabeledCount { label: string; count: number }
+export interface WaLabeledValue { label: string; value: number }
+
+export interface WaKpis {
+  conversations: number;
+  messages: number;
+  active_contacts: number;
+  daily_active_users: number;
+  avg_turns_per_conversation: number;
+  avg_session_seconds: number;
+  /** % of conversations the bot resolved with no human hand-off. */
+  containment_rate: number;
+  fallback_rate: number;
+  escalation_rate: number;
+  negative_rate: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  est_cost_inr: number;
+  p50_latency_ms: number;
+  p95_latency_ms: number;
+}
+
+export interface WaOverview {
+  window_days: number;
+  kpis: WaKpis;
+  today: WaKpis;
+  volume_by_day: WaLabeledCount[];
+  peak_hours: WaLabeledCount[];
+  language_distribution: WaLabeledCount[];
+  top_intents: WaLabeledCount[];
+  sentiment_distribution: WaLabeledCount[];
+  resolution_distribution: WaLabeledCount[];
+}
+
+export interface WaConversationSummary {
+  id: string;
+  wa_id_masked: string;
+  patient_id: string | null;
+  display_name: string | null;
+  status: string;
+  entry_stage: string | null;
+  end_reason: string | null;
+  language: string | null;
+  started_at: string;
+  last_message_at: string;
+  duration_seconds: number | null;
+  message_count: number;
+  turn_count: number;
+  fallback_count: number;
+  escalated: boolean;
+  resolution: string | null;
+  sentiment: string | null;
+  sentiment_score: number | null;
+  primary_intent: string | null;
+  est_cost_inr: number;
+}
+
+export interface WaConversationList {
+  items: WaConversationSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface WaMessage {
+  id: string;
+  seq: number | null;
+  direction: "inbound" | "outbound";
+  message_type: string;
+  status: string;
+  body_text: string | null;
+  template_name: string | null;
+  error_detail: string | null;
+  created_at: string;
+  sent_at: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
+  sentiment: string | null;
+  sentiment_score: number | null;
+  intent: string | null;
+  is_fallback: boolean;
+  escalation_requested: boolean;
+  latency_ms: number | null;
+  llm_latency_ms: number | null;
+  prompt_tokens: number;
+  completion_tokens: number;
+}
+
+export interface WaConversationDetail {
+  conversation: WaConversationSummary;
+  /** Unmasked — only present on this payload, and the read is audited. */
+  wa_id: string;
+  messages: WaMessage[];
+  summary: string | null;
+  unresolved_query: string | null;
+  intent_path: string[];
+  sentiment_trajectory: number[];
+  topics: string[];
+  flags: string[];
+  csat_score: number | null;
+  analyzer: string | null;
+}
+
+export interface WaSentimentTrendPoint {
+  date: string;
+  positive: number;
+  neutral: number;
+  negative: number;
+  frustrated: number;
+  avg_score: number;
+}
+
+export interface WaHeatmapCell {
+  weekday: number;
+  hour: number;
+  count: number;
+  avg_score: number;
+}
+
+export interface WaSentimentTrends {
+  window_days: number;
+  trend: WaSentimentTrendPoint[];
+  heatmap: WaHeatmapCell[];
+  flagged: WaConversationSummary[];
+}
+
+export interface WaUnansweredQuestion {
+  question: string;
+  occurrences: number;
+  last_seen_at: string;
+  example_conversation_id: string | null;
+}
+
+export interface WaIntentInsights {
+  window_days: number;
+  top_intents: WaLabeledCount[];
+  top_topics: WaLabeledCount[];
+  unanswered: WaUnansweredQuestion[];
+}
+
+export interface WaFunnelStep {
+  step: number;
+  event_type: string;
+  label: string;
+  count: number;
+  conversion: number;
+  drop_off: number;
+}
+
+export interface WaFunnels {
+  window_days: number;
+  booking_funnel: WaFunnelStep[];
+}
+
+export interface WaTemplatePerformance {
+  template_name: string;
+  sent: number;
+  delivered: number;
+  read: number;
+  failed: number;
+  delivery_rate: number;
+  read_rate: number;
+}
+
+export interface WaHealthAlert {
+  level: "warning" | "critical";
+  metric: string;
+  message: string;
+}
+
+export interface WaBotHealth {
+  window_days: number;
+  p50_latency_ms: number;
+  p95_latency_ms: number;
+  p99_latency_ms: number;
+  fallback_rate: number;
+  failed_send_rate: number;
+  pending_analytics: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  est_cost_inr: number;
+  cost_by_day: WaLabeledValue[];
+  templates: WaTemplatePerformance[];
+  alerts: WaHealthAlert[];
+}
+
+export interface WaConversationFilters {
+  page?: number;
+  pageSize?: number;
+  dateFrom?: string;
+  dateTo?: string;
+  phone?: string;
+  sentiment?: string;
+  intent?: string;
+  resolution?: string;
+  language?: string;
+  escalated?: boolean;
+}
+
+export const whatsappAnalyticsApi = {
+  /** KPIs + chart series over a rolling window. */
+  overview: (windowDays = 7) =>
+    get<WaOverview>(`/whatsapp/analytics/overview?window_days=${windowDays}`),
+
+  /** Server-filtered, paginated conversation list (masked numbers only). */
+  conversations: (f: WaConversationFilters = {}) => {
+    const qs = new URLSearchParams();
+    qs.set("page", String(f.page ?? 1));
+    qs.set("page_size", String(f.pageSize ?? 25));
+    if (f.dateFrom) qs.set("date_from", f.dateFrom);
+    if (f.dateTo) qs.set("date_to", f.dateTo);
+    if (f.phone) qs.set("phone", f.phone);
+    if (f.sentiment) qs.set("sentiment", f.sentiment);
+    if (f.intent) qs.set("intent", f.intent);
+    if (f.resolution) qs.set("resolution", f.resolution);
+    if (f.language) qs.set("language", f.language);
+    if (f.escalated !== undefined) qs.set("escalated", String(f.escalated));
+    return get<WaConversationList>(`/whatsapp/analytics/conversations?${qs.toString()}`);
+  },
+
+  /** Per-conversation drill-down. Server audits this read. */
+  conversation: (id: string) =>
+    get<WaConversationDetail>(`/whatsapp/analytics/conversations/${id}`),
+
+  /** Daily sentiment mix, weekday×hour heatmap, flagged queue. */
+  sentimentTrends: (windowDays = 30) =>
+    get<WaSentimentTrends>(`/whatsapp/analytics/sentiment/trends?window_days=${windowDays}`),
+
+  /** Top intents/topics + the unanswered-question knowledge-gap queue. */
+  intents: (windowDays = 30) =>
+    get<WaIntentInsights>(`/whatsapp/analytics/intents?window_days=${windowDays}`),
+
+  /** Booking funnel with per-step conversion and drop-off. */
+  funnels: (windowDays = 30) =>
+    get<WaFunnels>(`/whatsapp/analytics/funnels?window_days=${windowDays}`),
+
+  /** Latency percentiles, spend, template delivery quality, alerts. */
+  health: (windowDays = 7) =>
+    get<WaBotHealth>(`/whatsapp/analytics/health?window_days=${windowDays}`),
+
+  /** CSV of conversation metadata (never message bodies). Audited server-side. */
+  exportCsv: (windowDays = 30) =>
+    getText(`/whatsapp/analytics/conversations/export?window_days=${windowDays}`),
+};
+
 // ── Patient portal ────────────────────────────────────────────────────────────
 //
 // The backend speaks `full_name` / `date_of_birth` / `ai_health_score`; the

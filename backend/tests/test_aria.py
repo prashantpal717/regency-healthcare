@@ -14,13 +14,62 @@ from app.models.opd_session import OpdSession, OpdSessionStatus
 from app.models.slot import Slot
 
 
-async def test_aria_chat_streams_text(client: httpx.AsyncClient) -> None:
+# ── Chat ─────────────────────────────────────────────────────────────────────
+#
+# `POST /api/aria/chat` used to be the legacy SSE streamer. It is now the
+# LangGraph endpoint: it takes a single `message` string (not a `messages`
+# array) and returns an `AriaChatResponse` JSON body, while the old streaming
+# contract moved to `POST /api/aria/chat-stream`. These tests were left on the
+# old request shape and so 422'd against the new schema; they now cover both
+# endpoints — the production path that the web widget and the WhatsApp adapter
+# actually call, and the legacy streamer that is still routed.
+
+
+async def test_aria_chat_returns_structured_turn(client: httpx.AsyncClient) -> None:
+    r = await client.post(
+        "/api/aria/chat",
+        json={
+            "message": "I have a headache",
+            "language": "en",
+            "session_id": "test-session-1",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["response"]
+    assert body["language"] == "en"
+    # `intent` drives routing in every caller (the WhatsApp adapter branches on
+    # it), so it must always come back populated.
+    assert body["intent"]
+    assert body["session_id"] == "test-session-1"
+
+
+async def test_aria_chat_rejects_legacy_messages_array(client: httpx.AsyncClient) -> None:
+    """The old `messages: [...]` shape must 422 rather than be silently accepted.
+
+    Regression guard for the drift that broke these tests: a caller still on the
+    pre-split contract should fail loudly at the schema, not get a 200 with an
+    empty turn.
+    """
     r = await client.post(
         "/api/aria/chat",
         json={
             "messages": [{"role": "user", "content": "I have a headache"}],
             "language": "en",
-            "session_id": "test-session-1",
+            "session_id": "test-session-1b",
+        },
+    )
+    assert r.status_code == 422
+
+
+async def test_aria_chat_stream_legacy_endpoint(client: httpx.AsyncClient) -> None:
+    """The deprecated SSE streamer still serves the old AriaWidget contract."""
+    r = await client.post(
+        "/api/aria/chat-stream",
+        json={
+            "messages": [{"role": "user", "content": "I have a headache"}],
+            "language": "en",
+            "session_id": "test-session-1c",
         },
     )
     assert r.status_code == 200
@@ -29,31 +78,158 @@ async def test_aria_chat_streams_text(client: httpx.AsyncClient) -> None:
 
 
 async def test_aria_emergency_triggers_alert(client: httpx.AsyncClient) -> None:
+    """A recognised emergency must route to the emergency node and hand off.
+
+    Uses wording the offline classifier actually matches. The previous version
+    of this test sent "severe chest pain" and asserted only that the reply
+    *mentioned* an emergency number — which passed incidentally, because BM25
+    retrieves the emergency knowledge-base chunk for that query even when the
+    emergency node never fires. Asserting `intent` and `requires_handoff` is
+    what makes this a test of escalation rather than of phrasing.
+    """
     r = await client.post(
         "/api/aria/chat",
         json={
-            "messages": [{"role": "user", "content": "I have severe chest pain and can't breathe"}],
+            "message": "I need an ambulance, this is an emergency",
             "language": "en",
             "session_id": "test-session-2",
         },
     )
     assert r.status_code == 200
-    body = r.text
-    # Emergency response should mention emergency phone or emergency
-    assert "9228052805" in body or "EMERGENCY" in body or "emergency" in body.lower()
+    body = r.json()
+    assert body["intent"] == "emergency"
+    # An emergency turn must always ask for a human — this is the clinical
+    # escalation contract, not a formatting detail.
+    assert body["requires_handoff"] is True
+    assert (
+        "9228052805" in body["response"]
+        or "emergency" in body["response"].lower()
+    )
 
 
-async def test_aria_hindi_emergency(client: httpx.AsyncClient) -> None:
+async def test_aria_chest_pain_escalates(client: httpx.AsyncClient) -> None:
+    """A textbook cardiac presentation must escalate, not fall through to RAG.
+
+    This was an xfail: `_keyword_intent_fallback` had no cardiac or respiratory
+    vocabulary, so "chest pain" classified as `regency_info` and never handed
+    off. It looked fine from the outside only because BM25 happens to retrieve
+    the emergency knowledge-base chunk for that query.
+    """
     r = await client.post(
         "/api/aria/chat",
         json={
-            "messages": [{"role": "user", "content": "मुझे सीने में दर्द है"}],
+            "message": "I have severe chest pain and can't breathe",
+            "language": "en",
+            "session_id": "test-session-2b",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["intent"] == "emergency"
+    assert body["requires_handoff"] is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("मुझे सीने में दर्द है", id="devanagari-chest-pain"),
+        pytest.param("साँस नहीं आ रही है", id="devanagari-cannot-breathe"),
+        pytest.param("बेहोश हो गए हैं", id="devanagari-unconscious"),
+        pytest.param("seene me dard ho raha hai", id="hinglish-chest-pain"),
+        pytest.param("saans nahi aa rahi", id="hinglish-cannot-breathe"),
+        pytest.param("behosh ho gaye hain", id="hinglish-unconscious"),
+    ],
+)
+async def test_aria_emergency_escalates_in_hindi_and_hinglish(
+    client: httpx.AsyncClient, message: str
+) -> None:
+    """Hindi and romanised-Hinglish emergencies escalate like English ones.
+
+    Patients in the Kanpur/Lucknow/Gorakhpur catchment type all three forms
+    interchangeably; the classifier was English-only, so two of the three
+    silently fell through to the RAG path.
+    """
+    r = await client.post(
+        "/api/aria/chat",
+        json={"message": message, "language": "hi", "session_id": "test-session-em"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["intent"] == "emergency"
+    assert body["requires_handoff"] is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("I want to book an appointment", id="booking"),
+        pytest.param("cancel my appointment please", id="cancel"),
+        pytest.param("what are the OPD timings", id="opd-timings"),
+        pytest.param("I have a headache", id="minor-symptom"),
+        pytest.param("show me my lab report", id="lab-report"),
+        pytest.param("what is my outstanding bill", id="billing"),
+        # Regression: "112" used to be substring-matched, so any phone number
+        # containing those digits escalated. 9112…/8112…/7112… are ordinary
+        # Indian mobile prefixes and patients type their number into the
+        # booking flow constantly, so this misfired often enough to devalue
+        # the signal.
+        pytest.param("my number is 9112345678", id="phone-containing-112"),
+        pytest.param("call me on 9811234567", id="phone-containing-1123"),
+    ],
+)
+async def test_aria_ordinary_requests_do_not_escalate(
+    client: httpx.AsyncClient, message: str
+) -> None:
+    """The emergency branch runs first, so over-matching would hijack everything.
+
+    Guards the cost of biasing that list toward over-triggering: routine
+    booking, billing and info turns must still reach their own intents.
+    """
+    r = await client.post(
+        "/api/aria/chat",
+        json={"message": message, "language": "en", "session_id": "test-session-ne"},
+    )
+    assert r.status_code == 200
+    assert r.json()["intent"] != "emergency"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("please call 112 immediately", id="national-emergency-number"),
+        pytest.param("ambulance number 1800 123 1337", id="regency-ambulance-number"),
+    ],
+)
+async def test_aria_emergency_numbers_still_escalate(
+    client: httpx.AsyncClient, message: str
+) -> None:
+    """Tightening the digit match must not stop the real numbers escalating."""
+    r = await client.post(
+        "/api/aria/chat",
+        json={"message": message, "language": "en", "session_id": "test-session-num"},
+    )
+    assert r.status_code == 200
+    assert r.json()["intent"] == "emergency"
+
+
+async def test_aria_hindi_emergency(client: httpx.AsyncClient) -> None:
+    # Escalation itself is covered by
+    # `test_aria_emergency_escalates_in_hindi_and_hinglish`; this one pins the
+    # separate property that an emergency turn is answered *in Hindi*, so the
+    # patient can act on it.
+    r = await client.post(
+        "/api/aria/chat",
+        json={
+            "message": "मुझे सीने में दर्द है",
             "language": "hi",
             "session_id": "test-session-3",
         },
     )
     assert r.status_code == 200
-    assert len(r.text) > 0
+    body = r.json()
+    assert body["response"]
+    assert body["language"] == "hi"
+    assert body["intent"] == "emergency"
 
 
 async def test_triage_routes_to_specialty(

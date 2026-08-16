@@ -17,7 +17,7 @@ from typing import Any
 
 import structlog
 
-from app.ai.client import LLMClient
+from app.ai.client import LLMClient, LLMUsage
 
 log = structlog.get_logger()
 
@@ -57,6 +57,43 @@ class AnthropicClient(LLMClient):
             from app.ai.demo_client import DemoClient
 
             return await DemoClient().complete(system, messages, **kwargs)
+
+    async def complete_with_usage(
+        self, system: str, messages: list[dict], **kwargs: Any
+    ) -> tuple[str, LLMUsage]:
+        """:meth:`complete` plus Claude's own token accounting.
+
+        Mirrors :meth:`complete` exactly — including the silent DemoClient
+        fallback on ``APIError`` — so a caller that meters cost never behaves
+        differently from one that doesn't. On the fallback path the usage is
+        reported as ``provider="none"`` with zero tokens, which is truthful:
+        no Anthropic tokens were spent, and the analytics pipeline can tell a
+        degraded call apart from a genuinely free demo-mode one.
+        """
+        import anthropic
+
+        max_tokens: int = kwargs.get("max_tokens", 1024)
+
+        try:
+            response = await self._client.messages.create(
+                model=_MODEL,
+                max_tokens=max_tokens,
+                system=system,
+                messages=messages,
+            )
+            usage = getattr(response, "usage", None)
+            return response.content[0].text, LLMUsage(  # type: ignore[union-attr]
+                prompt_tokens=getattr(usage, "input_tokens", 0) or 0,
+                completion_tokens=getattr(usage, "output_tokens", 0) or 0,
+                provider="anthropic",
+                model=_MODEL,
+            )
+        except anthropic.APIError as exc:
+            log.warning("anthropic_complete_usage_fallback", error=str(exc))
+            from app.ai.demo_client import DemoClient
+
+            text = await DemoClient().complete(system, messages, **kwargs)
+            return text, LLMUsage()
 
     async def stream(
         self, system: str, messages: list[dict], **kwargs: Any

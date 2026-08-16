@@ -198,6 +198,31 @@ def classify_intent_node(state: AriaConversationState) -> dict:
     text = _last_user_message(state)
     pii = _contains_pii(text)
 
+    # Emergency override — deterministic, zero tokens, evaluated before
+    # everything else including the scope guard (see ``_is_emergency_text``).
+    #
+    # Why this pre-empts the LLM rather than backstopping it
+    # ------------------------------------------------------
+    # The fallback below only runs when the model is absent, raises, or returns
+    # an unrecognised label. A *valid but wrong* label — "regency_info" for
+    # "मुझे सीने में दर्द है" — passes the INTENT_LABELS membership check and
+    # becomes final, so before this override there was no deterministic safety
+    # net under emergency detection whenever OpenAI was reachable. Escalating a
+    # patient in distress must not depend on a nano-tier model classifying
+    # Hindi or Hinglish correctly.
+    #
+    # This mirrors the scope guard immediately below, which already pre-empts
+    # the LLM for a commercial concern (never discuss another facility). A
+    # clinical concern warrants at least the same treatment.
+    #
+    # Ordering: emergency wins over the scope guard on purpose. "chest pain,
+    # should I go to Apollo?" must return Regency's emergency numbers, not the
+    # "we only serve Regency" redirect — the scope guard exists to stop us
+    # booking or speculating about a competitor, not to withhold help from
+    # someone describing an emergency.
+    if _is_emergency_text(text):
+        return {"intent": "emergency", "pii_detected": pii}
+
     # Scope guardrails — deterministic, zero tokens, identical across
     # web / voice / WhatsApp and offline demo mode:
     #   * a message naming another hospital (Apollo, Fortis, AIIMS, "civil
@@ -236,37 +261,216 @@ def classify_intent_node(state: AriaConversationState) -> dict:
         return {"intent": _keyword_intent_fallback(text), "pii_detected": pii}
 
 
+# ── Emergency vocabulary (EN + Devanagari + Hinglish) ────────────────────────
+#
+# Matched as plain lowercased substrings, deliberately NOT with ``\b`` regex:
+# ``app/aria/guardrails.py`` documents that Python's ``re`` does not treat
+# Devanagari matras (े, ो, ा …) as word characters, so a trailing ``\b`` after a
+# Hindi word silently fails to match. Substring matching sidesteps that
+# entirely, which is why every entry below is either multi-word or a long,
+# distinctive stem that cannot appear inside an unrelated word.
+#
+# Deliberately biased toward over-triggering. This branch is evaluated before
+# every other intent, so "book a cardiology appointment, I get chest pain"
+# escalates instead of opening the booking flow. That is the correct direction:
+# showing a patient the emergency numbers when they did not need them costs
+# them one extra tap, while missing a real cardiac presentation does not.
+# Callers that branch on ``intent == "appointment"`` (notably
+# ``whatsapp_aria_service``) therefore stand down on these turns by design.
+#
+# Kept separate from ``app.services.conversation_lexicon.EMERGENCY``, which
+# serves retrospective sentiment analytics. The two overlap heavily, but tuning
+# an analytics lexicon for recall must never silently redirect live clinical
+# routing — a low-stakes edit changing who gets told to call an ambulance is
+# exactly the coupling worth paying a little duplication to avoid.
+_EMERGENCY_KEYWORDS: tuple[str, ...] = (
+    # ── English: explicit escalation ────────────────────────────────────
+    # The emergency *numbers* are matched separately — see
+    # ``_EMERGENCY_NUMBER_RE`` below for why they cannot live here.
+    "emergency", "ambulance",
+    # ── English: cardiac / respiratory ──────────────────────────────────
+    "chest pain", "pain in chest", "pain in my chest", "chest tightness",
+    "heart attack", "cardiac arrest", "palpitation",
+    "can't breathe", "cant breathe", "cannot breathe", "can not breathe",
+    "not breathing", "stopped breathing", "trouble breathing",
+    "difficulty breathing", "difficult to breathe", "shortness of breath",
+    "short of breath", "breathless", "gasping", "choking", "suffocating",
+    # ── English: neuro ──────────────────────────────────────────────────
+    "stroke", "unconscious", "unresponsive", "passed out", "fainted",
+    "fainting", "collapsed", "seizure", "convulsion", "paralysis",
+    "paralysed", "paralyzed", "slurred speech", "sudden weakness",
+    # ── English: bleeding / trauma / toxic ──────────────────────────────
+    "bleeding", "blood loss", "vomiting blood", "blood in vomit",
+    "coughing blood", "accident", "overdose", "poisoning", "poisoned",
+    "swallowed poison", "snake bite", "severe burn",
+    # ── English: obstetric ──────────────────────────────────────────────
+    "labour pain", "labor pain", "water broke", "water has broken",
+    # ── English: mental-health crisis ───────────────────────────────────
+    "suicide", "suicidal", "kill myself", "end my life", "self harm",
+    "harm myself",
+    # ── Devanagari ──────────────────────────────────────────────────────
+    "इमरजेंसी", "आपातकाल", "एम्बुलेंस", "अम्बुलेंस", "एंबुलेंस",
+    "सीने में दर्द", "छाती में दर्द", "दिल का दौरा", "हार्ट अटैक",
+    # "saans" appears with and without the candrabindu in real messages.
+    "साँस नहीं", "सांस नहीं", "साँस लेने में", "सांस लेने में",
+    "दम घुट", "बेहोश", "अचेत", "लकवा", "मिर्गी", "दौरा पड़",
+    "खून बह", "खून आ रहा", "उल्टी में खून", "दुर्घटना", "एक्सीडेंट",
+    "ज़हर", "जहर", "साँप ने काटा", "सांप ने काटा",
+    "प्रसव पीड़ा", "आत्महत्या", "जान दे",
+    # ── Hinglish (romanised — how patients actually type on WhatsApp) ───
+    "seene me dard", "seene mein dard", "chhati me dard", "chati me dard",
+    "dil ka daura", "saans nahi", "sans nahi", "saans lene", "sans lene",
+    "dum ghut", "behosh", "lakwa", "mirgi", "khoon beh", "khoon bah",
+    "khoon aa raha", "durghatna", "accident ho", "zahar", "jahar",
+    "saanp ne kata", "sanp ne kata", "aatmhatya", "jaan de",
+)
+
+# Emergency helpline numbers, matched on word boundaries rather than as
+# substrings.
+#
+# These previously sat in the keyword tuple above and were matched with plain
+# ``in``, so the digits "112" hit inside any phone number containing them —
+# "my number is 9112345678" classified as an emergency. Patients type their
+# number into the booking flow constantly, and a national numbering plan where
+# 9112…/8112…/7112… are ordinary mobile prefixes made that a frequent misfire.
+# Crying wolf on phone numbers is not a harmless bias: it trains staff and the
+# WhatsApp adapter to discount the very signal this branch exists to raise.
+#
+# ``\b`` is safe here where it is not for the Devanagari entries above —
+# ASCII digits are word characters, so the boundary behaves as expected.
+_EMERGENCY_NUMBER_RE = re.compile(r"\b(?:112|1337)\b")
+
+
+def _is_emergency_text(text: str) -> bool:
+    """Deterministic emergency detection. Zero tokens, identical everywhere.
+
+    Single source of truth for both callers — the pre-LLM override in
+    :func:`classify_intent_node` and the offline fallback in
+    :func:`_keyword_intent_fallback`. Kept as one function so the two can never
+    disagree about what counts as an emergency.
+    """
+    t = text.lower()
+    return any(w in t for w in _EMERGENCY_KEYWORDS) or bool(_EMERGENCY_NUMBER_RE.search(t))
+
+
+# ── Devanagari vocabulary for the non-emergency labels ───────────────────────
+#
+# The emergency list above is trilingual; every other label was Latin-script
+# only, so a Devanagari appointment/billing/lab question fell through to
+# ``regency_info``. Romanised Hinglish scored *better* than Hindi purely because
+# words like "appointment", "report" and "bill" survive transliteration and
+# matched the English entries by accident — Devanagari has no such luck.
+# Measured at 61.9% Hindi vs 88.6% English before this
+# (``scripts/eval_intent_classifier.py``).
+#
+# Matched as substrings, like the emergency list, so inflection is tolerated:
+# "बदलना"/"बदलनी"/"बदलें" all contain the stem "बदल". A trailing boundary would
+# reject every inflected form, which is most real messages.
+#
+# Two terms cannot be matched that way because a longer, unrelated, very common
+# word starts with them, so they get explicit Devanagari-range lookarounds —
+# the technique ``guardrails.py`` documents, and the reason ``\b`` is unusable
+# here (Python's ``re`` excludes matras from ``\w``, so a trailing ``\b`` fails
+# after any word ending in a vowel sign):
+#   * बिल   (bill)      — inside बिलकुल  ("absolutely")
+#   * बीमा  (insurance) — inside बीमार   ("sick"), which is a *clinical* word,
+#                          so the collision would misfile symptom reports as
+#                          billing questions.
+_DEV_GUARDED_BILLING_RE = re.compile(r"(?<![ऀ-ॿ])(?:बिल|बीमा)(?![ऀ-ॿ])")
+
+# English billing words that need word boundaries for the same reason the two
+# Devanagari terms above do — a longer clinical word contains them:
+#   * charge  — inside "discharge", which in a hospital is an IPD event, not a
+#               price. Bare substring matching would route "when is my
+#               discharge" to billing.
+#   * deposit — safe alone, but kept here so the money-word list has one home.
+# ``\b`` is reliable for these (ASCII, no combining marks).
+_BILLING_WORD_RE = re.compile(r"\b(?:charges?|charged|prices?|refunds?|deposits?)\b")
+
+# Note the mirror of the English list's "bare opd is deliberately excluded"
+# rule: bare "समय" (time) is NOT here, because "ओपीडी का समय क्या है" is a
+# facility-info question. Only the reschedule phrase "समय बदल" routes here.
+_DEV_APPOINTMENT: tuple[str, ...] = (
+    "अपॉइंटमेंट", "अपाइंटमेंट", "अपॉइनमेंट", "मुलाकात", "बुक", "रद्द",
+    "समय बदल", "तारीख बदल", "दिखाना है", "दिखाना चाहता", "दिखाना चाहती",
+    "मिलना है", "स्लॉट", "नंबर लगवा",
+)
+_DEV_LAB_REPORT: tuple[str, ...] = (
+    "रिपोर्ट", "जाँच", "जांच", "टेस्ट", "पैथोलॉजी", "खून की",
+)
+_DEV_BILLING: tuple[str, ...] = (
+    "भुगतान", "शुल्क", "फीस", "कैशलेस", "बकाया", "राशि", "खर्च", "पैसे",
+    "रसीद", "इनवॉइस",
+)
+_DEV_GREETING: tuple[str, ...] = ("नमस्ते", "नमस्कार", "हैलो", "हाय")
+_DEV_REGENCY_INFO: tuple[str, ...] = (
+    "रेजेंसी", "अस्पताल", "डॉक्टर", "विभाग", "विशेषज्ञ", "ओपीडी",
+    "कानपुर", "लखनऊ", "गोरखपुर", "कन्नौज", "पोर्टल", "दवा", "नुस्खा",
+    "पर्चा", "पंजीकरण", "रजिस्टर", "लॉगिन", "मदद", "जानकारी", "सुविधा",
+    "आश्रित", "देखभाल", "समय",
+)
+
+
 def _keyword_intent_fallback(text: str) -> str:
     """Cheap keyword classifier used when OpenAI is unavailable, or when
     the LLM's label can't be normalised. Defaults to ``regency_info`` for
     ambiguous-but-platform-shaped inputs so the RAG path still runs and
     the user gets a real answer instead of the scope-guard fallback.
 
-    Order matters — more specific intents must be checked first.
+    Order matters — more specific intents must be checked first, and
+    ``emergency`` is checked before everything (see ``_EMERGENCY_KEYWORDS``).
+    Each label pairs its Latin-script terms with a Devanagari tuple so the
+    two scripts stay in step; adding a term to one without the other is the
+    drift that made Hindi the weakest language on this path.
     """
     t = text.lower()
-    if any(w in t for w in ("emergency", "ambulance", "heart attack", "stroke",
-                            "unconscious", "bleeding", "112", "1337")):
+    if _is_emergency_text(text):
         return "emergency"
+    # Billing precedes appointment, and that ordering is load-bearing.
+    #
+    # Every billing term is unambiguously about money (bill, fee, cost,
+    # payment, insurance, invoice); the appointment tuple is mostly generic
+    # verbs (book, consult, schedule, cancel) that also appear in questions
+    # *about* a service rather than requests *for* one. With appointment first,
+    # "how much does a cardiology consultation cost" matched "consult" and
+    # never reached billing — the user asked a price question and got routed
+    # into booking.
+    #
+    # This is the docstring's own "more specific intents must be checked first"
+    # rule applied properly: a message naming money is a money question even
+    # when it also names the service being priced. The reverse reading — that
+    # "consultation" outranks "cost" — has no such justification.
+    #
+    # Accepted consequence: a compound like "book an appointment, do you take
+    # insurance?" now answers the money half. Both halves are legitimate
+    # readings of a two-part question, and neither is unsafe.
+    if any(w in t for w in ("bill", "fee", "cost", "payment", "insurance",
+                            "cashless", "invoice", "outstanding")) or \
+            _BILLING_WORD_RE.search(t) or \
+            any(w in t for w in _DEV_BILLING) or _DEV_GUARDED_BILLING_RE.search(t):
+        return "billing"
     # Note: bare "opd" is deliberately NOT here — "OPD timings"/"OPD hours"
     # is a facility-info question, not a booking. "book an OPD slot" still
     # routes to appointment via "book"/"slot".
     if any(w in t for w in ("appointment", "book", "consult", "schedule",
-                            "slot", "reschedule", "cancel")):
+                            "slot", "reschedule", "cancel")) or \
+            any(w in t for w in _DEV_APPOINTMENT):
         return "appointment"
     if any(w in t for w in ("report", "lab", "test result", "blood report",
-                            "loinc", "panel")):
+                            "loinc", "panel")) or \
+            any(w in t for w in _DEV_LAB_REPORT):
         return "lab_report"
-    if any(w in t for w in ("bill", "fee", "cost", "payment", "insurance",
-                            "cashless", "invoice", "outstanding")):
-        return "billing"
-    # Only flag pure greetings — avoid catching "hi, can you find a doctor".
+    # Only flag pure greetings — avoid catching "hi, can you find a doctor"
+    # (or "नमस्ते, डॉक्टर चाहिए").
     short = t.strip()
-    if short in ("hi", "hello", "hey", "namaste", "namaskar", "yo"):
+    if short in ("hi", "hello", "hey", "namaste", "namaskar", "yo") or short in _DEV_GREETING:
         return "greeting"
     # Consent_response only fires on isolated yes/no — full sentences
     # should not be misread as a consent reply (covered below).
-    if short in ("yes", "no", "haan", "nahi", "हाँ", "नहीं", "ok", "agree", "decline"):
+    # "हां" (no chandrabindu) is at least as common as "हाँ" in typed Hindi —
+    # phone keyboards produce both, and an exact-match list must carry each.
+    if short in ("yes", "no", "haan", "nahi", "हाँ", "हां", "नहीं", "नही",
+                 "ठीक है", "सहमत", "ok", "agree", "decline"):
         return "consent_response"
     # Anything else that mentions a platform noun → regency_info.
     if any(w in t for w in ("Saral", "hospital", "doctor", "specialty",
@@ -274,7 +478,8 @@ def _keyword_intent_fallback(text: str) -> str:
                             "portal", "dashboard", "vitals", "prescription",
                             "medication", "caregiver", "dependent", "register",
                             "sign up", "login", "account", "aria", "help",
-                            "what can you", "how do i", "how to")):
+                            "what can you", "how do i", "how to")) or \
+            any(w in t for w in _DEV_REGENCY_INFO):
         return "regency_info"
     # Default — keep the RAG path warm. The retriever + scope-guard rule
     # in ARIA_SYSTEM will still bounce truly unrelated queries.

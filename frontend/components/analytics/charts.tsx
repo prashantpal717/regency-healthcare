@@ -259,3 +259,139 @@ export function AreaChart({
     </svg>
   );
 }
+
+// ── Heatmap ───────────────────────────────────────────────────────────────────
+/**
+ * Weekday × hour grid, coloured by intensity.
+ *
+ * The one primitive the analytics suite was missing. Built as a CSS grid rather
+ * than SVG because every cell needs its own tooltip and the layout is a plain
+ * matrix — SVG would buy nothing and cost accessibility.
+ *
+ * `mode` picks the colour ramp:
+ *   • `"intensity"` — single-hue ramp by relative volume (how busy).
+ *   • `"sentiment"` — diverging red→neutral→green ramp over a −1…+1 score,
+ *     so a bad hour reads as red at a glance instead of merely "dark".
+ *
+ * Cells with no data render as muted rather than as the ramp's zero colour: an
+ * hour with no conversations is *absent*, not neutral-sentiment, and colouring
+ * it like a real reading would invent data that was never observed.
+ */
+export interface HeatCell {
+  weekday: number; // 0 = Monday
+  hour: number;
+  count: number;
+  value?: number; // −1…+1 when mode = "sentiment"
+}
+
+export function Heatmap({
+  data,
+  mode = "intensity",
+  weekdayLabels,
+  className,
+}: {
+  data: HeatCell[];
+  mode?: "intensity" | "sentiment";
+  weekdayLabels: string[];
+  className?: string;
+}) {
+  const byKey = new Map(data.map((d) => [`${d.weekday}-${d.hour}`, d]));
+  const max = Math.max(1, ...data.map((d) => d.count));
+
+  const colorFor = (cell?: HeatCell): string => {
+    if (!cell || cell.count === 0) return "hsl(var(--muted))";
+    if (mode === "sentiment") {
+      const v = cell.value ?? 0;
+      // Diverging ramp: red (−1) → amber (0) → emerald (+1).
+      const hue = v <= 0 ? 0 + (v + 1) * 38 : 38 + v * 122;
+      const alpha = 0.25 + 0.6 * (cell.count / max);
+      return `hsla(${hue}, 72%, 45%, ${alpha})`;
+    }
+    return `hsla(217, 91%, 55%, ${0.12 + 0.88 * (cell.count / max)})`;
+  };
+
+  return (
+    <div className={cn("overflow-x-auto", className)}>
+      <div className="min-w-[640px]">
+        {/* Hour axis — every 3rd hour labelled so the row stays readable. */}
+        <div className="mb-1 grid grid-cols-[2.5rem_repeat(24,1fr)] gap-px">
+          <span />
+          {Array.from({ length: 24 }, (_, h) => (
+            <span key={h} className="text-center text-[9px] text-muted-foreground tabular-nums">
+              {h % 3 === 0 ? h : ""}
+            </span>
+          ))}
+        </div>
+
+        {weekdayLabels.map((label, wd) => (
+          <div key={label} className="grid grid-cols-[2.5rem_repeat(24,1fr)] gap-px">
+            <span className="flex items-center pr-1 text-[10px] font-medium text-muted-foreground">
+              {label}
+            </span>
+            {Array.from({ length: 24 }, (_, h) => {
+              const cell = byKey.get(`${wd}-${h}`);
+              return (
+                <div
+                  key={h}
+                  className="aspect-square rounded-[2px] transition-colors"
+                  style={{ backgroundColor: colorFor(cell) }}
+                  title={
+                    cell && cell.count
+                      ? `${label} ${String(h).padStart(2, "0")}:00 — ${cell.count}` +
+                        (mode === "sentiment" ? ` · ${(cell.value ?? 0).toFixed(2)}` : "")
+                      : `${label} ${String(h).padStart(2, "0")}:00 — 0`
+                  }
+                />
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Funnel ────────────────────────────────────────────────────────────────────
+/**
+ * Horizontal funnel with per-step conversion and drop-off.
+ *
+ * Bar width is each step's share of the *entry cohort*, so the visual shape is
+ * the conversion story — the panel exists to make the biggest drop obvious
+ * without reading any numbers.
+ */
+export function FunnelChart({
+  steps,
+  dropOffLabel,
+}: {
+  steps: { label: string; count: number; conversion: number; drop_off: number }[];
+  dropOffLabel: string;
+}) {
+  return (
+    <div className="space-y-2">
+      {steps.map((s, i) => (
+        <div key={s.label} className="space-y-1">
+          <div className="flex items-baseline justify-between text-sm">
+            <span className="font-medium">{s.label}</span>
+            <span className="tabular-nums text-muted-foreground">
+              {s.count} · {s.conversion}%
+            </span>
+          </div>
+          <div className="h-7 w-full overflow-hidden rounded-md bg-muted">
+            <div
+              className="h-full rounded-md transition-[width] duration-700 ease-out"
+              style={{
+                width: `${Math.max(2, s.conversion)}%`,
+                backgroundColor: PALETTE[i % PALETTE.length],
+              }}
+            />
+          </div>
+          {i > 0 && s.drop_off > 0 && (
+            <p className="text-[11px] text-muted-foreground">
+              −{s.drop_off}% {dropOffLabel}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
