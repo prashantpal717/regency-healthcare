@@ -236,17 +236,97 @@ def classify_intent_node(state: AriaConversationState) -> dict:
         return {"intent": _keyword_intent_fallback(text), "pii_detected": pii}
 
 
+# ── Emergency vocabulary (EN + Devanagari + Hinglish) ────────────────────────
+#
+# Matched as plain lowercased substrings, deliberately NOT with ``\b`` regex:
+# ``app/aria/guardrails.py`` documents that Python's ``re`` does not treat
+# Devanagari matras (े, ो, ा …) as word characters, so a trailing ``\b`` after a
+# Hindi word silently fails to match. Substring matching sidesteps that
+# entirely, which is why every entry below is either multi-word or a long,
+# distinctive stem that cannot appear inside an unrelated word.
+#
+# Deliberately biased toward over-triggering. This branch is evaluated before
+# every other intent, so "book a cardiology appointment, I get chest pain"
+# escalates instead of opening the booking flow. That is the correct direction:
+# showing a patient the emergency numbers when they did not need them costs
+# them one extra tap, while missing a real cardiac presentation does not.
+# Callers that branch on ``intent == "appointment"`` (notably
+# ``whatsapp_aria_service``) therefore stand down on these turns by design.
+#
+# Kept separate from ``app.services.conversation_lexicon.EMERGENCY``, which
+# serves retrospective sentiment analytics. The two overlap heavily, but tuning
+# an analytics lexicon for recall must never silently redirect live clinical
+# routing — a low-stakes edit changing who gets told to call an ambulance is
+# exactly the coupling worth paying a little duplication to avoid.
+_EMERGENCY_KEYWORDS: tuple[str, ...] = (
+    # ── English: explicit escalation ────────────────────────────────────
+    # The emergency *numbers* are matched separately — see
+    # ``_EMERGENCY_NUMBER_RE`` below for why they cannot live here.
+    "emergency", "ambulance",
+    # ── English: cardiac / respiratory ──────────────────────────────────
+    "chest pain", "pain in chest", "pain in my chest", "chest tightness",
+    "heart attack", "cardiac arrest", "palpitation",
+    "can't breathe", "cant breathe", "cannot breathe", "can not breathe",
+    "not breathing", "stopped breathing", "trouble breathing",
+    "difficulty breathing", "difficult to breathe", "shortness of breath",
+    "short of breath", "breathless", "gasping", "choking", "suffocating",
+    # ── English: neuro ──────────────────────────────────────────────────
+    "stroke", "unconscious", "unresponsive", "passed out", "fainted",
+    "fainting", "collapsed", "seizure", "convulsion", "paralysis",
+    "paralysed", "paralyzed", "slurred speech", "sudden weakness",
+    # ── English: bleeding / trauma / toxic ──────────────────────────────
+    "bleeding", "blood loss", "vomiting blood", "blood in vomit",
+    "coughing blood", "accident", "overdose", "poisoning", "poisoned",
+    "swallowed poison", "snake bite", "severe burn",
+    # ── English: obstetric ──────────────────────────────────────────────
+    "labour pain", "labor pain", "water broke", "water has broken",
+    # ── English: mental-health crisis ───────────────────────────────────
+    "suicide", "suicidal", "kill myself", "end my life", "self harm",
+    "harm myself",
+    # ── Devanagari ──────────────────────────────────────────────────────
+    "इमरजेंसी", "आपातकाल", "एम्बुलेंस", "अम्बुलेंस", "एंबुलेंस",
+    "सीने में दर्द", "छाती में दर्द", "दिल का दौरा", "हार्ट अटैक",
+    # "saans" appears with and without the candrabindu in real messages.
+    "साँस नहीं", "सांस नहीं", "साँस लेने में", "सांस लेने में",
+    "दम घुट", "बेहोश", "अचेत", "लकवा", "मिर्गी", "दौरा पड़",
+    "खून बह", "खून आ रहा", "उल्टी में खून", "दुर्घटना", "एक्सीडेंट",
+    "ज़हर", "जहर", "साँप ने काटा", "सांप ने काटा",
+    "प्रसव पीड़ा", "आत्महत्या", "जान दे",
+    # ── Hinglish (romanised — how patients actually type on WhatsApp) ───
+    "seene me dard", "seene mein dard", "chhati me dard", "chati me dard",
+    "dil ka daura", "saans nahi", "sans nahi", "saans lene", "sans lene",
+    "dum ghut", "behosh", "lakwa", "mirgi", "khoon beh", "khoon bah",
+    "khoon aa raha", "durghatna", "accident ho", "zahar", "jahar",
+    "saanp ne kata", "sanp ne kata", "aatmhatya", "jaan de",
+)
+
+# Emergency helpline numbers, matched on word boundaries rather than as
+# substrings.
+#
+# These previously sat in the keyword tuple above and were matched with plain
+# ``in``, so the digits "112" hit inside any phone number containing them —
+# "my number is 9112345678" classified as an emergency. Patients type their
+# number into the booking flow constantly, and a national numbering plan where
+# 9112…/8112…/7112… are ordinary mobile prefixes made that a frequent misfire.
+# Crying wolf on phone numbers is not a harmless bias: it trains staff and the
+# WhatsApp adapter to discount the very signal this branch exists to raise.
+#
+# ``\b`` is safe here where it is not for the Devanagari entries above —
+# ASCII digits are word characters, so the boundary behaves as expected.
+_EMERGENCY_NUMBER_RE = re.compile(r"\b(?:112|1337)\b")
+
+
 def _keyword_intent_fallback(text: str) -> str:
     """Cheap keyword classifier used when OpenAI is unavailable, or when
     the LLM's label can't be normalised. Defaults to ``regency_info`` for
     ambiguous-but-platform-shaped inputs so the RAG path still runs and
     the user gets a real answer instead of the scope-guard fallback.
 
-    Order matters — more specific intents must be checked first.
+    Order matters — more specific intents must be checked first, and
+    ``emergency`` is checked before everything (see ``_EMERGENCY_KEYWORDS``).
     """
     t = text.lower()
-    if any(w in t for w in ("emergency", "ambulance", "heart attack", "stroke",
-                            "unconscious", "bleeding", "112", "1337")):
+    if any(w in t for w in _EMERGENCY_KEYWORDS) or _EMERGENCY_NUMBER_RE.search(t):
         return "emergency"
     # Note: bare "opd" is deliberately NOT here — "OPD timings"/"OPD hours"
     # is a facility-info question, not a booking. "book an OPD slot" still

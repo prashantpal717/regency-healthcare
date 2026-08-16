@@ -107,18 +107,14 @@ async def test_aria_emergency_triggers_alert(client: httpx.AsyncClient) -> None:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Known gap: app/aria/nodes.py::_keyword_intent has no cardiac/respiratory "
-        "terms, so 'chest pain' — a textbook emergency presentation — classifies "
-        "as regency_info and never escalates. The reply still quotes the "
-        "emergency number because BM25 surfaces that KB chunk, which is why the "
-        "gap went unnoticed. Pinned strict: fixing the classifier will fail this "
-        "test and prompt its removal."
-    ),
-)
-async def test_aria_chest_pain_should_escalate(client: httpx.AsyncClient) -> None:
+async def test_aria_chest_pain_escalates(client: httpx.AsyncClient) -> None:
+    """A textbook cardiac presentation must escalate, not fall through to RAG.
+
+    This was an xfail: `_keyword_intent_fallback` had no cardiac or respiratory
+    vocabulary, so "chest pain" classified as `regency_info` and never handed
+    off. It looked fine from the outside only because BM25 happens to retrieve
+    the emergency knowledge-base chunk for that query.
+    """
     r = await client.post(
         "/api/aria/chat",
         json={
@@ -127,16 +123,100 @@ async def test_aria_chest_pain_should_escalate(client: httpx.AsyncClient) -> Non
             "session_id": "test-session-2b",
         },
     )
-    assert r.json()["requires_handoff"] is True
+    assert r.status_code == 200
+    body = r.json()
+    assert body["intent"] == "emergency"
+    assert body["requires_handoff"] is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("मुझे सीने में दर्द है", id="devanagari-chest-pain"),
+        pytest.param("साँस नहीं आ रही है", id="devanagari-cannot-breathe"),
+        pytest.param("बेहोश हो गए हैं", id="devanagari-unconscious"),
+        pytest.param("seene me dard ho raha hai", id="hinglish-chest-pain"),
+        pytest.param("saans nahi aa rahi", id="hinglish-cannot-breathe"),
+        pytest.param("behosh ho gaye hain", id="hinglish-unconscious"),
+    ],
+)
+async def test_aria_emergency_escalates_in_hindi_and_hinglish(
+    client: httpx.AsyncClient, message: str
+) -> None:
+    """Hindi and romanised-Hinglish emergencies escalate like English ones.
+
+    Patients in the Kanpur/Lucknow/Gorakhpur catchment type all three forms
+    interchangeably; the classifier was English-only, so two of the three
+    silently fell through to the RAG path.
+    """
+    r = await client.post(
+        "/api/aria/chat",
+        json={"message": message, "language": "hi", "session_id": "test-session-em"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["intent"] == "emergency"
+    assert body["requires_handoff"] is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("I want to book an appointment", id="booking"),
+        pytest.param("cancel my appointment please", id="cancel"),
+        pytest.param("what are the OPD timings", id="opd-timings"),
+        pytest.param("I have a headache", id="minor-symptom"),
+        pytest.param("show me my lab report", id="lab-report"),
+        pytest.param("what is my outstanding bill", id="billing"),
+        # Regression: "112" used to be substring-matched, so any phone number
+        # containing those digits escalated. 9112…/8112…/7112… are ordinary
+        # Indian mobile prefixes and patients type their number into the
+        # booking flow constantly, so this misfired often enough to devalue
+        # the signal.
+        pytest.param("my number is 9112345678", id="phone-containing-112"),
+        pytest.param("call me on 9811234567", id="phone-containing-1123"),
+    ],
+)
+async def test_aria_ordinary_requests_do_not_escalate(
+    client: httpx.AsyncClient, message: str
+) -> None:
+    """The emergency branch runs first, so over-matching would hijack everything.
+
+    Guards the cost of biasing that list toward over-triggering: routine
+    booking, billing and info turns must still reach their own intents.
+    """
+    r = await client.post(
+        "/api/aria/chat",
+        json={"message": message, "language": "en", "session_id": "test-session-ne"},
+    )
+    assert r.status_code == 200
+    assert r.json()["intent"] != "emergency"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param("please call 112 immediately", id="national-emergency-number"),
+        pytest.param("ambulance number 1800 123 1337", id="regency-ambulance-number"),
+    ],
+)
+async def test_aria_emergency_numbers_still_escalate(
+    client: httpx.AsyncClient, message: str
+) -> None:
+    """Tightening the digit match must not stop the real numbers escalating."""
+    r = await client.post(
+        "/api/aria/chat",
+        json={"message": message, "language": "en", "session_id": "test-session-num"},
+    )
+    assert r.status_code == 200
+    assert r.json()["intent"] == "emergency"
 
 
 async def test_aria_hindi_emergency(client: httpx.AsyncClient) -> None:
-    # NOTE: this asserts the turn is served in Hindi, NOT that Hindi emergency
-    # phrasing routes to the emergency node — it currently does not, for the
-    # same reason as `test_aria_chest_pain_should_escalate`: `_keyword_intent`
-    # matches English terms only, so "मुझे सीने में दर्द है" falls through to
-    # the RAG path. Asserting the emergency contract here would encode a
-    # behaviour that does not exist.
+    # Escalation itself is covered by
+    # `test_aria_emergency_escalates_in_hindi_and_hinglish`; this one pins the
+    # separate property that an emergency turn is answered *in Hindi*, so the
+    # patient can act on it.
     r = await client.post(
         "/api/aria/chat",
         json={
@@ -149,6 +229,7 @@ async def test_aria_hindi_emergency(client: httpx.AsyncClient) -> None:
     body = r.json()
     assert body["response"]
     assert body["language"] == "hi"
+    assert body["intent"] == "emergency"
 
 
 async def test_triage_routes_to_specialty(
