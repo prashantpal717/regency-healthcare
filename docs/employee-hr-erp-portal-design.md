@@ -15,14 +15,14 @@
 
 ## 0. Executive summary
 
-Regency runs three hospitals (Kanpur · Lucknow · Gorakhpur) but has **no
+Saral runs three hospitals (Kanpur · Lucknow · Gorakhpur) but has **no
 native system for the people who run them**. Staff exist only as `User`
 rows with a non-patient role; there is no employee master, no attendance,
 no leave, no payroll, no rostering, and no credential tracking. This
 document specifies an **Employee Management / HR & Workforce ERP** that
 closes that gap.
 
-The reference platform Regency uses today (an HRMThread-style HRMS) is a
+The reference platform Saral uses today (an HRMThread-style HRMS) is a
 competent **generic** payroll+HR suite. The market analysis is blunt about
 the opportunity: **no Indian product today bundles NABH credentialing +
 Indian statutory payroll + 24×7 clinical rostering in one system.** Generic
@@ -37,7 +37,7 @@ NMC / State Medical & Nursing Councils. So this build is deliberately
 - **Healthcare moat layer** — credentialing & privileging, license/
   registration-renewal tracking, clinical duty rosters with skill-mix
   safety, on-call/locum, CME, NABH HRM evidence. **This is the
-  differentiation** — what makes it *Regency's* ERP, not a rebadged HRMS.
+  differentiation** — what makes it *Saral's* ERP, not a rebadged HRMS.
 
 **Key decision: we build, not buy — and we extend, not reinvent.** ~70% of
 the cross-cutting plumbing a commercial HRMS sells as premium already
@@ -65,7 +65,7 @@ one consent model, one audit trail.
 
 ## 1. Why this is not "just another HRMS"
 
-The reference HRMS catalogue Regency shared covers the generic surface
+The reference HRMS catalogue Saral shared covers the generic surface
 well: employee database, payroll, attendance, leave, recruitment, PMS,
 training, travel, loans, reimbursements, ESS, mobile, onboarding, payroll
 outsourcing. We will match all of it across the phases. But three facts
@@ -84,7 +84,7 @@ from the market analysis reshape the strategy:
    standards for doctors / nursing / para-clinical staff — verified,
    documented, periodically updated, with privileges granted in line with
    qualification & registration. No Indian HRMS bundles this with payroll
-   and 24×7 rostering. **That gap is Regency's moat.**
+   and 24×7 rostering. **That gap is Saral's moat.**
 
 ---
 
@@ -159,7 +159,7 @@ Legend: 🟢 MVP (Phase 1) · 🟡 Phase 2 · 🔵 Phase 3 (healthcare moat)
 
 ---
 
-## 5. 🟢 Phase 1 — MVP (the demo presented to Regency)
+## 5. 🟢 Phase 1 — MVP (the demo presented to Saral)
 
 **Goal:** a coherent, clickable, *real-data* slice that proves (a) we match
 HRMS table-stakes including full Indian statutory and (b) we already speak
@@ -225,7 +225,7 @@ implications to manage:
    0.75% / 3.25%; PT state slabs; LWF cycles; TDS new vs old regime) must
    be confirmed against **EPFO / ESIC / state PT & LWF / Income-Tax primary
    portals** — vendor blogs lag rate notifications, and several changed in
-   2024–2026. **Note: UP (all three Regency cities) currently levies no
+   2024–2026. **Note: UP (all three Saral cities) currently levies no
    Professional Tax** — but we build the state-configurable engine anyway
    and demo it with a PT-levying state for expansion credibility.
 2. **Filing-file formats have exact specs** — EPFO ECR text layout, ESIC
@@ -250,7 +250,7 @@ implications to manage:
 | **S3 — Payroll engine** | `salary_structures`/`salary_components`/`payroll_runs`/`payslips`; formula engine; consume S2 data; bilingual payslip PDF | S2 |
 | **S4 — Statutory** | Effective-dated config tables; PF/ESIC/PT/LWF/TDS computation + file generators; Form 16; bank file; Tally JV | S3 + verification |
 | **S5 — ESS + moat teasers** | Employee/manager ESS pages; license tracker + scanner job; read-only roster grid; manager approval dashboards | S1–S4 |
-| **S6 — Demo polish** | Seed realistic Regency data (3 branches, wards, clinical + non-clinical staff), storyboard rehearsal, audit/DPDP verification, test coverage ≥ 70% | all |
+| **S6 — Demo polish** | Seed realistic Saral data (3 branches, wards, clinical + non-clinical staff), storyboard rehearsal, audit/DPDP verification, test coverage ≥ 70% | all |
 
 Each stage uses the canonical router→service→model→schema→test pattern +
 an Alembic migration (0028+), and runs through the

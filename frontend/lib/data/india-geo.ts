@@ -10,7 +10,7 @@
  * ---------------
  * • All 28 states + 8 union territories listed in `INDIAN_STATES` so the
  *   state dropdown is complete.
- * • Full district list only for `UTTAR_PRADESH` (Regency's primary
+ * • Full district list only for `UTTAR_PRADESH` (Saral's primary
  *   catchment — Kanpur, Lucknow, Gorakhpur, plus surrounding 70+
  *   districts). Patients from non-UP states see a free-text input for
  *   district instead of a dropdown.

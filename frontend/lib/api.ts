@@ -1,5 +1,5 @@
 /**
- * Typed HTTP client and domain type catalogue for the Regency Healthcare API.
+ * Typed HTTP client and domain type catalogue for the Saral Healthcare API.
  *
  * This file is the single source of truth for every request shape, response
  * shape, and API function the frontend uses.  MSW handlers import the same

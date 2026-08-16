@@ -1,7 +1,7 @@
 export const en = {
   // ── Common ────────────────────────────────────────────────────────────────
   common: {
-    appName: "Regency Healthcare",
+    appName: "Saral Healthcare",
     tagline: "Your Health, Our Priority",
     loading: "Loading...",
     error: "Something went wrong",
@@ -65,7 +65,7 @@ export const en = {
       trustLine: "Trusted by 1,00,000+ families across Uttar Pradesh",
     },
     why: {
-      eyebrow: "WHY REGENCY",
+      eyebrow: "WHY Saral",
       title: "Care designed around you, not the queue.",
       subtitle: "Modern medicine, modern experience — across every touchpoint.",
       items: {
@@ -168,7 +168,7 @@ export const en = {
       },
     },
     // Regional Firsts — the four institutional differentiators that make
-    // Regency the destination of choice across the Kanpur-Lucknow-Gorakhpur
+    // Saral the destination of choice across the Kanpur-Lucknow-Gorakhpur
     // corridor. Surfaced as 2x2 hero cards on /home.
     firsts: {
       eyebrow: "REGIONAL FIRSTS",
@@ -259,18 +259,18 @@ export const en = {
       "I'm diabetic and feeling dizzy",
     ],
     // ── New LangGraph chatbot keys ────────────────────────────────────
-    greeting: "Hello! I'm Aria, your Regency Healthcare assistant. How can I help you today?",
+    greeting: "Hello! I'm Aria, your Saral Healthcare assistant. How can I help you today?",
     thinking: "Aria is thinking...",
     callUs: "Call Us",
     clearChat: "Clear chat",
     quickBook: "Book Appointment",
     greetingTagText: "Hi! Ask me anything",
     errorFallback: "Sorry, I'm having trouble. Please call 92 2805 2805.",
-    offScope: "I'm specialized for Regency Healthcare queries.",
+    offScope: "I'm specialized for Saral Healthcare queries.",
     consent: {
       title: "Your privacy matters",
       body:
-        "Before I help with your booking, I need consent to use your name and phone number to create and manage your appointment — per India's DPDP Act 2023. Retained per Regency's data policy; never shared for any other purpose. Withdraw anytime by calling 92 2805 2805.",
+        "Before I help with your booking, I need consent to use your name and phone number to create and manage your appointment — per India's DPDP Act 2023. Retained per Saral's data policy; never shared for any other purpose. Withdraw anytime by calling 92 2805 2805.",
       accept: "I consent",
       decline: "No thanks",
     },
@@ -413,7 +413,7 @@ export const en = {
 
   // ── Hospitals page ────────────────────────────────────────────────────────
   hospitalsPage: {
-    eyebrow: "THE REGENCY NETWORK",
+    eyebrow: "THE Saral NETWORK",
     title: "Three hospitals. One promise of trusted care.",
     subtitle: "State-of-the-art facilities anchored in Kanpur, Lucknow and Gorakhpur — connected by one electronic record.",
     bedsLabel: "Total beds",
@@ -687,7 +687,7 @@ export const en = {
       back: "Back",
       skip: "Skip — I'll add this later",
       finish: "Create my account",
-      stepAccount: { title: "Welcome to Regency", subtitle: "Let's set up your login first. Takes under a minute." },
+      stepAccount: { title: "Welcome to Saral", subtitle: "Let's set up your login first. Takes under a minute." },
       stepIdentity: { title: "Tell us about you", subtitle: "Your name and a few basics help us personalise your care." },
       stepAddress: { title: "Where can we reach you?", subtitle: "We use this to route you to the nearest centre and dispatch your reports." },
       stepMedical: { title: "Your health snapshot", subtitle: "All optional — share what helps us care for you better. Add later from your profile if you prefer." },
@@ -758,7 +758,7 @@ export const en = {
       intro:
         "Per India's Digital Personal Data Protection (DPDP) Act 2023 and the IT Act 2000, we need your explicit consent before storing your personal and health data. You can review or withdraw these consents from your profile at any time.",
       dataProcessing: {
-        title: "I consent to Regency Healthcare processing my personal and health data for medical care purposes.",
+        title: "I consent to Saral Healthcare processing my personal and health data for medical care purposes.",
         detail:
           "Required to create an account. We use your data only to schedule appointments, manage prescriptions, store lab results, and deliver care. Data is stored within India and shared only with treating clinicians or where required by law.",
       },
@@ -773,7 +773,7 @@ export const en = {
       },
       mustAgree: "You must agree to the data-processing consent to create an account.",
       yourRights:
-        "Your rights: access, correction, erasure, grievance redress. Email privacy@regencyhealthcare.in or call 92 2805 2805 for any request.",
+        "Your rights: access, correction, erasure, grievance redress. Email privacy@saralhealthcare.in or call 92 2805 2805 for any request.",
       policyVersion: "Policy version",
       consentedOn: "Consented on",
     },
@@ -921,7 +921,7 @@ export const en = {
     eyebrow: "HOSPITAL OPERATIONS AI",
     title: "Real-Time Intelligence Across All Facilities",
     subtitle:
-      "Live operational metrics, predictive bed management, and AI-optimised patient flow — for every Regency facility.",
+      "Live operational metrics, predictive bed management, and AI-optimised patient flow — for every Saral facility.",
     selectFacility: "Select Facility",
     metrics: {
       bed_occupancy: "Bed Occupancy",
@@ -1093,16 +1093,16 @@ export const en = {
     notice:
       "This area is restricted to hospital administrators and clinicians. Unauthorised access is prohibited.",
     demoTitle: "Demo credentials",
-    demoAdmin: "admin@regencyhealth.co.in / Admin@4321",
-    demoDoctor: "rajesh.sharma@regencyhealth.co.in / Rajesh@4321",
-    demoPharmacist: "pharmacist@regencyhealth.co.in / Pharmacist@4321",
-    demoNurse: "nurse@regencyhealth.co.in / Nurse@4321",
-    demoReception: "reception@regencyhealth.co.in / Reception@4321",
-    demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
-    demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
-    demoEmployee: "employee@regencyhealth.co.in / Employee@4321  ·  hr@regencyhealth.co.in / HrManager@4321",
-    demoBloodBank: "bloodbank@regencyhealth.co.in / BloodBank@4321  ·  bloodbank.tech@regencyhealth.co.in / BloodTech@4321",
-    demoAnalytics: "leadership@regencyhealth.co.in / demo1234",
+    demoAdmin: "admin@saralhealth.co.in / Admin@4321",
+    demoDoctor: "rajesh.sharma@saralhealth.co.in / Rajesh@4321",
+    demoPharmacist: "pharmacist@saralhealth.co.in / Pharmacist@4321",
+    demoNurse: "nurse@saralhealth.co.in / Nurse@4321",
+    demoReception: "reception@saralhealth.co.in / Reception@4321",
+    demoBilling: "finance@saralhealth.co.in / Finance@4321  ·  billing@saralhealth.co.in / Billing@4321",
+    demoLab: "labtech@saralhealth.co.in / LabTech@4321  ·  pathologist@saralhealth.co.in / Patho@4321",
+    demoEmployee: "employee@saralhealth.co.in / Employee@4321  ·  hr@saralhealth.co.in / HrManager@4321",
+    demoBloodBank: "bloodbank@saralhealth.co.in / BloodBank@4321  ·  bloodbank.tech@saralhealth.co.in / BloodTech@4321",
+    demoAnalytics: "leadership@saralhealth.co.in / demo1234",
     backToHome: "← Back to home",
     backToHub: "Staff Portal",
     sessionExpired: "Session expired — please sign in again.",
@@ -2619,7 +2619,7 @@ export const en = {
       statusPaid: "PAID",
       print: "Print",
       close: "Close",
-      thankYou: "Thank you for choosing Regency Healthcare.",
+      thankYou: "Thank you for choosing Saral Healthcare.",
     },
     enquiry: {
       title: "Availability enquiry",
@@ -3723,7 +3723,7 @@ export const en = {
       timeEstimate: "Takes about a minute",
       questionsLabel: "quick questions",
       consent:
-        "I agree that my feedback may be used to improve Regency Healthcare services (Privacy Policy v1.0).",
+        "I agree that my feedback may be used to improve Saral Healthcare services (Privacy Policy v1.0).",
       start: "Start",
     },
     nav: {
@@ -3751,7 +3751,7 @@ export const en = {
     },
     gone: {
       title: "This survey link is no longer active",
-      body: "It may have already been submitted, or the link has expired. Thank you for being with Regency Healthcare.",
+      body: "It may have already been submitted, or the link has expired. Thank you for being with Saral Healthcare.",
     },
     notFound: {
       title: "Survey not found",
@@ -3908,7 +3908,7 @@ export const en = {
     showPassword: "Show password",
     hidePassword: "Hide password",
     toggleLanguage: "Switch to Hindi",
-    logoAlt: "Regency Healthcare Logo",
+    logoAlt: "Saral Healthcare Logo",
     emergencyCallButton: "Call emergency number",
     loadingSpinner: "Loading, please wait",
   },
@@ -4700,13 +4700,13 @@ export const en = {
     },
     public: {
       title: "Blood Availability",
-      subtitle: "Live blood-stock availability at Regency Healthcare blood banks.",
+      subtitle: "Live blood-stock availability at Saral Healthcare blood banks.",
       out: "Out of stock",
       low: "Low",
       ok: "Available",
       units: "units",
       donateTitle: "Become a blood donor",
-      donateBody: "One donation can save up to three lives. Visit your nearest Regency blood bank to donate.",
+      donateBody: "One donation can save up to three lives. Visit your nearest Saral blood bank to donate.",
       emergency: "For emergency blood requirements, call",
       updated: "Updated live",
     },
@@ -5707,7 +5707,7 @@ export const en = {
       noRecords: "No records match your filters.",
     },
     chat: {
-      assistantName: "Regency AI",
+      assistantName: "Saral AI",
       tagline: "Grounded across 6 live systems · no hallucinations",
       scopeTitle: "Connected data sources",
       newBadge: "New",

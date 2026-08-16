@@ -42,7 +42,7 @@ Usage
 -----
 >>> from app.config import settings
 >>> settings.DATABASE_URL
-'sqlite+aiosqlite:///./regency.db'
+'sqlite+aiosqlite:///./Saral.db'
 >>> settings.ai_mode
 'demo'
 """
@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     # ── Database ──────────────────────────────────────────────────────────
     # Defaults to a local SQLite file so `uvicorn app.main:app` works on a
     # fresh checkout without spinning up Postgres.
-    DATABASE_URL: str = "sqlite+aiosqlite:///./regency.db"
+    DATABASE_URL: str = "sqlite+aiosqlite:///./Saral.db"
 
     # ── Redis ─────────────────────────────────────────────────────────────
     # Optional. Features that need it (OTP cache, rate limiting) degrade
@@ -185,7 +185,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     LOG_LEVEL: str = "INFO"
     CORS_ORIGINS: str = "http://localhost:3000"
-    # Verified Regency Central Emergency Trauma Hotline (per institutional
+    # Verified Saral Central Emergency Trauma Hotline (per institutional
     # registry REG-RAW-DATA-2026-V1). Kept distinct from the OPD appointment
     # line 92-2805-2805 which is documented in the knowledge base.
     EMERGENCY_PHONE: str = "0512-308111"
@@ -283,7 +283,7 @@ class Settings(BaseSettings):
     # defensive ceiling against a pathological response, not the normal case.
     WHATSAPP_ARIA_MAX_REPLY_CHARS: int = 1000
     # FAQ answer cache TTL — repeatable info questions ("visiting hours",
-    # "where is Regency Lucknow") are answered once by the LLM and then
+    # "where is Saral Lucknow") are answered once by the LLM and then
     # served from Redis for this long, saving generation tokens without
     # changing the reply's quality. 6h matches the conversation-history TTL
     # so cached copy never outlives a KB refresh by more than a shift.

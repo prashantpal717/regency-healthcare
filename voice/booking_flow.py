@@ -85,9 +85,9 @@ _QUESTION_WORDS: tuple = (
 )
 
 CLOSING_REPLY = {
-    "hi": ("आपका भी धन्यवाद! Regency Healthcare को call करने के लिए शुक्रिया — "
+    "hi": ("आपका भी धन्यवाद! Saral Healthcare को call करने के लिए शुक्रिया — "
            "ख़याल रखिए!"),
-    "en": ("You're most welcome! Thank you for calling Regency Healthcare — "
+    "en": ("You're most welcome! Thank you for calling Saral Healthcare — "
            "take care!"),
 }
 
@@ -222,10 +222,10 @@ EMERGENCY_KEYWORDS: tuple = (
 
 EMERGENCY_REPLY = {
     "hi": ("यह emergency हो सकती है — कृपया तुरंत हमारी 24 7 emergency helpline "
-           "9228052805 पर call करें, या नज़दीकी Regency emergency में पहुँचें। "
+           "9228052805 पर call करें, या नज़दीकी Saral emergency में पहुँचें। "
            "देर मत कीजिए।"),
     "en": ("This could be an emergency — please call our 24 7 emergency helpline "
-           "9228052805 right away, or go to the nearest Regency emergency. "
+           "9228052805 right away, or go to the nearest Saral emergency. "
            "Please don't wait."),
 }
 
@@ -1570,21 +1570,21 @@ class BookingFlow:
             return self._t(
                 f"तो मैं {s.doctor['full_name']} के साथ {self._spoken_day()} की "
                 f"OPD का token {s.patient_name} जी के नाम बना दूँ? Session {window} "
-                "चलेगा, बारी token number से आएगी। आपकी details Regency के "
+                "चलेगा, बारी token number से आएगी। आपकी details Saral के "
                 "system में save होंगी — हाँ बोलिए तो confirm करती हूँ।",
                 f"So shall I get an OPD token with {s.doctor['full_name']} on "
                 f"{self._spoken_day()} under the name {s.patient_name}? The session runs "
                 f"{s.chosen_session['start_time']} to {s.chosen_session['end_time']}, and your turn "
-                "comes by token number. Your details will be saved with Regency — say yes to confirm.",
+                "comes by token number. Your details will be saved with Saral — say yes to confirm.",
             )
         return self._t(
             f"तो मैं {s.doctor['full_name']} के साथ {self._spoken_day()}, "
             f"{_fmt_time_hi(s.chosen_slot['start_time'])} की tele-consultation "
-            f"{s.patient_name} जी के नाम book कर दूँ? आपकी details Regency के "
+            f"{s.patient_name} जी के नाम book कर दूँ? आपकी details Saral के "
             "system में save होंगी — हाँ बोलिए तो confirm करती हूँ।",
             f"So shall I book a tele-consultation with {s.doctor['full_name']} on "
             f"{self._spoken_day()} at {s.chosen_slot['start_time']} under the name "
-            f"{s.patient_name}? Your details will be saved with Regency — say yes to confirm.",
+            f"{s.patient_name}? Your details will be saved with Saral — say yes to confirm.",
         )
 
     async def _on_confirm(self, text: str) -> Optional[str]:

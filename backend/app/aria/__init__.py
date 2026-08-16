@@ -1,4 +1,4 @@
-"""Aria — LangGraph + OpenAI vectorless RAG chatbot for Regency Healthcare.
+"""Aria — LangGraph + OpenAI vectorless RAG chatbot for Saral Healthcare.
 
 Package layout
 --------------

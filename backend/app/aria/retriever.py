@@ -58,7 +58,7 @@ _CHUNK_RE = re.compile(
 
 
 # Purely-instructional chunks whose *body* is example user queries or
-# meta-guidance ("how to phrase things"), not Regency facts. They must never
+# meta-guidance ("how to phrase things"), not Saral facts. They must never
 # surface as an answer: their bodies contain phrases like "find a cardiologist
 # in Lucknow" that BM25-match real questions and crowd out the actual content
 # (e.g. a doctor search returning "I respond best to direct phrasing…"). Kept

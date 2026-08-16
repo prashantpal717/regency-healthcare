@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Documentation drift-guard for the Regency Healthcare repo.
+"""Documentation drift-guard for the Saral Healthcare repo.
 
 Cheap, (near) zero-false-positive checks that keep the docs honest as the
 repo grows. Run via `make docs-check` or in CI. Exits non-zero on any

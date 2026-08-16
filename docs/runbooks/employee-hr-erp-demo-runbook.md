@@ -1,6 +1,6 @@
 # Employee / HR & Workforce ERP — Demo Runbook
 
-> Presentation-ready click-through for the Regency MVP demo. Pairs with the
+> Presentation-ready click-through for the Saral MVP demo. Pairs with the
 > build plan in [`employee-hr-erp-portal-design.md`](../employee-hr-erp-portal-design.md).
 > Scope shown: **S0–S4.2** — employee master, attendance, leave,
 > full-statutory payroll (PF/ESIC/PT/LWF/TDS + Form 16/24Q), ESS, and the
@@ -30,10 +30,10 @@ The seed produces, for the HR programme:
 
 | Role | Username | Password |
 |---|---|---|
-| HR Manager | `hr@regencyhealth.co.in` | `HrManager@4321` |
-| Payroll Admin | `payroll@regencyhealth.co.in` | `Payroll@4321` |
-| Employee (ESS — Anita, nurse) | `employee@regencyhealth.co.in` | `Employee@4321` |
-| Admin (sees everything) | `admin@regencyhealth.co.in` | `Admin@4321` |
+| HR Manager | `hr@saralhealth.co.in` | `HrManager@4321` |
+| Payroll Admin | `payroll@saralhealth.co.in` | `Payroll@4321` |
+| Employee (ESS — Anita, nurse) | `employee@saralhealth.co.in` | `Employee@4321` |
+| Admin (sees everything) | `admin@saralhealth.co.in` | `Admin@4321` |
 
 ---
 

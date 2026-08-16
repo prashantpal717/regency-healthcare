@@ -407,7 +407,7 @@ Response (`201 Created`):
   "doctor_id":  "c40a…",
   "doctor_name":"Dr. Arvind Patel",
   "specialty_name_en": "Pulmonology",
-  "hospital_name_en":  "Regency Hospital, Kanpur",
+  "hospital_name_en":  "Saral Hospital, Kanpur",
   "type":   "opd",
   "status": "confirmed",
   "appointment_date": "2026-06-03",

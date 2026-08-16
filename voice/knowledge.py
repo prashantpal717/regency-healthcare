@@ -5,7 +5,7 @@ inside the existing single LLM turn rather than adding a second round-trip
 (e.g. LLM function-calling would double our already-too-high latency).
 
 Knowledge base: reads regency_knowledge.md from this same directory by
-default (a local copy of the same content the regency-healthcare platform's
+default (a local copy of the same content the Saral-healthcare platform's
 own Aria chat uses, backend/app/aria/retriever.py) -- so this project has no
 filesystem dependency on that other repo for KB facts specifically.
 REGENCY_KNOWLEDGE_PATH can still point elsewhere if needed. The
@@ -191,7 +191,7 @@ def retrieve_knowledge(query: str, skip_fuzzy: bool = False) -> Optional[str]:
 
 # ---------------------------------------------------------------------------
 # Doctor search -- specialty/city keyword tables ported verbatim from
-# regency-healthcare/backend/app/aria/doctor_lookup.py (pure Python there,
+# Saral-healthcare/backend/app/aria/doctor_lookup.py (pure Python there,
 # no DB dependency, so safe to copy rather than import across repos/venvs).
 # ---------------------------------------------------------------------------
 
@@ -409,8 +409,8 @@ DOCTOR_SPECIFIC_KEYWORDS: tuple = (
 
 # Generic search/listing verbs -- could just as easily describe a facility
 # or hospital-list question as a doctor search, so on their own (city, no
-# specialty) they're not a reliable signal. A real call asked "Regency के
-# कौन कौन से अस्पताल Kanpur में उपलब्ध हैं" (which Regency hospitals are in
+# specialty) they're not a reliable signal. A real call asked "Saral के
+# कौन कौन से अस्पताल Kanpur में उपलब्ध हैं" (which Saral hospitals are in
 # Kanpur) and "कौन" + city alone misfired as a doctor search, which then
 # suppressed KB lookup entirely (see retrieve_knowledge's skip_fuzzy) and
 # silently dropped the real facility-list answer that was sitting right
@@ -765,7 +765,7 @@ def extract_search_terms(message: str) -> Optional[dict]:
 async def search_doctors(
     specialty: Optional[str], city: Optional[str], query: Optional[str] = None
 ) -> tuple[Optional[str], list[dict]]:
-    """Calls the regency-healthcare platform's own doctor-search endpoint
+    """Calls the Saral-healthcare platform's own doctor-search endpoint
     (a plain DB query, no LLM). Returns ``(prompt_text, raw_doctor_dicts)`` —
     the raw rows let callers fetch per-doctor availability for timing
     questions. ``query`` name-matches ``full_name`` (ILIKE)."""

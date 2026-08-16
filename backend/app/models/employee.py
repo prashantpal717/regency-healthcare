@@ -1,7 +1,7 @@
 """Employee / HR domain models (HR programme S1 — Employee Master).
 
 The :class:`Employee` row is the NABH "employee personal file": one record
-per person who works at Regency, linked optionally to a login
+per person who works at Saral, linked optionally to a login
 :class:`~app.models.user.User` and, for clinicians, to the existing
 :class:`~app.models.doctor.Doctor` profile (so doctors are not duplicated).
 
@@ -131,7 +131,7 @@ class Designation(Base, TimestampMixin):
 
 
 class Employee(Base, TimestampMixin):
-    """One row per person employed by Regency — the NABH personal file.
+    """One row per person employed by Saral — the NABH personal file.
 
     ``user_id`` links to a login identity (null for not-yet-onboarded staff);
     ``doctor_id`` links to the existing clinician profile so doctors are not

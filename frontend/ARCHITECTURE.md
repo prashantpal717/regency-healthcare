@@ -635,3 +635,47 @@ For each upcoming portal (`employee`, `inventory`, `super-admin` —
   handlers + UI use the same interfaces and contract drift = TS error.
 - `useQuery({ queryFn })` infers data type — let it; don't annotate
   unless TS gets confused.
+- `tsconfig.json` is **rewritten by Next on every `next dev` / `next build`**
+  (it normalises `jsx` and appends `.next/dev/types/**/*.ts` to `include`).
+  Expect incidental churn there; don't fight it.
+
+---
+
+## 15. Build toolchain (Next 16 · React 19 · Turbopack)
+
+Upgraded from Next 14.2.4 / React 18 on 2026-07-31. Pinned in
+`package.json`: `next@16.2.12`, `react`/`react-dom@19.2.8`,
+`eslint-config-next@16.2.12`, `eslint@9`.
+
+| Concern | State |
+|---|---|
+| Bundler | **Turbopack — the default** for `next dev` and `next build`. No custom webpack config exists; if one is ever added, `next build` fails unless it also passes `--webpack`. |
+| Dev output dir | `.next/dev` (separate from `next build`), so dev + build can run concurrently. |
+| Node | **≥ 20.9 required.** `frontend/Dockerfile` and CI both pin Node 22. |
+| Lint | `next lint` was **removed** in Next 16 and `next build` no longer lints. `npm run lint` calls the ESLint CLI directly against `eslint.config.mjs` (flat config). |
+| Production output | `output: "standalone"` — unchanged, verified working under Turbopack. |
+
+### Traps this upgrade exposed
+
+- **`@import` must be the first rule in `globals.css`** — above the
+  `@tailwind` directives. Tailwind expands `@tailwind base` into thousands
+  of lines, so an `@import` written after it lands mid-file and Turbopack
+  rejects it (webpack silently tolerated it, but the resulting CSS was
+  invalid and the font never applied). This is why the Google Fonts import
+  sits at line 1.
+- **Every `page.tsx` needs a default export.** A stub that existed only to
+  placate a route-group directory (`app/(public)/page.tsx`, `export {}`)
+  now fails route typegen — `/` is served by `app/page.tsx` alone.
+- **`data-scroll-behavior="smooth"` on `<html>`** (`app/layout.tsx`) is
+  required to keep instant scroll-to-top on navigation, because
+  `globals.css` sets `html { scroll-behavior: smooth }`. Without the
+  attribute Next 16 stops overriding it and route changes smooth-scroll.
+- **React 19 types `useRef<T>(null)` as `RefObject<T | null>`.** Helpers
+  that accept a ref must widen their parameter (see `useInViewOnce` in
+  `app/(public)/home/page.tsx`).
+
+Request-time APIs (`cookies`, `headers`, `params`, `searchParams`) became
+async in Next 15 and sync access was removed in 16 — **this app is
+unaffected**: it has no `next/headers` usage, no middleware, no route
+handlers, and every dynamic-segment page is a Client Component reading
+`useParams()`.

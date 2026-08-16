@@ -1,14 +1,14 @@
 ---
 name: document-fullstack-codebase
 description: >
-  Regency Healthcare coding + documentation standards. Use when adding a
+  Saral Healthcare coding + documentation standards. Use when adding a
   feature, endpoint, component, service, portal page, or background job in
   this repo, or when running a documentation / code-quality audit. Invoke
   before coding any new feature (required by root CLAUDE.md).
 allowed-tools: Read, Grep, Glob, Edit, MultiEdit, Write, Bash
 ---
 
-# Regency Healthcare — Full-Stack Documentation & Code Quality Skill
+# Saral Healthcare — Full-Stack Documentation & Code Quality Skill
 
 > Root `CLAUDE.md` auto-loads on every turn — stack, hard rules, and slash
 > commands are already in context. Cross-cutting mechanics (caregiver,

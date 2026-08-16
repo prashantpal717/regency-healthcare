@@ -75,7 +75,7 @@ _WAIT_TIME_THRESHOLD_MINUTES = 30
 
 # Routing address stamped on auto-created service-recovery tickets — also
 # how the "you said, we did" hook recognises a ticket as feedback-born.
-RECOVERY_ROUTING_EMAIL = "feedback-recovery@regencyhealthcare.in"
+RECOVERY_ROUTING_EMAIL = "feedback-recovery@saralhealthcare.in"
 
 # Inclusive score bounds per scale type; None = free-form (text/tags).
 _SCORE_BOUNDS: dict[FeedbackScaleType, tuple[float, float] | None] = {
@@ -1149,7 +1149,7 @@ OPS_FLAG_CATEGORIES = (
 )
 
 # Routing address for urgent ops-flag work items in the grievance queue.
-OPS_FLAG_ROUTING_EMAIL = "ops-flags@regencyhealthcare.in"
+OPS_FLAG_ROUTING_EMAIL = "ops-flags@saralhealthcare.in"
 
 
 async def create_ops_flag(

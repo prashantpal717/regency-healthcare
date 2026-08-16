@@ -828,7 +828,7 @@ async def reschedule_via_aria(
 _EMERGENCY_RESPONSE_EN = (
     "🚨 **EMERGENCY ALERT**\n\n"
     "This sounds like a medical emergency. Please act immediately:\n\n"
-    f"📞 **Call Regency Healthcare Emergency: {settings.EMERGENCY_PHONE}**\n"
+    f"📞 **Call Saral Healthcare Emergency: {settings.EMERGENCY_PHONE}**\n"
     "📞 Or National Emergency: 112\n\n"
     "Do NOT wait — go to the nearest emergency room right now."
 )
@@ -836,7 +836,7 @@ _EMERGENCY_RESPONSE_EN = (
 _EMERGENCY_RESPONSE_HI = (
     "🚨 **आपातकालीन सूचना**\n\n"
     "यह एक गंभीर चिकित्सा स्थिति लगती है। कृपया तुरंत कार्रवाई करें:\n\n"
-    f"📞 **रीजेंसी हेल्थकेयर आपातकाल: {settings.EMERGENCY_PHONE}**\n"
+    f"📞 **सरल हेल्थकेयर आपातकाल: {settings.EMERGENCY_PHONE}**\n"
     "📞 राष्ट्रीय आपातकाल: 112\n\n"
     "बिल्कुल देर न करें — तुरंत नजदीकी आपातकालीन कक्ष जाएं।"
 )

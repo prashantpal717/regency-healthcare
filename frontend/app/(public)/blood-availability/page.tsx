@@ -3,7 +3,7 @@
 /**
  * Public blood-availability widget (Phase 3b).
  *
- * Unauthenticated live view of blood-stock availability per group at Regency
+ * Unauthenticated live view of blood-stock availability per group at Saral
  * blood banks, plus a "become a donor" CTA + emergency contact. No PII — reads
  * `GET /api/blood-bank/public/availability`. Polls every 30 s.
  */

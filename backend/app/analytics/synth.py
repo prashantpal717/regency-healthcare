@@ -21,7 +21,7 @@ from app.analytics.model_config import build_chat_model
 from app.analytics.planner import has_llm
 
 _SYSTEM = """\
-You are a careful hospital analytics assistant for Regency Healthcare. Answer \
+You are a careful hospital analytics assistant for Saral Healthcare. Answer \
 the question using ONLY the DATA provided (JSON, grouped by domain). Rules:
 - Never invent or estimate numbers that are not in DATA.
 - Structure the answer as: (1) a one-line headline with the direct figure(s); \

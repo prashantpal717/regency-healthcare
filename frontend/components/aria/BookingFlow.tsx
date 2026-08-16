@@ -116,7 +116,7 @@ export function BookingFlow({
     staleTime: 5 * 60_000, // catalogue doesn't change during a session
   });
 
-  // Cities: derived from the hospitals list (Regency operates in Kanpur,
+  // Cities: derived from the hospitals list (Saral operates in Kanpur,
   // Lucknow, Gorakhpur today, but we don't want to hard-code that —
   // pulling from hospitals keeps the dropdown future-proof when a new
   // facility lands).

@@ -255,7 +255,7 @@ async def _compute_payslip(
     # ── S4: auto-inject statutory deductions + employer contributions ──
     # Computed from the effective-dated config table (no-op when no config
     # rows exist, e.g. in unit tests). State is resolved from the work
-    # location; UP (Regency's cities) has no PT, so central PF/ESIC apply.
+    # location; UP (Saral's cities) has no PT, so central PF/ESIC apply.
     # TODO(prashant): a dedicated employee work-state field for multi-state PT/LWF.
     on_date = date(year, month, total_days)
     statutory_deductions, employer_contributions = await statutory_service.compute_for_payslip(

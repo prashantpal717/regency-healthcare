@@ -213,7 +213,7 @@ def create_app() -> FastAPI:
     block below from bottom to top to match request order.
     """
     app = FastAPI(
-        title="Regency Healthcare API",
+        title="Saral Healthcare API",
         description="AI-powered patient experience platform — Kanpur · Lucknow · Gorakhpur",
         version="1.0.0",
         docs_url="/api/docs",

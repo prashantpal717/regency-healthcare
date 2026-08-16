@@ -1,7 +1,7 @@
 """Blood Bank demo seed — layered onto the 5-family patient-journey dataset.
 
 Run standalone (targets whatever DATABASE_URL is active, e.g. the
-docker-compose Postgres on localhost:5432/regency), after
+docker-compose Postgres on localhost:5432/Saral), after
 ``scripts/seed_patient_journey_demo.py`` has created the 15-patient family
 dataset (Chopra / Shukla / Chawla / Kapoor / Singh):
 
@@ -547,7 +547,7 @@ async def main() -> None:
 
         # ── Camps — one per CampStatus ─────────────────────────────────
         camp1 = BloodCamp(
-            camp_code="CAMP-000001", name="Regency Voluntary Blood Drive",
+            camp_code="CAMP-000001", name="Saral Voluntary Blood Drive",
             hospital_id=hospitals["Kanpur"].id, location="Kanpur City Hall",
             organizer="Rotary Club", scheduled_date=date.today() - timedelta(days=9),
             target_units=50, status=CampStatus.completed, created_by=officer_id,
@@ -567,7 +567,7 @@ async def main() -> None:
         camp4 = BloodCamp(
             camp_code="CAMP-000004", name="Sector 12 Corporate Blood Drive",
             hospital_id=hospitals["Gorakhpur"].id, location="Sector 12 IT Park, Gorakhpur",
-            organizer="Regency CSR Cell", scheduled_date=date.today() - timedelta(days=25),
+            organizer="Saral CSR Cell", scheduled_date=date.today() - timedelta(days=25),
             target_units=60, status=CampStatus.cancelled, created_by=officer_id,
             notes="Venue withdrawn two days before the drive; rescheduled for next quarter.",
         )

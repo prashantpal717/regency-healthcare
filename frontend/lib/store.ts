@@ -8,7 +8,7 @@
  * Persistence
  * -----------
  * The `persist` middleware mirrors a whitelist of fields to `localStorage`
- * under the key `regency-app`. The whitelist (see `partialize` below) is
+ * under the key `Saral-app`. The whitelist (see `partialize` below) is
  * deliberately narrow — only fields that should survive a refresh are
  * kept. Volatile UI state like `isAriaOpen` is *not* persisted.
  *
@@ -199,7 +199,7 @@ export const useAppStore = create<AppState>()(
       }),
     }),
     {
-      name: "regency-app",
+      name: "Saral-app",
       // Only these fields survive a page refresh. UI flags like `isAriaOpen`
       // intentionally reset on reload.
       partialize: (s) => ({

@@ -25,7 +25,7 @@ async def test_openapi_schema(client: httpx.AsyncClient) -> None:
     r = await client.get("/api/openapi.json")
     assert r.status_code == 200
     schema = r.json()
-    assert schema["info"]["title"] == "Regency Healthcare API"
+    assert schema["info"]["title"] == "Saral Healthcare API"
     # Verify key route groups are present
     paths = schema["paths"]
     assert any("/api/auth" in p for p in paths)

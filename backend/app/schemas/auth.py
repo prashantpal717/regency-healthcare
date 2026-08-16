@@ -114,7 +114,7 @@ class StaffLoginRequest(BaseModel):
 
     Staff don't go through the OTP loop — they sit at clinic terminals where
     mobile delivery isn't always practical. The email pattern is
-    ``firstname.lastname[.middlename...]@regencyhealth.co.in``.
+    ``firstname.lastname[.middlename...]@saralhealth.co.in``.
     """
 
     username: str = Field(..., min_length=3, max_length=120)

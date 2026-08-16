@@ -36,7 +36,7 @@ from loguru import logger
 import portal_client
 from bot import run_bot
 
-app = FastAPI(title="Regency Aria-Voice")
+app = FastAPI(title="Saral Aria-Voice")
 
 # Process-level telemetry for the heartbeat.
 _STARTED_AT = time.monotonic()

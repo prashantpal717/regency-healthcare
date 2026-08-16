@@ -1,4 +1,4 @@
-# Production Code Quality Standards — Regency Healthcare
+# Production Code Quality Standards — Saral Healthcare
 
 Apply these rules to every file you write or edit. These are not optional
 style preferences — they are production-grade requirements for a healthcare

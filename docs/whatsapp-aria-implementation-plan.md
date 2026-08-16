@@ -1,5 +1,5 @@
 # Aria on WhatsApp — Phase-Wise Implementation Plan
-### Regency Healthcare · calibrated to the live `regency-healthcare` codebase · June 2026
+### Saral Healthcare · calibrated to the live `Saral-healthcare` codebase · June 2026
 
 > Companion to [`Aria_WhatsApp_Chatbot_Blueprint_2026`](./). This plan grounds the
 > blueprint's recommendations against the actual backend (`backend/app/*`) and
@@ -30,7 +30,7 @@ is a **release gate**, not a final polish step.
 | B4 | Fallback channel | **In-app-only** for MVP (no SMS/voice fallback) → the auto-release human-gate becomes load-bearing |
 | B5 | Billing reminder | **Deep-link to portal pay screen** (no inline Razorpay link) |
 | B6 | ABDM | **Independent** DPDP `purpose=whatsapp_optin` consent for now |
-| C9 | Number | **New WhatsApp number** for the MVP/demo (Regency owns the published helpline number) |
+| C9 | Number | **New WhatsApp number** for the MVP/demo (Saral owns the published helpline number) |
 | C10 | Pilot facility | **No pilot site** — all three cities live; canary by cohort instead |
 | C11 | Languages | **Hindi + English** at launch |
 | D12 | Infra | **AWS Mumbai + managed Redis**; conservative tier-1 WABA ramp |
@@ -76,7 +76,7 @@ Estimates below are person-weeks (pw).
 - **Goals:** Stand up the Meta side and the secrets/infra plumbing so engineering
   isn't blocked by external verification lead time.
 - **Deliverables:** Meta Business Manager + WhatsApp Business Account;
-  **new phone number provisioned** (keeps the demo isolated from Regency's owned
+  **new phone number provisioned** (keeps the demo isolated from Saral's owned
   helpline number); Embedded Signup; display-name / green-tick verification
   *submitted* (lead time is outside our control — start day 1); System User +
   permanent access token stored in the existing secrets path (`app/config.py`
@@ -223,7 +223,7 @@ Estimates below are person-weeks (pw).
   | Pharmacy ready-for-pickup | tracker → Ready | `prescription_ready` event / `pharmacy_service` |
 
   - **Deferred deliberately:** Teleconsult-join reminder (**blocked** until native
-    in-platform video exists — linking to a non-Regency video tool would breach NMC
+    in-platform video exists — linking to a non-Saral video tool would breach NMC
     Telemedicine Guidelines 2020). Post-discharge and chronic-care recurring
     reminders → P2 backlog.
 - **Integrations:** `billing_service`, lab/pathology lifecycle, `pharmacy_service`
@@ -296,7 +296,7 @@ flowchart TB
         SCH["tasks/whatsapp_reminders.py<br/>APScheduler T-2h scan (register_X pattern)"]
     end
 
-    subgraph CORE["EXISTING Regency services — reused, not duplicated"]
+    subgraph CORE["EXISTING Saral services — reused, not duplicated"]
         BK["opd_booking_service · teleconsult_slot_service"]
         OTHER["patient_service · billing_service · pharmacy_service<br/>lab lifecycle · notification (whatsapp channel)"]
         CON["Consent (purpose=whatsapp_optin)"]
@@ -387,7 +387,7 @@ sequenceDiagram
 5. **Prod Redis is managed (ElastiCache)** in AWS Mumbai; the in-process
    `_MemoryRedis` fallback is dev-only and never serves the WhatsApp session store in
    prod.
-6. **New number is acceptable for the MVP/demo;** a later migration to Regency's
+6. **New number is acceptable for the MVP/demo;** a later migration to Saral's
    owned/published number is a separate, deliberate cutover (see recommendations).
 7. **Hindi + English only** at launch; ta/te/bn/mr are out of scope for v1.
 8. **GPT-4o-mini text quality on Hinglish** is adequate for FAQ (no STT step).
@@ -422,5 +422,5 @@ sequenceDiagram
 
 ---
 
-*Prepared for Regency Healthcare Ltd. Grounded against the live `regency-healthcare`
+*Prepared for Saral Healthcare Ltd. Grounded against the live `Saral-healthcare`
 backend; architectural choices carry explicit trade-offs for the team to weigh.*

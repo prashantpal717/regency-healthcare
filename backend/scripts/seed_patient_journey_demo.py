@@ -3,7 +3,7 @@ narratives across the patient / doctor / pharmacy / lab / billing /
 blood-bank portals.
 
 Run standalone (targets whatever DATABASE_URL is active, e.g. the
-docker-compose Postgres on localhost:5432/regency):
+docker-compose Postgres on localhost:5432/Saral):
 
     cd backend && python scripts/seed_patient_journey_demo.py
 

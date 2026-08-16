@@ -478,9 +478,9 @@ const DASHBOARDS: Record<string, Omit<OpsDashboardData, "alerts">> = {
 /** Cross-facility band — derived once from the payloads so it can't drift. */
 function networkBand() {
   const meta: Record<string, { name: string; city: string }> = {
-    h1: { name: "Regency Hospital Kanpur",    city: "Kanpur" },
-    h2: { name: "Regency Hospital Lucknow",   city: "Lucknow" },
-    h3: { name: "Regency Hospital Gorakhpur", city: "Gorakhpur" },
+    h1: { name: "Saral Hospital Kanpur",    city: "Kanpur" },
+    h2: { name: "Saral Hospital Lucknow",   city: "Lucknow" },
+    h3: { name: "Saral Hospital Gorakhpur", city: "Gorakhpur" },
   };
   return Object.entries(DASHBOARDS).map(([id, d]) => {
     const beds = d.metrics.find((m) => m.key === "bed_occupancy");

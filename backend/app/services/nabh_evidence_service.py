@@ -1,7 +1,7 @@
 """NABH HRM evidence-pack logic (HR programme A3 — the moat capstone).
 
 Assembles an **audit-ready compliance dossier** that maps the NABH *Human
-Resource Management* (HRM) objective elements to the records Regency already
+Resource Management* (HRM) objective elements to the records Saral already
 captures across the Employee/HR ERP — personnel file, professional licences,
 credentialing & privileging, CME/CPD, and staff health/immunisation. This is
 what a hospital presents to an NABH assessor; no generic Indian HRMS bundles

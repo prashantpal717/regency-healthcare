@@ -1,4 +1,4 @@
-# Code Documentation Report — Regency Healthcare
+# Code Documentation Report — Saral Healthcare
 
 **This file is a legacy pointer.** The documentation index moved to
 [`docs/README.md`](./docs/README.md) (2026-07-07, ADR

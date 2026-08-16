@@ -15,7 +15,7 @@ Creates (idempotent — skips if the demo login already exists):
   - Inventory portal items + stores + supply batches (incl. low-stock /
     near-expiry) for the Inventory domain
   - A ``leadership_analytics`` staff login:
-        username: leadership@regencyhealth.co.in   password: demo1234
+        username: leadership@saralhealth.co.in   password: demo1234
 
 All data is SYNTHETIC — no real PHI. The analytics platform's fail-closed guard
 only permits the OpenAI dev path against synthetic/SQLite data anyway.
@@ -57,14 +57,14 @@ from app.models.specialty import Specialty
 from app.models.user import User, UserRole
 from app.services.auth_service import hash_password
 
-DEMO_EMAIL = "leadership@regencyhealth.co.in"
+DEMO_EMAIL = "leadership@saralhealth.co.in"
 DEMO_PASSWORD = "demo1234"  # noqa: S105 — documented demo credential, synthetic data only
 
 # (city, name, bed%, icu%, opd, surgeries, wait_min, er%, invoiced, collected, headcount)
 _BRANCHES = [
-    ("Kanpur", "Regency Kanpur", 82, 75, 145, 8, 38, 68, 1_200_000, 980_000, 6),
-    ("Lucknow", "Regency Lucknow", 91, 83, 210, 12, 45, 74, 1_650_000, 1_400_000, 9),
-    ("Gorakhpur", "Regency Gorakhpur", 68, 60, 98, 5, 30, 55, 720_000, 690_000, 4),
+    ("Kanpur", "Saral Kanpur", 82, 75, 145, 8, 38, 68, 1_200_000, 980_000, 6),
+    ("Lucknow", "Saral Lucknow", 91, 83, 210, 12, 45, 74, 1_650_000, 1_400_000, 9),
+    ("Gorakhpur", "Saral Gorakhpur", 68, 60, 98, 5, 30, 55, 720_000, 690_000, 4),
 ]
 
 _METRIC_FIELDS = [

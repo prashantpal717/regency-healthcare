@@ -62,7 +62,7 @@ export default function LabReportPage({ params }: PageProps) {
         <div className="flex items-center gap-3 border-b border-slate-300 pb-4">
           <FlaskConical className="h-8 w-8 text-teal-700" aria-hidden />
           <div>
-            <p className="text-lg font-bold">{d.hospital_name ?? "Regency Healthcare"}</p>
+            <p className="text-lg font-bold">{d.hospital_name ?? "Saral Healthcare"}</p>
             <p className="text-xs text-slate-500">{rp.accredited}</p>
           </div>
           <p className="ml-auto text-sm font-semibold uppercase tracking-wide text-slate-600">

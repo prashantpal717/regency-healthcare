@@ -84,7 +84,7 @@ analytics-mvp:
 	@echo "▶ Backend : cd backend && ANALYTICS_SYNTHETIC_DATA=true uvicorn app.main:app --reload --port 8000"
 	@echo "▶ Frontend: cd frontend && npm run dev"
 	@echo "▶ Open    : http://localhost:3000/analytics"
-	@echo "▶ Login   : leadership@regencyhealth.co.in  /  demo1234"
+	@echo "▶ Login   : leadership@saralhealth.co.in  /  demo1234"
 
 ## Build production images
 build:

@@ -9,7 +9,7 @@ Why
 The registration wizard now presents State + District as cascading
 dropdowns (UX requirement — patients shouldn't have to type district
 names with inconsistent spellings). District is a meaningful axis for
-facility routing within Uttar Pradesh (Regency's primary catchment),
+facility routing within Uttar Pradesh (Saral's primary catchment),
 so it gets its own column rather than being folded into ``address_line2``.
 
 Nullable on this revision; older rows + non-UP patients (who continue

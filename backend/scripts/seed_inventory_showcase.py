@@ -109,15 +109,15 @@ _RNG = random.Random(20260716)
 _TODAY = date.today()
 _NOW = datetime.now(UTC)
 
-_BRANCHES = [("Kanpur", "Regency Kanpur"), ("Lucknow", "Regency Lucknow"),
-             ("Gorakhpur", "Regency Gorakhpur")]
+_BRANCHES = [("Kanpur", "Saral Kanpur"), ("Lucknow", "Saral Lucknow"),
+             ("Gorakhpur", "Saral Gorakhpur")]
 
 # Separation-of-duties actors stamped onto documents (raiser ≠ approver).
 # Demo credentials only — synthetic accounts, same pattern as seed.py.
 _USERS = [
-    (UserRole.inventory_manager, "inventory@regencyhealth.co.in", "Inventory@4321"),  # noqa: S106
-    (UserRole.store_keeper, "storekeeper@regencyhealth.co.in", "Stores@4321"),  # noqa: S106
-    (UserRole.procurement_officer, "procurement@regencyhealth.co.in", "Procure@4321"),  # noqa: S106
+    (UserRole.inventory_manager, "inventory@saralhealth.co.in", "Inventory@4321"),  # noqa: S106
+    (UserRole.store_keeper, "storekeeper@saralhealth.co.in", "Stores@4321"),  # noqa: S106
+    (UserRole.procurement_officer, "procurement@saralhealth.co.in", "Procure@4321"),  # noqa: S106
 ]
 
 # ── Item master (49 SKUs across all 10 categories) ────────────────────────────

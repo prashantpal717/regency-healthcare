@@ -284,7 +284,7 @@ export default function PortalLoginPage() {
           <CardContent className="py-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium">New to Regency Healthcare?</p>
+                <p className="text-sm font-medium">New to Saral Healthcare?</p>
                 <p className="text-xs text-muted-foreground">
                   Create your patient account in under a minute.
                 </p>

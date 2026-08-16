@@ -14,7 +14,7 @@ import { formatDate, formatDateTime } from "@/lib/utils/format";
 
 /**
  * Clean print-friendly prescription view. Renders A4-ish layout with the
- * Regency letterhead. Doctor opens this in a new tab → File ▸ Print ▸ Save
+ * Saral letterhead. Doctor opens this in a new tab → File ▸ Print ▸ Save
  * as PDF for a portable, signable record. Browser print CSS hides the doctor
  * shell (set in DoctorSidebar/Header/Navbar via `print:hidden`).
  */

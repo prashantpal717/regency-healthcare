@@ -336,7 +336,7 @@ export default function AddDependentPage() {
                     <p>
                       Without an OTP we can't confirm their consent right now. The
                       relationship is created in <strong>pending consent</strong>{" "}
-                      status — a Regency admin will reach out for verbal verification
+                      status — a Saral admin will reach out for verbal verification
                       and activate access once confirmed.
                     </p>
                     <Button

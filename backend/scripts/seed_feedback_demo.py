@@ -86,8 +86,8 @@ def _dt(d, hour: int = 10) -> datetime:
 _SHARED_QUESTIONS = [
     (
         "recommend_nps",
-        "How likely are you to recommend Regency Healthcare to a friend or family member?",
-        "क्या आप रीजेंसी हेल्थकेयर की सिफारिश किसी मित्र या परिवार के सदस्य को करेंगे?",
+        "How likely are you to recommend Saral Healthcare to a friend or family member?",
+        "क्या आप सरल हेल्थकेयर की सिफारिश किसी मित्र या परिवार के सदस्य को करेंगे?",
         FeedbackScaleType.nps,
         "loyalty",
     ),
@@ -315,7 +315,7 @@ _RECORDS: dict[str, list[tuple[tuple, int, str]]] = {
         ((4, 4, 3), 8, "Doctor was thorough. Waiting area could use a bit more seating during peak hours."),
         ((5, 4, 4), 9, "Clear explanation of my reports, appreciated that they printed a summary for me."),
         ((3, 3, 4), 6, "Had to wait almost 40 minutes past my token time, but the consultation was worth it."),
-        ((5, 5, 5), 10, "Excellent experience overall, this is why we keep coming back to Regency."),
+        ((5, 5, 5), 10, "Excellent experience overall, this is why we keep coming back to Saral."),
         ((4, 3, 4), 7, "Doctor answered all my questions, though the OPD felt quite crowded that day."),
         ((5, 4, 5), 9, "Follow-up plan was explained clearly in both Hindi and English, very helpful for my father."),
         ((2, 3, 3), 4, "Token system showed my number was next but I still waited a long time to be called in."),

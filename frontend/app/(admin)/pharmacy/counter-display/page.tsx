@@ -180,7 +180,7 @@ export default function CounterDisplayPage() {
       <header className="flex items-center justify-between mb-8 sm:mb-10">
         <div>
           <p className="text-[10px] uppercase tracking-[0.3em] text-white/30 mb-1">
-            REGENCY HEALTHCARE
+            Saral HEALTHCARE
           </p>
           <h1 className={cn(
             "text-2xl sm:text-3xl font-bold text-white",
@@ -230,7 +230,7 @@ export default function CounterDisplayPage() {
 
       {/* Footer */}
       <footer className="mt-8 text-center text-[10px] text-white/20 tracking-widest uppercase">
-        Regency Healthcare · Pharmacy System · Polling every 3s
+        Saral Healthcare · Pharmacy System · Polling every 3s
       </footer>
     </div>
   );

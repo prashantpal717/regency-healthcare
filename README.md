@@ -1,6 +1,6 @@
-# Regency Healthcare — AI-Powered Patient Experience Platform
+# Saral Healthcare — AI-Powered Patient Experience Platform
 
-A fully functional, locally runnable MVP of Regency Healthcare's AI platform covering:
+A fully functional, locally runnable MVP of Saral Healthcare's AI platform covering:
 
 - **Public website** — home, specialties, hospitals, doctor discovery, in-page Aria chatbot. "Book Appointment" CTAs route into Aria → DPDP consent → in-chat booking.
 - **Patient portal** — dashboard, appointments, vitals, medications, prescriptions, lab reports, billing, notifications, profile, AI health-score regeneration, pharmacy-order tracking (5-step status + token + invoice).
@@ -32,7 +32,7 @@ open http://localhost:3000
 ```
 
 For local-only development without Docker, the backend defaults to a
-SQLite file (`backend/regency.db`) and an in-memory Redis stub — handy
+SQLite file (`backend/Saral.db`) and an in-memory Redis stub — handy
 for quick iteration on a laptop without a container runtime.
 
 ## 🎤 Live demo runbook (MVP presentation)
@@ -56,7 +56,7 @@ cp -n .env.example .env        # then fill in the values below if not already se
 Root **`.env`** needs:
 - `OPENAI_API_KEY` — Aria chat/STT/TTS (website + WhatsApp)
 - `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
-  `WHATSAPP_WEBHOOK_VERIFY_TOKEN=regencyhealthcare`, `WHATSAPP_API_VERSION=v21.0`
+  `WHATSAPP_WEBHOOK_VERIFY_TOKEN=saralhealthcare`, `WHATSAPP_API_VERSION=v21.0`
 - `VOICE_INGEST_SECRET` — any string, **must be byte-for-byte identical** to the
   same key in `voice/.env` (mismatch = calls silently don't show in the
   Command Centre, no error thrown)
@@ -95,18 +95,18 @@ Don't trust "container is Up" — a container can be Up and still broken
 docker compose --profile voice ps -a
 
 # Postgres / Redis
-docker exec regency-healthcare-postgres-1 pg_isready -U regency          # → accepting connections
-docker exec regency-healthcare-redis-1 redis-cli ping                    # → PONG
+docker exec Saral-healthcare-postgres-1 pg_isready -U Saral          # → accepting connections
+docker exec Saral-healthcare-redis-1 redis-cli ping                    # → PONG
 
 # Website
 curl -s -o /dev/null -w "frontend %{http_code}\n" http://localhost:3000  # → 200
 
 # Backend + WhatsApp webhook (local)
 curl -s -o /dev/null -w "backend %{http_code}\n" http://localhost:8000/api/docs   # → 200
-curl -s "http://localhost:8000/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=regencyhealthcare&hub.challenge=ok"  # → ok
+curl -s "http://localhost:8000/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=saralhealthcare&hub.challenge=ok"  # → ok
 
 # WhatsApp webhook through the PUBLIC tunnel (what Meta actually hits)
-curl -s "https://<NGROK_WHATSAPP_DOMAIN>/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=regencyhealthcare&hub.challenge=ok"  # → ok
+curl -s "https://<NGROK_WHATSAPP_DOMAIN>/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=saralhealthcare&hub.challenge=ok"  # → ok
 
 # Voice WebSocket through the PUBLIC tunnel (what Exotel actually hits)
 # --http1.1 matters: ngrok defaults to HTTP/2, which shows a misleading 404 on a WS upgrade
@@ -143,7 +143,7 @@ noted expected result means that piece is broken — see Troubleshooting.
 | API docs (Swagger) | http://localhost:8000/api/docs |
 | WhatsApp bot | message the Meta business number from your phone |
 | Voice bot | call the Exotel number wired to the Voicebot applet |
-| ngrok request inspector | **not exposed to the host** — `docker logs -f regency-healthcare-ngrok-whatsapp-1` / `...-ngrok-voice-1` shows every tunnel connection instead |
+| ngrok request inspector | **not exposed to the host** — `docker logs -f Saral-healthcare-ngrok-whatsapp-1` / `...-ngrok-voice-1` shows every tunnel connection instead |
 
 ### Troubleshooting (fast fixes mid-demo)
 | Symptom | Fix |
@@ -156,8 +156,8 @@ noted expected result means that piece is broken — see Troubleshooting.
 | `voice` container crash-loops after a fresh pull/rebuild | Image stale vs `voice/requirements.txt` — `docker compose --profile voice up -d --build voice` |
 | ngrok logs show `heartbeat timeout` / `session closed, starting reconnect loop` | Usually self-heals within seconds (auto-reconnect). If the public URL stays unreachable for >1 min, `docker compose up -d --force-recreate ngrok-whatsapp` (or `ngrok-voice`) |
 | ngrok tunnel URL changed unexpectedly | You're not using the reserved `--domain=` (check `NGROK_WHATSAPP_DOMAIN` / `NGROK_VOICE_DOMAIN` in `.env` are set) — reserved domains are stable across restarts, so this shouldn't normally happen |
-| WhatsApp messages get **no reply** but a signed POST straight to the backend works | Meta's callback is pointed at the wrong tunnel (e.g. the voice domain) — check `docker logs regency-healthcare-ngrok-whatsapp-1` for the actual forwarding target; re-point Meta's Callback URL at `NGROK_WHATSAPP_DOMAIN` |
-| A stray, unrelated `postgres` (or other) container shows up in `docker ps -a` alongside the `regency-healthcare-*` ones | Not part of this stack — check `docker inspect <id>` for port bindings before touching it; if it has none, it's harmless and can be ignored or `docker rm` if you're sure it's not needed |
+| WhatsApp messages get **no reply** but a signed POST straight to the backend works | Meta's callback is pointed at the wrong tunnel (e.g. the voice domain) — check `docker logs Saral-healthcare-ngrok-whatsapp-1` for the actual forwarding target; re-point Meta's Callback URL at `NGROK_WHATSAPP_DOMAIN` |
+| A stray, unrelated `postgres` (or other) container shows up in `docker ps -a` alongside the `Saral-healthcare-*` ones | Not part of this stack — check `docker inspect <id>` for port bindings before touching it; if it has none, it's harmless and can be ignored or `docker rm` if you're sure it's not needed |
 | `docker compose ... ps` shows a service **Exited** with a non-zero code | `docker logs <container name> --tail 50` for the real error, then `docker compose up -d --force-recreate <service>` after fixing |
 
 ### Stop
@@ -184,13 +184,13 @@ make clean                               # destroy containers + volumes (full re
 | Doctor portal        | Staff login (`/staff-login`) — username `drsharma`, password `doctor123`. |
 | Admin / Operations   | Staff login — username `admin`, password `admin123`. |
 | Pharmacy             | Staff login — username `pharma`, password `pharma123`. |
-| Senior pharmacist    | Email login — `senior.pharmacist@regencyhealth.co.in`, password `SrPharm@4321` (seeded by `seed_pharmacy.py`; senior-approval UI shipping in a follow-up). |
-| Inventory manager    | Email login — `inventory@regencyhealth.co.in`, password `Inventory@4321`. |
+| Senior pharmacist    | Email login — `senior.pharmacist@saralhealth.co.in`, password `SrPharm@4321` (seeded by `seed_pharmacy.py`; senior-approval UI shipping in a follow-up). |
+| Inventory manager    | Email login — `inventory@saralhealth.co.in`, password `Inventory@4321`. |
 | Nurse                | Staff login — username `nurse`, password `nurse123`. |
-| Finance (billing config) | Email login — `finance@regencyhealth.co.in`, password `Finance@4321`. Owns the **Billing Configuration** screen (`/billing`) — tariff master, rate plans, payers, packages. |
-| Billing executive    | Email login — `billing@regencyhealth.co.in`, password `Billing@4321`. Billing desk: accounts, IPD bills, claims (`/billing/*`). |
-| Cashier              | Email login — `cashier@regencyhealth.co.in`, password `Cashier@4321`. Counter collection + day-close. |
-| Front Desk (Reception) | Email login — `reception@regencyhealth.co.in`, password `Reception@4321`. Reception dashboard, register/search, OPD/Teleconsult booking + walk-in, check-in, consult-fee collection (`/frontdesk/*`). |
+| Finance (billing config) | Email login — `finance@saralhealth.co.in`, password `Finance@4321`. Owns the **Billing Configuration** screen (`/billing`) — tariff master, rate plans, payers, packages. |
+| Billing executive    | Email login — `billing@saralhealth.co.in`, password `Billing@4321`. Billing desk: accounts, IPD bills, claims (`/billing/*`). |
+| Cashier              | Email login — `cashier@saralhealth.co.in`, password `Cashier@4321`. Counter collection + day-close. |
+| Front Desk (Reception) | Email login — `reception@saralhealth.co.in`, password `Reception@4321`. Reception dashboard, register/search, OPD/Teleconsult booking + walk-in, check-in, consult-fee collection (`/frontdesk/*`). |
 | Lab & Pathology      | Staff login — username `admin`, password `admin123` (lab portal is gated on the `admin` role; dedicated lab_tech / phlebotomist / pathologist roles are a later auth slice). Worklist + QC + validation at `/lab/*`. |
 | Lab status board (TV) | Open `http://localhost:3000/lab-display` — **no auth**, public lab status board. |
 | Counter display (TV) | Open `http://localhost:3000/pharmacy/counter-display` — **no auth**, polls every 3 s, designed for an unattended waiting-area TV. |
@@ -217,7 +217,7 @@ won't re-read `env_file`.
 ## Architecture at a glance
 
 - **Backend** — FastAPI (Python 3.12) + SQLAlchemy 2 async + Alembic + Pydantic 2. Postgres 16 in production, SQLite for local dev. Redis 7 (or in-memory fallback) for OTP and short-lived state. Meilisearch v1.7 for doctor search. APScheduler for background jitter on the operations metrics.
-- **Frontend** — Next.js 14 (App Router) + TypeScript + Tailwind CSS + shadcn/ui primitives + Zustand for client state + TanStack React Query for server state + MSW for mockable handlers.
+- **Frontend** — Next.js 16 (App Router, Turbopack) + React 19 + TypeScript + Tailwind CSS + shadcn/ui primitives + Zustand for client state + TanStack React Query for server state + MSW for mockable handlers.
 - **AI**
   - Doctor portal SOAP, drug interactions, discharge summaries — Anthropic Claude (`claude-sonnet-4-20250514`) with deterministic `DemoClient` fallback when `ANTHROPIC_API_KEY` is unset.
   - Patient health-score + summary — LangGraph pipeline (gather → score → summarise) backed by OpenAI.
@@ -228,7 +228,7 @@ won't re-read `env_file`.
 
 ## Cities & facilities
 
-Regency Healthcare operates across **Kanpur**, **Lucknow**, and
+Saral Healthcare operates across **Kanpur**, **Lucknow**, and
 **Gorakhpur** with 240+ specialist doctors across 7 facilities since
 1995.
 

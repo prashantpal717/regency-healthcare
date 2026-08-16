@@ -56,10 +56,10 @@ interface HospitalEntry {
 const HOSPITALS: HospitalEntry[] = [
   {
     city: "Kanpur",
-    address: "Sarvodaya Nagar, Kanpur — 208005 (Towers 1 & 2 · Renal Sciences)",
+    address: "Ashok Nagar, Kanpur — 208005 (Towers 1 & 2 · Renal Sciences)",
     phone: "92-2805-2805",
     emergency: "0512-308111",
-    email: "info.kanpur@regencyhealthcare.in",
+    email: "info.kanpur@saralhealthcare.in",
     theme: {
       banner: "from-blue-500 via-blue-600 to-indigo-600",
       pillBg: "bg-blue-500/10",
@@ -69,10 +69,10 @@ const HOSPITALS: HospitalEntry[] = [
   },
   {
     city: "Lucknow",
-    address: "Regency Super Speciality Hospital, Lucknow",
+    address: "Saral Super Speciality Hospital, Lucknow",
     phone: "92-2805-2805",
     emergency: "0512-308111",
-    email: "info.lucknow@regencyhealthcare.in",
+    email: "info.lucknow@saralhealthcare.in",
     theme: {
       banner: "from-purple-500 via-fuchsia-500 to-pink-500",
       pillBg: "bg-fuchsia-500/10",
@@ -82,10 +82,10 @@ const HOSPITALS: HospitalEntry[] = [
   },
   {
     city: "Gorakhpur",
-    address: "Regency Multi-Super Speciality Hospital, Gorakhpur",
+    address: "Saral Multi-Super Speciality Hospital, Gorakhpur",
     phone: "92-2805-2805",
     emergency: "0512-308111",
-    email: "info.gorakhpur@regencyhealthcare.in",
+    email: "info.gorakhpur@saralhealthcare.in",
     theme: {
       banner: "from-emerald-500 via-teal-500 to-cyan-500",
       pillBg: "bg-emerald-500/10",
@@ -104,11 +104,11 @@ const QUICK_LINKS = [
 ];
 
 const SOCIALS: { icon: React.ElementType; href: string; label: string }[] = [
-  { icon: Facebook,  href: "https://www.facebook.com/regency.hospital", label: "Facebook"  },
+  { icon: Facebook,  href: "https://www.facebook.com/Saral.hospital", label: "Facebook"  },
   { icon: Instagram, href: "https://www.instagram.com/regencyhealthofficial/?utm_source=ig_web_button_share_sheet", label: "Instagram" },
   { icon: Twitter,   href: "https://x.com/Regency_Hsptl", label: "Twitter"   },
   { icon: Youtube,   href: "https://youtube.com/@regencyhealthofficial?si=WfMNX8B4HcStedIA", label: "YouTube"   },
-  { icon: Linkedin,  href: "https://www.linkedin.com/company/regency-healthcare---kanpur/", label: "LinkedIn"  },
+  { icon: Linkedin,  href: "https://www.linkedin.com/company/Saral-healthcare---kanpur/", label: "LinkedIn"  },
 ];
 
 export function Footer() {

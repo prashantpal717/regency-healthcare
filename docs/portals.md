@@ -1,4 +1,4 @@
-# Active Portal Inventory — Regency Healthcare
+# Active Portal Inventory — Saral Healthcare
 
 This inventory lists the status, folder structure, and release state of all platform portals.
 

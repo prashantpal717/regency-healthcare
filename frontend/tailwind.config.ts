@@ -49,8 +49,8 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
-        // Regency brand colors
-        regency: {
+        // Saral brand colors
+        Saral: {
           50: "#eff6ff",
           100: "#dbeafe",
           200: "#bfdbfe",
@@ -93,7 +93,7 @@ const config: Config = {
         //            glow. Three offset instances feel organic rather than
         //            mechanical.
         // `float`:   tiny vertical bob for cards / chips on hover-idle.
-        // `shimmer`: diagonal sweep used on the "Why Regency" feature cards.
+        // `shimmer`: diagonal sweep used on the "Why Saral" feature cards.
         // `gradient-shift`: animates the position of a multi-stop gradient
         //            so brand bands feel alive without aggressive motion.
         blob: {

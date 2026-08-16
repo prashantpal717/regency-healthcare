@@ -1,4 +1,4 @@
-# Compliance — Regency Healthcare
+# Compliance — Saral Healthcare
 
 **Scope:** DPDP Act 2023 + IT Act 2000 posture as **actually implemented**
 in this repo. Every "Implemented" row below is traceable to code. Items

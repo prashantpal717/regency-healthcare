@@ -19,7 +19,7 @@ env. Source of truth: `backend/app/config.py`. Frontend reads
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `DATABASE_URL`               | No  | `sqlite+aiosqlite:///./regency.db` | SQLAlchemy async URL. Set to `postgresql+asyncpg://…` in prod. |
+| `DATABASE_URL`               | No  | `sqlite+aiosqlite:///./Saral.db` | SQLAlchemy async URL. Set to `postgresql+asyncpg://…` in prod. |
 | `REDIS_URL`                  | No  | `` (empty)                         | Empty → in-memory `_MemoryRedis` fallback. Single-worker dev only. |
 | `MEILISEARCH_URL`            | No  | `http://localhost:7700`            | Meilisearch base URL |
 | `MEILISEARCH_KEY`            | No  | `regency_meili_dev`                | Master key |

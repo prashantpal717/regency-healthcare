@@ -108,7 +108,7 @@ export function Navbar() {
           <LogoText size="md" className="hidden sm:flex" />
           <span className="sm:hidden text-sm font-bold tracking-tight">
             <span className="bg-clip-text text-transparent bg-gradient-to-br from-slate-700 to-blue-600 dark:from-slate-200 dark:to-cyan-400">
-              RH
+              SH
             </span>
           </span>
         </Link>

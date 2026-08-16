@@ -2,7 +2,7 @@ import type { Translations } from "./en";
 
 export const hi: Translations = {
   common: {
-    appName: "रीजेंसी हेल्थकेयर",
+    appName: "सरल हेल्थकेयर",
     tagline: "आपका स्वास्थ्य, हमारी प्राथमिकता",
     loading: "लोड हो रहा है...",
     error: "कुछ गलत हो गया",
@@ -63,7 +63,7 @@ export const hi: Translations = {
       trustLine: "उत्तर प्रदेश के 1,00,000+ परिवारों का विश्वास",
     },
     why: {
-      eyebrow: "क्यों रीजेंसी",
+      eyebrow: "क्यों सरल",
       title: "देखभाल आपके चारों ओर, कतार नहीं।",
       subtitle: "हर अनुभव में आधुनिक चिकित्सा और आधुनिक तकनीक।",
       items: {
@@ -248,18 +248,18 @@ export const hi: Translations = {
       "मैं मधुमेह रोगी हूं और चक्कर आ रहा है",
     ],
     // ── New LangGraph chatbot keys ────────────────────────────────────
-    greeting: "नमस्ते! मैं Aria हूँ, आपकी Regency Healthcare सहायक। आज मैं आपकी कैसे मदद कर सकती हूँ?",
+    greeting: "नमस्ते! मैं Aria हूँ, आपकी Saral Healthcare सहायक। आज मैं आपकी कैसे मदद कर सकती हूँ?",
     thinking: "आरिया सोच रही है...",
     callUs: "कॉल करें",
     clearChat: "चैट साफ़ करें",
     quickBook: "अपॉइंटमेंट बुक करें",
     greetingTagText: "नमस्ते! कुछ पूछें",
     errorFallback: "क्षमा करें, समस्या आ रही है। कृपया 92 2805 2805 पर कॉल करें।",
-    offScope: "मैं Regency Healthcare के प्रश्नों के लिए विशेषज्ञ हूँ।",
+    offScope: "मैं Saral Healthcare के प्रश्नों के लिए विशेषज्ञ हूँ।",
     consent: {
       title: "आपकी गोपनीयता महत्वपूर्ण है",
       body:
-        "बुकिंग में मदद से पहले मुझे आपकी सहमति चाहिए कि मैं आपका नाम और फोन नंबर आपकी अपॉइंटमेंट बनाने और प्रबंधित करने के लिए उपयोग करूँ — DPDP Act 2023 के अनुसार। Regency की डेटा नीति के अनुसार सुरक्षित रखा जाएगा; किसी अन्य उद्देश्य के लिए साझा नहीं किया जाएगा। किसी भी समय 92 2805 2805 पर कॉल करके वापस लें।",
+        "बुकिंग में मदद से पहले मुझे आपकी सहमति चाहिए कि मैं आपका नाम और फोन नंबर आपकी अपॉइंटमेंट बनाने और प्रबंधित करने के लिए उपयोग करूँ — DPDP Act 2023 के अनुसार। Saral की डेटा नीति के अनुसार सुरक्षित रखा जाएगा; किसी अन्य उद्देश्य के लिए साझा नहीं किया जाएगा। किसी भी समय 92 2805 2805 पर कॉल करके वापस लें।",
       accept: "मैं सहमत हूँ",
       decline: "नहीं चाहिए",
     },
@@ -397,7 +397,7 @@ export const hi: Translations = {
   },
 
   hospitalsPage: {
-    eyebrow: "रीजेंसी नेटवर्क",
+    eyebrow: "सरल नेटवर्क",
     title: "तीन अस्पताल। एक विश्वसनीय देखभाल का वादा।",
     subtitle: "कानपुर, लखनऊ और गोरखपुर में अत्याधुनिक सुविधाएँ — एक इलेक्ट्रॉनिक रिकॉर्ड से जुड़ी।",
     bedsLabel: "कुल बिस्तर",
@@ -666,7 +666,7 @@ export const hi: Translations = {
       back: "पीछे",
       skip: "छोड़ें — बाद में जोड़ूँगा/जोड़ूँगी",
       finish: "मेरा खाता बनाएँ",
-      stepAccount: { title: "Regency में आपका स्वागत है", subtitle: "पहले लॉगिन सेट करें — एक मिनट से कम।" },
+      stepAccount: { title: "Saral में आपका स्वागत है", subtitle: "पहले लॉगिन सेट करें — एक मिनट से कम।" },
       stepIdentity: { title: "अपने बारे में बताएँ", subtitle: "नाम और कुछ जानकारी हमें बेहतर देखभाल देने में मदद करेगी।" },
       stepAddress: { title: "हम आपसे कहाँ संपर्क करें?", subtitle: "नज़दीकी केंद्र तक पहुँचाने और रिपोर्ट भेजने के लिए।" },
       stepMedical: { title: "आपकी स्वास्थ्य जानकारी", subtitle: "सब वैकल्पिक — जितना सुविधाजनक हो साझा करें। बाद में प्रोफ़ाइल से जोड़ सकते हैं।" },
@@ -736,7 +736,7 @@ export const hi: Translations = {
       intro:
         "भारत के डिजिटल पर्सनल डेटा प्रोटेक्शन (DPDP) अधिनियम 2023 और IT अधिनियम 2000 के अनुसार, आपके व्यक्तिगत और स्वास्थ्य डेटा को संग्रहीत करने से पहले हमें आपकी स्पष्ट सहमति चाहिए। आप अपनी प्रोफ़ाइल से कभी भी इन सहमतियों की समीक्षा या वापसी कर सकते हैं।",
       dataProcessing: {
-        title: "मैं Regency Healthcare को मेरी व्यक्तिगत और स्वास्थ्य जानकारी चिकित्सा देखभाल के लिए संसाधित करने की सहमति देता/देती हूँ।",
+        title: "मैं Saral Healthcare को मेरी व्यक्तिगत और स्वास्थ्य जानकारी चिकित्सा देखभाल के लिए संसाधित करने की सहमति देता/देती हूँ।",
         detail:
           "खाता बनाने के लिए आवश्यक। आपके डेटा का उपयोग केवल अपॉइंटमेंट, प्रिस्क्रिप्शन, लैब रिपोर्ट और देखभाल के लिए होगा। डेटा भारत में संग्रहीत होगा और केवल इलाज करने वाले डॉक्टरों या क़ानूनी आवश्यकता पर ही साझा होगा।",
       },
@@ -751,7 +751,7 @@ export const hi: Translations = {
       },
       mustAgree: "खाता बनाने के लिए डेटा प्रसंस्करण सहमति आवश्यक है।",
       yourRights:
-        "आपके अधिकार: पहुँच, सुधार, मिटाना, शिकायत निवारण। किसी भी अनुरोध के लिए privacy@regencyhealthcare.in पर ईमेल करें या 92 2805 2805 पर कॉल करें।",
+        "आपके अधिकार: पहुँच, सुधार, मिटाना, शिकायत निवारण। किसी भी अनुरोध के लिए privacy@saralhealthcare.in पर ईमेल करें या 92 2805 2805 पर कॉल करें।",
       policyVersion: "नीति संस्करण",
       consentedOn: "सहमति की तिथि",
     },
@@ -893,7 +893,7 @@ export const hi: Translations = {
     eyebrow: "अस्पताल संचालन AI",
     title: "सभी सुविधाओं में रीयल-टाइम इंटेलिजेंस",
     subtitle:
-      "लाइव संचालन मेट्रिक्स, भविष्यवाणी बेड प्रबंधन, और AI-अनुकूलित रोगी प्रवाह — हर Regency सुविधा के लिए।",
+      "लाइव संचालन मेट्रिक्स, भविष्यवाणी बेड प्रबंधन, और AI-अनुकूलित रोगी प्रवाह — हर Saral सुविधा के लिए।",
     selectFacility: "सुविधा चुनें",
     metrics: {
       bed_occupancy: "बेड अधिभोग",
@@ -1064,16 +1064,16 @@ export const hi: Translations = {
     notice:
       "यह क्षेत्र अस्पताल प्रशासकों और चिकित्सकों के लिए प्रतिबंधित है। अनधिकृत पहुँच निषिद्ध है।",
     demoTitle: "डेमो क्रेडेंशियल",
-    demoAdmin: "admin@regencyhealth.co.in / Admin@4321",
-    demoDoctor: "rajesh.sharma@regencyhealth.co.in / Rajesh@4321",
-    demoPharmacist: "pharmacist@regencyhealth.co.in / Pharmacist@4321",
-    demoNurse: "nurse@regencyhealth.co.in / Nurse@4321",
-    demoReception: "reception@regencyhealth.co.in / Reception@4321",
-    demoBilling: "finance@regencyhealth.co.in / Finance@4321  ·  billing@regencyhealth.co.in / Billing@4321",
-    demoLab: "labtech@regencyhealth.co.in / LabTech@4321  ·  pathologist@regencyhealth.co.in / Patho@4321",
-    demoEmployee: "employee@regencyhealth.co.in / Employee@4321  ·  hr@regencyhealth.co.in / HrManager@4321",
-    demoBloodBank: "bloodbank@regencyhealth.co.in / BloodBank@4321  ·  bloodbank.tech@regencyhealth.co.in / BloodTech@4321",
-    demoAnalytics: "leadership@regencyhealth.co.in / demo1234",
+    demoAdmin: "admin@saralhealth.co.in / Admin@4321",
+    demoDoctor: "rajesh.sharma@saralhealth.co.in / Rajesh@4321",
+    demoPharmacist: "pharmacist@saralhealth.co.in / Pharmacist@4321",
+    demoNurse: "nurse@saralhealth.co.in / Nurse@4321",
+    demoReception: "reception@saralhealth.co.in / Reception@4321",
+    demoBilling: "finance@saralhealth.co.in / Finance@4321  ·  billing@saralhealth.co.in / Billing@4321",
+    demoLab: "labtech@saralhealth.co.in / LabTech@4321  ·  pathologist@saralhealth.co.in / Patho@4321",
+    demoEmployee: "employee@saralhealth.co.in / Employee@4321  ·  hr@saralhealth.co.in / HrManager@4321",
+    demoBloodBank: "bloodbank@saralhealth.co.in / BloodBank@4321  ·  bloodbank.tech@saralhealth.co.in / BloodTech@4321",
+    demoAnalytics: "leadership@saralhealth.co.in / demo1234",
     backToHome: "← होम पर वापस जाएँ",
     backToHub: "स्टाफ पोर्टल",
     sessionExpired: "सत्र समाप्त — कृपया फिर से साइन इन करें।",
@@ -2539,7 +2539,7 @@ export const hi: Translations = {
       statusPaid: "भुगतान हुआ",
       print: "प्रिंट",
       close: "बंद करें",
-      thankYou: "रीजेंसी हेल्थकेयर चुनने के लिए धन्यवाद।",
+      thankYou: "सरल हेल्थकेयर चुनने के लिए धन्यवाद।",
     },
     enquiry: {
       title: "उपलब्धता पूछताछ",
@@ -3632,7 +3632,7 @@ export const hi: Translations = {
       timeEstimate: "बस एक मिनट लगेगा",
       questionsLabel: "छोटे प्रश्न",
       consent:
-        "मैं सहमत हूँ कि मेरा फ़ीडबैक रीजेंसी हेल्थकेयर की सेवाएँ बेहतर बनाने के लिए उपयोग किया जा सकता है (गोपनीयता नीति v1.0)।",
+        "मैं सहमत हूँ कि मेरा फ़ीडबैक सरल हेल्थकेयर की सेवाएँ बेहतर बनाने के लिए उपयोग किया जा सकता है (गोपनीयता नीति v1.0)।",
       start: "शुरू करें",
     },
     nav: {
@@ -3660,7 +3660,7 @@ export const hi: Translations = {
     },
     gone: {
       title: "यह सर्वे लिंक अब सक्रिय नहीं है",
-      body: "यह पहले ही जमा हो चुका हो सकता है, या लिंक की अवधि समाप्त हो गई है। रीजेंसी हेल्थकेयर के साथ रहने के लिए धन्यवाद।",
+      body: "यह पहले ही जमा हो चुका हो सकता है, या लिंक की अवधि समाप्त हो गई है। सरल हेल्थकेयर के साथ रहने के लिए धन्यवाद।",
     },
     notFound: {
       title: "सर्वे नहीं मिला",
@@ -3814,7 +3814,7 @@ export const hi: Translations = {
     showPassword: "पासवर्ड दिखाएं",
     hidePassword: "पासवर्ड छिपाएं",
     toggleLanguage: "Switch to English",
-    logoAlt: "रीजेंसी हेल्थकेयर लोगो",
+    logoAlt: "सरल हेल्थकेयर लोगो",
     emergencyCallButton: "आपातकालीन नंबर पर कॉल करें",
     loadingSpinner: "लोड हो रहा है, कृपया प्रतीक्षा करें",
   },
@@ -4608,13 +4608,13 @@ export const hi: Translations = {
     },
     public: {
       title: "रक्त उपलब्धता",
-      subtitle: "रीजेंसी हेल्थकेयर ब्लड बैंकों में लाइव रक्त-स्टॉक उपलब्धता।",
+      subtitle: "सरल हेल्थकेयर ब्लड बैंकों में लाइव रक्त-स्टॉक उपलब्धता।",
       out: "स्टॉक समाप्त",
       low: "कम",
       ok: "उपलब्ध",
       units: "यूनिट",
       donateTitle: "रक्तदाता बनें",
-      donateBody: "एक रक्तदान तीन जीवन तक बचा सकता है। दान करने हेतु अपने निकटतम रीजेंसी ब्लड बैंक पर जाएँ।",
+      donateBody: "एक रक्तदान तीन जीवन तक बचा सकता है। दान करने हेतु अपने निकटतम सरल ब्लड बैंक पर जाएँ।",
       emergency: "आपातकालीन रक्त आवश्यकता के लिए कॉल करें",
       updated: "लाइव अपडेट",
     },
@@ -5615,7 +5615,7 @@ export const hi: Translations = {
       noRecords: "आपके फ़िल्टर से कोई रिकॉर्ड मेल नहीं खाता।",
     },
     chat: {
-      assistantName: "रीजेंसी एआई",
+      assistantName: "सरल एआई",
       tagline: "6 लाइव सिस्टम पर आधारित · बिना मनगढ़ंत उत्तर",
       scopeTitle: "जुड़े हुए डेटा स्रोत",
       newBadge: "नया",

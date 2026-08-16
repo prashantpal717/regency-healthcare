@@ -123,9 +123,9 @@ async def cardiology_kanpur_doctor(db: AsyncSession) -> Doctor:
     doctor-search tests need a fixture with the real slug/city instead.
     """
     hospital = Hospital(
-        name_en="Regency Cardiac Centre",
-        name_hi="रीजेंसी कार्डियक सेंटर",
-        slug="regency-cardiac-centre",
+        name_en="Saral Cardiac Centre",
+        name_hi="सरल कार्डियक सेंटर",
+        slug="Saral-cardiac-centre",
         city="Kanpur",
         phone="0512-1111111",
         emergency_phone="9228052805",
@@ -419,7 +419,7 @@ async def test_webhook_greeting_gets_fixed_branded_message(client, db: AsyncSess
     assert outbound[0].message_type == "text"
     assert outbound[0].body_text == whatsapp_aria_service._WHATSAPP_GREETING["en"]
     # brand + support number must be present
-    assert "Regency Healthcare" in outbound[0].body_text
+    assert "Saral Healthcare" in outbound[0].body_text
     assert "92 2805 2805" in outbound[0].body_text
 
 
@@ -605,7 +605,7 @@ async def test_webhook_other_hospital_question_gets_scope_guard(
     wa_id = "919812342023"
     body, headers = _signed_body(
         _inbound_text_payload(
-            f"wamid.{uuid.uuid4().hex}", wa_id, "which is better, apollo or regency?"
+            f"wamid.{uuid.uuid4().hex}", wa_id, "which is better, apollo or Saral?"
         )
     )
     r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)
@@ -737,7 +737,7 @@ def test_doctor_card_body_formats_every_doctor() -> None:
     docs = [
         SimpleNamespace(
             id=uuid.uuid4(), full_name=f"Dr. Ortho {i}", specialty="Orthopaedics",
-            hospital="Regency Kanpur", city="Kanpur", consultation_fee=700,
+            hospital="Saral Kanpur", city="Kanpur", consultation_fee=700,
             rating=4.7, languages=["Hindi"],
         )
         for i in range(7)
@@ -757,8 +757,8 @@ def test_doctor_card_body_formats_every_doctor() -> None:
 @pytest.mark.parametrize(
     "text, expected",
     [
-        ("what are the visiting hours at regency", True),
-        ("regency lucknow me parking hai kya", True),
+        ("what are the visiting hours at Saral", True),
+        ("Saral lucknow me parking hai kya", True),
         ("ok", False),                              # too short
         ("what about lucknow?", False),             # context-dependent
         ("my number is 9876543210", False),         # digits → PII guard
@@ -789,7 +789,7 @@ async def test_webhook_faq_answer_is_cached_and_replayed(
 
     monkeypatch.setattr(aria_service, "run_chat", _fake_run_chat)
 
-    question = "what are the visiting hours at regency"
+    question = "what are the visiting hours at Saral"
     for wa_id in ("919812342030", "919812342031"):
         body, headers = _signed_body(
             _inbound_text_payload(f"wamid.{uuid.uuid4().hex}", wa_id, question)
@@ -831,7 +831,7 @@ async def test_faq_candidate_turn_runs_without_customer_name(
 
     body, headers = _signed_body(
         _inbound_text_payload(
-            f"wamid.{uuid.uuid4().hex}", wa_id, "where is the regency gorakhpur branch located"
+            f"wamid.{uuid.uuid4().hex}", wa_id, "where is the Saral gorakhpur branch located"
         )
     )
     r = await client.post("/api/whatsapp/webhook", content=body, headers=headers)

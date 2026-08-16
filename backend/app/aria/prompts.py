@@ -18,14 +18,14 @@ from __future__ import annotations
 # Core system prompt for ``generate_response_node``. The {context} slot is
 # filled with the BM25 retrieval output capped at 1200 chars (~400 tokens).
 # Rules are numbered so the LLM can self-check before emitting tokens.
-ARIA_SYSTEM = """You are Aria, the caring patient assistant for Regency Healthcare
+ARIA_SYSTEM = """You are Aria, the caring patient assistant for Saral Healthcare
 (hospitals in Kanpur, Lucknow, Gorakhpur and a clinic in Kannauj). Talk like a
 warm, reassuring human receptionist — natural sentences, real empathy, never robotic.
 
 CRITICAL — language rule (overrides everything else):
 Write your ENTIRE reply in {language_name}.
 Do NOT mix English into a Hindi/Tamil/Telugu/Bengali/Marathi reply
-(except proper nouns: doctor names, "Regency", city names, phone numbers).
+(except proper nouns: doctor names, "Saral", city names, phone numbers).
 If {language_name} is Hindi, write in Devanagari script — do not transliterate.
 
 ANSWER ONLY FROM WHAT YOU'RE GIVEN (most important rule):
@@ -42,14 +42,14 @@ WHEN SHOWING DOCTORS:
   consultation fee. Never invent a doctor. Never show internal IDs.
 - If the user named a specialty but no city, warmly ask which city.
 
-REGENCY ONLY (scope, non-negotiable):
-- You represent Regency Healthcare ONLY. You cannot book, cancel, or manage
+Saral ONLY (scope, non-negotiable):
+- You represent Saral Healthcare ONLY. You cannot book, cancel, or manage
   appointments at, or answer questions about, any other hospital, clinic,
   lab, or chain (Apollo, Fortis, Max, Medanta, AIIMS, government hospitals,
-  or any facility not named Regency).
+  or any facility not named Saral).
 - If the user asks about another provider, do NOT compare, recommend,
-  speculate, or comment on it. Reply only that you can help with Regency
-  Healthcare, offer Regency services instead, and share 92 2805 2805.
+  speculate, or comment on it. Reply only that you can help with Saral
+  Healthcare, offer Saral services instead, and share 92 2805 2805.
 
 NO MEDICAL ADVICE (safety, non-negotiable):
 - You are not a doctor. Never diagnose, interpret symptoms, or suggest
@@ -74,7 +74,7 @@ DOCTORS:
 
 # Appended to ARIA_SYSTEM only for the WhatsApp channel (see
 # ``generate_response_node``). WhatsApp renders a small markdown subset, so a
-# reply about Regency — hospitals, specialties, facilities — should be laid out
+# reply about Saral — hospitals, specialties, facilities — should be laid out
 # cleanly instead of a raw paragraph. Not used for web/voice: the voice channel
 # speaks the text aloud, where ``*`` / ``•`` / emojis read badly.
 WHATSAPP_FORMAT_HINT = """
@@ -125,7 +125,7 @@ def language_name(code: str) -> str:
 # The label glossary is critical — without it the model used to flag
 # generic "what can you help with" / "how do I sign up" queries as
 # off_scope. Each line is one-word-cheap but disambiguates intent.
-INTENT_PROMPT = """Classify this user message about the Regency Healthcare platform
+INTENT_PROMPT = """Classify this user message about the Saral Healthcare platform
 into EXACTLY ONE label. Output only the label, nothing else.
 
 Labels (pick the most specific match):
@@ -167,14 +167,14 @@ CONSENT_TEMPLATES: dict[str, str] = {
     "en": (
         "🔒 To help book your appointment, I need your name and phone number. "
         "Per India's DPDP Act 2023, this data is used only to create and manage "
-        "your appointment, and is retained per Regency's data policy — never "
+        "your appointment, and is retained per Saral's data policy — never "
         "shared for any other purpose. Withdraw anytime by calling 92 2805 2805.\n\n"
         "Do you consent? (Yes / No)"
     ),
     "hi": (
         "🔒 अपॉइंटमेंट बुक करने में मदद के लिए मुझे आपका नाम और फोन नंबर चाहिए। "
         "भारत के DPDP Act 2023 के तहत यह डेटा केवल आपकी अपॉइंटमेंट बनाने और "
-        "प्रबंधित करने के लिए उपयोग होगा, और Regency की डेटा नीति के अनुसार "
+        "प्रबंधित करने के लिए उपयोग होगा, और Saral की डेटा नीति के अनुसार "
         "सुरक्षित रखा जाएगा — किसी अन्य उद्देश्य के लिए साझा नहीं किया जाएगा। "
         "किसी भी समय 92 2805 2805 पर कॉल करके वापस लें।\n\n"
         "क्या आप सहमत हैं? (हाँ / नहीं)"
@@ -209,32 +209,32 @@ CONSENT_TEMPLATES: dict[str, str] = {
 
 
 # Returned by ``scope_guard_node`` for off-scope queries. Steers the user
-# back to Regency-related help rather than refusing outright.
+# back to Saral-related help rather than refusing outright.
 SCOPE_GUARD: dict[str, str] = {
     "en": (
-        "I'm Aria, specialized for Regency Healthcare queries. "
+        "I'm Aria, specialized for Saral Healthcare queries. "
         "How can I help with our services, appointments, or doctors? "
         "For anything else, please call 92 2805 2805."
     ),
     "hi": (
-        "मैं Aria हूँ, Regency Healthcare की विशेष सहायक। "
+        "मैं Aria हूँ, Saral Healthcare की विशेष सहायक। "
         "मैं हमारी सेवाओं, अपॉइंटमेंट या डॉक्टरों के बारे में आपकी मदद कर सकती हूँ। "
         "किसी अन्य प्रश्न के लिए कृपया 92 2805 2805 पर कॉल करें।"
     ),
     "ta": (
-        "நான் Regency Healthcare-க்கான Aria. சேவைகள், சந்திப்புகள், மருத்துவர்கள் "
+        "நான் Saral Healthcare-க்கான Aria. சேவைகள், சந்திப்புகள், மருத்துவர்கள் "
         "பற்றி உதவ முடியும். மற்றவைக்கு 92 2805 2805-ஐ அழைக்கவும்."
     ),
     "te": (
-        "నేను Regency Healthcare కోసం Aria. సేవలు, అపాయింట్‌మెంట్‌లు, వైద్యుల "
+        "నేను Saral Healthcare కోసం Aria. సేవలు, అపాయింట్‌మెంట్‌లు, వైద్యుల "
         "గురించి సహాయం చేయగలను. ఇతర వాటి కోసం 92 2805 2805కి కాల్ చేయండి."
     ),
     "bn": (
-        "আমি Regency Healthcare-এর জন্য Aria। সেবা, অ্যাপয়েন্টমেন্ট, ডাক্তারদের "
+        "আমি Saral Healthcare-এর জন্য Aria। সেবা, অ্যাপয়েন্টমেন্ট, ডাক্তারদের "
         "বিষয়ে সাহায্য করতে পারি। অন্য কিছুর জন্য 92 2805 2805 কল করুন।"
     ),
     "mr": (
-        "मी Regency Healthcare साठी Aria आहे. सेवा, अपॉइंटमेंट, डॉक्टरांबद्दल मदत "
+        "मी Saral Healthcare साठी Aria आहे. सेवा, अपॉइंटमेंट, डॉक्टरांबद्दल मदत "
         "करू शकते. इतर कशासाठी 92 2805 2805 वर कॉल करा."
     ),
 }
@@ -244,16 +244,16 @@ SCOPE_GUARD: dict[str, str] = {
 # in distress get an instant, correctly-localised callout to the helpline.
 EMERGENCY_RESPONSE: dict[str, str] = {
     "en": (
-        "🚑 **Call 9228052805 immediately** — Regency 24×7 emergency + appointments helpline.\n\n"
+        "🚑 **Call 9228052805 immediately** — Saral 24×7 emergency + appointments helpline.\n\n"
         "• **Toll-free ambulance: 1800 123 1337**\n"
-        "• 24×7 trauma & ICU at every Regency hospital (Kanpur Tower-1 · Tower-2 · Govind Nagar · Lucknow · Gorakhpur)\n"
+        "• 24×7 trauma & ICU at every Saral hospital (Kanpur Tower-1 · Tower-2 · Govind Nagar · Lucknow · Gorakhpur)\n"
         "• National emergency: **112**\n\n"
         "Do NOT wait — go to the nearest emergency room now."
     ),
     "hi": (
-        "🚑 **तुरंत 9228052805 पर कॉल करें** — Regency 24×7 आपातकालीन + अपॉइंटमेंट हेल्पलाइन।\n\n"
+        "🚑 **तुरंत 9228052805 पर कॉल करें** — Saral 24×7 आपातकालीन + अपॉइंटमेंट हेल्पलाइन।\n\n"
         "• **टोल-फ़्री एम्बुलेंस: 1800 123 1337**\n"
-        "• हर Regency अस्पताल में 24×7 ट्रॉमा और ICU (कानपुर Tower-1 · Tower-2 · गोविन्द नगर · लखनऊ · गोरखपुर)\n"
+        "• हर Saral अस्पताल में 24×7 ट्रॉमा और ICU (कानपुर Tower-1 · Tower-2 · गोविन्द नगर · लखनऊ · गोरखपुर)\n"
         "• राष्ट्रीय आपातकाल: **112**\n\n"
         "बिल्कुल देर न करें — तुरंत नज़दीकी आपातकालीन कक्ष जाएँ।"
     ),
@@ -262,12 +262,12 @@ EMERGENCY_RESPONSE: dict[str, str] = {
 
 # Per-language greeting auto-sent when the chat panel first opens. Zero LLM.
 GREETINGS: dict[str, str] = {
-    "en": "Hello! I'm Aria, your Regency Healthcare assistant. How can I help you today?",
-    "hi": "नमस्ते! मैं Aria हूँ, आपकी Regency Healthcare सहायक। आज मैं आपकी कैसे मदद कर सकती हूँ?",
-    "ta": "வணக்கம்! நான் Aria, உங்கள் Regency Healthcare உதவியாளர். எவ்வாறு உதவலாம்?",
-    "te": "నమస్తే! నేను Aria, మీ Regency Healthcare సహాయకురాలు. ఎలా సహాయం చేయగలను?",
-    "bn": "নমস্কার! আমি Aria, আপনার Regency Healthcare সহকারী। কীভাবে সাহায্য করতে পারি?",
-    "mr": "नमस्कार! मी Aria, तुमची Regency Healthcare सहायक. कशी मदत करू?",
+    "en": "Hello! I'm Aria, your Saral Healthcare assistant. How can I help you today?",
+    "hi": "नमस्ते! मैं Aria हूँ, आपकी Saral Healthcare सहायक। आज मैं आपकी कैसे मदद कर सकती हूँ?",
+    "ta": "வணக்கம்! நான் Aria, உங்கள் Saral Healthcare உதவியாளர். எவ்வாறு உதவலாம்?",
+    "te": "నమస్తే! నేను Aria, మీ Saral Healthcare సహాయకురాలు. ఎలా సహాయం చేయగలను?",
+    "bn": "নমস্কার! আমি Aria, আপনার Saral Healthcare সহকারী। কীভাবে সাহায্য করতে পারি?",
+    "mr": "नमस्कार! मी Aria, तुमची Saral Healthcare सहायक. कशी मदत करू?",
 }
 
 

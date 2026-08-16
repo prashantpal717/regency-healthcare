@@ -198,7 +198,7 @@ async def _save_history(redis: Any, wa_id: str, history: list[AriaHistoryTurn]) 
 # ── FAQ answer cache (Redis, per-language) ────────────────────────────────
 #
 # Repeatable info questions ("what are the visiting hours", "where is
-# Regency Lucknow") produce the same KB-grounded answer every time — there
+# Saral Lucknow") produce the same KB-grounded answer every time — there
 # is no reason to pay generation tokens per asker. The *first* answer is
 # generated, converted to WhatsApp markdown, and cached; every later asker
 # gets byte-identical copy (quality is literally unchanged, not degraded).
@@ -341,7 +341,7 @@ _GREETING_STARTERS: frozenset[str] = frozenset({
 # same anchors every single time.
 _WHATSAPP_GREETING: dict[str, str] = {
     "en": (
-        "👋 *Hi! I'm Aria* — your virtual assistant from *Regency Healthcare*.\n\n"
+        "👋 *Hi! I'm Aria* — your virtual assistant from *Saral Healthcare*.\n\n"
         "Here's what I can do for you:\n"
         "• 📅 *Book appointment* — OPD or video consult\n"
         "• 👨‍⚕️ *Find a doctor* — by specialty or city\n"
@@ -350,7 +350,7 @@ _WHATSAPP_GREETING: dict[str, str] = {
         "📞 Customer support: 92 2805 2805"
     ),
     "hi": (
-        "👋 *नमस्ते! मैं Aria हूँ* — *Regency Healthcare* की वर्चुअल सहायक।\n\n"
+        "👋 *नमस्ते! मैं Aria हूँ* — *Saral Healthcare* की वर्चुअल सहायक।\n\n"
         "मैं आपके लिए यह कर सकती हूँ:\n"
         "• 📅 *अपॉइंटमेंट बुक* — OPD या वीडियो परामर्श\n"
         "• 👨‍⚕️ *डॉक्टर खोजें* — विभाग या शहर से\n"
@@ -366,7 +366,7 @@ _WHATSAPP_GREETING: dict[str, str] = {
 # ``{name}`` slot varies.
 _WHATSAPP_GREETING_KNOWN: dict[str, str] = {
     "en": (
-        "👋 *Hi {name}!* Welcome back to *Regency Healthcare* — I'm Aria, "
+        "👋 *Hi {name}!* Welcome back to *Saral Healthcare* — I'm Aria, "
         "your virtual assistant.\n\n"
         "Here's what I can do for you:\n"
         "• 📅 *Book appointment* — OPD or video consult\n"
@@ -378,7 +378,7 @@ _WHATSAPP_GREETING_KNOWN: dict[str, str] = {
         "📞 Customer support: 92 2805 2805"
     ),
     "hi": (
-        "👋 *नमस्ते {name}!* *Regency Healthcare* में आपका फिर से स्वागत है — "
+        "👋 *नमस्ते {name}!* *Saral Healthcare* में आपका फिर से स्वागत है — "
         "मैं Aria हूँ, आपकी वर्चुअल सहायक।\n\n"
         "मैं आपके लिए यह कर सकती हूँ:\n"
         "• 📅 *अपॉइंटमेंट बुक* — OPD या वीडियो परामर्श\n"
@@ -483,7 +483,7 @@ _DOCTOR_CARD_MAX = 5
 
 def _doctor_card_body(docs: list, lang: str) -> str:
     """Compose the doctor-list bubble deterministically — these doctors ARE
-    Regency's face on WhatsApp, so their presentation is fixed copy, never
+    Saral's face on WhatsApp, so their presentation is fixed copy, never
     left to per-turn LLM formatting: bold name, one 🏥/⭐/💰 fact line each,
     identical layout on every single search. Also zero tokens.
     """
@@ -681,7 +681,7 @@ async def handle_inbound_chat(
         await whatsapp_service.send_text(db, wa_id, greeting)
         return True
 
-    # Doctor-search fast path — the doctors are Regency's face on this
+    # Doctor-search fast path — the doctors are Saral's face on this
     # channel, so their card is composed deterministically (bold names,
     # fixed emoji anchors) instead of trusting per-turn LLM formatting.
     # Zero LLM tokens. Emergencies and other-facility mentions still go

@@ -1,4 +1,4 @@
-# Regency Healthcare — Portal Design System & Benchmark
+# Saral Healthcare — Portal Design System & Benchmark
 
 **Status:** Canonical. Every staff/patient portal (existing and future) must
 follow this. **Staff portals** all render the unified

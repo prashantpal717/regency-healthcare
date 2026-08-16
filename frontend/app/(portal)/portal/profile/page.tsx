@@ -430,11 +430,11 @@ function ChangePasswordCard() {
 // ── Notification preferences card ──────────────────────────────────────────
 //
 // Minimal client-side toggles for SMS / Email / Push channels. Persisted
-// to localStorage under `regency.notifPrefs` for now — a follow-up sprint
+// to localStorage under `Saral.notifPrefs` for now — a follow-up sprint
 // will move this to a backend `/api/patients/me/notification-preferences`
 // endpoint so prefs sync across devices.
 
-const NOTIF_PREFS_KEY = "regency.notifPrefs";
+const NOTIF_PREFS_KEY = "Saral.notifPrefs";
 
 interface NotifPrefs {
   sms: boolean;

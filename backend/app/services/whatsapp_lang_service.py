@@ -1,6 +1,6 @@
 """Per-conversation language for the WhatsApp channel (Hindi / English).
 
-Regency serves Uttar Pradesh, where most people write in Hindi — very often
+Saral serves Uttar Pradesh, where most people write in Hindi — very often
 **Hinglish** (Hindi typed in Latin script, e.g. "doctor book karna hai",
 "appointment chahiye kal ke liye"). Two rules follow:
 

@@ -1,4 +1,4 @@
-# Regency Healthcare — Architecture Index
+# Saral Healthcare — Architecture Index
 
 **This file is a 1-page index.** Architecture details live in scoped
 docs alongside the code they describe. The index exists so a new
@@ -16,7 +16,7 @@ For quick-start + demo creds, see [`README.md`](./README.md).
 
 ## What this system is
 
-A full-stack hospital + patient experience platform for Regency
+A full-stack hospital + patient experience platform for Saral
 Healthcare (Kanpur / Lucknow / Gorakhpur). MVP-scope monorepo holding
 multiple portals that will be deployed independently in production.
 
@@ -39,7 +39,7 @@ context.
 
 | Layer | Tech |
 |---|---|
-| Frontend | Next.js 14.2.4 (App Router) · TS 5 · Tailwind 3.4 · TanStack Query 5 · Zustand · MSW · shadcn/ui |
+| Frontend | Next.js 16.2.12 (App Router, Turbopack) · React 19 · TS 5 · Tailwind 3.4 · TanStack Query 5 · Zustand · MSW · shadcn/ui |
 | Backend  | FastAPI ≥ 0.111 · SQLAlchemy 2 async · Alembic · Pydantic 2 · structlog · APScheduler |
 | Data     | PostgreSQL 16 (prod) / SQLite (dev) · Redis 7 (optional, in-memory fallback) · Meilisearch v1.7 |
 | AI       | Anthropic Claude (doctor-portal HITL) · OpenAI `gpt-5` / `gpt-5-nano` + LangChain + LangGraph (Aria + health insights + analytics) · Sarvam (voice) · BM25 vectorless RAG |
@@ -51,7 +51,7 @@ context.
 ## High-level data flow
 
 ```
-                    Browser (Next.js 14 SSR/CSR)
+                    Browser (Next.js 16 SSR/CSR)
                           │  fetch (JSON + SSE)
                           ▼
                    /api/* rewrites

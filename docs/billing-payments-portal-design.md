@@ -2,7 +2,7 @@
 
 > **Status:** Analysis + design proposal. Awaiting review / implementation green-light.
 > **Author:** Platform engineering (design pass, 2026-06-03).
-> **Scope:** The financial backbone of the Regency Healthcare Hospital SaaS — end-to-end
+> **Scope:** The financial backbone of the Saral Healthcare Hospital SaaS — end-to-end
 > billing, revenue cycle management (RCM), payments, insurance/TPA, corporate billing,
 > refunds, reconciliation, collections, and financial reporting.
 > **Companion docs:** [`ARCHITECTURE.md`](../ARCHITECTURE.md) · [`docs/database_schema.md`](./database_schema.md) ·
@@ -17,7 +17,7 @@ schema, integrations, UX strategy, screens, and a phased roadmap.
 
 ## 0. Executive summary
 
-Regency already has **billing primitives** — an `Invoice` / `InvoiceLineItem` / `Payment`
+Saral already has **billing primitives** — an `Invoice` / `InvoiceLineItem` / `Payment`
 trio, a patient-facing read-only billing view, a front-desk consultation-fee collector,
 and a pharmacy auto-invoice generator. What it does **not** have is a **billing system**:
 there is no charge/tariff master, no IPD/package billing, no insurance or TPA claim
@@ -192,9 +192,9 @@ plans**, **a single bill spanning all service lines**, **TPA/cashless claim trac
 | **PM-JAY / Ayushman Bharat** | ₹5L/family/yr cover, **fixed package rates**, empanelled-hospital claim portal. | Model **government scheme** as a payer type with **package-rate tariffs** + claim export. |
 | **GST e-invoice (IRN)** | Mandatory > ₹5 cr turnover. | Tax-invoice series + IRN/QR fields on the invoice object (connector to IRP). |
 
-### 3.4 Feature comparison — market baseline vs. Regency today
+### 3.4 Feature comparison — market baseline vs. Saral today
 
-| Capability | Market baseline | Regency today | Gap |
+| Capability | Market baseline | Saral today | Gap |
 |---|---|---|---|
 | Unified bill (OPD/IPD/pharmacy/lab/procedure/package) | ✅ | OPD consult + pharmacy only, as separate invoices | **Large** |
 | Tariff / rate-plan master | ✅ | Per-doctor fee + drug MRP only | **Large** |
@@ -356,7 +356,7 @@ bed/nursing charges; discharge → finalise account → tax invoice. This **inve
 Introduce a `tenant_id` (organisation) above `hospital_id`, with: per-tenant invoice
 **numbering series**, per-tenant tariff/rate-plan/config, per-tenant gateway credentials
 (secrets via env/secret store, never DB plaintext), and **row-level tenant scoping** in
-every billing query. For MVP this can default to a single seeded tenant (Regency) so the
+every billing query. For MVP this can default to a single seeded tenant (Saral) so the
 schema is tenant-ready without paying full isolation cost on day one.
 
 ---
@@ -539,7 +539,7 @@ download **GST invoice**, set up **instalment/UPI-autopay** plan.
 
 | # | Decision | Locked answer | Design impact |
 |---|---|---|---|
-| 1 | **Tenancy** | **Regency only for now** (single org, multi-facility). | Add `tenant_id` columns defaulted to one seeded tenant so the schema is future-ready; **defer** full row-level isolation / per-tenant gateway. Cheapest reversible path. |
+| 1 | **Tenancy** | **Saral only for now** (single org, multi-facility). | Add `tenant_id` columns defaulted to one seeded tenant so the schema is future-ready; **defer** full row-level isolation / per-tenant gateway. Cheapest reversible path. |
 | 2 | **Payment gateway** | **Razorpay** | Build the gateway **adapter interface** + offline stub, with **Razorpay** as the first concrete implementation (payment links, webhook posting, UPI Autopay for instalments, daily reconciliation). |
 | 3 | **MVP depth** | **Push into IPD/claims now** | MVP is expanded from E1–E4 to **E1–E6** (foundation → portal → IPD/packages → TPA claims) as the first program. Higher value, larger slice — managed by keeping each epic independently mergeable and gating online-pay/AR/reports to the subsequent phase. |
 | 4 | **Payer coverage** | **TPA cashless + Corporate + PM-JAY**, with **self-pay as the baseline** | *(Interpretation — "self-pay only" was selected alongside the others; read as: self-pay is the MVP baseline, **TPA cashless lands with the MVP claims work (E6)**, and **corporate + PM-JAY are confirmed program scope** immediately after. Correct me if wrong.)* All payer types are modelled in the `payers` + `rate_plans` schema from the start; only the claim **connectors** are sequenced. |

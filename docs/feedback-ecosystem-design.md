@@ -1,4 +1,4 @@
-# Regency Feedback Ecosystem — Strategy & Architecture Design
+# Saral Feedback Ecosystem — Strategy & Architecture Design
 
 **Status: DRAFT — awaiting approval. No code has been written.**
 
@@ -19,7 +19,7 @@ audit middleware).
 
 **Press Ganey** (the healthcare PX incumbent)
 
-| Feature | Takeaway for Regency |
+| Feature | Takeaway for Saral |
 |---|---|
 | Surveys tied to *regulated instruments* (HCAHPS/OAS CAHPS) plus custom items | Structure our IPD survey around the Indian analogue — NABH Patient Rights & Education standards + planned CAHPS-style domains (communication, responsiveness, cleanliness, discharge info, medication explanation) — so scores are benchmarkable, not ad-hoc |
 | Unit-level attribution (scores roll up to ward / department / physician) | Every response must carry structured context links (department, ward, doctor, service), not free text — attribution is a data-model concern, day one |

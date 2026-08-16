@@ -30,7 +30,7 @@ What it does (in a single transaction wherever the dialect allows):
      curated table; bilingual name + sort_order auto-filled.
 
   4. **Creates one User + Doctor per CSV row**
-     - User: role=doctor, email=`first.last@regencyhealth.co.in`,
+     - User: role=doctor, email=`first.last@saralhealth.co.in`,
        password=bcrypt(`First@4321`). The CSV's own `user_id` column is
        ignored because those UUIDs don't exist in our users table.
      - Doctor: copies every CSV field, generates a unique 5-digit
@@ -275,7 +275,7 @@ def doctor_credentials(full_name: str, taken_emails: set[str]) -> tuple[str, str
     """Generate (email, plaintext password) for a doctor, dedup-safe.
 
     Same pattern as the existing seed.py:
-        "Dr. Ramesh Kumar"  →  ramesh.kumar@regencyhealth.co.in / Ramesh@4321
+        "Dr. Ramesh Kumar"  →  ramesh.kumar@saralhealth.co.in / Ramesh@4321
 
     If the candidate email already exists in `taken_emails`, suffix `-2`,
     `-3`, ... until unique. This handles namesakes (two "Dr. Anjali Sharma").
@@ -284,10 +284,10 @@ def doctor_credentials(full_name: str, taken_emails: set[str]) -> tuple[str, str
     if not parts:
         parts = ["doctor"]
     base = ".".join(p.lower() for p in parts)
-    candidate = f"{base}@regencyhealth.co.in"
+    candidate = f"{base}@saralhealth.co.in"
     n = 2
     while candidate in taken_emails:
-        candidate = f"{base}-{n}@regencyhealth.co.in"
+        candidate = f"{base}-{n}@saralhealth.co.in"
         n += 1
     taken_emails.add(candidate)
     password = parts[0].capitalize() + DEFAULT_DOCTOR_PASSWORD_SUFFIX
@@ -411,7 +411,7 @@ def build_hospital_fallback_map(
         resolve via exact-or-fuzzy match against the current DB.
       - Sort those unresolved ids lexicographically.
       - Sort current DB hospitals by ``city`` (alphabetical) — Gorakhpur,
-        Kanpur, Lucknow for the three-hospital Regency footprint.
+        Kanpur, Lucknow for the three-hospital Saral footprint.
       - Pair them positionally. Result is stable across reruns as long
         as the same CSV and the same three DB hospitals are present.
 

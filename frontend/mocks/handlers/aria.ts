@@ -17,20 +17,20 @@ import type {
 } from "@/lib/api";
 
 const EMERGENCY = (
-  "🚑 **Call 1800-123-1337 immediately** — Regency 24×7 toll-free emergency line.\n\n" +
+  "🚑 **Call 1800-123-1337 immediately** — Saral 24×7 toll-free emergency line.\n\n" +
   "• Ambulance dispatched on call (Kanpur · Lucknow · Gorakhpur)\n" +
   "• 24×7 trauma & ICU at Tower 1 Kanpur and Lucknow centre"
 );
 
 const CARDIO_REPLY = (
-  "Regency offers full cardiac care — ECG, Echo, TMT, angioplasty, pacemaker, " +
+  "Saral offers full cardiac care — ECG, Echo, TMT, angioplasty, pacemaker, " +
   "and CABG surgery. Available at Tower 1 Kanpur and the Lucknow centre.\n\n" +
   "• Book cardiac OPD: 92 2805 2805\n" +
   "• Emergency line: 1800-123-1337"
 );
 
 const OFF_SCOPE = (
-  "I'm Aria, specialized for Regency Healthcare queries. " +
+  "I'm Aria, specialized for Saral Healthcare queries. " +
   "How can I help with our services, appointments, or doctors?"
 );
 
@@ -65,7 +65,7 @@ function pickReply(message: string): {
   }
   if (/(hi|hello|hey|namaste|namaskar)/.test(m)) {
     return {
-      response: "Hello! How can I help you with Regency Healthcare today?",
+      response: "Hello! How can I help you with Saral Healthcare today?",
       intent: "greeting",
       requires_handoff: false,
     };
@@ -117,7 +117,7 @@ export const ariaHandlers = [
           id: "11111111-1111-1111-1111-111111111111",
           full_name: "Dr. A. Sharma",
           specialty: body.specialty || "Cardiology",
-          hospital: "Regency Tower 1",
+          hospital: "Saral Tower 1",
           city: cityLabel,
           consultation_fee: 800,
           rating: 4.7,
@@ -127,7 +127,7 @@ export const ariaHandlers = [
           id: "22222222-2222-2222-2222-222222222222",
           full_name: "Dr. R. Verma",
           specialty: body.specialty || "Cardiology",
-          hospital: "Regency Lucknow",
+          hospital: "Saral Lucknow",
           city: cityLabel,
           consultation_fee: 900,
           rating: 4.6,

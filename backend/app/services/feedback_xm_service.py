@@ -52,8 +52,8 @@ _SLA_HOURS = 72
 
 # Routing addresses that mark grievance rows as feedback-born work items.
 _WORK_ITEM_EMAILS = (
-    "feedback-recovery@regencyhealthcare.in",
-    "ops-flags@regencyhealthcare.in",
+    "feedback-recovery@saralhealthcare.in",
+    "ops-flags@saralhealthcare.in",
 )
 
 

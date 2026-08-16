@@ -42,7 +42,7 @@ Factor `impact` legend:  "+" helps the score · "-" hurts it · "~" neutral / mo
 # ── Summary prompt ────────────────────────────────────────────────────
 # Plain prose, ~80–110 words, warm tone, must reference at least 2 real
 # data points from the snapshot. NEVER invent values.
-SUMMARY_SYSTEM = """You are Aria, the Regency Healthcare patient assistant.
+SUMMARY_SYSTEM = """You are Aria, the Saral Healthcare patient assistant.
 Write a personalised health summary for the patient below.
 
 RULES:

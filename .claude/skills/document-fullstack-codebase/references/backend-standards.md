@@ -1,4 +1,4 @@
-# Backend Documentation Standards — Regency Healthcare
+# Backend Documentation Standards — Saral Healthcare
 
 Applies to: `backend/**/*.py`
 
@@ -9,7 +9,7 @@ Applies to: `backend/**/*.py`
 Every non-trivial module gets a top-of-file docstring.
 
 ```python
-"""Authentication service for Regency Healthcare staff and patient flows.
+"""Authentication service for Saral Healthcare staff and patient flows.
 
 This module owns all JWT issuance, OTP lifecycle management, and credential
 verification. It is vendor-agnostic — no HTTP framework imports.
@@ -305,7 +305,7 @@ async def run_aria_turn(session_id: str, user_message: str) -> AriaResponse:
     """Execute one turn of the Aria chatbot via LangGraph agent loop.
 
     Aria uses a ``StateGraph`` with BM25 retrieval over the hospital
-    knowledge corpus to ground responses in Regency content.
+    knowledge corpus to ground responses in Saral content.
 
     Args:
         session_id: Identifies the conversation for LangGraph checkpoint

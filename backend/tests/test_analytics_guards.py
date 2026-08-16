@@ -35,7 +35,7 @@ def _production(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_sqlite_is_synthetic() -> None:
-    assert guards.is_synthetic_database("sqlite+aiosqlite:///./regency.db") is True
+    assert guards.is_synthetic_database("sqlite+aiosqlite:///./Saral.db") is True
 
 
 @pytest.mark.usefixtures("_production")
@@ -50,7 +50,7 @@ def test_postgres_in_development_is_synthetic(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_openai_allowed_against_synthetic_sqlite() -> None:
-    assert guards.assert_inference_allowed(_OPENAI, "sqlite+aiosqlite:///./regency.db") is _OPENAI
+    assert guards.assert_inference_allowed(_OPENAI, "sqlite+aiosqlite:///./Saral.db") is _OPENAI
 
 
 def test_openai_allowed_in_development(monkeypatch: pytest.MonkeyPatch) -> None:

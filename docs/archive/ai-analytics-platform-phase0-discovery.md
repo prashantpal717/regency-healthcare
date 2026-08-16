@@ -4,7 +4,7 @@
 modified to produce this document.
 **Author role:** Senior data-platform architect (discovery audit).
 **Date:** 2026-06-21
-**Scope of evidence:** `prashantpal717/regency-healthcare` @ branch
+**Scope of evidence:** `prashantpal717/Saral-healthcare` @ branch
 `claude/great-bardeen-yjt8yq`. Every claim below is traceable to a file
 path in the repo. Where the repo is silent (e.g. cloud region), that is
 stated as an open question rather than guessed.
@@ -141,7 +141,7 @@ deploy job**).
   model files → **147 tables**) + **61 Alembic migrations**
   (`backend/alembic/versions/`, head = `0060_widen_user_role`).
 - **Dev = SQLite, Prod = Postgres, same migrations.** `app/config.py`
-  defaults `DATABASE_URL` to `sqlite+aiosqlite:///./regency.db`;
+  defaults `DATABASE_URL` to `sqlite+aiosqlite:///./Saral.db`;
   `docker-compose.yml` and CI run Postgres via
   `postgresql+asyncpg://…`. **Both run the identical Alembic migration
   chain** (`alembic upgrade head`), and `app/models/CLAUDE.md` +

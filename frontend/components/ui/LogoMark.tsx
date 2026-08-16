@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * Regency Healthcare brand system.
+ * Saral Healthcare brand system.
  *
  * Composed of three exports:
  *   - `LogoMark` — the badge alone (squircle + monogram)
- *   - `LogoText` — the wordmark alone (REGENCY HEALTHCARE + tagline)
+ *   - `LogoText` — the wordmark alone (Saral HEALTHCARE + tagline)
  *   - `LogoFull` — the canonical mark+wordmark lock-up
  *
  * Design language
@@ -17,7 +17,7 @@
  * heartbeat motif elsewhere in the product.
  *
  * The wordmark uses a precise typographic hierarchy:
- *   - REGENCY    — slate gradient, wide letter-spacing, all caps
+ *   - Saral    — slate gradient, wide letter-spacing, all caps
  *   - HEALTHCARE — brand gradient (blue → cyan), tight letter-spacing, all caps
  *   - tagline    — uppercase, muted, ultra-wide letter-spacing, ultra-small
  *
@@ -201,9 +201,9 @@ export function LogoText({
 
   return (
     <div className={cn("flex flex-col leading-none", className)}>
-      {/* Wordmark row: REGENCY · indicator · HEALTHCARE */}
+      {/* Wordmark row: Saral · indicator · HEALTHCARE */}
       <div className={cn(sz.name, "flex items-center gap-1.5 font-extrabold tracking-tight whitespace-nowrap")}>
-        {/* REGENCY — slate gradient, slightly wider tracking for sophistication */}
+        {/* Saral — slate gradient, slightly wider tracking for sophistication */}
         <span
           className={cn(
             "bg-clip-text text-transparent bg-gradient-to-br from-slate-700 to-slate-900",
@@ -211,7 +211,7 @@ export function LogoText({
             "tracking-[0.02em]",
           )}
         >
-          REGENCY
+          Saral
         </span>
 
         {/* Indicator bar — replaces the old underline with a vertical

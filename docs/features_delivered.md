@@ -147,7 +147,7 @@ and an append-only audit trail.
 - **Status** — Complete (redesigned in the staff-portals redesign, §1.27).
 
 ### 1.20 Doctor CSV import script
-- **What** — One-shot CLI to bulk-load doctors from a CSV (real Regency dataset). Pushes to Postgres + Meili.
+- **What** — One-shot CLI to bulk-load doctors from a CSV (real Saral dataset). Pushes to Postgres + Meili.
 - **Files** — `backend/scripts/import_doctors_csv.py`.
 - **Status** — Complete; idempotent on `registration_number`.
 

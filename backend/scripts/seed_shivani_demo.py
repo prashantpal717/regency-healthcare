@@ -12,7 +12,7 @@ Persona — medically coherent ("truthfulness maintained")
 * 32 years old, female, B+, hypertensive borderline.
 * Pre-existing: well-controlled Type 2 Diabetes Mellitus, Hypothyroidism.
 * Allergies: Sulfa drugs, Peanuts.
-* Sees Dr. Arvind Patel (Endocrinology) routinely at Regency Hospital Kanpur.
+* Sees Dr. Arvind Patel (Endocrinology) routinely at Saral Hospital Kanpur.
 * Recent acute episode: viral fever 7 days ago (different GP).
 
 Every entry below is **derived from this persona**:
@@ -41,7 +41,7 @@ sys.path.insert(0, str(BACKEND_ROOT))
 
 import sqlite3  # noqa: E402
 
-DB_PATH = BACKEND_ROOT / "regency.db"
+DB_PATH = BACKEND_ROOT / "Saral.db"
 PATIENT_PHONE = "6387675925"
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
@@ -705,7 +705,7 @@ def main() -> None:
          "/portal", False),
         ( 4, "refill_reminder",
          "Atorvastatin refill due in 7 days",
-         "Tap to request a refill via your endocrinologist or visit any Regency pharmacy.",
+         "Tap to request a refill via your endocrinologist or visit any Saral pharmacy.",
          "/portal/medications", True),
         ( 7, "invoice_pending",
          "Invoice INV-2026-00005 needs ₹480 payment",
@@ -728,7 +728,7 @@ def main() -> None:
          "Your follow-up on " + _d(-45).strftime("%d %b") + " is on record. Prescription updated.",
          "/portal/appointments", True),
         (60, "welcome",
-         "Welcome to Regency Patient Portal",
+         "Welcome to Saral Patient Portal",
          "Hi Shivani — track your vitals, prescriptions, and bookings all in one place.",
          "/portal", True),
     ]

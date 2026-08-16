@@ -6,7 +6,7 @@
  * Sections (top → bottom):
  *   1. Hero          — mesh-gradient backdrop, primary + secondary CTA, trust strip.
  *   2. Stats         — six headline numbers across NABH/doctors/cities.
- *   3. Why Regency   — four feature cards explaining the platform's promise.
+ *   3. Why Saral   — four feature cards explaining the platform's promise.
  *   4. Specialties   — coloured icon-card grid (data from /api/specialties).
  *   5. Hospitals     — three facility cards with imagery (data from /api/hospitals).
  *   6. Aria teaser   — gradient call-out for the AI symptom assistant.
@@ -304,7 +304,9 @@ function HeroSection() {
  * screen — avoids "wasted" animations during fast scrolls past.
  */
 function useInViewOnce<T extends Element>(
-  ref: React.RefObject<T>,
+  // React 19 types `useRef<T>(null)` as `RefObject<T | null>`; the body
+  // already guards on `ref.current` being null.
+  ref: React.RefObject<T | null>,
   threshold = 0.3,
 ) {
   const [inView, setInView] = useState(false);
@@ -500,7 +502,7 @@ function StatsSection() {
   );
 }
 
-// ── Why Regency ──────────────────────────────────────────────────────────────
+// ── Why Saral ──────────────────────────────────────────────────────────────
 function WhyRegencySection() {
   const { t, isHindi } = useI18n();
   return (
@@ -904,7 +906,7 @@ function RegionalFirstsSection() {
         {/* Reassurance line below the grid */}
         <p className="mt-10 text-center text-xs text-muted-foreground max-w-lg mx-auto">
           <Award className="inline h-3.5 w-3.5 mr-1 -mt-0.5 text-amber-600" aria-hidden />
-          Verified per Regency corporate operational registry · REG-RAW-DATA-2026
+          Verified per Saral corporate operational registry · REG-RAW-DATA-2026
         </p>
       </div>
     </section>

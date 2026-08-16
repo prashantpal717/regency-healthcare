@@ -9,7 +9,7 @@ central (``state`` null).
 ⚠️ Rates in seed data are widely-cited defaults and MUST be verified against
 the primary government portals (EPFO / ESIC / state PT & LWF / Income-Tax)
 before production use — several changed in 2024–2026. Note: Uttar Pradesh
-(Regency's three cities) currently levies **no Professional Tax**.
+(Saral's three cities) currently levies **no Professional Tax**.
 See ``docs/employee-hr-erp-portal-design.md`` §6.
 """
 

@@ -34,8 +34,8 @@ const questions: FeedbackQuestionItem[] = [
   },
   {
     id: uid(), code: "overall_nps", version: 1,
-    text_en: "How likely are you to recommend Regency Healthcare to family or friends?",
-    text_hi: "आप परिवार या मित्रों को रीजेंसी हेल्थकेयर की सिफारिश करने की कितनी संभावना रखते हैं?",
+    text_en: "How likely are you to recommend Saral Healthcare to family or friends?",
+    text_hi: "आप परिवार या मित्रों को सरल हेल्थकेयर की सिफारिश करने की कितनी संभावना रखते हैं?",
     scale_type: "nps", domain: "loyalty", population: "patient", is_active: true,
   },
   {

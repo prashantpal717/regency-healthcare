@@ -47,7 +47,7 @@ def _route_after_intent(state: AriaConversationState) -> str:
     Priority order:
       1. Emergency — always wins, never asks for consent first.
       2. Pre-fetched doctor results override "off_scope" — the structured
-         lookup already proved the query is on-scope (a Regency specialty +
+         lookup already proved the query is on-scope (a Saral specialty +
          city were detected and matched live DB rows), so the LLM
          classifier's "off_scope" guess is overruled.
       3. Off-scope — bounced to the scope guard.

@@ -1,4 +1,4 @@
-"""Hospital model — physical facility within the Regency network.
+"""Hospital model — physical facility within the Saral network.
 
 Stores both English and Hindi variants of name and address for i18n.
 ``slug`` is the URL-safe identifier used in public routes.

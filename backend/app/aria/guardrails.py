@@ -1,8 +1,8 @@
 """Deterministic scope guardrails shared by every Aria channel.
 
-Aria may only ever act for **Regency Healthcare** (Kanpur · Lucknow ·
+Aria may only ever act for **Saral Healthcare** (Kanpur · Lucknow ·
 Gorakhpur · Kannauj). A patient asking to book, cancel, or learn about any
-*other* hospital must get the polite scope redirect — never a Regency booking
+*other* hospital must get the polite scope redirect — never a Saral booking
 flow started under a competitor's name, and never LLM speculation about a
 facility we don't operate.
 
@@ -27,7 +27,7 @@ Matching rules
   "apollo") plus Devanagari forms.
 * Ambiguous common words ("care", "civil", "district", "metro") only match
   as explicit facility bigrams ("care hospital", "civil hospital", …).
-* "Regency" itself is never matched — this list is *other* facilities only.
+* "Saral" itself is never matched — this list is *other* facilities only.
 """
 
 from __future__ import annotations
@@ -160,7 +160,7 @@ def is_off_topic(text: str) -> bool:
 
 
 def mentions_other_facility(text: str) -> bool:
-    """True when ``text`` names a hospital/chain that is not Regency.
+    """True when ``text`` names a hospital/chain that is not Saral.
 
     Used by:
       * ``classify_intent_node`` — forces the intent to ``off_scope`` so the

@@ -11,7 +11,7 @@
 
 ## 0. Executive summary
 
-Regency's platform already **produces** lab orders (doctor portal) and
+Saral's platform already **produces** lab orders (doctor portal) and
 **consumes** lab results (patient portal, with AI summaries + LOINC
 trending), but the **entire laboratory operation in between does not
 exist**: there is no accessioning, no specimen/barcode tracking, no
@@ -130,7 +130,7 @@ Reviewed: LigoLab, NovoPath, Orchard Software, LabVantage (global);
 CrelioHealth, Drlogy, SpeedsPath, Birlamedisoft (India/NABL). Patterns
 that consistently create value, and our stance:
 
-| Capability | Market best-in-class | Regency stance |
+| Capability | Market best-in-class | Saral stance |
 |---|---|---|
 | Barcode specimen tracking | Unique barcode, full chain-of-custody, real-time status | **Adopt** (clone pharmacy token model) |
 | Analyzer interfacing | HL7/ASTM auto-capture from 50+ analyzers (RS232/TCP-IP) | **Adopt as pluggable driver** — real in prod, deterministic simulator offline (`DemoClient` pattern) |

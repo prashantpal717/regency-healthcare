@@ -1,4 +1,4 @@
-"""Scope guardrail tests — Aria must refuse anything about non-Regency
+"""Scope guardrail tests — Aria must refuse anything about non-Saral
 facilities on every channel.
 
 Two deterministic layers are exercised:
@@ -11,7 +11,7 @@ Two deterministic layers are exercised:
 
 The WhatsApp trigger-layer gate has its own tests in
 ``test_whatsapp_booking.py`` (the original bug was there: "book appointment
-with appolo hospital" cold-started a Regency booking flow).
+with appolo hospital" cold-started a Saral booking flow).
 """
 
 from __future__ import annotations
@@ -73,8 +73,8 @@ def test_other_facility_is_detected(text: str) -> None:
     "text",
     [
         "book appointment",
-        "book an appointment at regency hospital kanpur",
-        "regency lucknow me cardiologist chahiye",
+        "book an appointment at Saral hospital kanpur",
+        "Saral lucknow me cardiologist chahiye",
         "what is the max capacity of the OPD queue",  # "max" without "hospital"
         "I care about my health",                     # "care" without "hospital"
         "the metro is near your hospital",            # "metro" without "hospital"
@@ -181,8 +181,8 @@ def test_classifier_off_scope_for_reported_phrases(text: str, expect_off_scope: 
 
 
 def test_scope_guard_reply_never_names_other_facility() -> None:
-    """The canned redirect is fixed copy — Regency + helpline only, so there
+    """The canned redirect is fixed copy — Saral + helpline only, so there
     is nothing the model could hallucinate about the other facility."""
     for lang, reply in prompts.SCOPE_GUARD.items():
-        assert "Regency" in reply
+        assert "Saral" in reply
         assert "apollo" not in reply.lower()

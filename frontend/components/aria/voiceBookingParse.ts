@@ -63,7 +63,7 @@ export function spacedDigits(digits: string): string {
   return digits.split("").join(" ");
 }
 
-// Common STT mishears of Regency's cities — the Kanpur≈Kapoor trap called out
+// Common STT mishears of Saral's cities — the Kanpur≈Kapoor trap called out
 // in prior call audits, plus Lucknow/Gorakhpur romanisation drift.
 const CITY_ALIASES: Record<string, string[]> = {
   kanpur: ["kanpur", "kapoor", "kanpoor", "canpur", "कानपुर"],

@@ -123,13 +123,13 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> dict:
     async def _search(db, specialty=None, city=None, query=None, limit=10):
         return [SimpleNamespace(
             id=doctor_id, full_name="Dr. Test", specialty="Cardiology",
-            hospital="Regency Kanpur", city="Kanpur", consultation_fee=800,
+            hospital="Saral Kanpur", city="Kanpur", consultation_fee=800,
             rating=4.8, languages=["English"],
         )]
 
     async def _load_doctor(db, did):
         return {"doctor_id": str(did), "doctor_name": "Dr. Test", "specialty": "Cardiology",
-                "city": "Kanpur", "hospital": "Regency Kanpur", "fee": 800}
+                "city": "Kanpur", "hospital": "Saral Kanpur", "fee": 800}
 
     async def _dates(db, did, days=14):
         return [{"date": "2026-07-04", "weekday": "Sat", "slot_count": 8}]
@@ -766,11 +766,11 @@ async def test_vulgar_booking_request_gets_scope_guard(
 async def test_regency_booking_still_starts_after_guard(
     backend: dict, sent: list[dict]
 ) -> None:
-    """The guard must not block legitimate Regency bookings."""
+    """The guard must not block legitimate Saral bookings."""
     wa = "919000000022"
     redis = _MemoryRedis()
     assert await bk.handle_inbound_booking(
-        None, redis, _text(wa, "book an appointment at regency hospital")
+        None, redis, _text(wa, "book an appointment at Saral hospital")
     ) is True
     assert sent[-1]["rows"][0]["id"].startswith("bk:spec:")
 

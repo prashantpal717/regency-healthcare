@@ -1,6 +1,6 @@
 # IPD MVP — Leadership Presentation Pack
 
-> Audience: Regency Healthcare leadership (buy/no-buy decision on the
+> Audience: Saral Healthcare leadership (buy/no-buy decision on the
 > platform + IPD build). Companion to the technical blueprint
 > [`ipd-portal-design.md`](./ipd-portal-design.md) — this pack is the
 > *pitch*: what to show, the value story, and prepared answers to the
@@ -13,7 +13,7 @@
 
 ## 1. The one-slide story
 
-**Regency already runs 15+ live portals on one platform** — patients,
+**Saral already runs 15+ live portals on one platform** — patients,
 doctors, nurses, pharmacy, lab, blood bank, billing/TPA, front desk, HR,
 inventory, operations, AI voice — sharing one patient record, one audit
 trail, one consent model, one bilingual design system. **The inpatient
@@ -129,7 +129,7 @@ TAT, (d) occupancy accuracy vs. the manual midnight census. Two weeks of
 pilot data converts these into a rupee figure per hospital honestly.
 
 **Q5. What happens to this asset if the vendor/team disappears?**
-Regency owns the code, the data (standard Postgres), and the docs — this
+Saral owns the code, the data (standard Postgres), and the docs — this
 plan, the architecture maps, and a 70%-coverage test suite are in the
 repository. No per-bed or per-user licence ever.
 

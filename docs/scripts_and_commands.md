@@ -23,7 +23,7 @@
 | `npm run dev:mock`  | Same as above but `NEXT_PUBLIC_USE_MSW=true` (MSW handlers serve `/api`) |
 | `npm run build`     | Production build (`next build`) |
 | `npm run start`     | Production server (`next start`) |
-| `npm run lint`      | ESLint via `next lint` |
+| `npm run lint`      | ESLint CLI over `app components lib` (flat config — `next lint` was removed in Next 16) |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test`          | Jest (`--passWithNoTests` until tests exist) |
 | `npm run msw:init`  | One-off: copy MSW service worker to `public/` |

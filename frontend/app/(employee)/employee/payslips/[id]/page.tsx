@@ -68,7 +68,7 @@ function PayslipInner({ id }: { id: string }) {
           {/* Header */}
           <div className="flex items-center justify-between border-b pb-4 mb-4">
             <div>
-              <p className="font-bold text-lg">Regency Healthcare</p>
+              <p className="font-bold text-lg">Saral Healthcare</p>
               <p className="text-xs text-muted-foreground">{p.payslip} · {MONTHS[data.period_month]} {data.period_year}</p>
             </div>
             <div className="text-right text-xs text-muted-foreground">

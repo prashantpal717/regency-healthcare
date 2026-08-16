@@ -221,7 +221,7 @@ function InvoiceOverlay({ invoice, onClose }: { invoice: InvoiceDetail; onClose:
           {/* Header */}
           <div className="flex items-start justify-between border-b pb-3 mb-3">
             <div>
-              <p className="text-lg font-bold text-slate-900">{invoice.hospital_name ?? "Regency Healthcare"}</p>
+              <p className="text-lg font-bold text-slate-900">{invoice.hospital_name ?? "Saral Healthcare"}</p>
               <p className="text-xs text-slate-500">{bl.invoiceTitle}</p>
             </div>
             <Badge className="bg-emerald-600">{bl.statusPaid}</Badge>

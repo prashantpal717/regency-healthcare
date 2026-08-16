@@ -31,7 +31,7 @@ Open **http://localhost:3000/analytics** and sign in:
 
 | Field | Value |
 |---|---|
-| Username | `leadership@regencyhealth.co.in` |
+| Username | `leadership@saralhealth.co.in` |
 | Password | `demo1234` |
 
 The seed creates 3 branches (Kanpur / Lucknow / Gorakhpur) with synthetic

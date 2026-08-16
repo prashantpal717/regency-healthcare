@@ -1,4 +1,4 @@
-# Scoped Architecture Docs Update Guide — Regency Healthcare
+# Scoped Architecture Docs Update Guide — Saral Healthcare
 
 Root `ARCHITECTURE.md` is a **1-page index — never add feature details there.**
 All content routes to scoped docs:

@@ -23,9 +23,9 @@ import { operationsHandlers } from "./handlers/operations";
 
 // ── Seed-matching mock data ───────────────────────────────────────────────────
 const HOSPITALS = [
-  { id: "h1", name: "Regency Hospital Kanpur", city: "Kanpur", address: "Civil Lines, Kanpur — 208001", phone: "0512-1234567", nabh_accredited: true, image_url: "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?w=800&auto=format&fit=crop&q=70" },
-  { id: "h2", name: "Regency Hospital Lucknow", city: "Lucknow", address: "Hazratganj, Lucknow — 226001", phone: "0522-7654321", nabh_accredited: true, image_url: "https://images.unsplash.com/photo-1538108149393-fbbd81895907?w=800&auto=format&fit=crop&q=70" },
-  { id: "h3", name: "Regency Hospital Gorakhpur", city: "Gorakhpur", address: "Medical College Road, Gorakhpur — 273013", phone: "0551-9876543", nabh_accredited: false, image_url: "https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=800&auto=format&fit=crop&q=70" },
+  { id: "h1", name: "Saral Hospital Kanpur", city: "Kanpur", address: "Civil Lines, Kanpur — 208001", phone: "0512-1234567", nabh_accredited: true, image_url: "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?w=800&auto=format&fit=crop&q=70" },
+  { id: "h2", name: "Saral Hospital Lucknow", city: "Lucknow", address: "Hazratganj, Lucknow — 226001", phone: "0522-7654321", nabh_accredited: true, image_url: "https://images.unsplash.com/photo-1538108149393-fbbd81895907?w=800&auto=format&fit=crop&q=70" },
+  { id: "h3", name: "Saral Hospital Gorakhpur", city: "Gorakhpur", address: "Medical College Road, Gorakhpur — 273013", phone: "0551-9876543", nabh_accredited: false, image_url: "https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=800&auto=format&fit=crop&q=70" },
 ];
 
 const SPECIALTIES = [
@@ -42,7 +42,7 @@ const SPECIALTIES = [
 const DOCTORS = [
   {
     id: "d1", name: "Dr. Priya Sharma", specialty: "Cardiology", specialty_hi: "हृदयरोग",
-    hospital: "Regency Hospital Kanpur", city: "Kanpur", experience_years: 15,
+    hospital: "Saral Hospital Kanpur", city: "Kanpur", experience_years: 15,
     rating: 4.9, review_count: 248, consultation_fee: 800,
     languages: ["Hindi", "English"], available_days: ["Mon", "Wed", "Fri"],
     image_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Priya&backgroundColor=b6e3f4",
@@ -52,7 +52,7 @@ const DOCTORS = [
   },
   {
     id: "d2", name: "Dr. Amit Verma", specialty: "Orthopedics", specialty_hi: "अस्थिरोग",
-    hospital: "Regency Hospital Lucknow", city: "Lucknow", experience_years: 12,
+    hospital: "Saral Hospital Lucknow", city: "Lucknow", experience_years: 12,
     rating: 4.7, review_count: 182, consultation_fee: 700,
     languages: ["Hindi", "English"], available_days: ["Tue", "Thu", "Sat"],
     image_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Amit&backgroundColor=c0aede",
@@ -62,7 +62,7 @@ const DOCTORS = [
   },
   {
     id: "d3", name: "Dr. Sunita Gupta", specialty: "Pediatrics", specialty_hi: "बालरोग",
-    hospital: "Regency Hospital Gorakhpur", city: "Gorakhpur", experience_years: 10,
+    hospital: "Saral Hospital Gorakhpur", city: "Gorakhpur", experience_years: 10,
     rating: 4.8, review_count: 316, consultation_fee: 600,
     languages: ["Hindi"], available_days: ["Mon", "Tue", "Wed", "Thu", "Fri"],
     image_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Sunita&backgroundColor=ffd5dc",
@@ -94,7 +94,7 @@ const DASHBOARD = {
   upcoming_appointments: [
     {
       id: "a1", doctor_name: "Dr. Priya Sharma", specialty: "Cardiology",
-      hospital: "Regency Hospital Kanpur",
+      hospital: "Saral Hospital Kanpur",
       appointment_date: new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0],
       start_time: "10:00", status: "confirmed", type: "opd", chief_complaint: "Chest discomfort",
     },
@@ -142,14 +142,14 @@ const HR_EMPLOYEES: MockEmployee[] = [
   {
     id: "emp1", employee_code: "REG-0001", full_name: "Dr. Rajesh Sharma",
     employment_type: "consultant", status: "active", is_active: true,
-    hospital_id: "h1", hospital_name_en: "Regency Kanpur",
+    hospital_id: "h1", hospital_name_en: "Saral Kanpur",
     department_id: null, department_name_en: null,
     designation_id: "des1", designation_name_en: "Consultant", date_of_joining: "2022-04-01",
   },
   {
     id: "emp2", employee_code: "REG-0002", full_name: "Anita Verma",
     employment_type: "full_time", status: "active", is_active: true,
-    hospital_id: "h1", hospital_name_en: "Regency Kanpur",
+    hospital_id: "h1", hospital_name_en: "Saral Kanpur",
     department_id: "dep1", department_name_en: "Nursing",
     designation_id: "des2", designation_name_en: "Staff Nurse", date_of_joining: "2024-12-01",
   },
@@ -257,7 +257,7 @@ const CME_SUMMARY = {
   total_credits: 33, required_credits: 30, eligible: true, shortfall: 0,
   records: [
     { id: "cme1", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", title: "Critical Care Update 2026", provider: "Indian Society of CCM", category: "conference", credits: 18, activity_date: "2026-05-07", license_type: "nmc", certificate_url: null, is_verified: true },
-    { id: "cme2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", title: "Ventilator Management Workshop", provider: "Regency Academy", category: "workshop", credits: 15, activity_date: "2026-02-16", license_type: "nmc", certificate_url: null, is_verified: true },
+    { id: "cme2", employee_id: "emp1", employee_name: "Dr. Rajesh Sharma", title: "Ventilator Management Workshop", provider: "Saral Academy", category: "workshop", credits: 15, activity_date: "2026-02-16", license_type: "nmc", certificate_url: null, is_verified: true },
   ],
 };
 
@@ -320,7 +320,7 @@ function _nabhEvidence(employeeId: string) {
   return {
     employee_id: employeeId, employee_code: gappy ? "REG-0009" : "REG-0001",
     employee_name: gappy ? "Dr. Meera Nair" : "Dr. Rajesh Sharma",
-    department: "ICU", designation: "Consultant", hospital: "Regency Hospital, Kanpur",
+    department: "ICU", designation: "Consultant", hospital: "Saral Hospital, Kanpur",
     is_clinical: true, generated_at: "2026-06-17T09:00:00Z", elements,
     score: Math.round((compliant / applicable.length) * 100),
     applicable_count: applicable.length, compliant_count: compliant,
@@ -600,7 +600,7 @@ const HR_HANDLERS = [
       full_name: body.full_name ?? "New Employee",
       employment_type: body.employment_type ?? "full_time",
       status: body.status ?? "active", is_active: true,
-      hospital_id: body.hospital_id ?? "h1", hospital_name_en: "Regency Kanpur",
+      hospital_id: body.hospital_id ?? "h1", hospital_name_en: "Saral Kanpur",
       department_id: body.department_id ?? null, department_name_en: null,
       designation_id: body.designation_id ?? null, designation_name_en: null,
       date_of_joining: body.date_of_joining ?? null,

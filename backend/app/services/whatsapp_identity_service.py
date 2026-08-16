@@ -89,8 +89,8 @@ _DISAMBIG_BODY_TEXT = (
 _DISAMBIG_BUTTON_TEXT = "Select / चुनें"
 _OPTOUT_ACK_TEXT = (
     "✅ *You're unsubscribed.*\n\n"
-    "You won't receive further WhatsApp updates from Regency Healthcare.\n"
-    "आपको Regency Healthcare से और WhatsApp अपडेट नहीं मिलेंगे।\n\n"
+    "You won't receive further WhatsApp updates from Saral Healthcare.\n"
+    "आपको Saral Healthcare से और WhatsApp अपडेट नहीं मिलेंगे।\n\n"
     "📞 92 2805 2805"
 )
 

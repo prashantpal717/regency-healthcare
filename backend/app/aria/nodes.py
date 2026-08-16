@@ -269,7 +269,7 @@ def _keyword_intent_fallback(text: str) -> str:
     if short in ("yes", "no", "haan", "nahi", "हाँ", "नहीं", "ok", "agree", "decline"):
         return "consent_response"
     # Anything else that mentions a platform noun → regency_info.
-    if any(w in t for w in ("regency", "hospital", "doctor", "specialty",
+    if any(w in t for w in ("Saral", "hospital", "doctor", "specialty",
                             "department", "kanpur", "lucknow", "gorakhpur",
                             "portal", "dashboard", "vitals", "prescription",
                             "medication", "caregiver", "dependent", "register",

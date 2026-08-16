@@ -15,7 +15,7 @@ programme. Replaces the scatter of hard-coded fees (``Doctor.consultation_fee_in
 
 **Money invariant (E1):** every price is integer **paise**.
 
-**Tenancy (locked decision — "Regency only for now"):** each row carries a
+**Tenancy (locked decision — "Saral only for now"):** each row carries a
 ``tenant_id`` defaulted to :data:`DEFAULT_TENANT_ID` so the schema is
 multi-tenant-ready, but row-level isolation is deferred (no ``tenants``
 table / FK yet). See ``docs/billing-payments-portal-design.md`` §6.4.
@@ -42,7 +42,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base, TimestampMixin
 
-# Single seeded tenant for the current (Regency-only) deployment. Billing
+# Single seeded tenant for the current (Saral-only) deployment. Billing
 # rows default to this so a future multi-tenant cut is an additive change,
 # not a backfill of every table.
 DEFAULT_TENANT_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")

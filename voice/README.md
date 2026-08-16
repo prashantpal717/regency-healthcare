@@ -1,6 +1,6 @@
 # Aria-Voice — telephony voice agent (sidecar)
 
-The inbound voice support agent for Regency Healthcare, now part of the
+The inbound voice support agent for Saral Healthcare, now part of the
 monorepo. Callers dial in via **Exotel**; **Pipecat** orchestrates the audio
 loop; **Sarvam AI** does STT, LLM, and TTS (Hindi/Hinglish, India-hosted). It
 grounds answers in the portal's knowledge base and live doctor data, and

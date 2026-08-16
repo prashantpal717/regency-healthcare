@@ -11,7 +11,7 @@ Patient onboarding flow now collects a structured Indian postal address
 DPDP-Act-2023-compliant consents:
 
   • ``consent_data_processing`` — REQUIRED.  Patient explicitly agrees
-    that Regency Healthcare may process their personal & health data
+    that Saral Healthcare may process their personal & health data
     for the purpose of providing medical care. Per DPDP §6, consent
     must be free, specific, informed, unconditional, and unambiguous.
   • ``consent_marketing`` — optional.  Allows treatment-related

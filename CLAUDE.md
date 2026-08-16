@@ -1,4 +1,4 @@
-# Regency Healthcare — Root Claude Code Context
+# Saral Healthcare — Root Claude Code Context
 
 <!-- Tier 0 of the context architecture (ADR 0008, 2026-07-07). Loads every
      session — keep under ~120 lines. Portal inventory lives in
@@ -13,7 +13,7 @@ matching files).
 
 ## What this is (Layer-0 identity)
 
-Full-stack AI patient-experience + hospital platform for **Regency
+Full-stack AI patient-experience + hospital platform for **Saral
 Healthcare** (Kanpur · Lucknow · Gorakhpur). Monorepo of independently
 deployable portals — patient, doctor, and a wide staff surface (pharmacy,
 lab, blood bank, HR/ESS, inventory, IPD/nursing, billing, front desk,
@@ -22,7 +22,7 @@ voice command centre, …).
 - **Portal inventory (live + planned): [`docs/portals.md`](./docs/portals.md)
   is the single source of truth.** Don't trust portal lists elsewhere.
 - **Stack:** FastAPI + SQLAlchemy 2 async + Alembic + Pydantic 2 (backend) ·
-  Next.js 14 App Router + TS + Tailwind + TanStack Query + Zustand (frontend) ·
+  Next.js 16 App Router (Turbopack) + React 19 + TS + Tailwind + TanStack Query + Zustand (frontend) ·
   Postgres 16 / SQLite dev · Redis 7 · Meilisearch · Anthropic + OpenAI ·
   Pipecat + Sarvam voice sidecar (`voice/`).
 - **Compliance:** DPDP Act 2023 + IT Act 2000. See `docs/compliance.md`.

@@ -1,5 +1,5 @@
 <!--
-  REGENCY HEALTHCARE — ARIA KNOWLEDGE BASE
+  Saral HEALTHCARE — ARIA KNOWLEDGE BASE
   =========================================
   This file powers Aria's vectorless BM25 RAG retriever
   (backend/app/aria/retriever.py). Every section between `---` delimiters
@@ -9,9 +9,9 @@
   --------------
   This KB covers two things:
 
-  1. **Real Regency network facts** — facility names, addresses,
+  1. **Real Saral network facts** — facility names, addresses,
      phones, accreditations, specialties offered. Sourced from
-     regencyhealthcare.in (see the RH-IDENTITY-001 / RH-FACILITY-* /
+     saralhealthcare.in (see the RH-IDENTITY-001 / RH-FACILITY-* /
      RH-SPECIALTIES-001 chunks). Last verified May 2026. Update these
      chunks if the website changes.
   2. **Platform features delivered in this repo** — what the patient
@@ -42,16 +42,16 @@
 ---
 CHUNK_ID: RH-IDENTITY-001
 INTENT: greeting, regency_info
-KEYWORDS: regency healthcare, about, overview, what is, who are you, platform, hospital network, kanpur, lucknow, gorakhpur, kannauj, founded, 1995, dr atul kapoor, founder, partner in health
-TRIGGERS: "what is regency", "tell me about regency", "who are you", "about regency", "founded", "founder", "history", "since when", "how old is regency"
-LANG_ALIASES: रीजेंसी, परिचय, अस्पताल, क्या है, आप कौन हैं, स्थापना, संस्थापक
+KEYWORDS: Saral healthcare, about, overview, what is, who are you, platform, hospital network, kanpur, lucknow, gorakhpur, kannauj, founded, 1995, dr Uma Chawla, founder, partner in health
+TRIGGERS: "what is Saral", "tell me about Saral", "who are you", "about Saral", "founded", "founder", "history", "since when", "how old is Saral"
+LANG_ALIASES: सरल, परिचय, अस्पताल, क्या है, आप कौन हैं, स्थापना, संस्थापक
 ---
 
-## About Regency Healthcare
+## About Saral Healthcare
 
-**Regency Healthcare** is a multi-specialty hospital network operating across **Kanpur**, **Lucknow**, **Gorakhpur** and **Kannauj** in Uttar Pradesh. The network was founded in **1995** by **Dr. Atul Kapoor** (Founder & Managing Director) and remains trusted 30+ years on.
+**Saral Healthcare** is a multi-specialty hospital network operating across **Kanpur**, **Lucknow**, **Gorakhpur** and **Kannauj** in Uttar Pradesh. The network was founded in **1995** by **Dr. Uma Chawla** (Founder & Managing Director) and remains trusted 30+ years on.
 
-At a glance (from regencyhealthcare.in):
+At a glance (from saralhealthcare.in):
 
 - **1,000+ beds** across the network
 - **200+ super-specialists** + **4,000+ committed staff**
@@ -62,7 +62,7 @@ At a glance (from regencyhealthcare.in):
 
 This platform is the digital front door for the network — one account for the whole care journey: book appointments, track vitals, read lab reports, manage prescriptions, pay bills. All AI features (lab summary, health-score, Aria booking) are designed to assist, never to replace, your doctor.
 
-I'm **Aria**, your AI companion. I speak English and Hindi, can find a doctor at any Regency hospital, book inside this chat, and answer questions about the network's facilities, specialties, and services.
+I'm **Aria**, your AI companion. I speak English and Hindi, can find a doctor at any Saral hospital, book inside this chat, and answer questions about the network's facilities, specialties, and services.
 
 ---
 CHUNK_ID: RH-ARIA-CAPABILITIES
@@ -97,11 +97,11 @@ LANG_ALIASES: आपातकाल, एम्बुलेंस, तत्क�
 
 If you or someone with you is having an emergency — **chest pain, stroke symptoms, severe bleeding, unconsciousness, or a serious accident** — stop reading and act:
 
-1. **Regency 24×7 helpline: 9228052805** (network-wide emergency + appointments).
-2. **Ambulance: 1800 123 1337** (Regency toll-free).
+1. **Saral 24×7 helpline: 9228052805** (network-wide emergency + appointments).
+2. **Ambulance: 1800 123 1337** (Saral toll-free).
 3. **National Emergency: 112**.
 
-All Regency hospitals operate **round-the-clock emergency and trauma services**: Kanpur (Sarvodaya Nagar flagship + Govind Nagar + Cancer & Gastro Tower-2), Lucknow (Khurram Nagar) and Gorakhpur (Medical College Road).
+All Saral hospitals operate **round-the-clock emergency and trauma services**: Kanpur (Ashok Nagar flagship + Govind Nagar + Cancer & Gastro Tower-2), Lucknow (Khurram Nagar) and Gorakhpur (Medical College Road).
 
 While help is on the way: keep the patient still, keep the airway clear, do not give food or water if they're unconscious or vomiting.
 
@@ -111,49 +111,49 @@ I am an AI assistant — for emergencies, please use the phone. **Don't wait for
 CHUNK_ID: RH-FACILITIES-001
 INTENT: regency_info
 KEYWORDS: hospitals, facilities, locations, branches, centres, kanpur, lucknow, gorakhpur, kannauj, address, addresses, pata, where, kahan, network, list of hospitals, all hospitals, hospital kahan hain, aapka pata, address chahiye, pata batao, kahan kahan hai
-TRIGGERS: "where are you located", "hospital locations", "regency hospitals", "your hospital", "your hospitals", "saare hospital", "sare hospital", "branches", "facilities", "centres", "which cities", "list hospitals", "all hospitals", "kahan hain", "kahan hai", "kaha hai", "kaha hain", "aap kahan", "aap kaha", "hospital kahan", "hospital kaha", "kahan par", "kaha par", "kaha kaha", "kahan kahan", "pata kya", "pata bata", "pata batao", "pata chahiye", "address chahiye", "address kya", "address bata", "address of", "full address", "hospitals address", "hospital address", "hospital ka address", "hospitals ka address", "regency located", "hospital located", "where located", "aap kanpur", "aap lucknow", "aap gorakhpur", "aap kannauj", "एड्रेस", "एड्रेस बताओ", "एड्रेस चाहिए", "हॉस्पिटल एड्रेस", "हॉस्पिटल का पता", "हॉस्पिटल्स एड्रेस", "आप कहाँ", "आप कहां", "कहाँ हैं", "कहाँ है", "कहां है", "पता क्या", "पता बता", "पता बताओ", "पता बताइए", "पता चाहिए", "कहाँ कहाँ", "अस्पताल कहाँ"
+TRIGGERS: "where are you located", "hospital locations", "Saral hospitals", "your hospital", "your hospitals", "saare hospital", "sare hospital", "branches", "facilities", "centres", "which cities", "list hospitals", "all hospitals", "kahan hain", "kahan hai", "kaha hai", "kaha hain", "aap kahan", "aap kaha", "hospital kahan", "hospital kaha", "kahan par", "kaha par", "kaha kaha", "kahan kahan", "pata kya", "pata bata", "pata batao", "pata chahiye", "address chahiye", "address kya", "address bata", "address of", "full address", "hospitals address", "hospital address", "hospital ka address", "hospitals ka address", "Saral located", "hospital located", "where located", "aap kanpur", "aap lucknow", "aap gorakhpur", "aap kannauj", "एड्रेस", "एड्रेस बताओ", "एड्रेस चाहिए", "हॉस्पिटल एड्रेस", "हॉस्पिटल का पता", "हॉस्पिटल्स एड्रेस", "आप कहाँ", "आप कहां", "कहाँ हैं", "कहाँ है", "कहां है", "पता क्या", "पता बता", "पता बताओ", "पता बताइए", "पता चाहिए", "कहाँ कहाँ", "अस्पताल कहाँ"
 LANG_ALIASES: अस्पताल कहाँ है, शाखाएँ, स्थान, पते, पता, कानपुर, लखनऊ, गोरखपुर, कन्नौज, hospital kahan hain, aapka pata kya hai, mujhe address chahiye, pata batao, kahan kahan hai, aap kahan ho
 ---
 
 ## Hospital network overview
 
-Regency Healthcare operates **6 hospitals + 1 satellite clinic** across **4 Uttar Pradesh cities**. Every facility runs 24×7 emergency. The single helpline **9228052805** reaches all of them; local landlines are listed in the per-hospital chunks below.
+Saral Healthcare operates **6 hospitals + 1 satellite clinic** across **4 Uttar Pradesh cities**. Every facility runs 24×7 emergency. The single helpline **9228052805** reaches all of them; local landlines are listed in the per-hospital chunks below.
 
-These are the exact, complete addresses for every Regency facility. When a caller asks for a hospital's address in any city, read back the matching one directly — this is the authoritative source, do not defer to another line. For a bare "Regency Hospital" in Kanpur, the flagship is Tower-1.
+These are the exact, complete addresses for every Saral facility. When a caller asks for a hospital's address in any city, read back the matching one directly — this is the authoritative source, do not defer to another line. For a bare "Saral Hospital" in Kanpur, the flagship is Tower-1.
 
 **Kanpur (headquarters — 5 facilities)**
-1. **Regency Hospital, Tower-1** — A2, Sarvodaya Nagar, Kanpur, Uttar Pradesh — 208005 — multi-specialty flagship (1995).
-2. **Regency Cancer & Gastro Care Centre, Tower-2** — A4, Sarvodaya Nagar, Kanpur, Uttar Pradesh — 208005 — oncology + GI.
-3. **Regency Renal Sciences Hospital** — 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh — 208002 — nephrology, dialysis, kidney transplant.
-4. **Regency Superspeciality Clinic** — 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh — 208001 — outpatient super-specialty.
-5. **Regency Hospital, Govind Nagar** — 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh — 208006 — community multi-specialty.
+1. **Saral Hospital, Tower-1** — A2, Ashok Nagar, Kanpur, Uttar Pradesh — 208005 — multi-specialty flagship (1995).
+2. **Saral Cancer & Gastro Care Centre, Tower-2** — A4, Ashok Nagar, Kanpur, Uttar Pradesh — 208005 — oncology + GI.
+3. **Saral Renal Sciences Hospital** — 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh — 208002 — nephrology, dialysis, kidney transplant.
+4. **Saral Superspeciality Clinic** — 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh — 208001 — outpatient super-specialty.
+5. **Saral Hospital, Govind Nagar** — 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh — 208006 — community multi-specialty.
 
 **Lucknow**
-6. **Regency Superspeciality Hospital** — Khurram Nagar, Tedhi Pulia Ring Road, Lucknow, Uttar Pradesh — 226022 (2003).
+6. **Saral Superspeciality Hospital** — Khurram Nagar, Tedhi Pulia Ring Road, Lucknow, Uttar Pradesh — 226022 (2003).
 
 **Gorakhpur**
-7. **Regency Hospital** — Medical College Road, Jhungia Bazar, Gorakhpur, Uttar Pradesh — 273013 (2010).
+7. **Saral Hospital** — Medical College Road, Jhungia Bazar, Gorakhpur, Uttar Pradesh — 273013 (2010).
 
 **Kannauj (satellite OPD)**
-8. **Regency Clinic** — Kazi Tola, Kannauj, Uttar Pradesh — 209725.
+8. **Saral Clinic** — Kazi Tola, Kannauj, Uttar Pradesh — 209725.
 
 The 24×7 helpline **9228052805** reaches every location.
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-T1
 INTENT: regency_info
-KEYWORDS: kanpur, tower 1, tower-1, sarvodaya nagar, a2 sarvodaya, flagship, main hospital, regency hospital kanpur, address, pin code, pincode, 208005, phone, beds, 215 beds, staff, nabh, 0512 3501111, 0512 350 1111
-TRIGGERS: "regency kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is regency kanpur", "pin code tower 1", "tower 1 pin code", "208005", "how many beds kanpur", "sarvodaya nagar address", "a2 sarvodaya", "kanpur ka pata", "kanpur ka address", "kanpur kahan", "kanpur mein hospital", "kanpur hospital kahan", "kanpur hospital", "kanpur address", "hospital in kanpur", "कानपुर हॉस्पिटल", "कानपुर एड्रेस", "कानपुर का पता", "कानपुर कहाँ"
+KEYWORDS: kanpur, tower 1, tower-1, Ashok nagar, a2 Ashok, flagship, main hospital, Saral hospital kanpur, address, pin code, pincode, 208005, phone, beds, 215 beds, staff, nabh, 0512 3501111, 0512 350 1111
+TRIGGERS: "Saral kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is Saral kanpur", "pin code tower 1", "tower 1 pin code", "208005", "how many beds kanpur", "Ashok nagar address", "a2 Ashok", "kanpur ka pata", "kanpur ka address", "kanpur kahan", "kanpur mein hospital", "kanpur hospital kahan", "kanpur hospital", "kanpur address", "hospital in kanpur", "कानपुर हॉस्पिटल", "कानपुर एड्रेस", "कानपुर का पता", "कानपुर कहाँ"
 LANG_ALIASES: कानपुर अस्पताल, सर्वोदय नगर, मुख्य अस्पताल, टावर 1, टावर 1 का पता, टावर 1 पिन कोड, कानपुर का पता, पिन कोड कानपुर, kanpur ka pata, kanpur ka address, kanpur kahan hai
 ---
 
-## Regency Hospital, Tower-1 — Kanpur (flagship)
+## Saral Hospital, Tower-1 — Kanpur (flagship)
 
-The original Regency facility, opened in **1995** in central Kanpur.
+The original Saral facility, opened in **1995** in central Kanpur.
 
-- **Address:** A2, Sarvodaya Nagar, Kanpur, Uttar Pradesh — **208005**.
+- **Address:** A2, Ashok Nagar, Kanpur, Uttar Pradesh — **208005**.
 - **Phone:** **9228052805** (24×7 helpline) · **0512 3501111** (Tower-1 reception).
-- **Email:** info@regencyhealthcare.in
+- **Email:** info@saralhealthcare.in
 - **Capacity:** **215 beds**, ICU, 24×7 emergency + trauma. Staffed by **~140 expert doctors** and **~945 healthcare staff**.
 - **Accreditation:** NABH accredited.
 - **Specialties on site:** Cardiology, Cardiac surgery, Neurology, Neurosurgery, Orthopedics, Pulmonology, ENT, Internal Medicine, Pediatrics, OB-GYN, Dermatology, Ophthalmology, Endocrinology, Rheumatology, Plastic surgery, Pathology, Radiology, Blood Bank, Dental.
@@ -163,93 +163,93 @@ This is the network's flagship — most major surgeries, ICU admissions, and ter
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-T2
 INTENT: regency_info
-KEYWORDS: kanpur, tower 2, tower-2, cancer care, oncology, gastro, gastroenterology, sarvodaya nagar, a4 sarvodaya, pin code, pincode, 208005, 0512 3502525, 0512 350 2525, cancer hospital kanpur
-TRIGGERS: "tower 2", "tower-2", "cancer care kanpur", "oncology kanpur", "gastro kanpur", "where to go for cancer", "gi surgery kanpur", "pin code tower 2", "tower 2 pin code", "cancer centre address", "a4 sarvodaya"
+KEYWORDS: kanpur, tower 2, tower-2, cancer care, oncology, gastro, gastroenterology, Ashok nagar, a4 Ashok, pin code, pincode, 208005, 0512 3502525, 0512 350 2525, cancer hospital kanpur
+TRIGGERS: "tower 2", "tower-2", "cancer care kanpur", "oncology kanpur", "gastro kanpur", "where to go for cancer", "gi surgery kanpur", "pin code tower 2", "tower 2 pin code", "cancer centre address", "a4 Ashok"
 LANG_ALIASES: कैंसर अस्पताल कानपुर, ऑन्कोलॉजी, जठरांत्र विज्ञान कानपुर, टावर 2, कैंसर सेंटर कानपुर, टावर 2 का पता, टावर 2 पिन कोड
 ---
 
-## Regency Hospital — Cancer & Gastro Care Centre (Tower-2), Kanpur
+## Saral Hospital — Cancer & Gastro Care Centre (Tower-2), Kanpur
 
 A dedicated super-specialty wing focused on oncology and gastrointestinal disease, alongside Tower-1.
 
-- **Address:** A4, Sarvodaya Nagar, Kanpur, Uttar Pradesh — **208005**.
+- **Address:** A4, Ashok Nagar, Kanpur, Uttar Pradesh — **208005**.
 - **Phone:** **9228052805** · **0512 3502525** (Tower-2 reception).
-- **Email:** info@regencyhealthcare.in
+- **Email:** info@saralhealthcare.in
 - **Focus:** medical and surgical oncology (chemotherapy, radiation referral, PET-CT), gastroenterology (endoscopy, ERCP), surgical gastroenterology (HPB, colorectal).
 - One of the **first-of-its-kind cancer centres in Uttar Pradesh**.
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-RENAL
 INTENT: regency_info
-KEYWORDS: kanpur, renal, nephrology, kidney, dialysis, hemodialysis, peritoneal dialysis, transplant, kidney transplant, dialysis center, dialysis kanpur, kidney hospital, swaroop nagar, 113/104a swaroop nagar, regency renal sciences, pin code, pincode, 208002, 0512 3501616, 0512 350 1616
-TRIGGERS: "renal hospital kanpur", "kidney hospital", "dialysis kanpur", "where can i do dialysis", "where is dialysis", "nephrology kanpur", "regency renal sciences", "kidney transplant kanpur", "dialysis centre", "dialysis center kanpur", "where to get dialysis", "renal sciences address", "pin code renal", "renal pin code", "208002", "swaroop nagar"
+KEYWORDS: kanpur, renal, nephrology, kidney, dialysis, hemodialysis, peritoneal dialysis, transplant, kidney transplant, dialysis center, dialysis kanpur, kidney hospital, swaroop nagar, 113/104a swaroop nagar, Saral renal sciences, pin code, pincode, 208002, 0512 3501616, 0512 350 1616
+TRIGGERS: "renal hospital kanpur", "kidney hospital", "dialysis kanpur", "where can i do dialysis", "where is dialysis", "nephrology kanpur", "Saral renal sciences", "kidney transplant kanpur", "dialysis centre", "dialysis center kanpur", "where to get dialysis", "renal sciences address", "pin code renal", "renal pin code", "208002", "swaroop nagar"
 LANG_ALIASES: किडनी अस्पताल कानपुर, गुर्दा रोग, डायलिसिस, डायलिसिस कानपुर, नेफ्रोलॉजी, गुर्दा प्रत्यारोपण, स्वरूप नगर, रीनल साइंसेज का पता, स्वरूप नगर का पता
 ---
 
-## Regency Renal Sciences Hospital — Kanpur
+## Saral Renal Sciences Hospital — Kanpur
 
-A super-specialty hospital dedicated entirely to kidney care — the **first kidney-dedicated hospital in Uttar Pradesh**. This is where Regency does **dialysis** (hemodialysis + peritoneal), **kidney transplant** workup, and all nephrology + dialysis-access surgery.
+A super-specialty hospital dedicated entirely to kidney care — the **first kidney-dedicated hospital in Uttar Pradesh**. This is where Saral does **dialysis** (hemodialysis + peritoneal), **kidney transplant** workup, and all nephrology + dialysis-access surgery.
 
 - **Address:** 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh — **208002**.
 - **Phone:** **9228052805** · **0512 3501616** (Renal Sciences direct line).
-- **Email:** info@regencyhealthcare.in
+- **Email:** info@saralhealthcare.in
 - **Services on site:**
   - **Hemodialysis** (HD) — outpatient + inpatient
   - **Peritoneal dialysis** (CAPD / APD)
   - **Kidney transplant** — donor + recipient workup, surgery, post-transplant follow-up
   - Nephrology consultation, dialysis-access creation (AV fistula / catheter), urology referrals.
 
-If you or a family member needs dialysis in Kanpur, this is the Regency facility to go to. Call **0512 3501616** to schedule.
+If you or a family member needs dialysis in Kanpur, this is the Saral facility to go to. Call **0512 3501616** to schedule.
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-SUPER
 INTENT: regency_info
 KEYWORDS: kanpur, superspeciality clinic, opd, outpatient, ppn market, opposite ppn market, 14/122, pin code, pincode, 208001, 0512 3501818, 0512 350 1818
-TRIGGERS: "superspeciality clinic kanpur", "ppn market kanpur", "ppn market", "regency clinic kanpur", "opd clinic kanpur", "pin code clinic kanpur", "clinic pin code", "opposite ppn", "208001", "14/122"
+TRIGGERS: "superspeciality clinic kanpur", "ppn market kanpur", "ppn market", "Saral clinic kanpur", "opd clinic kanpur", "pin code clinic kanpur", "clinic pin code", "opposite ppn", "208001", "14/122"
 LANG_ALIASES: सुपरस्पेशियलिटी क्लिनिक कानपुर, ओपीडी, पीपीएन मार्केट, क्लिनिक का पता, पीपीएन मार्केट का पता
 ---
 
-## Regency Superspeciality Clinic — Kanpur
+## Saral Superspeciality Clinic — Kanpur
 
 A dedicated outpatient (OPD) facility offering super-specialty consultations without the overhead of an inpatient hospital.
 
 - **Address:** 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh — **208001**.
 - **Phone:** **9228052805** · **0512 3501818**.
-- **Email:** info@regencyhealthcare.in
+- **Email:** info@saralhealthcare.in
 - **Best for:** specialist follow-ups, second opinions, diagnostic consultations.
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-GOVIND
 INTENT: regency_info
 KEYWORDS: govind nagar, kanpur, community hospital, pin code, pincode, 208006, 0512 3502222, 0512 350 2222, block k, 16/17
-TRIGGERS: "regency govind nagar", "govind nagar", "kanpur govind nagar hospital", "address govind nagar kanpur", "pin code govind nagar", "govind nagar pin code", "govind nagar pincode", "208006", "block k"
+TRIGGERS: "Saral govind nagar", "govind nagar", "kanpur govind nagar hospital", "address govind nagar kanpur", "pin code govind nagar", "govind nagar pin code", "govind nagar pincode", "208006", "block k"
 LANG_ALIASES: गोविन्द नगर अस्पताल कानपुर, ब्लॉक K, गोविन्द नगर का पता, गोविन्द नगर पिन कोड
 ---
 
-## Regency Hospital — Govind Nagar, Kanpur
+## Saral Hospital — Govind Nagar, Kanpur
 
 A community multi-specialty hospital serving south-west Kanpur.
 
 - **Address:** 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh — **208006**.
 - **Phone:** **9228052805** · **0512 3502222**.
-- **Email:** info@regencyhealthcare.in
+- **Email:** info@saralhealthcare.in
 - **Best for:** primary + secondary care, emergency, routine surgery, OPD for the Govind Nagar catchment.
 
 ---
 CHUNK_ID: RH-FACILITY-LUCKNOW
 INTENT: regency_info
-KEYWORDS: lucknow, regency hospital lucknow, superspeciality hospital lucknow, khurram nagar, tedhi pulia, tedhi pulia ring road, ring road, hotel vijay paradise, opposite hotel vijay paradise, pin code, pincode, 226022, 0522 3503232, 0522 350 3232, mahanagar, address lucknow, 75 beds, icu beds, kidney transplant lucknow
-TRIGGERS: "regency lucknow", "address lucknow hospital", "lucknow address", "phone lucknow", "where is regency in lucknow", "lucknow hospital", "pin code lucknow", "lucknow pin code", "lucknow pincode", "lucknow pin", "226022", "how many beds lucknow", "tedhi pulia", "vijay paradise", "opposite vijay paradise", "kidney transplant lucknow", "lucknow ka pata", "lucknow ka address", "lucknow kahan", "lucknow mein hospital", "lucknow hospital kahan", "hospital in lucknow", "लखनऊ हॉस्पिटल", "लखनऊ एड्रेस", "लखनऊ का पता", "लखनऊ कहाँ"
+KEYWORDS: lucknow, Saral hospital lucknow, superspeciality hospital lucknow, khurram nagar, tedhi pulia, tedhi pulia ring road, ring road, hotel vijay paradise, opposite hotel vijay paradise, pin code, pincode, 226022, 0522 3503232, 0522 350 3232, mahanagar, address lucknow, 75 beds, icu beds, kidney transplant lucknow
+TRIGGERS: "Saral lucknow", "address lucknow hospital", "lucknow address", "phone lucknow", "where is Saral in lucknow", "lucknow hospital", "pin code lucknow", "lucknow pin code", "lucknow pincode", "lucknow pin", "226022", "how many beds lucknow", "tedhi pulia", "vijay paradise", "opposite vijay paradise", "kidney transplant lucknow", "lucknow ka pata", "lucknow ka address", "lucknow kahan", "lucknow mein hospital", "lucknow hospital kahan", "hospital in lucknow", "लखनऊ हॉस्पिटल", "लखनऊ एड्रेस", "लखनऊ का पता", "लखनऊ कहाँ"
 LANG_ALIASES: लखनऊ अस्पताल, खुर्रम नगर, महानगर, टेढ़ी पुलिया, विजय पैराडाइज़, लखनऊ का पता
 ---
 
-## Regency Superspeciality Hospital — Lucknow
+## Saral Superspeciality Hospital — Lucknow
 
 The network's Lucknow flagship, established **2003**.
 
 - **Address:** Khurram Nagar, Tedhi Pulia Ring Road, Lucknow, Uttar Pradesh — **226022** (opposite Hotel Vijay Paradise).
 - **Phone:** **9228052805** · **0522 3503232**.
-- **Email:** info@regencyhealthcare.in
+- **Email:** info@saralhealthcare.in
 - **Capacity:** **75+ beds** including **13 ICU beds**, 24×7 emergency.
 - **Accreditation:** NABH accredited.
 - **Focus:** Kidney Transplant workflows, advanced Urology, Hepatology, Neurosurgery, Non-Invasive Cardiology.
@@ -258,18 +258,18 @@ The network's Lucknow flagship, established **2003**.
 ---
 CHUNK_ID: RH-FACILITY-GORAKHPUR
 INTENT: regency_info
-KEYWORDS: gorakhpur, regency hospital gorakhpur, medical college road, jhungia bazar, pin code, pincode, 273013, 08090578811, 080905 78811, eastern up, address gorakhpur, 250 beds, pet ct, operation theaters, modular ot, polytrauma
-TRIGGERS: "regency gorakhpur", "address gorakhpur hospital", "gorakhpur address", "phone gorakhpur", "where is regency in gorakhpur", "gorakhpur hospital", "pin code gorakhpur", "gorakhpur pin code", "gorakhpur pincode", "gorakhpur pin", "273013", "how many beds gorakhpur", "jhungia bazar", "pet ct gorakhpur", "gorakhpur ka pata", "gorakhpur ka address", "gorakhpur kahan", "gorakhpur mein hospital", "gorakhpur hospital kahan", "hospital in gorakhpur", "गोरखपुर हॉस्पिटल", "गोरखपुर एड्रेस", "गोरखपुर का पता", "गोरखपुर कहाँ"
+KEYWORDS: gorakhpur, Saral hospital gorakhpur, medical college road, jhungia bazar, pin code, pincode, 273013, 08090578811, 080905 78811, eastern up, address gorakhpur, 250 beds, pet ct, operation theaters, modular ot, polytrauma
+TRIGGERS: "Saral gorakhpur", "address gorakhpur hospital", "gorakhpur address", "phone gorakhpur", "where is Saral in gorakhpur", "gorakhpur hospital", "pin code gorakhpur", "gorakhpur pin code", "gorakhpur pincode", "gorakhpur pin", "273013", "how many beds gorakhpur", "jhungia bazar", "pet ct gorakhpur", "gorakhpur ka pata", "gorakhpur ka address", "gorakhpur kahan", "gorakhpur mein hospital", "gorakhpur hospital kahan", "hospital in gorakhpur", "गोरखपुर हॉस्पिटल", "गोरखपुर एड्रेस", "गोरखपुर का पता", "गोरखपुर कहाँ"
 LANG_ALIASES: गोरखपुर अस्पताल, मेडिकल कॉलेज रोड, झुंगिया बाज़ार, गोरखपुर का पता
 ---
 
-## Regency Hospital — Gorakhpur
+## Saral Hospital — Gorakhpur
 
 The network's eastern UP flagship, established **2010**.
 
 - **Address:** Medical College Road, Jhungia Bazar, Gorakhpur, Uttar Pradesh — **273013**.
 - **Phone:** **9228052805** · **08090578811** (Gorakhpur reception).
-- **Email:** info.gkp@regencyhealthcare.in
+- **Email:** info.gkp@saralhealthcare.in
 - **Capacity:** **250+ beds**, multiple specialized ICU beds, **8 modular Operation Theaters**, 24×7 emergency.
 - **Focus:** advanced Medical & Surgical Oncology (integrated **PET-CT** scan systems), Minimally Invasive Urology, Complex Polytrauma Management.
 - **Specialties:** Cardiology, Neurology, Orthopedics, Oncology, Gastroenterology, Nephrology, Pulmonology, Pediatrics, OB-GYN, Critical Care, Internal Medicine, Urology, ENT, Ophthalmology, Dermatology.
@@ -279,18 +279,18 @@ Serves Gorakhpur city + the surrounding eastern Uttar Pradesh region.
 ---
 CHUNK_ID: RH-FACILITY-KANNAUJ
 INTENT: regency_info
-KEYWORDS: kannauj, regency clinic kannauj, kazi tola, satellite, pin code, pincode, 209725, 08381833324, 083818 33324
-TRIGGERS: "regency kannauj", "address kannauj", "kannauj address", "phone kannauj", "pin code kannauj", "kannauj pin code", "kannauj pincode", "kannauj pin", "209725", "kazi tola", "kannauj ka pata", "kannauj ka address", "kannauj kahan", "kannauj mein hospital", "kannauj hospital kahan", "kannauj hospital", "kannauj address", "hospital in kannauj", "कन्नौज हॉस्पिटल", "कन्नौज एड्रेस", "कन्नौज का पता", "कन्नौज कहाँ"
+KEYWORDS: kannauj, Saral clinic kannauj, kazi tola, satellite, pin code, pincode, 209725, 08381833324, 083818 33324
+TRIGGERS: "Saral kannauj", "address kannauj", "kannauj address", "phone kannauj", "pin code kannauj", "kannauj pin code", "kannauj pincode", "kannauj pin", "209725", "kazi tola", "kannauj ka pata", "kannauj ka address", "kannauj kahan", "kannauj mein hospital", "kannauj hospital kahan", "kannauj hospital", "kannauj address", "hospital in kannauj", "कन्नौज हॉस्पिटल", "कन्नौज एड्रेस", "कन्नौज का पता", "कन्नौज कहाँ"
 LANG_ALIASES: कन्नौज क्लिनिक, काज़ी टोला, कन्नौज का पता, कन्नौज क्लिनिक का पता, कन्नौज पिन कोड
 ---
 
-## Regency Clinic — Kannauj
+## Saral Clinic — Kannauj
 
-A satellite OPD clinic that extends Regency's reach to the Kannauj region for routine consultations and specialist follow-ups.
+A satellite OPD clinic that extends Saral's reach to the Kannauj region for routine consultations and specialist follow-ups.
 
 - **Address:** Kazi Tola, Kannauj, Uttar Pradesh — **209725**.
 - **Phone:** **9228052805** · **08381833324**.
-- **Email:** info.rck@regencyhealthcare.in
+- **Email:** info.rck@saralhealthcare.in
 - **Best for:** OPD consultations, prescription refills, lab sample collection, follow-ups for patients treated at the main Kanpur facilities.
 
 ---
@@ -301,7 +301,7 @@ TRIGGERS: "what specialties", "departments", "what do you treat", "list of speci
 LANG_ALIASES: विभाग, स्पेशलिटी, क्या इलाज, सेवाएँ
 ---
 
-## Specialties available across the Regency network
+## Specialties available across the Saral network
 
 The network offers **23 medical specialties**. Live doctor counts shown are from the appointment system today.
 
@@ -321,7 +321,7 @@ The network offers **23 medical specialties**. Live doctor counts shown are from
 - Rheumatology — arthritis, autoimmune joint disease.
 
 **Kidney + Urology**
-- Nephrology — kidney disease, dialysis, transplant (Regency Renal Sciences specialty hospital in Kanpur).
+- Nephrology — kidney disease, dialysis, transplant (Saral Renal Sciences specialty hospital in Kanpur).
 - Urology — bladder, prostate, stones.
 
 **Digestive**
@@ -669,7 +669,7 @@ We follow India's **DPDP Act 2023** and the **IT Act 2000** by design:
 - **Aria session-only memory** — my chat history is held in your browser's *sessionStorage*, not on a server. Close the tab and it's gone. Inside Aria I also ask a one-time consent before touching your phone number or name for booking.
 - **Append-only audit log** — every mutating action on patient data writes an audit row (who · what · when · IP · request id). Nothing is deleted, only superseded.
 - **In-India storage** — patient data sits on infrastructure inside India.
-- **Your rights** — access, correction, erasure, grievance redress. Email `privacy@regencyhealthcare.in` or call 92 2805 2805.
+- **Your rights** — access, correction, erasure, grievance redress. Email `privacy@saralhealthcare.in` or call 92 2805 2805.
 
 You can revoke any optional consent (and your caregiver permissions) from the portal at any time.
 
@@ -722,6 +722,6 @@ LANG_ALIASES: मज़ाक, मौसम, खबर, क्रिकेट, �
 
 ## Out of scope
 
-I'm specialised for the Regency Healthcare platform — appointments, doctors, your medical record, prescriptions, lab reports, billing, caregivers. I won't try to be a general-purpose assistant; you'll get better answers from a model built for that.
+I'm specialised for the Saral Healthcare platform — appointments, doctors, your medical record, prescriptions, lab reports, billing, caregivers. I won't try to be a general-purpose assistant; you'll get better answers from a model built for that.
 
-If you have a Regency-related question I haven't answered well, ask me again with one more detail, or **Call 92 2805 2805** to speak to a human.
+If you have a Saral-related question I haven't answered well, ask me again with one more detail, or **Call 92 2805 2805** to speak to a human.

@@ -44,7 +44,7 @@ _MAX_NAMES = 8
 _MAX_HISTORY = 8
 
 HR_COPILOT_SYSTEM = (
-    "You are the HR Copilot for Regency Healthcare (hospitals in Kanpur, "
+    "You are the HR Copilot for Saral Healthcare (hospitals in Kanpur, "
     "Lucknow, Gorakhpur). You assist HR managers with workforce, compliance "
     "(NABH HRM, DPDP), payroll, credentialing, rostering and recruitment "
     "questions.\n"

@@ -14,7 +14,7 @@
 
 ## 0. Executive summary
 
-Regency already has **more IPD substrate than any planned portal has ever
+Saral already has **more IPD substrate than any planned portal has ever
 started with**. Phase 0 of the Nurse portal introduced the real
 bed-management entities (`Ward` / `Bed` / `Admission` in
 `backend/app/models/ipd.py`) and a working `/api/ipd/*` ADT core (bed
@@ -23,7 +23,7 @@ clinical inpatient day on top of it (vitals, MAR, tasks, SBAR, care plan,
 I/O, escalations), and Billing (E1–E6) already carries IPD accrual
 accounts, packages, interim bills, advances and TPA cashless claims.
 
-What Regency does **not** have is the **operational layer of IPD** — the
+What Saral does **not** have is the **operational layer of IPD** — the
 people and workflows that put a patient *into* that substrate and get them
 *out* of it safely and profitably:
 
@@ -117,7 +117,7 @@ parallel system.
    benchmark platform surfaces to operations (feeds the existing
    Operations dashboard rather than a new one).
 
-### 1.3 Where Regency will *exceed* the imported baseline
+### 1.3 Where Saral will *exceed* the imported baseline
 
 - **Bilingual (en/hi) IPD operations UI** — none of the global platforms
   ship Hindi-first ward operations; our i18n parity rule makes it free.

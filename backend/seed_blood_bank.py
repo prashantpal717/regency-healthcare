@@ -457,7 +457,7 @@ async def seed_blood_bank(
     # ── Phase 3b — donation camps (attribute a few donations) ─────────────
     camp1 = BloodCamp(
         camp_code="CAMP-000001",
-        name="Regency Voluntary Blood Drive",
+        name="Saral Voluntary Blood Drive",
         hospital_id=primary.id,
         location=f"{primary.city} City Hall",
         organizer="Rotary Club",
@@ -490,7 +490,7 @@ async def seed_blood_bank(
         name="Sector 12 Corporate Blood Drive",
         hospital_id=primary.id,
         location="Sector 12 IT Park",
-        organizer="Regency CSR Cell",
+        organizer="Saral CSR Cell",
         scheduled_date=date.today() - timedelta(days=25),
         target_units=60,
         status=CampStatus.cancelled,

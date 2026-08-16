@@ -7,7 +7,7 @@ Create Date: 2026-05-20 12:00:00.000000
 Why
 ---
 Staff (doctors, admin, pharmacist, nurse) sign in with an email-style
-username — e.g. ``ramesh.kumar@regencyhealth.co.in`` — and a password.
+username — e.g. ``ramesh.kumar@saralhealth.co.in`` — and a password.
 Patients still sign in by mobile + password + OTP.
 
 This migration:

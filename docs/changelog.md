@@ -3,6 +3,15 @@
 Organised by milestone. Each line names the feature, files of record,
 and the migration (if any) that landed it.
 
+### Next.js 16 + React 19 upgrade (Jul 31 2026)
+
+- ✅ Framework upgraded **Next 14.2.4 → 16.2.12**, **React 18.3.1 → 19.2.8** (React 19 is a Next 16 requirement); `@types/react`@19, `eslint`@9, `eslint-config-next`@16, `lucide-react` 0.395 → 0.577 (old peer range capped at React 18) — `frontend/package.json`
+- ✅ **Turbopack is now the default bundler** for `next dev` and `next build`; `output: "standalone"` verified working — toolchain notes + traps in `frontend/ARCHITECTURE.md §15`
+- ✅ `next lint` removed in Next 16 → migrated to the ESLint CLI with flat config; `.eslintrc.json` deleted, `eslint.config.mjs` added — `frontend/eslint.config.mjs`
+- ✅ Fixed 4 real breaking changes: Google Fonts `@import` hoisted above the `@tailwind` directives (Turbopack rejects a mid-file `@import`; the shipped CSS was previously invalid, so the Devanagari webfont never applied), duplicate root-route stub `app/(public)/page.tsx` deleted, `data-scroll-behavior="smooth"` added to `<html>` to preserve scroll-to-top on navigation, and a React 19 `RefObject<T | null>` widening in `app/(public)/home/page.tsx`
+- ✅ Node floor raised to ≥ 20.9 — `frontend/Dockerfile` and both CI jobs pinned to Node 22 (`.github/workflows/ci.yml`)
+- Verified against a captured Next 14 baseline: 156 routes build, typecheck 27 → **22** errors with **zero regressions**, lint errors unchanged at 20, Jest 2/2; dev server + `/home`, `/doctors`, `/doctors/1` and the Hindi toggle smoke-tested in-browser. Remaining blockers tracked in `docs/known_issues.md §7.7–7.8`.
+
 ### Feedback ecosystem — Phases 0–5 (Jul 17–18 2026)
 
 - ✅ Strategy + architecture design doc — `docs/feedback-ecosystem-design.md` (PR #109/#111)
@@ -266,7 +275,7 @@ design in `docs/billing-payments-portal-design.md`; tables in
 
 A dedicated reception portal at `/frontdesk` (route group `(frontdesk)`), gated to the new **`front_desk`** role (+ `admin`), that ties the desk into the live scheduling/billing stack end-to-end. Built phase-by-phase A→F; reception is the **authorised override** for caps/no-show/overlap. Single-hospital MVP (multi-location desk routing deferred).
 
-**Role & foundation (Phase A).** New `UserRole.front_desk` (VARCHAR enum — **no migration**) + `get_current_front_desk` dependency (403 unless `front_desk`/`admin`). Seed account `reception@regencyhealth.co.in`. Migration `0014` adds nullable `appointments.checked_in_at`. Frontend `FrontDeskGuard`, staff-login `frontdesk` portal key, staff-portal hub tile, `(frontdesk)` shell layout with i18n sidebar + header hospital selector (`FrontDeskHospitalProvider`, a route-group-scoped context — not global Zustand).
+**Role & foundation (Phase A).** New `UserRole.front_desk` (VARCHAR enum — **no migration**) + `get_current_front_desk` dependency (403 unless `front_desk`/`admin`). Seed account `reception@saralhealth.co.in`. Migration `0014` adds nullable `appointments.checked_in_at`. Frontend `FrontDeskGuard`, staff-login `frontdesk` portal key, staff-portal hub tile, `(frontdesk)` shell layout with i18n sidebar + header hospital selector (`FrontDeskHospitalProvider`, a route-group-scoped context — not global Zustand).
 
 **Dashboard + Register/Search (Phase B).** `GET /api/front-desk/today` (counts: appointments / checked-in / waiting / completed / walk-ins / no-shows + expected-fee + per-doctor strip with now-serving token). `GET /patients?phone=` (roster), `GET /patients/search?q=` (ilike name/mobile), `POST /patients` (staff no-OTP registration → claimable profile). Pages: `/frontdesk` (KPI dashboard, 30s poll), `/frontdesk/patients` (search + register tabs).
 
@@ -432,7 +441,7 @@ Files: `services/teleconsult_slot_service.py` (new), `tasks/opd_materialiser.py`
 ### M12 — Docker Compose & SQLite Hotfix (May 26 2026)
 - ✅ Auto-migrate SQLite on container startup — `backend/Dockerfile`
 - ✅ Docker Compose internal API proxy routing fix — `docker-compose.yml`
-- ✅ Recreate and seed missing local SQLite database file — `backend/regency.db`
+- ✅ Recreate and seed missing local SQLite database file — `backend/Saral.db`
 - ✅ Fix and execute Shivani Khanna seeding script — `backend/scripts/seed_shivani_demo.py`
 - ✅ Wiped dummy doctors, imported 245 real doctors, and synced to Meilisearch — `backend/scripts/import_doctors_csv.py`
 
@@ -673,25 +682,25 @@ Locked design decisions for those phases (per the user's M19.9 questionnaire): p
 
 **Result** — a signed-in patient sees the same name chip (e.g. "Shivani Khanna" with the `+91 …` line) and the same dropdown on every page of the app — public marketing pages, doctor list, hospital list, AND inside the portal. Logout always lives inside the chip's dropdown, never as a stranded button.
 
-### M19.7 — Aria knowledge base sourced from regencyhealthcare.in (May 29 2026)
+### M19.7 — Aria knowledge base sourced from saralhealthcare.in (May 29 2026)
 
-**Why** — The KB was deliberately demo-scoped (25 chunks, "what the repo delivers"), so questions like "address of Regency Lucknow?" or "where can I do dialysis?" hit the scope-guard fallback. Aria couldn't answer the most natural patient questions.
+**Why** — The KB was deliberately demo-scoped (25 chunks, "what the repo delivers"), so questions like "address of Saral Lucknow?" or "where can I do dialysis?" hit the scope-guard fallback. Aria couldn't answer the most natural patient questions.
 
-**Fix** — Fetched authoritative facts from `regencyhealthcare.in` (homepage, about-us, contact-us pages) and cross-verified with the seeded backend (`/api/hospitals`, `/api/specialties`).
+**Fix** — Fetched authoritative facts from `saralhealthcare.in` (homepage, about-us, contact-us pages) and cross-verified with the seeded backend (`/api/hospitals`, `/api/specialties`).
 
 **Changes**
 - `backend/knowledge_base/regency_knowledge.md` — chunk count **25 → 33**.
-  - **`RH-IDENTITY-001`** rewritten with verified founding year (1995), founder (Dr. Atul Kapoor — Founder & MD), tagline (*"Your Partner In Health For Life"*), network stats (1,000+ beds, 200+ super-specialists, 4,000+ staff, 60 lakh+ lives, "first multi-specialty tertiary care corporate hospital in Uttar Pradesh").
-  - **`RH-EMERGENCY-001`** updated with verified network helpline (9228052805), toll-free ambulance (1800 123 1337), national emergency (112). Mentions every emergency-capable Regency facility.
+  - **`RH-IDENTITY-001`** rewritten with verified founding year (1995), founder (Dr. Uma Chawla — Founder & MD), tagline (*"Your Partner In Health For Life"*), network stats (1,000+ beds, 200+ super-specialists, 4,000+ staff, 60 lakh+ lives, "first multi-specialty tertiary care corporate hospital in Uttar Pradesh").
+  - **`RH-EMERGENCY-001`** updated with verified network helpline (9228052805), toll-free ambulance (1800 123 1337), national emergency (112). Mentions every emergency-capable Saral facility.
   - **`RH-FACILITIES-001`** rewritten with the network overview: **6 hospitals + 1 satellite clinic across 4 cities**.
   - **8 new per-facility chunks** (1 per location) each carrying verified street address, helpline + local landline, email, accreditation, capacity, specialties on site:
-    - `RH-FACILITY-KANPUR-T1` — A2, Sarvodaya Nagar (flagship, 1995, NABH)
-    - `RH-FACILITY-KANPUR-T2` — A4, Sarvodaya Nagar (Cancer + GI, Tower-2)
+    - `RH-FACILITY-KANPUR-T1` — A2, Ashok Nagar (flagship, 1995, NABH)
+    - `RH-FACILITY-KANPUR-T2` — A4, Ashok Nagar (Cancer + GI, Tower-2)
     - `RH-FACILITY-KANPUR-RENAL` — 113/104A, Swaroop Nagar (dialysis + transplant, first kidney-dedicated hospital in UP)
     - `RH-FACILITY-KANPUR-SUPER` — 14/122, Opp. PPN Market (super-specialty OPD)
     - `RH-FACILITY-KANPUR-GOVIND` — 16/17, Block K, Govind Nagar
     - `RH-FACILITY-LUCKNOW` — Khurram Nagar Ring Road (2003, NABH)
-    - `RH-FACILITY-GORAKHPUR` — Medical College Road (2010, info.gkp@regencyhealthcare.in)
+    - `RH-FACILITY-GORAKHPUR` — Medical College Road (2010, info.gkp@saralhealthcare.in)
     - `RH-FACILITY-KANNAUJ` — Kazi Tola, Kannauj (satellite OPD)
   - **`RH-SPECIALTIES-001`** expanded from ~12 specialties to the full 23 with city-availability hints + PET-CT mention + cross-reference to Renal Sciences specialty hospital.
   - Scope-contract note in the file header updated to reflect that the KB now covers **both real network facts AND demo platform features**.
@@ -701,16 +710,16 @@ Locked design decisions for those phases (per the user's M19.9 questionnaire): p
 
 | Question | Aria answers with |
 |---|---|
-| "Address of Regency Lucknow?" | "Khurram Nagar Ring Road, Lucknow, Uttar Pradesh" |
-| "Where can I get cancer treatment?" | Tower-2, A4 Sarvodaya Nagar, with PET-CT + chemo + GI surgery |
+| "Address of Saral Lucknow?" | "Khurram Nagar Ring Road, Lucknow, Uttar Pradesh" |
+| "Where can I get cancer treatment?" | Tower-2, A4 Ashok Nagar, with PET-CT + chemo + GI surgery |
 | "गोरखपुर अस्पताल का पता क्या है?" | "Medical College Road, Gorakhpur, Uttar Pradesh" (Hindi) |
-| "Who founded Regency?" | "Dr. Atul Kapoor in 1995, Founder & Managing Director" |
+| "Who founded Saral?" | "Dr. Uma Chawla in 1995, Founder & Managing Director" |
 | "Ambulance number?" | 9228052805 + 1800 123 1337 toll-free + 112 (hard-route template) |
-| "Where can I do dialysis?" | Regency Renal Sciences Hospital, 113/104A Swaroop Nagar, 0512 3501616 |
-| "Does Regency do kidney transplant?" | Yes — Regency Renal Sciences specialty hospital |
+| "Where can I do dialysis?" | Saral Renal Sciences Hospital, 113/104A Swaroop Nagar, 0512 3501616 |
+| "Does Saral do kidney transplant?" | Yes — Saral Renal Sciences specialty hospital |
 | "How many beds at Lucknow? NABH?" | "~250 beds, NABH accredited" |
 
-**Maintenance** — re-run the KB update if regencyhealthcare.in changes a phone number, opens a new facility, or adds a new specialty. The chunks are independently retrievable so individual updates don't require re-balancing.
+**Maintenance** — re-run the KB update if saralhealthcare.in changes a phone number, opens a new facility, or adds a new specialty. The chunks are independently retrievable so individual updates don't require re-balancing.
 
 ### M19.6 — Voice booking tap-or-speak pickers + available-days projection (May 29 2026)
 
@@ -798,7 +807,7 @@ Result: the patient now hears every transition — "Got it — Dr. Sharma. Which
 
 ### M19 — Voice-driven appointment booking + STT thinking-bug fix (May 29 2026)
 
-**Why** — many Regency patients are semi-literate and can't fill the on-screen booking form. Voice is the right modality, but only if Aria stays out of the way while the patient is still composing. Two problems shipped together:
+**Why** — many Saral patients are semi-literate and can't fill the on-screen booking form. Voice is the right modality, but only if Aria stays out of the way while the patient is still composing. Two problems shipped together:
 
 1. **Voice-only booking** — a brand-new turn-based conversational flow that takes the patient from `"I want to book"` to `"Booked"` without touching a form.
 2. **Premature "thinking" bug** — `useAriaVoice` was set to `continuous: false`, so the browser's STT engine fired `onend` on the first silence (~1–2 s) and the chat panel went "Aria is thinking…" while the patient was still mid-sentence.

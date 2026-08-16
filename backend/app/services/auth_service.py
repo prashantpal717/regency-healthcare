@@ -414,7 +414,7 @@ async def staff_login(
     """Verify staff credentials and mint an access + refresh JWT pair.
 
     Staff (doctors, admin, pharmacist, nurse) sign in with an email-style
-    username (e.g. ``ramesh.kumar@regencyhealth.co.in``) and password — no
+    username (e.g. ``ramesh.kumar@saralhealth.co.in``) and password — no
     OTP step. The email column is unique and indexed (migration 0004).
 
     For doctors the resulting JWT carries a ``doctor_id`` claim looked up

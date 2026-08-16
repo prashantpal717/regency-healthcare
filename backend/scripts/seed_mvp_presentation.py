@@ -13,10 +13,10 @@ Builds on ``seed_patient_journey_demo.py``: first runs its full wipe +
 5-family baseline (so the WhatsApp / voice demos keep working), then deepens
 the two MVP profiles to >= 5 realistic samples per feature — appointments,
 prescriptions, lab reports, invoices, vitals — every one of them tied to a
-real encounter with a Regency doctor at a Regency hospital, so the same
+real encounter with a Saral doctor at a Saral hospital, so the same
 visit is visible end-to-end in the patient, doctor, pharmacy, pathology,
 front-desk and billing portals. Closed-ecosystem by construction: every FK
-resolves to a Regency hospital/doctor/catalogue row; no external facility is
+resolves to a Saral hospital/doctor/catalogue row; no external facility is
 referenced anywhere.
 
 Clinical narratives (each value follows from the story):

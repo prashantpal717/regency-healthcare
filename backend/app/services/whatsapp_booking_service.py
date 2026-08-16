@@ -160,7 +160,7 @@ _COPY: dict[str, dict[str, str]] = {
         ),
         # First-time-user onboarding (registration before the first booking)
         "reg_name_prompt": (
-            "👋 *Welcome to Regency Healthcare!*\n\n"
+            "👋 *Welcome to Saral Healthcare!*\n\n"
             "It looks like this is your first booking with us, so let me "
             "quickly register you.\n\n"
             "📱 Your mobile number is picked up automatically from this "
@@ -183,7 +183,7 @@ _COPY: dict[str, dict[str, str]] = {
             "👤 Name: *{name}*\n"
             "📱 Mobile: *{phone}* (from this WhatsApp)\n"
             "🎂 {dob_label}\n\n"
-            "🔒 By tapping *I agree* you consent to Regency Healthcare "
+            "🔒 By tapping *I agree* you consent to Saral Healthcare "
             "storing these details to register you and manage your "
             "appointments (DPDP Act 2023 — used only for this purpose)."
         ),
@@ -200,7 +200,7 @@ _COPY: dict[str, dict[str, str]] = {
         "specialty_section": "Departments",
         "city_prompt": "🏥 *Choose your city*\n\nWhich city would you like to visit?",
         "city_button": "Choose city",
-        "city_section": "Regency cities",
+        "city_section": "Saral cities",
         "doctor_prompt": "👨‍⚕️ *Available doctors*\n\nTap one to continue:",
         "doctor_button": "Choose doctor",
         "doctor_section": "Doctors",
@@ -283,10 +283,10 @@ _COPY: dict[str, dict[str, str]] = {
         "list_more": "…and {count} more",
         # Scope guardrail — the request named another hospital.
         "off_scope_facility": (
-            "🙏 *I can only help with Regency Healthcare*\n"
+            "🙏 *I can only help with Saral Healthcare*\n"
             "(Kanpur · Lucknow · Gorakhpur)\n\n"
             "I can't book or manage appointments at other hospitals — "
-            "but I'd be happy to help you see a Regency doctor.\n\n"
+            "but I'd be happy to help you see a Saral doctor.\n\n"
             "✍️ Message *book appointment* to see our doctors.\n"
             "📞 Need help? Call *92 2805 2805*"
         ),
@@ -311,7 +311,7 @@ _COPY: dict[str, dict[str, str]] = {
         ),
         # First-time-user onboarding (registration before the first booking)
         "reg_name_prompt": (
-            "👋 *Regency Healthcare में आपका स्वागत है!*\n\n"
+            "👋 *Saral Healthcare में आपका स्वागत है!*\n\n"
             "लगता है यह हमारे साथ आपकी पहली बुकिंग है, तो पहले मैं आपका "
             "पंजीकरण कर लेती हूँ।\n\n"
             "📱 आपका मोबाइल नंबर इसी WhatsApp खाते से अपने-आप ले लिया गया है "
@@ -334,7 +334,7 @@ _COPY: dict[str, dict[str, str]] = {
             "👤 नाम: *{name}*\n"
             "📱 मोबाइल: *{phone}* (इसी WhatsApp से)\n"
             "🎂 {dob_label}\n\n"
-            "🔒 *सहमत हूँ* दबाने पर आप Regency Healthcare को पंजीकरण और "
+            "🔒 *सहमत हूँ* दबाने पर आप Saral Healthcare को पंजीकरण और "
             "अपॉइंटमेंट प्रबंधन हेतु यह जानकारी सुरक्षित रखने की सहमति देते "
             "हैं (DPDP Act 2023 — केवल इसी उद्देश्य के लिए)।"
         ),
@@ -351,7 +351,7 @@ _COPY: dict[str, dict[str, str]] = {
         "specialty_section": "विभाग",
         "city_prompt": "🏥 *अपना शहर चुनें*\n\nआप किस शहर में दिखाना चाहेंगे?",
         "city_button": "शहर चुनें",
-        "city_section": "Regency शहर",
+        "city_section": "Saral शहर",
         "doctor_prompt": "👨‍⚕️ *उपलब्ध डॉक्टर*\n\nआगे बढ़ने के लिए किसी एक को चुनें:",
         "doctor_button": "डॉक्टर चुनें",
         "doctor_section": "डॉक्टर",
@@ -434,10 +434,10 @@ _COPY: dict[str, dict[str, str]] = {
         "list_more": "…और {count} अन्य",
         # Scope guardrail — the request named another hospital.
         "off_scope_facility": (
-            "🙏 *मैं केवल Regency Healthcare के लिए मदद कर सकती हूँ*\n"
+            "🙏 *मैं केवल Saral Healthcare के लिए मदद कर सकती हूँ*\n"
             "(कानपुर · लखनऊ · गोरखपुर)\n\n"
             "मैं दूसरे अस्पतालों की अपॉइंटमेंट बुक या मैनेज नहीं कर सकती — "
-            "लेकिन Regency के डॉक्टर से मिलवाने में ख़ुशी होगी।\n\n"
+            "लेकिन Saral के डॉक्टर से मिलवाने में ख़ुशी होगी।\n\n"
             "✍️ हमारे डॉक्टर देखने के लिए *book appointment* लिखें।\n"
             "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
         ),
@@ -1776,7 +1776,7 @@ async def handle_inbound_booking(
     )
     if triggered:
         # Scope guardrails — "book appointment with Apollo hospital" must
-        # never start a *Regency* flow, and neither may a vulgar/off-topic
+        # never start a *Saral* flow, and neither may a vulgar/off-topic
         # request that happens to carry a booking verb ("book appointment
         # for boobs"). Fixed redirects, then claim the message so Aria
         # doesn't answer it a second time. Non-trigger texts fall through

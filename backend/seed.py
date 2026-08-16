@@ -127,9 +127,9 @@ def dt(days_ago: int = 0) -> datetime:
 
 HOSPITALS = [
     dict(
-        name_en="Regency Hospital Kanpur",
-        name_hi="रीजेंसी अस्पताल कानपुर",
-        slug="regency-kanpur",
+        name_en="Saral Hospital Kanpur",
+        name_hi="सरल अस्पताल कानपुर",
+        slug="Saral-kanpur",
         city="Kanpur",
         address_en="117/H-1/291, Swaroop Nagar, Kanpur, UP 208002",
         address_hi="117/H-1/291, स्वरूप नगर, कानपुर, UP 208002",
@@ -143,9 +143,9 @@ HOSPITALS = [
         established_year=1995,
     ),
     dict(
-        name_en="Regency Hospital Lucknow",
-        name_hi="रीजेंसी अस्पताल लखनऊ",
-        slug="regency-lucknow",
+        name_en="Saral Hospital Lucknow",
+        name_hi="सरल अस्पताल लखनऊ",
+        slug="Saral-lucknow",
         city="Lucknow",
         address_en="C-76, Sector C, Mahanagar, Lucknow, UP 226006",
         address_hi="C-76, सेक्टर C, महानगर, लखनऊ, UP 226006",
@@ -159,9 +159,9 @@ HOSPITALS = [
         established_year=2003,
     ),
     dict(
-        name_en="Regency Hospital Gorakhpur",
-        name_hi="रीजेंसी अस्पताल गोरखपुर",
-        slug="regency-gorakhpur",
+        name_en="Saral Hospital Gorakhpur",
+        name_hi="सरल अस्पताल गोरखपुर",
+        slug="Saral-gorakhpur",
         city="Gorakhpur",
         address_en="Medical College Rd, Gorakhpur, UP 273013",
         address_hi="मेडिकल कॉलेज रोड, गोरखपुर, UP 273013",
@@ -219,67 +219,67 @@ SPECIALTIES = [
 DOCTORS_DATA = [
     # Cardiology
     ("Dr. Rajesh Sharma", "MD, DM (Cardiology)", 18, "Senior interventional cardiologist with expertise in primary PCI and complex coronary interventions.",
-     "RS", 800, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.8"), 312, "cardiology", "regency-kanpur"),
+     "RS", 800, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.8"), 312, "cardiology", "Saral-kanpur"),
     ("Dr. Priya Agarwal", "MBBS, MD, DM (Cardiology)", 12, "Specialist in non-invasive cardiac imaging and heart failure management.",
-     "PA", 700, ["Tue", "Thu", "Sat"], ["Hindi", "English"], Decimal("4.7"), 228, "cardiology", "regency-lucknow"),
+     "PA", 700, ["Tue", "Thu", "Sat"], ["Hindi", "English"], Decimal("4.7"), 228, "cardiology", "Saral-lucknow"),
     ("Dr. Suresh Mishra", "MD, DM (Cardiology)", 15, "Expert in arrhythmia management and cardiac electrophysiology.",
-     "SM", 750, ["Mon", "Tue", "Thu"], ["Hindi", "English"], Decimal("4.6"), 189, "cardiology", "regency-gorakhpur"),
+     "SM", 750, ["Mon", "Tue", "Thu"], ["Hindi", "English"], Decimal("4.6"), 189, "cardiology", "Saral-gorakhpur"),
 
     # Neurology
     ("Dr. Anita Verma", "MBBS, MD, DM (Neurology)", 14, "Specialist in stroke management, epilepsy, and movement disorders.",
-     "AV", 900, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.9"), 401, "neurology", "regency-kanpur"),
+     "AV", 900, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.9"), 401, "neurology", "Saral-kanpur"),
     ("Dr. Vikram Singh", "MD, DM (Neurology), MRCP", 20, "Expert neurologist with sub-specialization in neuromuscular diseases.",
-     "VS", 1000, ["Tue", "Thu"], ["Hindi", "English", "Urdu"], Decimal("4.8"), 356, "neurology", "regency-lucknow"),
+     "VS", 1000, ["Tue", "Thu"], ["Hindi", "English", "Urdu"], Decimal("4.8"), 356, "neurology", "Saral-lucknow"),
 
     # Orthopedics
     ("Dr. Ramesh Gupta", "MS (Ortho), MCh (Joint Replacement)", 16, "Joint replacement surgeon with over 2000 successful knee and hip replacements.",
-     "RG", 750, ["Mon", "Tue", "Wed", "Thu", "Fri"], ["Hindi", "English"], Decimal("4.7"), 287, "orthopedics", "regency-kanpur"),
+     "RG", 750, ["Mon", "Tue", "Wed", "Thu", "Fri"], ["Hindi", "English"], Decimal("4.7"), 287, "orthopedics", "Saral-kanpur"),
     ("Dr. Sunita Yadav", "MS (Ortho), FRCS", 11, "Sports medicine and arthroscopic surgery specialist.",
-     "SY", 700, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.6"), 195, "orthopedics", "regency-lucknow"),
+     "SY", 700, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.6"), 195, "orthopedics", "Saral-lucknow"),
     ("Dr. Anil Kumar Tiwari", "MS (Ortho)", 9, "Spine surgeon and trauma specialist.",
-     "AK", 650, ["Tue", "Thu", "Sat"], ["Hindi", "English"], Decimal("4.5"), 143, "orthopedics", "regency-gorakhpur"),
+     "AK", 650, ["Tue", "Thu", "Sat"], ["Hindi", "English"], Decimal("4.5"), 143, "orthopedics", "Saral-gorakhpur"),
 
     # Gastroenterology
     ("Dr. Meena Saxena", "MD, DM (Gastroenterology)", 13, "Therapeutic endoscopist with expertise in ERCP and EUS.",
-     "MS", 850, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.7"), 212, "gastroenterology", "regency-kanpur"),
+     "MS", 850, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.7"), 212, "gastroenterology", "Saral-kanpur"),
     ("Dr. Deepak Pandey", "MD, DM (Gastroenterology)", 10, "Specialist in inflammatory bowel disease and liver disorders.",
-     "DP", 800, ["Tue", "Thu", "Sat"], ["Hindi", "English"], Decimal("4.6"), 178, "gastroenterology", "regency-lucknow"),
+     "DP", 800, ["Tue", "Thu", "Sat"], ["Hindi", "English"], Decimal("4.6"), 178, "gastroenterology", "Saral-lucknow"),
 
     # Pulmonology
     ("Dr. Kavita Dubey", "MD (Pulmonology), FCCP", 12, "Interventional pulmonologist specializing in bronchoscopy and sleep disorders.",
-     "KD", 750, ["Mon", "Tue", "Thu"], ["Hindi", "English"], Decimal("4.8"), 234, "pulmonology", "regency-kanpur"),
+     "KD", 750, ["Mon", "Tue", "Thu"], ["Hindi", "English"], Decimal("4.8"), 234, "pulmonology", "Saral-kanpur"),
 
     # Endocrinology
     ("Dr. Sanjay Srivastava", "MD, DM (Endocrinology)", 15, "Expert in diabetes management, thyroid disorders, and metabolic syndrome.",
-     "SS", 800, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.7"), 298, "endocrinology", "regency-kanpur"),
+     "SS", 800, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.7"), 298, "endocrinology", "Saral-kanpur"),
     ("Dr. Rekha Patel", "MD, DM (Endocrinology)", 8, "Specialist in PCOS, infertility, and hormonal disorders.",
-     "RP", 700, ["Tue", "Thu", "Sat"], ["Hindi", "English", "Gujarati"], Decimal("4.6"), 156, "endocrinology", "regency-lucknow"),
+     "RP", 700, ["Tue", "Thu", "Sat"], ["Hindi", "English", "Gujarati"], Decimal("4.6"), 156, "endocrinology", "Saral-lucknow"),
 
     # Nephrology
     ("Dr. Mahesh Joshi", "MD, DM (Nephrology)", 17, "Expert in chronic kidney disease management and peritoneal dialysis.",
-     "MJ", 850, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.8"), 267, "nephrology", "regency-kanpur"),
+     "MJ", 850, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.8"), 267, "nephrology", "Saral-kanpur"),
 
     # Oncology
     ("Dr. Pooja Shukla", "MD, DM (Medical Oncology)", 14, "Medical oncologist specializing in breast, lung, and GI cancers.",
-     "PS", 1200, ["Mon", "Tue", "Thu"], ["Hindi", "English"], Decimal("4.9"), 389, "oncology", "regency-kanpur"),
+     "PS", 1200, ["Mon", "Tue", "Thu"], ["Hindi", "English"], Decimal("4.9"), 389, "oncology", "Saral-kanpur"),
     ("Dr. Alok Tripathi", "MS, MCh (Surgical Oncology)", 19, "Surgical oncologist with expertise in laparoscopic and robotic cancer surgery.",
-     "AT", 1500, ["Wed", "Fri"], ["Hindi", "English"], Decimal("4.8"), 312, "oncology", "regency-lucknow"),
+     "AT", 1500, ["Wed", "Fri"], ["Hindi", "English"], Decimal("4.8"), 312, "oncology", "Saral-lucknow"),
 
     # Gynecology
     ("Dr. Shobha Kumari", "MS (Obs & Gynae), FMAS", 15, "Expert in high-risk obstetrics, laparoscopic gynecology, and infertility.",
-     "SK", 700, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.8"), 445, "gynecology", "regency-kanpur"),
+     "SK", 700, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.8"), 445, "gynecology", "Saral-kanpur"),
     ("Dr. Nandini Chauhan", "MS (Gynae), DNB", 9, "Specialist in minimally invasive gynecological procedures.",
-     "NC", 600, ["Tue", "Thu", "Sat"], ["Hindi", "English"], Decimal("4.6"), 198, "gynecology", "regency-lucknow"),
+     "NC", 600, ["Tue", "Thu", "Sat"], ["Hindi", "English"], Decimal("4.6"), 198, "gynecology", "Saral-lucknow"),
 
     # Pediatrics
     ("Dr. Rohit Bajpai", "MD (Pediatrics), DCH", 12, "Neonatologist and pediatric intensivist.",
-     "RB", 600, ["Mon", "Tue", "Wed", "Thu", "Fri"], ["Hindi", "English"], Decimal("4.7"), 334, "pediatrics", "regency-kanpur"),
+     "RB", 600, ["Mon", "Tue", "Wed", "Thu", "Fri"], ["Hindi", "English"], Decimal("4.7"), 334, "pediatrics", "Saral-kanpur"),
 
     # General Medicine
     ("Dr. Geeta Rastogi", "MBBS, MD (General Medicine)", 10, "Primary care physician with interest in preventive medicine and chronic disease management.",
-     "GR", 500, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["Hindi", "English"], Decimal("4.5"), 521, "general-medicine", "regency-gorakhpur"),
+     "GR", 500, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["Hindi", "English"], Decimal("4.5"), 521, "general-medicine", "Saral-gorakhpur"),
     ("Dr. Harish Awasthi", "MBBS, MD (Internal Medicine)", 13, "Internist specializing in multi-system disorders and complex cases.",
-     "HA", 550, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.6"), 289, "general-medicine", "regency-lucknow"),
+     "HA", 550, ["Mon", "Wed", "Fri"], ["Hindi", "English"], Decimal("4.6"), 289, "general-medicine", "Saral-lucknow"),
 ]
 
 PATIENTS_DATA = [
@@ -516,14 +516,14 @@ def _doctor_credentials(full_name: str) -> tuple[str, str]:
     joins them with dots for the email; the first non-honorific word is
     used (capitalised) as the password prefix:
 
-        "Dr. Ramesh Kumar"        → ramesh.kumar@regencyhealth.co.in / Ramesh@4321
-        "Dr. Anil Kumar Tiwari"   → anil.kumar.tiwari@regencyhealth.co.in / Anil@4321
+        "Dr. Ramesh Kumar"        → ramesh.kumar@saralhealth.co.in / Ramesh@4321
+        "Dr. Anil Kumar Tiwari"   → anil.kumar.tiwari@saralhealth.co.in / Anil@4321
     """
     parts = [p for p in full_name.replace(".", "").split() if p.lower() != "dr"]
     if not parts:
         # Defensive fallback — should never trigger with seeded names.
-        return ("doctor@regencyhealth.co.in", "Doctor@4321")
-    email = ".".join(p.lower() for p in parts) + "@regencyhealth.co.in"
+        return ("doctor@saralhealth.co.in", "Doctor@4321")
+    email = ".".join(p.lower() for p in parts) + "@saralhealth.co.in"
     password = parts[0].capitalize() + "@4321"
     return email, password
 
@@ -537,7 +537,7 @@ async def seed_doctors(
     doctor portal sign-in works against the real backend.
 
     Username/password pattern:
-        ``firstname.middlename.lastname@regencyhealth.co.in`` / ``Firstname@4321``
+        ``firstname.middlename.lastname@saralhealth.co.in`` / ``Firstname@4321``
 
     The full credential list is printed at the end of the seed script run
     so QA can copy-paste accounts without going back into the DB.
@@ -596,28 +596,28 @@ SEEDED_DOCTOR_CREDENTIALS: list[tuple[str, str, str]] = []
 # Non-doctor staff accounts — shared logins for admin / pharmacist / nurse.
 # Mirrors the per-doctor pattern but keeps a single account per role.
 STAFF_ACCOUNTS: list[tuple[UserRole, str, str]] = [
-    (UserRole.admin,             "admin@regencyhealth.co.in",             "Admin@4321"),
-    (UserRole.nurse,             "nurse@regencyhealth.co.in",             "Nurse@4321"),
-    (UserRole.pharmacist,        "pharmacist@regencyhealth.co.in",        "Pharmacist@4321"),
+    (UserRole.admin,             "admin@saralhealth.co.in",             "Admin@4321"),
+    (UserRole.nurse,             "nurse@saralhealth.co.in",             "Nurse@4321"),
+    (UserRole.pharmacist,        "pharmacist@saralhealth.co.in",        "Pharmacist@4321"),
     # Pharmacy-MVP escalation + inventory roles (see app/models/user.UserRole).
-    (UserRole.senior_pharmacist, "senior.pharmacist@regencyhealth.co.in", "SrPharm@4321"),
-    (UserRole.inventory_manager, "inventory@regencyhealth.co.in",         "Inventory@4321"),
+    (UserRole.senior_pharmacist, "senior.pharmacist@saralhealth.co.in", "SrPharm@4321"),
+    (UserRole.inventory_manager, "inventory@saralhealth.co.in",         "Inventory@4321"),
     # Front Desk / Reception — M19.10 Front Desk Portal MVP.
-    (UserRole.front_desk,        "reception@regencyhealth.co.in",         "Reception@4321"),
+    (UserRole.front_desk,        "reception@saralhealth.co.in",         "Reception@4321"),
     # Billing & Payments programme (Epic E2+). Finance owns catalogue config.
-    (UserRole.finance,           "finance@regencyhealth.co.in",           "Finance@4321"),
-    (UserRole.billing_exec,      "billing@regencyhealth.co.in",           "Billing@4321"),
-    (UserRole.cashier,           "cashier@regencyhealth.co.in",           "Cashier@4321"),
+    (UserRole.finance,           "finance@saralhealth.co.in",           "Finance@4321"),
+    (UserRole.billing_exec,      "billing@saralhealth.co.in",           "Billing@4321"),
+    (UserRole.cashier,           "cashier@saralhealth.co.in",           "Cashier@4321"),
     # Lab & Pathology portal (M19.11).
-    (UserRole.lab_technician,    "labtech@regencyhealth.co.in",           "LabTech@4321"),
-    (UserRole.pathologist,       "pathologist@regencyhealth.co.in",       "Patho@4321"),
+    (UserRole.lab_technician,    "labtech@saralhealth.co.in",           "LabTech@4321"),
+    (UserRole.pathologist,       "pathologist@saralhealth.co.in",       "Patho@4321"),
     # Employee / HR & Workforce ERP portal (HR programme S0).
-    (UserRole.employee,          "employee@regencyhealth.co.in",          "Employee@4321"),
-    (UserRole.hr_manager,        "hr@regencyhealth.co.in",                "HrManager@4321"),
-    (UserRole.payroll_admin,     "payroll@regencyhealth.co.in",           "Payroll@4321"),
+    (UserRole.employee,          "employee@saralhealth.co.in",          "Employee@4321"),
+    (UserRole.hr_manager,        "hr@saralhealth.co.in",                "HrManager@4321"),
+    (UserRole.payroll_admin,     "payroll@saralhealth.co.in",           "Payroll@4321"),
     # Blood Bank portal (Phase 1). Technician enters results; officer releases.
-    (UserRole.blood_bank_technician, "bloodbank.tech@regencyhealth.co.in", "BloodTech@4321"),
-    (UserRole.blood_bank_officer,    "bloodbank@regencyhealth.co.in",      "BloodBank@4321"),
+    (UserRole.blood_bank_technician, "bloodbank.tech@saralhealth.co.in", "BloodTech@4321"),
+    (UserRole.blood_bank_officer,    "bloodbank@saralhealth.co.in",      "BloodBank@4321"),
 ]
 
 
@@ -735,7 +735,7 @@ async def seed_hr(
 
     # Link the seeded `employee@` login to a Staff Nurse so ESS works.
     ess_user = (
-        await db.execute(select(User).where(User.email == "employee@regencyhealth.co.in"))
+        await db.execute(select(User).where(User.email == "employee@saralhealth.co.in"))
     ).scalar_one_or_none()
     nurse_emp = Employee(
         employee_code=f"REG-{seq:04d}",
@@ -854,7 +854,7 @@ async def seed_hr(
         (Statute.esic, None, "ESIC — central (0.75% / 3.25%, ≤ ₹21,000)",
          {"employee_pct": 0.75, "employer_pct": 3.25, "wage_ceiling_paise": to_paise(21000)}),
         # Sample state (Maharashtra) PT slabs — demonstrates configurability.
-        # Regency's UP cities have no PT, so no UP row is seeded.
+        # Saral's UP cities have no PT, so no UP row is seeded.
         (Statute.pt, "Maharashtra", "Professional Tax — Maharashtra (sample)",
          {"slabs": [
              {"upto_paise": to_paise(7500), "amount_paise": 0},
@@ -970,7 +970,7 @@ async def seed_hr(
     # review, and one privilege awaiting grant — so the demo queue has live
     # items. Verification is signed off by the seeded `hr@` user (HITL).
     hr_user = (
-        await db.execute(select(User).where(User.email == "hr@regencyhealth.co.in"))
+        await db.execute(select(User).where(User.email == "hr@saralhealth.co.in"))
     ).scalar_one_or_none()
     reviewer_id = hr_user.id if hr_user else None
 
@@ -1078,7 +1078,7 @@ async def seed_hr(
         # clinical[0]: 33 credits in the last year → eligible for renewal.
         cme_specs = [
             (clinical[0], "Critical Care Update 2026", "Indian Society of CCM", CmeCategory.conference, 18.0, 40),
-            (clinical[0], "Ventilator Management Workshop", "Regency Academy", CmeCategory.workshop, 15.0, 120),
+            (clinical[0], "Ventilator Management Workshop", "Saral Academy", CmeCategory.workshop, 15.0, 120),
             # clinical[2]: only 8 credits → short of the 30-credit target.
             (clinical[2], "Antimicrobial Stewardship", "NABH", CmeCategory.online, 8.0, 90),
         ]
@@ -1651,7 +1651,7 @@ async def seed_operations(
     # strained General Medicine ward and a nearly-idle Oncology service,
     # which is what actually happens at a smaller regional hospital.
     dept_templates_by_hospital = {
-        "regency-kanpur": [
+        "Saral-kanpur": [
             ("Cardiology", 88, 24, 35),
             ("Neurology", 72, 15, 28),
             ("Orthopedics", 65, 18, 22),
@@ -1660,7 +1660,7 @@ async def seed_operations(
             ("Oncology", 55, 12, 30),
             ("Gynecology", 80, 22, 25),
         ],
-        "regency-lucknow": [
+        "Saral-lucknow": [
             ("Cardiology", 74, 16, 26),
             ("Neurology", 60, 10, 20),
             ("Orthopedics", 70, 14, 24),
@@ -1669,7 +1669,7 @@ async def seed_operations(
             ("Oncology", 45, 8, 22),
             ("Gynecology", 85, 19, 20),
         ],
-        "regency-gorakhpur": [
+        "Saral-gorakhpur": [
             ("Cardiology", 58, 9, 18),
             ("Neurology", 48, 6, 15),
             ("Orthopedics", 76, 12, 26),
@@ -1685,7 +1685,7 @@ async def seed_operations(
     # ``hours_ago`` is when it fired; ``resolved_hours_ago`` (if set) is when
     # it closed — both render via ``generated_at``/``resolved_at``.
     alert_templates_by_hospital = {
-        "regency-kanpur": [
+        "Saral-kanpur": [
             (AlertLevel.critical, "ICU Near Capacity", "ICU occupancy at 75% with 2 pending admission requests from the ER.", "Coordinate with bed management on step-down transfers.", 1, None),
             (AlertLevel.warn, "High Bed Occupancy", "Bed occupancy at 82%. Consider discharge reviews.", "Review eligible patients for early discharge.", 3, None),
             (AlertLevel.warn, "ER Wait Time Rising", "Average ER wait has climbed to 42 minutes over the last 2 hours.", "Pull in the on-call triage nurse.", 2, None),
@@ -1696,7 +1696,7 @@ async def seed_operations(
             (AlertLevel.ok, "Medication Stockout — Restocked", "Ceftriaxone 1g stockout in pharmacy resolved via emergency purchase.", None, 48, 44),
             (AlertLevel.ok, "OPD Running Smoothly", "Average wait time within acceptable range.", None, 5, None),
         ],
-        "regency-lucknow": [
+        "Saral-lucknow": [
             (AlertLevel.warn, "High Bed Occupancy", "Bed occupancy at 74%. Monitor admission pace through the evening.", "Review eligible patients for early discharge.", 4, None),
             (AlertLevel.warn, "Housekeeping Turnaround Delayed", "3 beds pending terminal cleaning for over 90 minutes.", "Follow up with housekeeping shift lead.", 3, None),
             (AlertLevel.critical, "Blood Bank O- Stock Low", "O-negative units below reorder threshold (4 units remaining).", "Trigger emergency request to the regional blood bank.", 10, None),
@@ -1705,7 +1705,7 @@ async def seed_operations(
             (AlertLevel.ok, "OPD Running Smoothly", "Average wait time within acceptable range.", None, 7, None),
             (AlertLevel.warn, "Cold Chain Excursion — Vaccine Fridge", "Pharmacy fridge #2 briefly exceeded 8°C during a power flicker.", "Verify vaccine stock integrity with pharmacy in-charge.", 36, 33),
         ],
-        "regency-gorakhpur": [
+        "Saral-gorakhpur": [
             (AlertLevel.warn, "General Medicine Overloaded", "General Medicine census at 92% — limited specialist backup on-site.", "Consider tele-consult support from Kanpur specialists.", 2, None),
             (AlertLevel.warn, "Staffing Shortfall — Night Shift", "Emergency ward short-staffed for tonight's shift.", "Request on-call float staff from HR roster.", 5, None),
             (AlertLevel.ok, "Ambulance Diversion Lifted", "ER diversion status cleared after bed availability improved.", None, 22, 18),
@@ -1728,7 +1728,7 @@ async def seed_operations(
                 alert_level=level,
             ))
 
-        dept_templates = dept_templates_by_hospital.get(slug, dept_templates_by_hospital["regency-kanpur"])
+        dept_templates = dept_templates_by_hospital.get(slug, dept_templates_by_hospital["Saral-kanpur"])
         for dept, load, patients, wait_min in dept_templates:
             db.add(DepartmentLoad(
                 hospital_id=hosp.id,
@@ -1738,7 +1738,7 @@ async def seed_operations(
                 average_wait_minutes=wait_min,
             ))
 
-        alert_templates = alert_templates_by_hospital.get(slug, alert_templates_by_hospital["regency-kanpur"])
+        alert_templates = alert_templates_by_hospital.get(slug, alert_templates_by_hospital["Saral-kanpur"])
         for level, title, desc, action, hours_ago, resolved_hours_ago in alert_templates:
             db.add(AIAlert(
                 hospital_id=hosp.id,
@@ -2139,7 +2139,7 @@ async def seed_support_data_preserving_doctors() -> None:
     for role, email, plaintext in STAFF_ACCOUNTS:
         print(f"    {email:<48}  {plaintext:<14}  →  {role.value}")
     print("\n  Doctor logins are unchanged (real CSV roster — email pattern")
-    print("  firstname.lastname@regencyhealth.co.in / Firstname@4321).")
+    print("  firstname.lastname@saralhealth.co.in / Firstname@4321).")
     print("=" * 60 + "\n")
 
 
@@ -2154,7 +2154,7 @@ async def seed_support_data_preserving_doctors() -> None:
 #   special:    [(ward_code, bed_idx, BedStatus), …] non-vacant, non-admitted
 #   n_discharged: historical discharged admissions to backfill for ALOS
 _HOSPITAL_IPD_PLAN = {
-    "regency-kanpur": dict(
+    "Saral-kanpur": dict(
         ward_beds=(4, 6, 4),
         occupy=[("ICU", 0), ("ICU", 1), ("ICU", 2), ("ICU", 3),
                 ("GW2", 0), ("GW2", 1), ("GW2", 2), ("GW2", 3), ("GW2", 4),
@@ -2162,7 +2162,7 @@ _HOSPITAL_IPD_PLAN = {
         special=[("PVT", 3, BedStatus.blocked)],
         n_discharged=5,
     ),
-    "regency-lucknow": dict(
+    "Saral-lucknow": dict(
         ward_beds=(3, 5, 3),
         occupy=[("ICU", 0), ("ICU", 1), ("ICU", 2),
                 ("GW2", 0), ("GW2", 1), ("GW2", 2),
@@ -2170,7 +2170,7 @@ _HOSPITAL_IPD_PLAN = {
         special=[("GW2", 3, BedStatus.cleaning)],
         n_discharged=4,
     ),
-    "regency-gorakhpur": dict(
+    "Saral-gorakhpur": dict(
         ward_beds=(2, 4, 2),
         occupy=[("ICU", 0), ("ICU", 1), ("GW2", 0), ("PVT", 0)],
         special=[("GW2", 1, BedStatus.cleaning)],
@@ -2475,7 +2475,7 @@ async def seed_ipd(
             los_days = 2 + (j % 4) * 2  # 2, 4, 6, 8 day stays
             discharged_days_ago = 1 + j * 5  # spread across the trailing month
             admitted_days_ago = discharged_days_ago + los_days
-            discharge_type = DischargeType.lama if (slug == "regency-gorakhpur" and j == 0) else DischargeType.routine
+            discharge_type = DischargeType.lama if (slug == "Saral-gorakhpur" and j == 0) else DischargeType.routine
             adm_type, adm_source, payer = _ipd_flavor(ward_code, j + 1)
 
             db.add(
@@ -2510,7 +2510,7 @@ async def seed_ipd(
 
 async def main() -> None:
     print("\n" + "=" * 60)
-    print("  Regency Healthcare — Seed Script")
+    print("  Saral Healthcare — Seed Script")
     print("=" * 60 + "\n")
 
     # ── Real-data guard ────────────────────────────────────────────────

@@ -93,7 +93,7 @@ def test_detect_language_node_respects_lock() -> None:
     """A locked language is trusted as-is — no re-detection off the message."""
     from langchain_core.messages import HumanMessage
 
-    state = {"messages": [HumanMessage(content="Tell me about Regency")], "language": "hi", "language_locked": True}
+    state = {"messages": [HumanMessage(content="Tell me about Saral")], "language": "hi", "language_locked": True}
     assert detect_language_node(state) == {"language": "hi"}
 
 

@@ -8,7 +8,7 @@ feature work, update the scoped docs per `architecture-update.md` instead —
 and only when the user has requested documentation updates.
 
 ```md
-# Code Documentation Report — Regency Healthcare
+# Code Documentation Report — Saral Healthcare
 
 Generated: <date>
 

@@ -1,4 +1,4 @@
-# Frontend Documentation Standards — Regency Healthcare
+# Frontend Documentation Standards — Saral Healthcare
 
 Applies to: `frontend/**/*.ts`, `frontend/**/*.tsx`
 
@@ -102,7 +102,7 @@ export async function POST(request: Request) {}
 
 ```ts
 /**
- * Global client-side state for Regency Healthcare.
+ * Global client-side state for Saral Healthcare.
  *
  * Slices:
  * - `auth`   — JWT, decoded role, patient_id. Persisted to localStorage.
@@ -184,7 +184,7 @@ export async function streamSSE<T>(
 
 ```ts
 /**
- * Typed API client for all Regency Healthcare backend domains.
+ * Typed API client for all Saral Healthcare backend domains.
  *
  * All request and response shapes are defined here as named TypeScript
  * interfaces. MSW handlers and component code import from this file so
@@ -270,7 +270,7 @@ export function DoctorGuard({ children }: { children: React.ReactNode }) {}
 
 ## shadcn/ui components
 
-Regency Healthcare uses shadcn/ui as the base component library. When
+Saral Healthcare uses shadcn/ui as the base component library. When
 documenting a component built on a shadcn primitive, name the primitive
 and note any portal-specific constraints.
 
@@ -278,7 +278,7 @@ and note any portal-specific constraints.
 /**
  * Pharmacy dispense confirmation dialog.
  *
- * Extends shadcn/ui `<Dialog>` with Regency validation UI for the FEFO
+ * Extends shadcn/ui `<Dialog>` with Saral validation UI for the FEFO
  * dispensing confirmation step.
  *
  * Responsibilities:

@@ -1,4 +1,4 @@
-# Docs Index — Regency Healthcare
+# Docs Index — Saral Healthcare
 
 <!-- Created 2026-07-07 (ADR 0008). This replaced the root
      CODE_DOCUMENTATION_REPORT.md as the docs index. Tier 3: nothing here
@@ -45,6 +45,7 @@ accepted ADR — supersede it.
 | [`aria-booking-flow.md`](./aria-booking-flow.md) | Aria in-chat booking state machine |
 | [`whatsapp-aria-implementation-plan.md`](./whatsapp-aria-implementation-plan.md) | Aria on WhatsApp |
 | [`ai-analytics-platform-phase2-build-plan.md`](./ai-analytics-platform-phase2-build-plan.md) | Leadership analytics build plan |
+| [`leadership-analytics-chatbot-design.md`](./leadership-analytics-chatbot-design.md) | Leadership analytics chatbot — as-built system design |
 
 <!-- † Design docs stay at docs/ root rather than a designs/ subfolder:
      application-code comments (models, migrations, components) cite these

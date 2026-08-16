@@ -238,7 +238,7 @@ def _build_appointment_confirmed(
     params = [
         md.get("doctor_name") or "your doctor",
         md.get("when_label") or "your scheduled time",
-        md.get("hospital_name") or "Regency Healthcare",
+        md.get("hospital_name") or "Saral Healthcare",
         _absolute_url(action_url),
     ]
     return (
