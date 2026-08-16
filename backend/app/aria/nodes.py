@@ -378,6 +378,15 @@ def _is_emergency_text(text: str) -> bool:
 #                          billing questions.
 _DEV_GUARDED_BILLING_RE = re.compile(r"(?<![ऀ-ॿ])(?:बिल|बीमा)(?![ऀ-ॿ])")
 
+# English billing words that need word boundaries for the same reason the two
+# Devanagari terms above do — a longer clinical word contains them:
+#   * charge  — inside "discharge", which in a hospital is an IPD event, not a
+#               price. Bare substring matching would route "when is my
+#               discharge" to billing.
+#   * deposit — safe alone, but kept here so the money-word list has one home.
+# ``\b`` is reliable for these (ASCII, no combining marks).
+_BILLING_WORD_RE = re.compile(r"\b(?:charges?|charged|prices?|refunds?|deposits?)\b")
+
 # Note the mirror of the English list's "bare opd is deliberately excluded"
 # rule: bare "समय" (time) is NOT here, because "ओपीडी का समय क्या है" is a
 # facility-info question. Only the reschedule phrase "समय बदल" routes here.
@@ -417,6 +426,29 @@ def _keyword_intent_fallback(text: str) -> str:
     t = text.lower()
     if _is_emergency_text(text):
         return "emergency"
+    # Billing precedes appointment, and that ordering is load-bearing.
+    #
+    # Every billing term is unambiguously about money (bill, fee, cost,
+    # payment, insurance, invoice); the appointment tuple is mostly generic
+    # verbs (book, consult, schedule, cancel) that also appear in questions
+    # *about* a service rather than requests *for* one. With appointment first,
+    # "how much does a cardiology consultation cost" matched "consult" and
+    # never reached billing — the user asked a price question and got routed
+    # into booking.
+    #
+    # This is the docstring's own "more specific intents must be checked first"
+    # rule applied properly: a message naming money is a money question even
+    # when it also names the service being priced. The reverse reading — that
+    # "consultation" outranks "cost" — has no such justification.
+    #
+    # Accepted consequence: a compound like "book an appointment, do you take
+    # insurance?" now answers the money half. Both halves are legitimate
+    # readings of a two-part question, and neither is unsafe.
+    if any(w in t for w in ("bill", "fee", "cost", "payment", "insurance",
+                            "cashless", "invoice", "outstanding")) or \
+            _BILLING_WORD_RE.search(t) or \
+            any(w in t for w in _DEV_BILLING) or _DEV_GUARDED_BILLING_RE.search(t):
+        return "billing"
     # Note: bare "opd" is deliberately NOT here — "OPD timings"/"OPD hours"
     # is a facility-info question, not a booking. "book an OPD slot" still
     # routes to appointment via "book"/"slot".
@@ -428,10 +460,6 @@ def _keyword_intent_fallback(text: str) -> str:
                             "loinc", "panel")) or \
             any(w in t for w in _DEV_LAB_REPORT):
         return "lab_report"
-    if any(w in t for w in ("bill", "fee", "cost", "payment", "insurance",
-                            "cashless", "invoice", "outstanding")) or \
-            any(w in t for w in _DEV_BILLING) or _DEV_GUARDED_BILLING_RE.search(t):
-        return "billing"
     # Only flag pure greetings — avoid catching "hi, can you find a doctor"
     # (or "नमस्ते, डॉक्टर चाहिए").
     short = t.strip()

@@ -82,10 +82,32 @@ def test_emergency_precision_bounds_the_over_triggering_bias(floor) -> None:
 
 
 def test_deterministic_floor_accuracy_does_not_regress(floor) -> None:
-    # 82.4% when the harness landed, 93.2% once every label gained Devanagari
-    # vocabulary. Pinned a little below so ordinary dataset growth doesn't trip
-    # it, but a real regression does.
-    assert floor["accuracy"] >= 90.0, floor["failures"]
+    # 82.4% when the harness landed -> 93.2% with per-label Devanagari
+    # vocabulary -> 96.3% once billing was ordered ahead of appointment. Pinned
+    # a little below so ordinary dataset growth doesn't trip it, but a real
+    # regression does.
+    assert floor["accuracy"] >= 94.0, floor["failures"]
+
+
+def test_money_questions_outrank_service_words(floor) -> None:
+    """Billing must be checked before appointment, and stay bounded.
+
+    "how much does a consultation cost" used to match "consult" and route to
+    booking. The fix is an ordering rule, which is invisible in the source and
+    trivial to undo by moving a block — so it is asserted on behaviour: every
+    `ordering`-tagged case must land on its expected label, in both directions
+    (price questions to billing, bare booking to appointment).
+    """
+    from scripts.eval_intent_classifier import load_cases, predict_graph
+
+    ordering = [c for c in load_cases() if "ordering" in c.tags]
+    assert ordering, "the ordering cases went missing from the eval set"
+    wrong = [
+        (r.case.id, r.case.message, r.case.expected, r.predicted)
+        for r in map(predict_graph, ordering)
+        if not r.ok
+    ]
+    assert not wrong, wrong
 
 
 def test_devanagari_floor_does_not_regress(floor) -> None:
@@ -111,4 +133,4 @@ def test_no_language_is_left_far_behind(floor) -> None:
     the Hindi gap survived unnoticed until it was measured.
     """
     accuracies = [s["accuracy"] for s in floor["by_language"].values()]
-    assert max(accuracies) - min(accuracies) <= 15.0, floor["by_language"]
+    assert max(accuracies) - min(accuracies) <= 10.0, floor["by_language"]

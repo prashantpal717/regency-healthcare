@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Intent-classification eval set for the Aria graph (app/aria). Covers every INTENT_LABELS value across English, Devanagari Hindi and romanised Hinglish, plus adversarial cases that previously misfired. All messages are synthetic — no real patient data, no real phone numbers (the numeric cases use documentation-style digits).",
   "cases": [
     {
@@ -370,10 +370,8 @@
       "message": "how much does a cardiology consultation cost",
       "lang": "en",
       "expected": "billing",
-      "tags": [
-        "known-gap"
-      ],
-      "note": "Known English-list ordering quirk, pre-dating the Devanagari work: 'consult' is in the appointment tuple and is checked before billing, so 'consultation cost/fees' routes to appointment. Recoverable misroute, not a safety issue."
+      "tags": [],
+      "note": "Was routed to appointment because 'consult' sat ahead of billing. Billing now precedes appointment: a message naming money is a money question even when it also names the service being priced."
     },
     {
       "id": "bl-en-03",
@@ -408,10 +406,8 @@
       "message": "consultation fees kitni hai",
       "lang": "hinglish",
       "expected": "billing",
-      "tags": [
-        "known-gap"
-      ],
-      "note": "Known English-list ordering quirk, pre-dating the Devanagari work: 'consult' is in the appointment tuple and is checked before billing, so 'consultation cost/fees' routes to appointment. Recoverable misroute, not a safety issue."
+      "tags": [],
+      "note": "Was routed to appointment because 'consult' sat ahead of billing. Billing now precedes appointment: a message naming money is a money question even when it also names the service being priced."
     },
     {
       "id": "gr-en-01",
@@ -621,6 +617,78 @@
         "adversarial"
       ],
       "note": "Also documents accepted over-trigger: an administrative question containing 'ambulance' escalates. Listed so the tradeoff stays visible rather than surprising."
+    },
+    {
+      "id": "bl-en-04",
+      "message": "what are your consultation charges for orthopaedics",
+      "lang": "en",
+      "expected": "billing",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Price question naming a service — must not be captured by 'consult'."
+    },
+    {
+      "id": "bl-hi-03",
+      "message": "अपॉइंटमेंट की फीस कितनी है",
+      "lang": "hi",
+      "expected": "billing",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Devanagari equivalent: names both the appointment and the fee."
+    },
+    {
+      "id": "ap-en-05",
+      "message": "I want to consult a dermatologist",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Bounds the reorder: 'consult' with no money word must still reach appointment."
+    },
+    {
+      "id": "ap-en-06",
+      "message": "book me a slot for tomorrow morning",
+      "lang": "en",
+      "expected": "appointment",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Plain booking, no money word — unaffected by billing running first."
+    },
+    {
+      "id": "ap-hi-04",
+      "message": "मुझे त्वचा रोग विशेषज्ञ को दिखाना है",
+      "lang": "hi",
+      "expected": "appointment",
+      "tags": [
+        "ordering"
+      ],
+      "note": "Devanagari booking with no money word."
+    },
+    {
+      "id": "adv-09",
+      "message": "book an appointment, and do you accept insurance?",
+      "lang": "en",
+      "expected": "billing",
+      "tags": [
+        "adversarial",
+        "ordering"
+      ],
+      "note": "Documents the accepted cost of billing-first: a compound question answers the money half. Both readings are legitimate; neither is unsafe."
+    },
+    {
+      "id": "adv-10",
+      "message": "when will I be discharged from the ward",
+      "lang": "en",
+      "expected": "regency_info",
+      "tags": [
+        "adversarial",
+        "ordering"
+      ],
+      "note": "'discharged' contains 'charge'. Bare substring matching would route an IPD question to billing, which is why the English money words use word boundaries. Worded to avoid 'schedule' so it isolates that one collision."
     }
   ]
 }
