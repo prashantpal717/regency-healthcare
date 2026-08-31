@@ -45,7 +45,7 @@ env. Source of truth: `backend/app/config.py`. Frontend reads
 | `APP_ENV`                    | No  | `development` | Controls log format + dev OTP visibility + CORS |
 | `LOG_LEVEL`                  | No  | `INFO` | `DEBUG` / `INFO` / `WARNING` … |
 | `CORS_ORIGINS`               | No  | `http://localhost:3000` | Comma-separated |
-| `EMERGENCY_PHONE`            | No  | `9228052805` (per `.env.example`); code default `0512-308111` | Surfaced to Aria + emergency banners |
+| `EMERGENCY_PHONE`            | No  | `8127248127` (per `.env.example`); code default `8127-248127` | Surfaced to Aria + emergency banners |
 | `VOICE_INGEST_SECRET`        | **Yes** to log calls | `` (empty) | Shared secret the Aria-Voice sidecar presents on `/api/voice/*` ingest (`X-Voice-Ingest-Secret`, hmac, **fails closed** → 503 when empty). Must match the sidecar's value. |
 | `VOICE_CALLER_HASH_SALT`     | No  | `regency_voice_dev_salt_change_me` | Salt for the one-way SHA-256 of caller numbers (repeat-caller detection without storing the MSISDN — DPDP). |
 | `VOICE_CONSENT_POLICY_VERSION`| No | `voice-v1-2026-06` | Policy version stamped on a call when the caller consents. |
@@ -63,7 +63,7 @@ env. Source of truth: `backend/app/config.py`. Frontend reads
 |---|---|---|
 | `NEXT_PUBLIC_API_URL`         | `http://localhost:8000` | Used by docker-compose only; local dev uses Next.js rewrites |
 | `API_URL`                     | (none — set in `frontend/.env.local` for local dev) | Backend target for `/api/*` rewrites |
-| `NEXT_PUBLIC_EMERGENCY_PHONE` | `9228052805` | Shown on emergency banners |
+| `NEXT_PUBLIC_EMERGENCY_PHONE` | `8127248127` | Shown on emergency banners |
 | `NEXT_PUBLIC_APP_ENV`         | `development` | Toggles dev affordances |
 | `NEXT_PUBLIC_USE_MSW`         | `false` | `true` → frontend hits MSW mocks instead of the real backend |
 

@@ -229,7 +229,7 @@ def _fallback_summary(state: HealthInsightsState, score: int, delta_phrase: str,
             parts.append(f"{len(meds)} सक्रिय दवाएँ चल रही हैं।")
         if findings:
             parts.append(f"पिछले 90 दिनों में {len(findings)} फ्लैग किए गए लैब परिणाम।")
-        parts.append("किसी भी प्रश्न के लिए 92 2805 2805 पर कॉल करें।")
+        parts.append("किसी भी प्रश्न के लिए 8127 24 8127 पर कॉल करें।")
         return " ".join(parts)
 
     parts = [f"Hi {name}, your current health score is {score} ({delta_phrase})."]
@@ -244,5 +244,5 @@ def _fallback_summary(state: HealthInsightsState, score: int, delta_phrase: str,
         parts.append(f"You're on {len(meds)} active medication(s); keep them on schedule.")
     if findings:
         parts.append(f"{len(findings)} lab value(s) flagged in the last 90 days — discuss at your next visit.")
-    parts.append("Call 92 2805 2805 if you need anything.")
+    parts.append("Call 8127 24 8127 if you need anything.")
     return " ".join(parts)

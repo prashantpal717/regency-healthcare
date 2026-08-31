@@ -380,5 +380,5 @@ def format_doctor_results(
         )
         lines.append(line[:200])
 
-    lines.append("\nTo book any doctor: tap 📅 *Book Appointment* below or call 92 2805 2805.")
+    lines.append("\nTo book any doctor: tap 📅 *Book Appointment* below or call 8127 24 8127.")
     return "\n".join(lines)

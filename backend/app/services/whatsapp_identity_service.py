@@ -91,7 +91,7 @@ _OPTOUT_ACK_TEXT = (
     "✅ *You're unsubscribed.*\n\n"
     "You won't receive further WhatsApp updates from Saral Healthcare.\n"
     "आपको Saral Healthcare से और WhatsApp अपडेट नहीं मिलेंगे।\n\n"
-    "📞 92 2805 2805"
+    "📞 8127 24 8127"
 )
 
 

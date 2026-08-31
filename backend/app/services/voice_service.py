@@ -44,8 +44,10 @@ log = structlog.get_logger()
 #: channel (rather than per-call) keeps the dashboard's EventSource simple.
 LIVE_CHANNEL = "voice:live"
 
-#: Agent-health alert thresholds (Sarvam LLM TTFT is the known bottleneck —
-#: ~3.9s measured; <1.2s is the target, so warn early and hard).
+#: Agent-health alert thresholds (LLM TTFT is the known bottleneck — ~3.9s
+#: measured on the old Sarvam brain; <1.2s is the target, so warn early and
+#: hard. The brain is OpenAI since 2026-07-05; the column keeps its legacy
+#: ``sarvam_`` prefix, the alert text does not.)
 _LLM_TTFT_WARN_MS = 1500
 _LLM_TTFT_CRIT_MS = 3000
 _ERROR_RATE_WARN = 0.05
@@ -685,7 +687,7 @@ async def current_health(db: AsyncSession) -> dict[str, Any]:
             {
                 "level": "critical",
                 "metric": "sarvam_llm_ttft_ms",
-                "message": f"Sarvam LLM time-to-first-token {ttft}ms (target <1200ms)",
+                "message": f"LLM time-to-first-token {ttft}ms (target <1200ms)",
             }
         )
     elif ttft is not None and ttft >= _LLM_TTFT_WARN_MS:
@@ -694,7 +696,7 @@ async def current_health(db: AsyncSession) -> dict[str, Any]:
             {
                 "level": "warning",
                 "metric": "sarvam_llm_ttft_ms",
-                "message": f"Sarvam LLM time-to-first-token elevated ({ttft}ms)",
+                "message": f"LLM time-to-first-token elevated ({ttft}ms)",
             }
         )
 
@@ -705,7 +707,7 @@ async def current_health(db: AsyncSession) -> dict[str, Any]:
             {
                 "level": "critical",
                 "metric": "sarvam_error_rate",
-                "message": f"Sarvam error rate {err:.0%}",
+                "message": f"Pipeline error rate {err:.0%}",
             }
         )
     elif err is not None and err >= _ERROR_RATE_WARN:
@@ -713,7 +715,7 @@ async def current_health(db: AsyncSession) -> dict[str, Any]:
             {
                 "level": "warning",
                 "metric": "sarvam_error_rate",
-                "message": f"Sarvam error rate {err:.0%}",
+                "message": f"Pipeline error rate {err:.0%}",
             }
         )
 
@@ -723,7 +725,7 @@ async def current_health(db: AsyncSession) -> dict[str, Any]:
             {
                 "level": "warning",
                 "metric": "exotel_webhook_ok",
-                "message": "Exotel webhook delivery is failing",
+                "message": "Public tunnel unreachable — Exotel cannot reach the voicebot",
             }
         )
 

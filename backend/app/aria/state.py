@@ -84,7 +84,7 @@ class AriaConversationState(TypedDict, total=False):
 # a single source of truth and never drift.
 INTENT_LABELS: list[str] = [
     "greeting",
-    "regency_info",
+    "saral_info",
     "appointment",
     "emergency",
     "lab_report",

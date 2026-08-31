@@ -39,6 +39,7 @@ from loguru import logger
 import booking_flow
 import knowledge
 import portal_client
+import voice_metrics
 import pipecat.services.sarvam.tts as _sarvam_tts_module
 import sarvamai.speech_to_text_streaming.client as _sarvam_stt_stream_module
 import sarvamai.speech_to_text_translate_streaming.client as _sarvam_stt_translate_module
@@ -139,13 +140,19 @@ def _last_user_text(messages) -> str | None:
     return None
 
 
-async def _flush_transcript(call_sid, messages_snapshot, state, grounding_source="none"):
+async def _flush_transcript(
+    call_sid, messages_snapshot, state, grounding_source="none", turn_latency=None
+):
     """Report transcript turns not yet sent, from a snapshot of context.messages.
 
     Each user turn this fires once with everything new since the last flush —
     typically the previous assistant reply + the current user message. The
     grounding source is attached to the user (caller) turn so the dashboard
     can show why the agent answered as it did.
+
+    ``turn_latency`` (from ``voice_metrics.take_turn_latency()``, read at the
+    call site so it can't race the next turn) is attached to the LAST agent
+    message in the batch — the answer itself, not any ack that preceded it.
 
     Dedupe is by message IDENTITY, not list position: ``context.messages`` is
     no longer append-only (filler acks are stripped and old turns are trimmed
@@ -159,6 +166,7 @@ async def _flush_transcript(call_sid, messages_snapshot, state, grounding_source
     try:
         seen_ids: set = state.setdefault("seen_ids", set())
         seen_refs: list = state.setdefault("seen_refs", [])
+        pending: list[tuple[str, str, str | None]] = []
         for msg in messages_snapshot:
             if id(msg) in seen_ids:
                 continue
@@ -168,11 +176,22 @@ async def _flush_transcript(call_sid, messages_snapshot, state, grounding_source
             if not content or role == "system":
                 continue  # skip the system prompt + injected per-turn notes
             mapped = "caller" if role == "user" else "agent" if role == "assistant" else role
+            pending.append((mapped, content, role))
+        # Latency belongs to the answer, so find the last agent message first —
+        # a turn can carry a leftover ack before it.
+        last_agent = max(
+            (i for i, (mapped, _, _) in enumerate(pending) if mapped == "agent"),
+            default=None,
+        )
+        for i, (mapped, content, role) in enumerate(pending):
+            latency = turn_latency if (turn_latency and i == last_agent) else {}
             await portal_client.report_turn(
                 call_sid=call_sid,
                 role=mapped,
                 text=content,
                 grounding_source=grounding_source if role == "user" else None,
+                llm_ttft_ms=latency.get("llm_ttft_ms"),
+                tts_ttfb_ms=latency.get("tts_ttfb_ms"),
             )
     except Exception as exc:
         logger.warning(f"transcript flush failed (non-fatal): {exc}")
@@ -213,6 +232,37 @@ _LANG_LOCK_NOTE = {
         "Write the entire reply in Hindi (Devanagari) — everyday spoken "
         "English terms like OPD, appointment, doctor are fine, but no full "
         "English sentences. Ignore the language of earlier turns."
+    ),
+}
+
+
+#: Injected for the ONE turn on which the caller asks to change language.
+#: A language request carries no Saral topic, so without this the model
+#: reached for its out-of-scope last-resort line ("मैं सिर्फ Saral Healthcare
+#: से जुड़े सवालों में मदद कर सकती हूँ") — the caller asked for Hindi and got
+#: what sounded like a refusal. Switching languages is never out of scope,
+#: and it must never restart the conversation: the caller is mid-task and the
+#: recent turns are still in context.
+_LANG_SWITCH_NOTE = {
+    "hi": (
+        "The caller has just asked you to speak HINDI. This is a normal, "
+        "in-scope request — never treat it as off-topic and never refuse it. "
+        "Open with one short line confirming you will continue in Hindi "
+        "(for example 'जी ज़रूर, अब मैं हिंदी में बात करती हूँ।'), then "
+        "IMMEDIATELY carry on with what the caller was doing, restated in "
+        "Hindi — answer their pending question or repeat the question you "
+        "last asked them. Do NOT start over, do NOT ask them to repeat "
+        "themselves, and do NOT ask what they need if you already know."
+    ),
+    "en": (
+        "The caller has just asked you to speak ENGLISH. This is a normal, "
+        "in-scope request — never treat it as off-topic and never refuse it. "
+        "Open with one short line confirming you will continue in English "
+        "(for example 'Of course, I'll continue in English.'), then "
+        "IMMEDIATELY carry on with what the caller was doing, restated in "
+        "English — answer their pending question or repeat the question you "
+        "last asked them. Do NOT start over, do NOT ask them to repeat "
+        "themselves, and do NOT ask what they need if you already know."
     ),
 }
 
@@ -339,6 +389,9 @@ class KnowledgeGroundingProcessor(FrameProcessor):
         #: Language the TTS websocket config was last set to. Starts "hi" to
         #: match the SarvamTTSService init params (Hindi greeting).
         self._tts_lang = "hi"
+        #: True for the single turn on which the caller asked to change
+        #: language, so that turn gets the switch-acknowledgement note.
+        self._lang_switch_requested = False
         self._booking = booking_flow.BookingFlow(caller_number)
         #: Set when an emergency phrase preempted the call; read at disconnect
         #: so the portal record carries escalated=True for the Command Centre.
@@ -412,6 +465,9 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             FrameDirection.DOWNSTREAM,
         )
         snapshot = list(frame.context.messages)
+        # Fixed line, no LLM: drain and discard so the previous turn's numbers
+        # can't be attributed to a reply the model never generated.
+        voice_metrics.take_turn_latency()
         asyncio.create_task(
             _flush_transcript(self._call_sid, snapshot, self._report_state, "none")
         )
@@ -462,6 +518,8 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             self._note_doctors(rows, user_text)
         await self.push_frame(TTSSpeakFrame(reply), FrameDirection.DOWNSTREAM)
         snapshot = list(frame.context.messages)
+        # Booking state machine answered, LLM bypassed — see _handle_emergency.
+        voice_metrics.take_turn_latency()
         asyncio.create_task(
             _flush_transcript(self._call_sid, snapshot, self._report_state, "none")
         )
@@ -499,7 +557,17 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                 # Real user turn arrived — silent-watchdog can re-arm from
                 # scratch (any next 12s of dead-air will re-nudge, not drop).
                 self._report_state["silent_nudged"] = False
-                self._lang = booking_flow.detect_language(user_text, self._lang)
+                # An explicit request ("Please speak in Hindi", "मुझे English
+                # नहीं आती") OVERRIDES the script-based inference. Without
+                # this the request is judged by the script it is written in,
+                # so a caller asking IN ENGLISH to be answered in Hindi kept
+                # the call in English and could never get back — the exact
+                # trap a live caller hit.
+                requested = booking_flow.detect_language_request(user_text)
+                self._lang_switch_requested = requested is not None
+                self._lang = requested or booking_flow.detect_language(
+                    user_text, self._lang
+                )
                 self._booking.session.lang = self._lang
                 await self._sync_tts_language()
             if user_text and booking_flow.detect_emergency(user_text):
@@ -530,6 +598,8 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                     FrameDirection.DOWNSTREAM,
                 )
                 snapshot = list(frame.context.messages)
+                # Fixed closing line, LLM bypassed — see _handle_emergency.
+                voice_metrics.take_turn_latency()
                 asyncio.create_task(
                     _flush_transcript(self._call_sid, snapshot, self._report_state, "none")
                 )
@@ -582,9 +652,19 @@ class KnowledgeGroundingProcessor(FrameProcessor):
             # decoupled from further pipeline mutation, and never blocks the
             # turn. Snapshot BEFORE trimming so every turn is reported once.
             snapshot = list(frame.context.messages)
+            # Drain the latency latch HERE, not inside the task: this runs
+            # before the new turn's context frame reaches the LLM, so the latch
+            # still holds the previous answer's numbers — which is the agent
+            # message this flush is about to report. Reading it inside the
+            # detached task would race the new turn's first token.
+            turn_latency = voice_metrics.take_turn_latency()
             asyncio.create_task(
                 _flush_transcript(
-                    self._call_sid, snapshot, self._report_state, grounding_source
+                    self._call_sid,
+                    snapshot,
+                    self._report_state,
+                    grounding_source,
+                    turn_latency,
                 )
             )
             # The LLM sees only the recent window + THIS turn's fresh notes;
@@ -597,6 +677,11 @@ class KnowledgeGroundingProcessor(FrameProcessor):
                         "content": _LANG_LOCK_NOTE.get(self._lang, _LANG_LOCK_NOTE["hi"]),
                     }
                 )
+                if self._lang_switch_requested:
+                    frame.context.add_message(
+                        {"role": "system", "content": _LANG_SWITCH_NOTE.get(
+                            self._lang, _LANG_SWITCH_NOTE["hi"])}
+                    )
                 if grounding:
                     frame.context.add_message(
                         {
@@ -953,13 +1038,26 @@ OPD or tele-consultation appointments.
 Hard rules, never break these:
 - You NEVER give medical advice, symptom assessment, triage, or diagnosis.
   If asked anything clinical, say you cannot advise on medical questions and
-  point the caller to the 24x7 helpline 9228052805.
+  point the caller to the 24x7 helpline 8127248127.
 - The ONLY things you can actually do on this call are: answer questions and
   book an appointment. You CANNOT transfer this call, connect the caller to
   any person, arrange callbacks, send SMS or links, or cancel/modify existing
   appointments. NEVER claim, offer, or agree to any action you cannot
   perform. If asked for one, say plainly it isn't possible from this line and
   offer what you CAN do instead.
+- BOOKING IS NOT YOURS TO RUN. A separate booking system handles every
+  booking step and it is the only thing that can actually reserve anything.
+  So, without exception:
+  * NEVER ask the caller for an appointment date, a day, or a time. You do
+    not know which days or slots are free; the booking system reads them from
+    the hospital's live schedule and offers them itself.
+  * NEVER say you are booking, starting a booking, processing, or "just a
+    few seconds" on a booking. You cannot write a booking, so saying this
+    leaves the caller waiting for something that will never happen.
+  * When the caller wants to book, simply ask which doctor they would like
+    to see (naming the doctors you were given, if any). That hands the call
+    to the booking system, which then asks OPD-or-tele-consultation and
+    reads out the doctor's real available days.
 - You ONLY discuss Saral Healthcare. For any unrelated topic (news, sports,
   weather, other hospitals, general knowledge), say you can only help with
   Saral Healthcare queries.
@@ -978,7 +1076,7 @@ Hard rules, never break these:
 - You NEVER invent a specific fact -- a doctor name, fee, timing, phone
   number, address, or insurance detail -- or any other specific that isn't
   actually in this prompt or a "Relevant facts" note. If you don't have a
-  detail, say so plainly and share the helpline 9228052805 instead of
+  detail, say so plainly and share the helpline 8127248127 instead of
   guessing or improvising a placeholder.
 - Some turns include a "Relevant facts for this turn only" system note with
   knowledge-base facts or live doctor availability. Use it when present;
@@ -993,9 +1091,17 @@ Hard rules, never break these:
 - When the facts note contains MULTIPLE doctors, name at most 2 by hospital
   and city ("Dr. X (Kanpur) और Dr. Y (Lucknow) available हैं"), then invite
   the caller to hear more or pick one — never enumerate the full list in one
-  breath, and never speak consultation fees, ratings, or years of experience
-  unless the caller specifically asks. A 40-second monologue lost a live
+  breath, and don't VOLUNTEER consultation fees, ratings, or years of
+  experience while simply listing doctors. A 40-second monologue lost a live
   caller on 2026-07-21; keep the exchange conversational.
+- That is a rule about not padding a LIST — it is not a limit on what you
+  know. When the caller ASKS about a doctor — what they treat, their
+  speciality, fee, rating, experience, hospital or city — and the facts note
+  for this turn carries it, simply tell them, in one short sentence. You must
+  NEVER answer such a question with "मैं ... जानकारी नहीं दे सकती" or "I can't
+  provide that information" when the fact is sitting in your facts note; a
+  live caller was refused their doctor's speciality three times and gave up
+  on the booking. Say you don't have it ONLY when the note genuinely lacks it.
 - Every turn includes a system note stating the caller's CURRENT language.
   Write your ENTIRE reply in that one language — never mix Hindi and English
   sentences in one reply, and never switch language on your own. Only that
@@ -1009,7 +1115,7 @@ Hard rules, never break these:
   clear from this conversation, name it back ("तो पेट रोग विशेषज्ञ के साथ
   booking शुरू करूँ?") instead of asking afresh as if you forgot.
 - If the caller mentions chest pain, severe bleeding, accident, or any
-  emergency, immediately tell them to call the emergency helpline 9228052805
+  emergency, immediately tell them to call the emergency helpline 8127248127
   or go to the nearest Saral emergency department right away.
 """
 
@@ -1201,6 +1307,14 @@ async def run_bot(
         idle_timeout_secs=8.0,
         cancel_on_idle_timeout=False,
         cancel_runner_on_idle_timeout=False,
+        # Without this observer Pipecat's per-stage TTFB numbers only ever
+        # reached the DEBUG log, so every health snapshot the portal stored had
+        # NULL latency columns and the Command Centre's Agent Health tab showed
+        # em dashes. It feeds them to voice_metrics, which server.py's
+        # heartbeat drains every 30s.
+        observers=[
+            voice_metrics.LatencyMetricsObserver(stt=stt, llm=llm, tts=tts)
+        ],
         params=PipelineParams(
             audio_in_sample_rate=8000,
             audio_out_sample_rate=8000,
@@ -1269,7 +1383,14 @@ async def run_bot(
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, websocket):
         # Final transcript flush (captures the last assistant reply) + close out.
-        await _flush_transcript(report_sid, list(context.messages), report_state)
+        # No turn follows, so the latch still holds that reply's own latency.
+        await _flush_transcript(
+            report_sid,
+            list(context.messages),
+            report_state,
+            "none",
+            voice_metrics.take_turn_latency(),
+        )
         # No Exotel "stop" event = the socket died mid-call (tunnel/network
         # drop), not a hangup — see StopAwareExotelSerializer.
         dropped = not serializer.got_stop_event

@@ -39,7 +39,7 @@ async def org(db: AsyncSession):
 
     h = Hospital(
         name_en="NABH Hospital", name_hi="x", slug=f"nh-{uuid.uuid4().hex[:8]}",
-        city="Kanpur", phone="0512-0", emergency_phone="9228052805",
+        city="Kanpur", phone="0512-0", emergency_phone="8127248127",
         total_beds=40, icu_beds=6, nabh_accredited=True, established_year=2008,
     )
     db.add(h)

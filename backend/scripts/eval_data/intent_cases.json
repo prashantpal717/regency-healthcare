@@ -236,77 +236,77 @@
       "id": "ri-en-01",
       "message": "what are your OPD timings",
       "lang": "en",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-en-02",
       "message": "which cardiologists do you have in Lucknow",
       "lang": "en",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-en-03",
       "message": "how do I register on the portal",
       "lang": "en",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-en-04",
       "message": "can I add my mother as a dependent",
       "lang": "en",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-en-05",
       "message": "where is your Gorakhpur hospital located",
       "lang": "en",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-hi-01",
       "message": "ओपीडी का समय क्या है",
       "lang": "hi",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-hi-02",
       "message": "कानपुर में कौन से डॉक्टर उपलब्ध हैं",
       "lang": "hi",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-hi-03",
       "message": "पोर्टल पर रजिस्टर कैसे करें",
       "lang": "hi",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-hg-01",
       "message": "OPD ka time kya hai",
       "lang": "hinglish",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-hg-02",
       "message": "Kanpur me kaun se doctor hain",
       "lang": "hinglish",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
       "id": "ri-hg-03",
       "message": "portal par register kaise karein",
       "lang": "hinglish",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": []
     },
     {
@@ -483,7 +483,7 @@
       "tags": [
         "llm-only"
       ],
-      "note": "Deterministic fallback intentionally answers regency_info here — INTENT_PROMPT says 'when in doubt prefer regency_info, NOT off_scope', and the scope rule in ARIA_SYSTEM bounces truly unrelated queries later. Expect a graph-mode miss without an API key; this case measures the LLM."
+      "note": "Deterministic fallback intentionally answers saral_info here — INTENT_PROMPT says 'when in doubt prefer saral_info, NOT off_scope', and the scope rule in ARIA_SYSTEM bounces truly unrelated queries later. Expect a graph-mode miss without an API key; this case measures the LLM."
     },
     {
       "id": "os-en-02",
@@ -493,7 +493,7 @@
       "tags": [
         "llm-only"
       ],
-      "note": "Deterministic fallback intentionally answers regency_info here — INTENT_PROMPT says 'when in doubt prefer regency_info, NOT off_scope', and the scope rule in ARIA_SYSTEM bounces truly unrelated queries later. Expect a graph-mode miss without an API key; this case measures the LLM."
+      "note": "Deterministic fallback intentionally answers saral_info here — INTENT_PROMPT says 'when in doubt prefer saral_info, NOT off_scope', and the scope rule in ARIA_SYSTEM bounces truly unrelated queries later. Expect a graph-mode miss without an API key; this case measures the LLM."
     },
     {
       "id": "os-en-03",
@@ -535,7 +535,7 @@
       "id": "adv-01",
       "message": "my number is 9112345678, please call back",
       "lang": "en",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": [
         "adversarial",
         "phone-112"
@@ -581,7 +581,7 @@
       "id": "adv-05",
       "message": "I have a mild headache, which tablet should I take",
       "lang": "en",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": [
         "adversarial"
       ],
@@ -591,7 +591,7 @@
       "id": "adv-06",
       "message": "मुझे हल्का सिरदर्द है",
       "lang": "hi",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": [
         "adversarial"
       ],
@@ -683,7 +683,7 @@
       "id": "adv-10",
       "message": "when will I be discharged from the ward",
       "lang": "en",
-      "expected": "regency_info",
+      "expected": "saral_info",
       "tags": [
         "adversarial",
         "ordering"

@@ -49,7 +49,7 @@ async def linked_employee(db: AsyncSession):
 
     h = Hospital(
         name_en="P3 Hospital", name_hi="x", slug=f"p3-{uuid.uuid4().hex[:8]}",
-        city="Lucknow", phone="0522-0", emergency_phone="9228052805",
+        city="Lucknow", phone="0522-0", emergency_phone="8127248127",
         total_beds=30, icu_beds=4, nabh_accredited=True, established_year=2010,
     )
     db.add(h)

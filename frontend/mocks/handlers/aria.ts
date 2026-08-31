@@ -25,7 +25,7 @@ const EMERGENCY = (
 const CARDIO_REPLY = (
   "Saral offers full cardiac care — ECG, Echo, TMT, angioplasty, pacemaker, " +
   "and CABG surgery. Available at Tower 1 Kanpur and the Lucknow centre.\n\n" +
-  "• Book cardiac OPD: 92 2805 2805\n" +
+  "• Book cardiac OPD: 8127 24 8127\n" +
   "• Emergency line: 1800-123-1337"
 );
 
@@ -49,7 +49,7 @@ function pickReply(message: string): {
     return { response: EMERGENCY, intent: "emergency", requires_handoff: true };
   }
   if (/(heart|cardio|cardiology|chest pain)/.test(m)) {
-    return { response: CARDIO_REPLY, intent: "regency_info", requires_handoff: false };
+    return { response: CARDIO_REPLY, intent: "saral_info", requires_handoff: false };
   }
   if (/(book|appointment|opd|consult)/.test(m)) {
     return {
@@ -75,8 +75,8 @@ function pickReply(message: string): {
   }
   return {
     response:
-      "For this query please call 92 2805 2805. Our team can give you detailed help.",
-    intent: "regency_info",
+      "For this query please call 8127 24 8127. Our team can give you detailed help.",
+    intent: "saral_info",
     requires_handoff: true,
   };
 }

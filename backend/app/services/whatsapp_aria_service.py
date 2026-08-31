@@ -213,11 +213,11 @@ async def _save_history(redis: Any, wa_id: str, history: list[AriaHistoryTurn]) 
 #   * personalised responses — a cache-candidate turn is run WITHOUT
 #     ``customer_name`` so a reply carrying one patient's name can never be
 #     replayed to another (DPDP). The name still flavours non-FAQ turns.
-#   * non-info intents — only ``regency_info``/``billing`` answers are
+#   * non-info intents — only ``saral_info``/``billing`` answers are
 #     FAQ-shaped; emergency/appointment/consent turns always run live.
 
 _FAQ_CACHE_PREFIX = "whatsapp_faq_cache"
-_FAQ_CACHEABLE_INTENTS = ("regency_info", "billing")
+_FAQ_CACHEABLE_INTENTS = ("saral_info", "billing")
 _FAQ_CONTEXTUAL_STARTERS = (
     "what about", "how about", "and ", "also ", "that ", "it ", "there",
     "aur ", "uska", "iska", "unka", "wahan", "vahan",
@@ -349,7 +349,7 @@ _WHATSAPP_GREETING: dict[str, str] = {
         "• 👨‍⚕️ *Find a doctor* — by specialty or city\n"
         "• 🏥 *Hospital info* — timings, locations, services\n\n"
         "How can I help you today?\n\n"
-        "📞 Customer support: 92 2805 2805"
+        "📞 Customer support: 8127 24 8127"
     ),
     "hi": (
         "👋 *नमस्ते! मैं Aria हूँ* — *Saral Healthcare* की वर्चुअल सहायक।\n\n"
@@ -358,7 +358,7 @@ _WHATSAPP_GREETING: dict[str, str] = {
         "• 👨‍⚕️ *डॉक्टर खोजें* — विभाग या शहर से\n"
         "• 🏥 *अस्पताल की जानकारी* — समय, पता, सेवाएँ\n\n"
         "आज मैं आपकी कैसे मदद करूँ?\n\n"
-        "📞 कस्टमर सपोर्ट: 92 2805 2805"
+        "📞 कस्टमर सपोर्ट: 8127 24 8127"
     ),
 }
 
@@ -377,7 +377,7 @@ _WHATSAPP_GREETING_KNOWN: dict[str, str] = {
         "• 👨‍⚕️ *Find a doctor* — by specialty or city\n"
         "• 🏥 *Hospital info* — timings, locations, services\n\n"
         "How can I help you today?\n\n"
-        "📞 Customer support: 92 2805 2805"
+        "📞 Customer support: 8127 24 8127"
     ),
     "hi": (
         "👋 *नमस्ते {name}!* *Saral Healthcare* में आपका फिर से स्वागत है — "
@@ -389,7 +389,7 @@ _WHATSAPP_GREETING_KNOWN: dict[str, str] = {
         "• 👨‍⚕️ *डॉक्टर खोजें* — विभाग या शहर से\n"
         "• 🏥 *अस्पताल की जानकारी* — समय, पता, सेवाएँ\n\n"
         "आज मैं आपकी कैसे मदद करूँ?\n\n"
-        "📞 कस्टमर सपोर्ट: 92 2805 2805"
+        "📞 कस्टमर सपोर्ट: 8127 24 8127"
     ),
 }
 

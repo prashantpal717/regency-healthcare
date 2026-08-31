@@ -60,7 +60,7 @@ async def hospital(db: AsyncSession):
 
     h = Hospital(
         name_en="ATS Hospital", name_hi="x", slug=f"ats-{uuid.uuid4().hex[:8]}",
-        city="Kanpur", phone="0512-0", emergency_phone="9228052805",
+        city="Kanpur", phone="0512-0", emergency_phone="8127248127",
         total_beds=30, icu_beds=4, nabh_accredited=True, established_year=2011,
     )
     db.add(h)

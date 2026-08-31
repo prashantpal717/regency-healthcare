@@ -56,7 +56,7 @@ async def linked_employee(db: AsyncSession):
         slug=f"s3-{uuid.uuid4().hex[:8]}",
         city="Kanpur",
         phone="1",
-        emergency_phone="9228052805",
+        emergency_phone="8127248127",
         total_beds=10,
         icu_beds=1,
         nabh_accredited=True,

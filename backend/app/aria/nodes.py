@@ -204,7 +204,7 @@ def classify_intent_node(state: AriaConversationState) -> dict:
     # Why this pre-empts the LLM rather than backstopping it
     # ------------------------------------------------------
     # The fallback below only runs when the model is absent, raises, or returns
-    # an unrecognised label. A *valid but wrong* label — "regency_info" for
+    # an unrecognised label. A *valid but wrong* label — "saral_info" for
     # "मुझे सीने में दर्द है" — passes the INTENT_LABELS membership check and
     # becomes final, so before this override there was no deterministic safety
     # net under emergency detection whenever OpenAI was reachable. Escalating a
@@ -357,7 +357,7 @@ def _is_emergency_text(text: str) -> bool:
 #
 # The emergency list above is trilingual; every other label was Latin-script
 # only, so a Devanagari appointment/billing/lab question fell through to
-# ``regency_info``. Romanised Hinglish scored *better* than Hindi purely because
+# ``saral_info``. Romanised Hinglish scored *better* than Hindi purely because
 # words like "appointment", "report" and "bill" survive transliteration and
 # matched the English entries by accident — Devanagari has no such luck.
 # Measured at 61.9% Hindi vs 88.6% English before this
@@ -413,7 +413,7 @@ _DEV_REGENCY_INFO: tuple[str, ...] = (
 
 def _keyword_intent_fallback(text: str) -> str:
     """Cheap keyword classifier used when OpenAI is unavailable, or when
-    the LLM's label can't be normalised. Defaults to ``regency_info`` for
+    the LLM's label can't be normalised. Defaults to ``saral_info`` for
     ambiguous-but-platform-shaped inputs so the RAG path still runs and
     the user gets a real answer instead of the scope-guard fallback.
 
@@ -472,7 +472,7 @@ def _keyword_intent_fallback(text: str) -> str:
     if short in ("yes", "no", "haan", "nahi", "हाँ", "हां", "नहीं", "नही",
                  "ठीक है", "सहमत", "ok", "agree", "decline"):
         return "consent_response"
-    # Anything else that mentions a platform noun → regency_info.
+    # Anything else that mentions a platform noun → saral_info.
     if any(w in t for w in ("Saral", "hospital", "doctor", "specialty",
                             "department", "kanpur", "lucknow", "gorakhpur",
                             "portal", "dashboard", "vitals", "prescription",
@@ -480,10 +480,10 @@ def _keyword_intent_fallback(text: str) -> str:
                             "sign up", "login", "account", "aria", "help",
                             "what can you", "how do i", "how to")) or \
             any(w in t for w in _DEV_REGENCY_INFO):
-        return "regency_info"
+        return "saral_info"
     # Default — keep the RAG path warm. The retriever + scope-guard rule
     # in ARIA_SYSTEM will still bounce truly unrelated queries.
-    return "regency_info"
+    return "saral_info"
 
 
 def consent_node(state: AriaConversationState) -> dict:
@@ -523,7 +523,7 @@ def emergency_node(state: AriaConversationState) -> dict:
 def retrieve_context_node(state: AriaConversationState) -> dict:
     """Run the BM25 retriever and store the trimmed context in state."""
     query = _last_user_message(state)
-    intent = state.get("intent", "regency_info")
+    intent = state.get("intent", "saral_info")
     lang = state.get("language", "en")
     return {"retrieved_context": retriever.retrieve(query, intent, lang)}
 
@@ -628,8 +628,8 @@ def _offline_stub(
         return prompts.template(prompts.SCOPE_GUARD, lang)
 
     helpline = (
-        "📞 अधिक जानकारी के लिए 92 2805 2805 पर कॉल करें।"
+        "📞 अधिक जानकारी के लिए 8127 24 8127 पर कॉल करें।"
         if lang == "hi"
-        else "📞 For more help call 92 2805 2805."
+        else "📞 For more help call 8127 24 8127."
     )
     return "\n\n".join(parts + [helpline])

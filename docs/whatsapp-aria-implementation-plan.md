@@ -196,7 +196,7 @@ Estimates below are person-weeks (pw).
   - **Clinical firewall is inherited, identical, non-negotiable:** any
     symptom/diagnosis/triage input hits the *same* fixed escalation the web/phone
     Aria use — no WhatsApp-specific leniency. Emergency-coded input routes to
-    **92 2805 2805 / 108 / 112**; the bot never handles it.
+    **8127 24 8127 / 108 / 112**; the bot never handles it.
   - Hand-off to Front Desk via the existing alert mechanism with full conversation
     context; patient sees *"Connecting you to our team…"* not silence.
   - GPT-4o-mini reused as-is — same prompt, same retriever; bilingual EN/HI

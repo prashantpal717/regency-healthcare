@@ -21,7 +21,8 @@ Expose it to Exotel with a FREE local tunnel (no paid infra):
 Then set the wss:// tunnel URL in the Exotel App Bazaar config.
 
 A process-level health heartbeat is posted to the portal so the Command Centre
-shows the agent as up even between calls.
+shows the agent as up even between calls. It carries the rolling STT/LLM/TTS
+first-byte medians and error rate collected by ``voice_metrics``.
 """
 
 import asyncio
@@ -34,6 +35,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from loguru import logger
 
 import portal_client
+import voice_metrics
 from bot import run_bot
 
 app = FastAPI(title="Saral Aria-Voice")
@@ -42,6 +44,15 @@ app = FastAPI(title="Saral Aria-Voice")
 _STARTED_AT = time.monotonic()
 _active_calls = 0
 _HEARTBEAT_INTERVAL_SECS = 30
+
+#: The reachability probe leaves the machine and comes back through the ngrok
+#: edge, so it is metered against the tunnel's request quota. Every heartbeat
+#: would be ~2.9k requests/day for a signal that changes on the timescale of a
+#: tunnel restart; every 5th (~2.5 min) is plenty, and the cached verdict is
+#: reported in between so the dashboard field never flickers to null.
+_REACHABILITY_EVERY_N_BEATS = 5
+_reachability_cache: bool | None = None
+_beat_count = 0
 
 
 def _rss_mb() -> float | None:
@@ -86,6 +97,53 @@ async def _probe_sarvam_status() -> str:
         return "unknown"
 
 
+def _public_base_url() -> str | None:
+    """The https base URL Exotel reaches this sidecar on, or None if unknown.
+
+    ``PUBLIC_TUNNEL_URL`` wins when set; otherwise the reserved ngrok domain
+    from ``NGROK_VOICE_DOMAIN`` (what ``make voice-tunnel`` opens) is enough to
+    reconstruct it. Exotel is configured with a ``wss://`` URL, so accept that
+    spelling and normalise it — the probe below needs http(s).
+    """
+    raw = (os.getenv("PUBLIC_TUNNEL_URL") or "").strip()
+    if not raw:
+        domain = (os.getenv("NGROK_VOICE_DOMAIN") or "").strip()
+        if not domain:
+            return None
+        raw = domain if "://" in domain else f"https://{domain}"
+    if raw.startswith("wss://"):
+        raw = "https://" + raw[len("wss://"):]
+    elif raw.startswith("ws://"):
+        raw = "http://" + raw[len("ws://"):]
+    return raw.rstrip("/")
+
+
+async def _probe_public_reachability(base_url: str | None) -> bool | None:
+    """Can Exotel actually reach this sidecar? None when we can't tell.
+
+    Previously this was hardcoded ``True`` — a permanently green light on a
+    health dashboard, which is worse than no light at all. Exotel reaches the
+    bot over the public tunnel, so fetching our own ``/health`` through that
+    public URL exercises the exact inbound path a real call takes: DNS → ngrok
+    edge → local uvicorn. A failure here means every inbound call fails, which
+    is precisely what the card should be shouting about.
+
+    Returns None (rendered as an em dash, not a false red) when no public URL
+    is configured — that is an unknown, not an outage.
+    """
+    if not base_url:
+        return None
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(
+                f"{base_url}/health", timeout=aiohttp.ClientTimeout(total=3.0)
+            ) as r:
+                return 200 <= r.status < 300
+    except Exception as exc:
+        logger.warning(f"public reachability probe failed for {base_url}: {exc}")
+        return False
+
+
 async def _heartbeat_loop() -> None:
     """Post an agent-health snapshot to the portal every interval, forever."""
     while True:
@@ -99,16 +157,37 @@ async def _heartbeat_loop() -> None:
                 "SARVAM_API_KEY rotated. Live calls will disconnect silently "
                 "until this is resolved."
             )
+        base_url = _public_base_url()
+        global _reachability_cache, _beat_count
+        if _beat_count % _REACHABILITY_EVERY_N_BEATS == 0:
+            _reachability_cache = await _probe_public_reachability(base_url)
+        _beat_count += 1
+        reachable = _reachability_cache
+        if reachable is False:
+            logger.error(
+                f"Public tunnel {base_url} is not answering — Exotel cannot "
+                "reach this sidecar and every inbound call will fail. Is "
+                "`make voice-tunnel` running?"
+            )
         try:
             await portal_client.report_health(
                 {
                     "source": "voicebot",
                     "sarvam_status": sarvam_status,
-                    "exotel_webhook_ok": True,
+                    "exotel_webhook_ok": reachable,
                     "active_calls": _active_calls,
                     "uptime_seconds": int(time.monotonic() - _STARTED_AT),
                     "rss_mb": _rss_mb(),
-                    "tunnel_url": os.getenv("PUBLIC_TUNNEL_URL"),
+                    # None, never "", so the portal stores NULL and the
+                    # dashboard hides the card instead of rendering a blank.
+                    "tunnel_url": base_url,
+                    # Rolling STT/LLM/TTS first-byte medians + error rate from
+                    # the live pipeline. Omitted from this payload until
+                    # 2026-08-31, which is why the portal's latency columns
+                    # were NULL in all 5.6k stored snapshots. Keys are None
+                    # between calls (no recent samples) — the dashboard renders
+                    # an em dash rather than a stale number.
+                    **voice_metrics.snapshot(),
                 }
             )
         except Exception as exc:  # heartbeat must never crash the server

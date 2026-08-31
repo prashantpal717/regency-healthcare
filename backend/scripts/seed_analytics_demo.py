@@ -143,7 +143,7 @@ async def _ensure_branches(db: AsyncSession) -> list[Hospital]:
         if hosp is None:
             hosp = Hospital(
                 name_en=name, name_hi=name, slug=slug, city=city,
-                phone="0512-000000", emergency_phone="0512-308111",
+                phone="0512-000000", emergency_phone="8127-248127",
                 total_beds=200, icu_beds=20, nabh_accredited=True,
             )
             db.add(hosp)

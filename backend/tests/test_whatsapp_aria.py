@@ -128,7 +128,7 @@ async def cardiology_kanpur_doctor(db: AsyncSession) -> Doctor:
         slug="Saral-cardiac-centre",
         city="Kanpur",
         phone="0512-1111111",
-        emergency_phone="9228052805",
+        emergency_phone="8127248127",
         total_beds=50,
         icu_beds=5,
         nabh_accredited=True,
@@ -420,7 +420,7 @@ async def test_webhook_greeting_gets_fixed_branded_message(client, db: AsyncSess
     assert outbound[0].body_text == whatsapp_aria_service._WHATSAPP_GREETING["en"]
     # brand + support number must be present
     assert "Saral Healthcare" in outbound[0].body_text
-    assert "92 2805 2805" in outbound[0].body_text
+    assert "8127 24 8127" in outbound[0].body_text
 
 
 def test_first_name_skips_placeholder_and_blank_names() -> None:
@@ -783,7 +783,7 @@ async def test_webhook_faq_answer_is_cached_and_replayed(
         calls["n"] += 1
         return AriaChatResponse(
             response="🏥 *Visiting hours*\n• 10:00–12:00\n• 17:00–19:00",
-            intent="regency_info", language=request.language or "en",
+            intent="saral_info", language=request.language or "en",
             requires_handoff=False, audio_base64="", session_id=request.session_id,
         )
 
@@ -816,7 +816,7 @@ async def test_faq_candidate_turn_runs_without_customer_name(
     async def _fake_run_chat(request):
         captured["customer_name"] = request.customer_name
         return AriaChatResponse(
-            response="info", intent="regency_info", language="en",
+            response="info", intent="saral_info", language="en",
             requires_handoff=False, audio_base64="", session_id=request.session_id,
         )
 

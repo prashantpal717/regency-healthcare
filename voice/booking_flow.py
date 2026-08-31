@@ -123,6 +123,17 @@ _INFO_QUESTION_WORDS: tuple = (
 )
 
 
+#: Explicit "answer me first, THEN we'll book" markers. These are what make
+#: an info question a genuine deferral rather than half of a booking request:
+#: "Dr. चौधरी के बारे में जानना चाहता हूँ booking करने से पहले" defers,
+#: "appointment book करना है, कौन उपलब्ध हैं बता दीजिए" does not.
+_DEFER_MARKERS: tuple = (
+    "से पहले", "se pehle", "se pahle", "before booking", "before i book",
+    "before we book", "पहले बता", "पहले जान", "pehle bata", "pehle jan",
+    "first tell", "first i want to know",
+)
+
+
 def is_info_question(text: str) -> bool:
     t = text.lower()
     return any(w in t or w in text for w in _INFO_QUESTION_WORDS)
@@ -137,6 +148,12 @@ def asks_about_candidate(text: str) -> bool:
     if is_info_question(text):
         return True
     import knowledge
+    # "ये किस चीज के Dr. हैं?" asked at the doctor step is a QUESTION about
+    # the candidates, not a pick — without this the flow answered it with
+    # "पहले वाले या दूसरे?", which is how a live caller ended up asking three
+    # times what the doctors actually treat and never got told.
+    if _mentions_any(text, knowledge.DOCTOR_SPECIALITY_KEYWORDS):
+        return True
     return knowledge.wants_fee_or_timing(text) and _mentions_any(
         text, _QUESTION_WORDS + ("बताओ", "बताइए", "batao", "tell")
     )
@@ -203,6 +220,63 @@ def detect_language(text: str, current: str = "hi") -> str:
     return current
 
 
+#: Language names as the caller says them, in both scripts.
+_LANG_NAMES: dict = {
+    "hi": ("हिंदी", "हिन्दी", "hindi", "हिंदि"),
+    "en": ("english", "इंग्लिश", "इंग्लिस", "अंग्रेजी", "अंग्रेज़ी", "अंगरेजी"),
+}
+
+#: "…speak/talk/tell me in X", "switch to X". The verb is what separates a
+#: request from a passing mention.
+_LANG_SWITCH_VERBS: tuple = (
+    "बात कर", "बोल", "बता", "समझा", "जवाब", "बदल",
+    "speak", "talk", "say", "reply", "answer", "switch", "change",
+    "continue", "convert", "translate", "explain",
+)
+
+#: "I don't understand X" — a request for the OTHER language. This is how a
+#: caller most often asks: "मुझे English नहीं आती", "I can't understand Hindi".
+_LANG_CANT_UNDERSTAND: tuple = (
+    "नहीं आती", "नहीं आता", "नहीं समझ", "समझ नहीं", "नहीं जानता", "नहीं जानती",
+    "nahi aati", "nahi samajh", "samajh nahi", "not understand",
+    "don't understand", "dont understand", "cannot understand",
+    "can't understand", "cant understand", "no understand", "not good at",
+)
+
+
+def detect_language_request(text: str) -> Optional[str]:
+    """The language the caller is ASKING to be spoken to in, or None.
+
+    Distinct from :func:`detect_language`, which infers the language from the
+    script the caller happens to be using. That inference alone strands a
+    caller: "Please speak in Hindi" is an ENGLISH sentence, so the sticky
+    detector reads it as English and the call stays in English forever — the
+    caller cannot get back to Hindi by asking. Worse, the request carries no
+    Saral topic, so the LLM answered it with the out-of-scope line.
+
+    Handles both shapes: naming the language you want ("हिंदी में बात करो")
+    and naming the one you don't ("मुझे English नहीं आती" → switch to Hindi).
+    """
+    if not text:
+        return None
+    t = text.lower()
+    mentioned = [
+        lang for lang, names in _LANG_NAMES.items()
+        if any(n in t or n in text for n in names)
+    ]
+    # Exactly one language must be named: the greeting's own "हिंदी या
+    # English" shape is a menu, not a request.
+    if len(mentioned) != 1:
+        return None
+    named = mentioned[0]
+    if _mentions_any(text, _LANG_CANT_UNDERSTAND):
+        # "I don't understand English" asks for the other language.
+        return "hi" if named == "en" else "en"
+    if _mentions_any(text, _LANG_SWITCH_VERBS):
+        return named
+    return None
+
+
 _ANY_TIME_WORDS: tuple = (
     "जो भी", "कोई भी", "koi bhi", "jo bhi", "any", "कभी भी", "first",
     "earliest", "जल्दी", "sabse pehle", "सबसे पहले", "कुछ भी",
@@ -222,10 +296,10 @@ EMERGENCY_KEYWORDS: tuple = (
 
 EMERGENCY_REPLY = {
     "hi": ("यह emergency हो सकती है — कृपया तुरंत हमारी 24 7 emergency helpline "
-           "9228052805 पर call करें, या नज़दीकी Saral emergency में पहुँचें। "
+           "8127248127 पर call करें, या नज़दीकी Saral emergency में पहुँचें। "
            "देर मत कीजिए।"),
     "en": ("This could be an emergency — please call our 24 7 emergency helpline "
-           "9228052805 right away, or go to the nearest Saral emergency. "
+           "8127248127 right away, or go to the nearest Saral emergency. "
            "Please don't wait."),
 }
 
@@ -598,8 +672,8 @@ async def _lookup_caller(phone: str) -> tuple[bool, Optional[str], list[dict]]:
 
 
 _FAIL_MSG = {
-    "hi": "माफ़ कीजिए, अभी booking system से संपर्क नहीं हो पा रहा। आप हेल्पलाइन 9228052805 पर call कर सकते हैं।",
-    "en": "Sorry, I can't reach the booking system right now. You can call our helpline 9228052805.",
+    "hi": "माफ़ कीजिए, अभी booking system से संपर्क नहीं हो पा रहा। आप हेल्पलाइन 8127248127 पर call कर सकते हैं।",
+    "en": "Sorry, I can't reach the booking system right now. You can call our helpline 8127248127.",
 }
 _CANCEL_MSG = {
     "hi": "ठीक है, booking रोक दी। और किसी चीज़ में मदद करूँ?",
@@ -682,6 +756,15 @@ class BookingFlow:
         appointment book हो गया?"), an active flow keeps genuinely on-topic
         turns, and only a real new booking request starts the machine.
         """
+        # A language request is never an answer to the current step. Mid-flow
+        # it would otherwise be force-fit into whatever was being asked —
+        # "मुझे हिंदी में बात करनी है" stored as the patient's NAME at the
+        # name step, or rejected as an unknown day. Hand it to the LLM (which
+        # acknowledges the switch and re-asks this step in the new language)
+        # and leave the flow parked exactly where it is, so the caller picks
+        # up where they left off instead of starting over.
+        if detect_language_request(text) is not None:
+            return None
         if is_status_query(text):
             if self.session.last_result:
                 return self._status_reply()
@@ -705,10 +788,68 @@ class BookingFlow:
             # live call answered it with "किसके लिए book करनी है?" instead
             # of the doctor's details. Answer first (LLM, grounded); the
             # booking starts when the caller actually asks to book.
-            if is_info_question(text):
+            #
+            # But this used to defer on ANY info wording, and that broke the
+            # most natural way to open a booking call: "मुझे स्त्री रोग
+            # विशेषज्ञ के साथ appointment book करना है, क्या आप बता सकते हो
+            # कौन कानपुर में उपलब्ध हैं" is a booking REQUEST with the doctor
+            # question attached. On a live call it left the session idle for
+            # all 22 turns while the LLM improvised a date/time interview and
+            # booked nothing. Starting the flow answers the question too —
+            # its doctor step lists exactly those doctors from the database.
+            # So defer only when the caller is asking INSTEAD of booking.
+            if self._asks_before_booking(text):
                 return None
             return await self.start(text)
+        # The LLM legitimately owns some doctor questions, and the caller's
+        # very next turn is then usually the pick ("डॉक्टर ऋतु वाजपेयी") —
+        # which carries no booking noun+verb, so the check above declines it
+        # and nobody owns the booking. Claim a bare pick that matches a doctor
+        # already on the table.
+        if self.recent_doctors and self._is_bare_doctor_pick(text):
+            # start() resolves the named doctor itself (_after_identity's
+            # recent_doctors branch) and lands on the OPD-vs-tele question,
+            # keeping the family-member detour intact — so this only decides
+            # WHETHER to enter the flow, never re-implements entering it.
+            logger.info("booking entered from a bare doctor pick after an LLM turn")
+            return await self.start(text)
         return None
+
+    def _asks_before_booking(self, text: str) -> bool:
+        """True when an info question is asked INSTEAD of starting a booking.
+
+        Two shapes qualify: an explicit "first tell me…" deferral, or a
+        question about one specific named doctor (the original regression —
+        "Dr. चौधरी के बारे में जानना चाहता हूँ"). A generic "who is available"
+        does not: the flow's own doctor step answers it with real rows.
+        """
+        if not is_info_question(text):
+            return False
+        if _mentions_any(text, _DEFER_MARKERS):
+            return True
+        import knowledge
+        return knowledge.best_person_match(text, self.recent_doctors) is not None
+
+    def _is_bare_doctor_pick(self, text: str) -> bool:
+        """True when this utterance just names/points at a doctor already on
+        the table — "डॉक्टर ऋतु वाजपेयी", "पहले वाले".
+
+        Only a *pick*: a question about one of them ("उनकी fees कितनी है?")
+        still belongs to the LLM, and a sentence this long is not a pick.
+        """
+        if not text or asks_about_candidate(text) or detect_manage_intent(text):
+            return False
+        # "धन्यवाद ऋतु जी" names a doctor but is the caller ringing off —
+        # and bot.py runs the booking flow BEFORE its closing check, so
+        # without this a thank-you would open a booking.
+        if detect_closing(text):
+            return False
+        if len(text.split()) > 6:
+            return False
+        if _mentions_any(text, _ORDINAL_FIRST) or _mentions_any(text, _ORDINAL_SECOND):
+            return True
+        import knowledge
+        return knowledge.best_person_match(text, self.recent_doctors) is not None
 
     def _status_reply(self) -> str:
         r = self.session.last_result
@@ -1123,11 +1264,50 @@ class BookingFlow:
         if s.state not in ("manage_pick", "manage_confirm") and _wants_cancel(text):
             s.state = "idle"
             return _CANCEL_MSG[s.lang]
+        # "किस किस दिन उपलब्ध रहते हैं?" asked mid-flow is answered from the
+        # availability we already fetched — never handed to the LLM, which has
+        # no slot data and told a live caller it could not help while the flow
+        # was standing on the answer.
+        availability = await self._answer_availability_question(text)
+        if availability is not None:
+            return availability
         handler = getattr(self, f"_on_{s.state}", None)
         if handler is None:
             s.state = "idle"
             return _CANCEL_MSG[s.lang]
         return await handler(text)
+
+    async def _answer_availability_question(self, text: str) -> Optional[str]:
+        """Deterministic answer to "which days is the doctor available?" while
+        a booking is in flight. None when the turn isn't that question, or
+        when we're at a step where the answer isn't known yet.
+
+        The days depend on the appointment type — OPD is a first-come token
+        queue on session days, tele-consult is fixed slots — so at the
+        appt_type step we say that plainly and re-ask instead of guessing.
+        """
+        s = self.session
+        if not s.doctor:
+            return None
+        # An ANSWER that happens to carry a timing word is not a question:
+        # "सोमवार को सुबह के समय" matches the timing vocabulary but names a
+        # day and a time preference, and intercepting it would re-offer the
+        # same days forever instead of booking Monday.
+        if _match_weekday(text) is not None or _parse_time_pref(text) is not None:
+            return None
+        import knowledge
+        if not knowledge.wants_fee_or_timing(text):
+            return None
+        if s.state == "appt_type":
+            return self._t(
+                "OPD के दिन और tele-consultation के दिन अलग-अलग होते हैं। "
+                "आप hospital आकर OPD में मिलना चाहेंगे या video tele-consultation लेंगे?",
+                "OPD days and tele-consultation days are different. Would you like "
+                "an in-person OPD visit or a video tele-consultation?",
+            )
+        if s.state in ("opd_day", "day"):
+            return await self._offer_availability()
+        return None
 
     # ── per-state handlers ────────────────────────────────────────────────
 
@@ -1188,9 +1368,9 @@ class BookingFlow:
             s.state = "idle"
             return self._t(
                 f"माफ़ कीजिए, {s.specialty} के लिए अभी कोई doctor available नहीं मिले। "
-                "हेल्पलाइन 9228052805 पर ज़रूर मदद मिल जाएगी।",
+                "हेल्पलाइन 8127248127 पर ज़रूर मदद मिल जाएगी।",
                 f"Sorry, I couldn't find any available {s.specialty} doctors right now. "
-                "Our helpline 9228052805 will be able to help.",
+                "Our helpline 8127248127 will be able to help.",
             )
         if len(s.doctors) == 1:
             s.doctor = s.doctors[0]
@@ -1332,9 +1512,9 @@ class BookingFlow:
             s.state = "idle"
             return self._t(
                 f"{s.doctor['full_name']} की अगले दिनों में कोई OPD session खाली नहीं है। "
-                "हेल्पलाइन 9228052805 पर आगे की जानकारी मिल जाएगी।",
+                "हेल्पलाइन 8127248127 पर आगे की जानकारी मिल जाएगी।",
                 f"{s.doctor['full_name']} has no open OPD sessions in the coming days. "
-                "Our helpline 9228052805 can tell you about later dates.",
+                "Our helpline 8127248127 can tell you about later dates.",
             )
 
         day_names: list[str] = []
@@ -1419,9 +1599,9 @@ class BookingFlow:
             s.state = "idle"
             return self._t(
                 f"{s.doctor['full_name']} के अगले 7 दिनों में slots नहीं हैं। "
-                "हेल्पलाइन 9228052805 पर आगे की dates मिल जाएँगी।",
+                "हेल्पलाइन 8127248127 पर आगे की dates मिल जाएँगी।",
                 f"{s.doctor['full_name']} has no slots in the next 7 days. "
-                "Our helpline 9228052805 can check later dates.",
+                "Our helpline 8127248127 can check later dates.",
             )
 
         # Time range from the first available day's slots — sessions are
@@ -1545,8 +1725,8 @@ class BookingFlow:
             if s.name_retries >= 3:
                 s.state = "idle"
                 return self._t(
-                    "माफ़ कीजिए, नाम समझ नहीं पा रही हूँ। हेल्पलाइन 9228052805 पर booking हो जाएगी।",
-                    "Sorry, I couldn't catch the name. Our helpline 9228052805 can complete the booking.",
+                    "माफ़ कीजिए, नाम समझ नहीं पा रही हूँ। हेल्पलाइन 8127248127 पर booking हो जाएगी।",
+                    "Sorry, I couldn't catch the name. Our helpline 8127248127 can complete the booking.",
                 )
             return self._t(
                 "माफ़ कीजिए, नाम साफ़ नहीं समझ पाई। सिर्फ अपना नाम बोलिए — जैसे, राहुल शर्मा।",
@@ -1658,9 +1838,9 @@ class BookingFlow:
                 return self._t(
                     "माफ़ कीजिए, आपकी पहले से कई appointments book हैं, इसलिए नई "
                     "booking नहीं हो सकती। आप बोल सकते हैं — cancel my appointment — "
-                    "या हेल्पलाइन 9228052805 पर बात कर सकते हैं।",
+                    "या हेल्पलाइन 8127248127 पर बात कर सकते हैं।",
                     "Sorry, you already have several booked appointments, so I can't book a new "
-                    "one. You can say — cancel my appointment — or call our helpline 9228052805.",
+                    "one. You can say — cancel my appointment — or call our helpline 8127248127.",
                 )
             s.opd_sessions = [x for x in s.opd_sessions if x is not s.chosen_session]
             if s.opd_sessions:

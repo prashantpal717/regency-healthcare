@@ -46,7 +46,7 @@ async def setup(db: AsyncSession):
 
     h = Hospital(
         name_en="Duty Hospital", name_hi="x", slug=f"dh-{uuid.uuid4().hex[:8]}",
-        city="Lucknow", phone="0522-0", emergency_phone="9228052805",
+        city="Lucknow", phone="0522-0", emergency_phone="8127248127",
         total_beds=30, icu_beds=4, nabh_accredited=True, established_year=2011,
     )
     db.add(h)

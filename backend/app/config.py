@@ -187,8 +187,8 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000"
     # Verified Saral Central Emergency Trauma Hotline (per institutional
     # registry REG-RAW-DATA-2026-V1). Kept distinct from the OPD appointment
-    # line 92-2805-2805 which is documented in the knowledge base.
-    EMERGENCY_PHONE: str = "0512-308111"
+    # line 8127-24-8127 which is documented in the knowledge base.
+    EMERGENCY_PHONE: str = "8127-248127"
 
     # ── Aria-Voice telephony agent (Command Centre) ──────────────────────
     # Shared secret the voicebot sidecar presents on the internal call-ingest

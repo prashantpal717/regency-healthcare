@@ -449,7 +449,7 @@ Files: `services/teleconsult_slot_service.py` (new), `tasks/opd_materialiser.py`
 - ✅ Always-on voice dictation (TTS) with header mute toggle + active-pulse indicator — `components/aria/{AriaChat,useAriaChat}.tsx`, `aria_response.voice_response: bool = True` default
 - ⚠️ **Reverted in M18** — the public "Book Appointment" CTA wiring through Aria (`ariaInitialAction` slice + `openAriaWithBooking`) was rolled back. Aria is a separate service from the formal booking flow; routing the booking CTAs through Aria conflated two different DPDP consents. The CTAs now go to the doctor profile slot picker, and Aria's consent stays scoped to Aria. See M18 for the rollback.
 - ✅ Knowledge base rewrite — 25 project-grounded chunks (patient portal, caregiver, vitals, prescriptions, billing, AI insights, DPDP, off-scope examples); removed all real-hospital marketing copy — `backend/knowledge_base/regency_knowledge.md`
-- ✅ Intent classifier hardening — label glossary in `INTENT_PROMPT`, softer `ARIA_SYSTEM`, `_keyword_intent_fallback` defaults to `regency_info` not `off_scope` — `app/aria/{prompts,nodes}.py`
+- ✅ Intent classifier hardening — label glossary in `INTENT_PROMPT`, softer `ARIA_SYSTEM`, `_keyword_intent_fallback` defaults to `saral_info` not `off_scope` — `app/aria/{prompts,nodes}.py`
 - ✅ FEFO race-condition fix — `_resolve_drug_for_item` uses `scalars().first()` with `ORDER BY name_en ASC LIMIT 1` (multiple brands per generic no longer raise `MultipleResultsFound`)
 
 ### M14 — Pharmacy MVP B1–B4 (May 29 2026, migration 0011)
@@ -691,7 +691,7 @@ Locked design decisions for those phases (per the user's M19.9 questionnaire): p
 **Changes**
 - `backend/knowledge_base/regency_knowledge.md` — chunk count **25 → 33**.
   - **`RH-IDENTITY-001`** rewritten with verified founding year (1995), founder (Dr. Uma Chawla — Founder & MD), tagline (*"Your Partner In Health For Life"*), network stats (1,000+ beds, 200+ super-specialists, 4,000+ staff, 60 lakh+ lives, "first multi-specialty tertiary care corporate hospital in Uttar Pradesh").
-  - **`RH-EMERGENCY-001`** updated with verified network helpline (9228052805), toll-free ambulance (1800 123 1337), national emergency (112). Mentions every emergency-capable Saral facility.
+  - **`RH-EMERGENCY-001`** updated with verified network helpline (8127248127), toll-free ambulance (1800 123 1337), national emergency (112). Mentions every emergency-capable Saral facility.
   - **`RH-FACILITIES-001`** rewritten with the network overview: **6 hospitals + 1 satellite clinic across 4 cities**.
   - **8 new per-facility chunks** (1 per location) each carrying verified street address, helpline + local landline, email, accreditation, capacity, specialties on site:
     - `RH-FACILITY-KANPUR-T1` — A2, Ashok Nagar (flagship, 1995, NABH)
@@ -704,7 +704,7 @@ Locked design decisions for those phases (per the user's M19.9 questionnaire): p
     - `RH-FACILITY-KANNAUJ` — Kazi Tola, Kannauj (satellite OPD)
   - **`RH-SPECIALTIES-001`** expanded from ~12 specialties to the full 23 with city-availability hints + PET-CT mention + cross-reference to Renal Sciences specialty hospital.
   - Scope-contract note in the file header updated to reflect that the KB now covers **both real network facts AND demo platform features**.
-- `backend/app/aria/prompts.py` — `EMERGENCY_RESPONSE` template (EN + HI) updated to use the verified **9228052805** helpline + **1800 123 1337** toll-free ambulance + **112** national, replacing the stale `0512-308111` number that had drifted from the real network helpline.
+- `backend/app/aria/prompts.py` — `EMERGENCY_RESPONSE` template (EN + HI) updated to use the verified **8127248127** helpline + **1800 123 1337** toll-free ambulance + **112** national, replacing the stale `8127-248127` number that had drifted from the real network helpline.
 
 **Verified live** — restarted backend, BM25 retriever now reports `chunks_loaded: 33`. Sample answers (all returned with verified facts, zero hallucination):
 
@@ -714,7 +714,7 @@ Locked design decisions for those phases (per the user's M19.9 questionnaire): p
 | "Where can I get cancer treatment?" | Tower-2, A4 Ashok Nagar, with PET-CT + chemo + GI surgery |
 | "गोरखपुर अस्पताल का पता क्या है?" | "Medical College Road, Gorakhpur, Uttar Pradesh" (Hindi) |
 | "Who founded Saral?" | "Dr. Uma Chawla in 1995, Founder & Managing Director" |
-| "Ambulance number?" | 9228052805 + 1800 123 1337 toll-free + 112 (hard-route template) |
+| "Ambulance number?" | 8127248127 + 1800 123 1337 toll-free + 112 (hard-route template) |
 | "Where can I do dialysis?" | Saral Renal Sciences Hospital, 113/104A Swaroop Nagar, 0512 3501616 |
 | "Does Saral do kidney transplant?" | Yes — Saral Renal Sciences specialty hospital |
 | "How many beds at Lucknow? NABH?" | "~250 beds, NABH accredited" |
@@ -750,7 +750,7 @@ The bug also fires whenever two parallel voice bookings race to create patients 
 
 **Fix**
 - `aria_service.book_via_aria` — switched the Patient lookup to the "oldest-Patient-wins" pattern from `auth_service`: `.order_by(Patient.created_at.asc()).limit(1).scalars().first()`. This always picks the self-Patient (which is always the oldest, because dependents are added later).
-- Wrapped the entire User + Patient identity step in a try/except. Any DB-layer failure (unique constraint races, orphan rows, network blips) now returns a localized `success: false` ("I couldn't save your details. Please call 92 2805 2805 for assistance." / "अपॉइंटमेंट दर्ज करने में दिक़्क़त है…") instead of a raw 500. The voice booking panel's M19.2 message-surfacing change reads that message directly so the patient sees a useful next step.
+- Wrapped the entire User + Patient identity step in a try/except. Any DB-layer failure (unique constraint races, orphan rows, network blips) now returns a localized `success: false` ("I couldn't save your details. Please call 8127 24 8127 for assistance." / "अपॉइंटमेंट दर्ज करने में दिक़्क़त है…") instead of a raw 500. The voice booking panel's M19.2 message-surfacing change reads that message directly so the patient sees a useful next step.
 - `db.rollback()` on the failure branch so the broken state doesn't poison subsequent calls on the same session.
 
 **Smoke-tested** end-to-end:
@@ -775,7 +775,7 @@ The bug also fires whenever two parallel voice bookings race to create patients 
 **Symptom** — after the patient confirmed all 8 voice slots and said "yes" to the final readback, the panel showed a generic "Booking failed. Please try again or use the form." with no way to recover and no clue what went wrong. Mobile rendering of the slot summary truncated every value to "Specialty: Neur…" / "Doctor: Dr. Abh…" so the patient couldn't verify what they'd just said.
 
 **Root cause** — three independent issues:
-1. The panel's `failed` step rendered the static `prompts.failed` i18n string and ignored `bookingResult.message`, which is where the backend's actual rejection lives ("I'm unable to book this slot right now. Please call 92 2805 2805."). The most common rejection is HTTP-200-with-`success:false` for slot-already-booked races (patient took too long mid-flow, or said "yes" twice and the second submit 409'd).
+1. The panel's `failed` step rendered the static `prompts.failed` i18n string and ignored `bookingResult.message`, which is where the backend's actual rejection lives ("I'm unable to book this slot right now. Please call 8127 24 8127."). The most common rejection is HTTP-200-with-`success:false` for slot-already-booked races (patient took too long mid-flow, or said "yes" twice and the second submit 409'd).
 2. The `failed` step was terminal — no retry button, no path back to `confirm`. Only escape was the X.
 3. The desktop chat panel was 240 px wide with a 2-column slot summary, leaving each cell ~110 px → every value truncated.
 

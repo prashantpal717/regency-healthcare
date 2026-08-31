@@ -32,8 +32,8 @@
 import { Phone, Siren } from "lucide-react";
 import { useI18n } from "@/lib/hooks/useI18n";
 
-const EMERGENCY_HOTLINE = "0512-308111";
-const APPOINTMENT_LINE  = "92-2805-2805";
+const EMERGENCY_HOTLINE = "8127-248127";
+const APPOINTMENT_LINE  = "8127-24-8127";
 
 export function EmergencyBanner() {
   const { t } = useI18n();

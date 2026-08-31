@@ -45,7 +45,7 @@ async def estate(db: AsyncSession):
 
     h = Hospital(
         name_en="Copilot Hospital", name_hi="x", slug=f"co-{uuid.uuid4().hex[:8]}",
-        city="Kanpur", phone="0512-0", emergency_phone="9228052805",
+        city="Kanpur", phone="0512-0", emergency_phone="8127248127",
         total_beds=30, icu_beds=4, nabh_accredited=True, established_year=2012,
     )
     db.add(h)

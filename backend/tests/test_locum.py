@@ -44,7 +44,7 @@ async def locum_emp(db: AsyncSession):
 
     h = Hospital(
         name_en="Locum Hospital", name_hi="x", slug=f"lh-{uuid.uuid4().hex[:8]}",
-        city="Gorakhpur", phone="0551-0", emergency_phone="9228052805",
+        city="Gorakhpur", phone="0551-0", emergency_phone="8127248127",
         total_beds=20, icu_beds=2, nabh_accredited=True, established_year=2013,
     )
     db.add(h)

@@ -127,7 +127,7 @@ async def test_statutory_injected_into_payroll_and_summary_and_ecr(
         slug=f"s4-{uuid.uuid4().hex[:8]}",
         city="Kanpur",
         phone="1",
-        emergency_phone="9228052805",
+        emergency_phone="8127248127",
         total_beds=5,
         icu_beds=1,
         established_year=2010,

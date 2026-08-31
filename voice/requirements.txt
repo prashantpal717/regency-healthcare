@@ -12,3 +12,8 @@ loguru>=0.7
 # both use aiohttp. It was previously only present transitively via pipecat —
 # pin it directly so the sidecar's HTTP calls never depend on a transitive.
 aiohttp>=3.9
+# Sidecar-local tests (tests/). The booking flow's routing and the Devanagari
+# name matcher are pure functions — worth pinning, since a routing regression
+# silently hands the whole call to the LLM instead of failing loudly.
+pytest>=8.0
+pytest-asyncio>=0.24

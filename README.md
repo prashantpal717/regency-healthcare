@@ -232,4 +232,4 @@ Saral Healthcare operates across **Kanpur**, **Lucknow**, and
 **Gorakhpur** with 240+ specialist doctors across 7 facilities since
 1995.
 
-**Emergency**: 9228052805
+**Emergency**: 8127248127

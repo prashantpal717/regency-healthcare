@@ -102,7 +102,7 @@ async def test_aria_emergency_triggers_alert(client: httpx.AsyncClient) -> None:
     # escalation contract, not a formatting detail.
     assert body["requires_handoff"] is True
     assert (
-        "9228052805" in body["response"]
+        "8127248127" in body["response"]
         or "emergency" in body["response"].lower()
     )
 
@@ -111,7 +111,7 @@ async def test_aria_chest_pain_escalates(client: httpx.AsyncClient) -> None:
     """A textbook cardiac presentation must escalate, not fall through to RAG.
 
     This was an xfail: `_keyword_intent_fallback` had no cardiac or respiratory
-    vocabulary, so "chest pain" classified as `regency_info` and never handed
+    vocabulary, so "chest pain" classified as `saral_info` and never handed
     off. It looked fine from the outside only because BM25 happens to retrieve
     the emergency knowledge-base chunk for that query.
     """

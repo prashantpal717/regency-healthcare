@@ -84,7 +84,7 @@ def _parse_intents(raw: str) -> list[str]:
     """Split the INTENT frontmatter line into individual intent labels.
 
     Some chunks satisfy multiple intents (e.g. RH-PATIENT-PORTAL-001 covers
-    ``lab_report``, ``billing``, and ``regency_info``) so we keep a list.
+    ``lab_report``, ``billing``, and ``saral_info``) so we keep a list.
     """
     return [p.strip() for p in raw.split(",") if p.strip()]
 

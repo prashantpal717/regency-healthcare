@@ -446,6 +446,18 @@ FEE_TIMING_KEYWORDS: tuple = (
     "fee", "fees", "फीस", "charge", "charges", "शुल्क", "cost", "price",
     "कितना", "कितनी", "kitna", "kitni", "timing", "timings", "टाइमिंग",
     "टाइम", "समय", "कब", "kab", "kab tak", "hours", "available कब",
+    # WHICH-DAY availability. A live caller asked "Dr. किस किस दिन उपलब्ध
+    # रहते हैं" — none of the words above match, so the live availability
+    # lookup never ran, the turn fell through to the markdown KB (which has
+    # no per-doctor availability) and Aria answered "मैं उपलब्धता के बारे में
+    # जानकारी नहीं दे सकती" while the real data sat behind
+    # /api/aria/booking/available-dates. Phrases, not the bare word
+    # "available" — that already lives in the SEARCH vocabulary above and
+    # would turn every "कौन से doctor available हैं" into a timing lookup.
+    "किस दिन", "किन दिन", "कौन से दिन", "कौन कौन से दिन", "किस किस दिन",
+    "उपलब्ध रहते", "उपलब्ध रहती", "उपलब्ध हैं", "उपलब्ध है",
+    "kis din", "kaun se din", "which day", "which days", "what days",
+    "din available", "दिन available",
 )
 
 #: Words that appear around a doctor's name in speech but are never part of
@@ -455,18 +467,65 @@ _NAME_QUERY_STOPWORDS: frozenset = frozenset(
     "dr doctor sir madam ji ki ka ke fees fee aur and or slot slots timing "
     "time kya hai h main mai mujhe about tell me the of want know please "
     "unke unki charges opd consultation first second one two details "
-    "information experience rating".split()
+    "information experience rating "
+    # The hospital's own name is not a doctor's name. "Saral Healthcare के
+    # बारे में जानकारी चाहिए" ran a doctor search for "Saral Healthcare",
+    # which found nobody AND set skip_fuzzy, so the KB answer that does exist
+    # was suppressed and the caller got nothing.
+    "saral regency healthcare health care hospital hospitals".split()
 )
 
 #: "Tell me about Dr. X" questions — no fee/timing keyword, but the caller
 #: still wants the doctor's profile facts (fee, rating, experience,
 #: availability). On a live call this shape got zero grounding and the
 #: prompt-honest model answered "I don't have that" / picked a wrong doctor.
+#: "What kind of doctor is this / what do they treat?" — the most basic
+#: question there is about a doctor, and it matched nothing here, so the turn
+#: got NO grounding and Aria answered "मैं डॉक्टरों के विशेषीकरण के बारे में
+#: जानकारी नहीं दे सकती". A live caller asked it three times in one call
+#: (they had been offered a neurologist after asking for a urologist) and
+#: gave up: "मैं appointment book करके क्या करूँगा जब मुझे पता ही नहीं होगा
+#: वो किस चीज़ का इलाज करते हैं". Kept separate from the general
+#: DOCTOR_INFO_KEYWORDS because these phrases, unlike "बारे में", are on
+#: their own proof that the DOCTORS are the subject — see _asks_about_doctors.
+DOCTOR_SPECIALITY_KEYWORDS: tuple = (
+    "इलाज करते", "इलाज करती", "इलाज करत", "क्या इलाज",
+    "किस चीज के", "किस चीज़ के", "किस चीज का", "किस चीज़ का",
+    "किस type के", "किस तरह के", "कैसे doctor", "कैसे डॉक्टर",
+    "किस field", "किस विभाग", "कौन से specialist", "किस specialist",
+    "specialist हैं", "विशेषज्ञता", "स्पेशलिस्ट हैं",
+    "what do they treat", "what does he treat", "what does she treat",
+    "what kind of doctor", "what type of doctor", "which specialty",
+    "which speciality", "what is his specialty", "what is her specialty",
+    "specialise", "specialize", "specialist in", "expert in",
+)
+
+#: Words that name a doctor as the subject of the sentence.
+_DOCTOR_WORDS: tuple = (
+    "doctor", "dr.", "dr ", "डॉक्टर", "डाक्टर", "विशेषज्ञ", "specialist",
+    "सर", "मैडम", "madam",
+)
+
 DOCTOR_INFO_KEYWORDS: tuple = (
     "बारे में", "जानना", "जानकारी", "बताइए उनके", "want to know",
     "know about", "tell me about", "details", "kaun hain", "कौन हैं",
     "बारे मे", "baare me", "bare me", "jankari", "janna",
-)
+) + DOCTOR_SPECIALITY_KEYWORDS
+
+
+def _asks_about_doctors(text: str) -> bool:
+    """True when the DOCTORS are plainly the subject of the question.
+
+    ``wants_doctor_info`` is deliberately loose — "बारे में" alone counts —
+    which is right for grounding on a doctor already in focus, but far too
+    loose to justify pushing doctor rows at a turn that named nobody:
+    "Saral Healthcare के बारे में जानकारी चाहिए" is a KB question, and
+    answering it with two doctors' fees would be a regression.
+    """
+    t = text.lower()
+    return any(w in t or w in text for w in _DOCTOR_WORDS) or any(
+        w in t or w in text for w in DOCTOR_SPECIALITY_KEYWORDS
+    )
 
 
 def wants_fee_or_timing(text: str) -> bool:
@@ -524,17 +583,32 @@ def dev_word_to_latin(word: str) -> str:
     return "".join(out)
 
 
+#: Vowels that carry a consonant sound. The skeleton drops vowels by design,
+#: but ऋ is really the syllable "ri" — dropping it left "ऋतु" as the 1-char
+#: skeleton "t", which the >=2 length filter then discarded entirely, so a
+#: live caller's "डॉक्टर ऋतु वाजपेयी" scored ZERO against "Dr. Ritu Bajpai".
+_DEV_VOWEL_CONSONANTS = {"ऋ": "r"}
+
+
 def _skeleton(word: str) -> str:
     """Consonant skeleton of one word, from either script."""
     out = []
     for ch in word:
         if ch in _DEV_CONSONANTS:
             out.append(_DEV_CONSONANTS[ch])
+        elif ch in _DEV_VOWEL_CONSONANTS:
+            out.append(_DEV_VOWEL_CONSONANTS[ch])
         elif ch.isascii() and ch.isalpha() and ch.lower() not in "aeiou":
             out.append(ch.lower())
     # sh/h noise differs between scripts ("mahesh"→mhsh vs महेश→mhs) — drop
     # h entirely; it carries no discriminating power in these names.
-    return "".join(out).replace("h", "")
+    # व/ब likewise: Bajpai and Vajpayee are the same surname, and the STT
+    # picks either spelling ("वाजपेयी" → vjpy never matched the roster's
+    # "Bajpai" → bjp). Folded to one symbol on BOTH sides — the text and the
+    # candidate name both come through here — so this only adds recall.
+    # Names that differ solely by व/ब are still separated by the rest of the
+    # skeleton, and best_person_match takes the highest-scoring candidate.
+    return "".join(out).replace("h", "").replace("v", "b")
 
 
 #: Booking-conversation words whose consonant skeletons collide with real
@@ -649,7 +723,14 @@ def extract_name_query(text: str) -> Optional[str]:
 CONNECT_INTENT_KEYWORDS: tuple = (
     "connect", "transfer", "put me through", "talk to", "speak to",
     "speak with", "call kara", "line de",
-    "कनेक्ट", "ट्रांसफर", "बात करा", "बात करव", "बात करन", "बात कर",
+    # "बात करा/करवा दो" is the causative — "get me talking TO someone" — and
+    # "बात करनी है" names a person in a real connect request. The bare stem
+    # "बात कर" used to be here too and matched ANY sentence about speaking:
+    # a live caller said "मैं हिंदी में बात करूँगा" ("I'll speak in Hindi")
+    # and was told twice, in Hindi, that the call could not be transferred,
+    # which derailed the whole call. The stem is gone; the remaining forms
+    # are gated by the language-request check in detect_connect_intent.
+    "कनेक्ट", "ट्रांसफर", "बात करा", "बात करव", "बात करन",
     "मिलाओ", "मिला द", "मिलवा", "जोड़ द", "लाइन द",
 )
 
@@ -662,7 +743,7 @@ CONNECT_CAPABILITY_NOTE = (
     "- You CANNOT transfer this call or connect the caller to any doctor, "
     "department, or person. Do not claim, offer, or agree to do so.\n"
     "- Politely say a direct transfer is not possible from this line.\n"
-    "- Offer the real alternatives: the 24x7 helpline 9228052805 for direct "
+    "- Offer the real alternatives: the 24x7 helpline 8127248127 for direct "
     "assistance, or booking an OPD / tele-consultation appointment with the "
     "right doctor."
 )
@@ -671,6 +752,14 @@ CONNECT_CAPABILITY_NOTE = (
 def detect_connect_intent(message: str) -> bool:
     """True when the caller is asking to be connected/transferred to a person."""
     if not message or not message.strip():
+        return False
+    # "मैं हिंदी में बात करना चाहता हूँ" / "can you speak to me in Hindi" are
+    # about the LANGUAGE, not about reaching a person — but they contain the
+    # very verbs a connect request uses ("बात करन", "speak to"). Asking for a
+    # language is never asking for a transfer, so it wins outright.
+    import booking_flow  # local: booking_flow imports this module
+
+    if booking_flow.detect_language_request(message) is not None:
         return False
     t = message.lower()
     return any(kw in t for kw in CONNECT_INTENT_KEYWORDS) or any(
@@ -957,6 +1046,18 @@ async def get_grounding_detailed(
             used_doctor = True
             doctor_parts.append(_doctor_fact_line(focus))
             doctor_parts.extend(await _availability_parts([focus], limit=1))
+        elif doctor_info and _asks_about_doctors(user_text):
+            # A profile question about the doctors just offered, naming none
+            # of them: "ये किस चीज के Dr. हैं?" after two candidates were read
+            # out. There is no single focus to pick — and picking one at
+            # random would answer about the wrong doctor — so ground on the
+            # ones actually on the table. Before this the turn got NO facts
+            # and Aria said she could not share doctors' specialities, which
+            # on a live call was the answer to "what do they even treat?"
+            # asked three times in a row.
+            doctor_rows = recent_doctors[:2]
+            used_doctor = True
+            doctor_parts.extend(_doctor_fact_line(d) for d in doctor_rows)
 
     # KB after the doctor sources are known: once a doctor source grounded
     # the turn, fuzzy KB matching only adds noise — a live replay of "First I

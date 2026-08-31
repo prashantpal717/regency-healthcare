@@ -35,13 +35,13 @@
       ---
 
   Valid INTENT values (see backend/app/aria/state.py):
-      greeting · regency_info · appointment · emergency ·
+      greeting · saral_info · appointment · emergency ·
       lab_report · billing · consent_response · off_scope
 -->
 
 ---
 CHUNK_ID: RH-IDENTITY-001
-INTENT: greeting, regency_info
+INTENT: greeting, saral_info
 KEYWORDS: Saral healthcare, about, overview, what is, who are you, platform, hospital network, kanpur, lucknow, gorakhpur, kannauj, founded, 1995, dr Uma Chawla, founder, partner in health
 TRIGGERS: "what is Saral", "tell me about Saral", "who are you", "about Saral", "founded", "founder", "history", "since when", "how old is Saral"
 LANG_ALIASES: सरल, परिचय, अस्पताल, क्या है, आप कौन हैं, स्थापना, संस्थापक
@@ -66,7 +66,7 @@ I'm **Aria**, your AI companion. I speak English and Hindi, can find a doctor at
 
 ---
 CHUNK_ID: RH-ARIA-CAPABILITIES
-INTENT: greeting, regency_info
+INTENT: greeting, saral_info
 KEYWORDS: aria, capabilities, what can you do, help, features, voice, hindi, english, ai assistant, chatbot
 TRIGGERS: "what can you do", "what can aria do", "aria capabilities", "what do you help with", "how can you help me", "aria features"
 LANG_ALIASES: आरिया क्या कर सकती है, मदद, सहायता, क्या मदद कर सकती हो
@@ -81,14 +81,14 @@ Things I can do for you right now, inside this chat:
 - **Explain a lab report or prescription** — once you've opened it in the portal, I can translate the medical terms into plain English or Hindi.
 - **Walk you through the patient portal** — registration, OTP login, dashboard, vitals, medications, records, billing.
 - **Caregiver questions** — how to add a dependent, how the "Managing X" mode works, how consent renews.
-- **Emergencies** — I'll route you straight to the emergency number (92 2805 2805) and call out the nearest 24×7 trauma centre.
+- **Emergencies** — I'll route you straight to the emergency number (8127 24 8127) and call out the nearest 24×7 trauma centre.
 
 I speak **English** and **Hindi** (plus basic Tamil / Telugu / Bengali / Marathi). You can **type** or **press the mic** to dictate. I'll speak my reply aloud by default — tap the speaker icon at the top of this panel to mute.
 
 ---
 CHUNK_ID: RH-EMERGENCY-001
 INTENT: emergency
-KEYWORDS: emergency, ambulance, urgent, critical, chest pain, stroke, accident, bleeding, unconscious, heart attack, trauma, 112, 1800 123 1337, 9228052805
+KEYWORDS: emergency, ambulance, urgent, critical, chest pain, stroke, accident, bleeding, unconscious, heart attack, trauma, 112, 1800 123 1337, 8127248127
 TRIGGERS: "emergency", "ambulance", "heart attack", "stroke", "chest pain", "unconscious", "bleeding", "accident", "i need help now", "urgent help", "ambulance number"
 LANG_ALIASES: आपातकाल, एम्बुलेंस, तत्काल, दिल का दौरा, बेहोश, खून बह रहा, मदद चाहिए
 ---
@@ -97,7 +97,7 @@ LANG_ALIASES: आपातकाल, एम्बुलेंस, तत्क�
 
 If you or someone with you is having an emergency — **chest pain, stroke symptoms, severe bleeding, unconsciousness, or a serious accident** — stop reading and act:
 
-1. **Saral 24×7 helpline: 9228052805** (network-wide emergency + appointments).
+1. **Saral 24×7 helpline: 8127248127** (network-wide emergency + appointments).
 2. **Ambulance: 1800 123 1337** (Saral toll-free).
 3. **National Emergency: 112**.
 
@@ -109,7 +109,7 @@ I am an AI assistant — for emergencies, please use the phone. **Don't wait for
 
 ---
 CHUNK_ID: RH-FACILITIES-001
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: hospitals, facilities, locations, branches, centres, kanpur, lucknow, gorakhpur, kannauj, address, addresses, pata, where, kahan, network, list of hospitals, all hospitals, hospital kahan hain, aapka pata, address chahiye, pata batao, kahan kahan hai
 TRIGGERS: "where are you located", "hospital locations", "Saral hospitals", "your hospital", "your hospitals", "saare hospital", "sare hospital", "branches", "facilities", "centres", "which cities", "list hospitals", "all hospitals", "kahan hain", "kahan hai", "kaha hai", "kaha hain", "aap kahan", "aap kaha", "hospital kahan", "hospital kaha", "kahan par", "kaha par", "kaha kaha", "kahan kahan", "pata kya", "pata bata", "pata batao", "pata chahiye", "address chahiye", "address kya", "address bata", "address of", "full address", "hospitals address", "hospital address", "hospital ka address", "hospitals ka address", "Saral located", "hospital located", "where located", "aap kanpur", "aap lucknow", "aap gorakhpur", "aap kannauj", "एड्रेस", "एड्रेस बताओ", "एड्रेस चाहिए", "हॉस्पिटल एड्रेस", "हॉस्पिटल का पता", "हॉस्पिटल्स एड्रेस", "आप कहाँ", "आप कहां", "कहाँ हैं", "कहाँ है", "कहां है", "पता क्या", "पता बता", "पता बताओ", "पता बताइए", "पता चाहिए", "कहाँ कहाँ", "अस्पताल कहाँ"
 LANG_ALIASES: अस्पताल कहाँ है, शाखाएँ, स्थान, पते, पता, कानपुर, लखनऊ, गोरखपुर, कन्नौज, hospital kahan hain, aapka pata kya hai, mujhe address chahiye, pata batao, kahan kahan hai, aap kahan ho
@@ -117,7 +117,7 @@ LANG_ALIASES: अस्पताल कहाँ है, शाखाएँ, स
 
 ## Hospital network overview
 
-Saral Healthcare operates **6 hospitals + 1 satellite clinic** across **4 Uttar Pradesh cities**. Every facility runs 24×7 emergency. The single helpline **9228052805** reaches all of them; local landlines are listed in the per-hospital chunks below.
+Saral Healthcare operates **6 hospitals + 1 satellite clinic** across **4 Uttar Pradesh cities**. Every facility runs 24×7 emergency. The single helpline **8127248127** reaches all of them; local landlines are listed in the per-hospital chunks below.
 
 These are the exact, complete addresses for every Saral facility. When a caller asks for a hospital's address in any city, read back the matching one directly — this is the authoritative source, do not defer to another line. For a bare "Saral Hospital" in Kanpur, the flagship is Tower-1.
 
@@ -137,11 +137,11 @@ These are the exact, complete addresses for every Saral facility. When a caller 
 **Kannauj (satellite OPD)**
 8. **Saral Clinic** — Kazi Tola, Kannauj, Uttar Pradesh — 209725.
 
-The 24×7 helpline **9228052805** reaches every location.
+The 24×7 helpline **8127248127** reaches every location.
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-T1
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: kanpur, tower 1, tower-1, Ashok nagar, a2 Ashok, flagship, main hospital, Saral hospital kanpur, address, pin code, pincode, 208005, phone, beds, 215 beds, staff, nabh, 0512 3501111, 0512 350 1111
 TRIGGERS: "Saral kanpur", "tower 1", "tower-1", "main hospital kanpur", "flagship kanpur", "address of kanpur hospital", "phone kanpur hospital", "where is Saral kanpur", "pin code tower 1", "tower 1 pin code", "208005", "how many beds kanpur", "Ashok nagar address", "a2 Ashok", "kanpur ka pata", "kanpur ka address", "kanpur kahan", "kanpur mein hospital", "kanpur hospital kahan", "kanpur hospital", "kanpur address", "hospital in kanpur", "कानपुर हॉस्पिटल", "कानपुर एड्रेस", "कानपुर का पता", "कानपुर कहाँ"
 LANG_ALIASES: कानपुर अस्पताल, सर्वोदय नगर, मुख्य अस्पताल, टावर 1, टावर 1 का पता, टावर 1 पिन कोड, कानपुर का पता, पिन कोड कानपुर, kanpur ka pata, kanpur ka address, kanpur kahan hai
@@ -152,7 +152,7 @@ LANG_ALIASES: कानपुर अस्पताल, सर्वोदय �
 The original Saral facility, opened in **1995** in central Kanpur.
 
 - **Address:** A2, Ashok Nagar, Kanpur, Uttar Pradesh — **208005**.
-- **Phone:** **9228052805** (24×7 helpline) · **0512 3501111** (Tower-1 reception).
+- **Phone:** **8127248127** (24×7 helpline) · **0512 3501111** (Tower-1 reception).
 - **Email:** info@saralhealthcare.in
 - **Capacity:** **215 beds**, ICU, 24×7 emergency + trauma. Staffed by **~140 expert doctors** and **~945 healthcare staff**.
 - **Accreditation:** NABH accredited.
@@ -162,7 +162,7 @@ This is the network's flagship — most major surgeries, ICU admissions, and ter
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-T2
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: kanpur, tower 2, tower-2, cancer care, oncology, gastro, gastroenterology, Ashok nagar, a4 Ashok, pin code, pincode, 208005, 0512 3502525, 0512 350 2525, cancer hospital kanpur
 TRIGGERS: "tower 2", "tower-2", "cancer care kanpur", "oncology kanpur", "gastro kanpur", "where to go for cancer", "gi surgery kanpur", "pin code tower 2", "tower 2 pin code", "cancer centre address", "a4 Ashok"
 LANG_ALIASES: कैंसर अस्पताल कानपुर, ऑन्कोलॉजी, जठरांत्र विज्ञान कानपुर, टावर 2, कैंसर सेंटर कानपुर, टावर 2 का पता, टावर 2 पिन कोड
@@ -173,14 +173,14 @@ LANG_ALIASES: कैंसर अस्पताल कानपुर, ऑन�
 A dedicated super-specialty wing focused on oncology and gastrointestinal disease, alongside Tower-1.
 
 - **Address:** A4, Ashok Nagar, Kanpur, Uttar Pradesh — **208005**.
-- **Phone:** **9228052805** · **0512 3502525** (Tower-2 reception).
+- **Phone:** **8127248127** · **0512 3502525** (Tower-2 reception).
 - **Email:** info@saralhealthcare.in
 - **Focus:** medical and surgical oncology (chemotherapy, radiation referral, PET-CT), gastroenterology (endoscopy, ERCP), surgical gastroenterology (HPB, colorectal).
 - One of the **first-of-its-kind cancer centres in Uttar Pradesh**.
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-RENAL
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: kanpur, renal, nephrology, kidney, dialysis, hemodialysis, peritoneal dialysis, transplant, kidney transplant, dialysis center, dialysis kanpur, kidney hospital, swaroop nagar, 113/104a swaroop nagar, Saral renal sciences, pin code, pincode, 208002, 0512 3501616, 0512 350 1616
 TRIGGERS: "renal hospital kanpur", "kidney hospital", "dialysis kanpur", "where can i do dialysis", "where is dialysis", "nephrology kanpur", "Saral renal sciences", "kidney transplant kanpur", "dialysis centre", "dialysis center kanpur", "where to get dialysis", "renal sciences address", "pin code renal", "renal pin code", "208002", "swaroop nagar"
 LANG_ALIASES: किडनी अस्पताल कानपुर, गुर्दा रोग, डायलिसिस, डायलिसिस कानपुर, नेफ्रोलॉजी, गुर्दा प्रत्यारोपण, स्वरूप नगर, रीनल साइंसेज का पता, स्वरूप नगर का पता
@@ -191,7 +191,7 @@ LANG_ALIASES: किडनी अस्पताल कानपुर, गु�
 A super-specialty hospital dedicated entirely to kidney care — the **first kidney-dedicated hospital in Uttar Pradesh**. This is where Saral does **dialysis** (hemodialysis + peritoneal), **kidney transplant** workup, and all nephrology + dialysis-access surgery.
 
 - **Address:** 113/104A, Swaroop Nagar, Kanpur, Uttar Pradesh — **208002**.
-- **Phone:** **9228052805** · **0512 3501616** (Renal Sciences direct line).
+- **Phone:** **8127248127** · **0512 3501616** (Renal Sciences direct line).
 - **Email:** info@saralhealthcare.in
 - **Services on site:**
   - **Hemodialysis** (HD) — outpatient + inpatient
@@ -203,7 +203,7 @@ If you or a family member needs dialysis in Kanpur, this is the Saral facility t
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-SUPER
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: kanpur, superspeciality clinic, opd, outpatient, ppn market, opposite ppn market, 14/122, pin code, pincode, 208001, 0512 3501818, 0512 350 1818
 TRIGGERS: "superspeciality clinic kanpur", "ppn market kanpur", "ppn market", "Saral clinic kanpur", "opd clinic kanpur", "pin code clinic kanpur", "clinic pin code", "opposite ppn", "208001", "14/122"
 LANG_ALIASES: सुपरस्पेशियलिटी क्लिनिक कानपुर, ओपीडी, पीपीएन मार्केट, क्लिनिक का पता, पीपीएन मार्केट का पता
@@ -214,13 +214,13 @@ LANG_ALIASES: सुपरस्पेशियलिटी क्लिनि�
 A dedicated outpatient (OPD) facility offering super-specialty consultations without the overhead of an inpatient hospital.
 
 - **Address:** 14/122, Opposite PPN Market, Kanpur, Uttar Pradesh — **208001**.
-- **Phone:** **9228052805** · **0512 3501818**.
+- **Phone:** **8127248127** · **0512 3501818**.
 - **Email:** info@saralhealthcare.in
 - **Best for:** specialist follow-ups, second opinions, diagnostic consultations.
 
 ---
 CHUNK_ID: RH-FACILITY-KANPUR-GOVIND
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: govind nagar, kanpur, community hospital, pin code, pincode, 208006, 0512 3502222, 0512 350 2222, block k, 16/17
 TRIGGERS: "Saral govind nagar", "govind nagar", "kanpur govind nagar hospital", "address govind nagar kanpur", "pin code govind nagar", "govind nagar pin code", "govind nagar pincode", "208006", "block k"
 LANG_ALIASES: गोविन्द नगर अस्पताल कानपुर, ब्लॉक K, गोविन्द नगर का पता, गोविन्द नगर पिन कोड
@@ -231,13 +231,13 @@ LANG_ALIASES: गोविन्द नगर अस्पताल कानप
 A community multi-specialty hospital serving south-west Kanpur.
 
 - **Address:** 16/17, Block K, Govind Nagar, Kanpur, Uttar Pradesh — **208006**.
-- **Phone:** **9228052805** · **0512 3502222**.
+- **Phone:** **8127248127** · **0512 3502222**.
 - **Email:** info@saralhealthcare.in
 - **Best for:** primary + secondary care, emergency, routine surgery, OPD for the Govind Nagar catchment.
 
 ---
 CHUNK_ID: RH-FACILITY-LUCKNOW
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: lucknow, Saral hospital lucknow, superspeciality hospital lucknow, khurram nagar, tedhi pulia, tedhi pulia ring road, ring road, hotel vijay paradise, opposite hotel vijay paradise, pin code, pincode, 226022, 0522 3503232, 0522 350 3232, mahanagar, address lucknow, 75 beds, icu beds, kidney transplant lucknow
 TRIGGERS: "Saral lucknow", "address lucknow hospital", "lucknow address", "phone lucknow", "where is Saral in lucknow", "lucknow hospital", "pin code lucknow", "lucknow pin code", "lucknow pincode", "lucknow pin", "226022", "how many beds lucknow", "tedhi pulia", "vijay paradise", "opposite vijay paradise", "kidney transplant lucknow", "lucknow ka pata", "lucknow ka address", "lucknow kahan", "lucknow mein hospital", "lucknow hospital kahan", "hospital in lucknow", "लखनऊ हॉस्पिटल", "लखनऊ एड्रेस", "लखनऊ का पता", "लखनऊ कहाँ"
 LANG_ALIASES: लखनऊ अस्पताल, खुर्रम नगर, महानगर, टेढ़ी पुलिया, विजय पैराडाइज़, लखनऊ का पता
@@ -248,7 +248,7 @@ LANG_ALIASES: लखनऊ अस्पताल, खुर्रम नगर, 
 The network's Lucknow flagship, established **2003**.
 
 - **Address:** Khurram Nagar, Tedhi Pulia Ring Road, Lucknow, Uttar Pradesh — **226022** (opposite Hotel Vijay Paradise).
-- **Phone:** **9228052805** · **0522 3503232**.
+- **Phone:** **8127248127** · **0522 3503232**.
 - **Email:** info@saralhealthcare.in
 - **Capacity:** **75+ beds** including **13 ICU beds**, 24×7 emergency.
 - **Accreditation:** NABH accredited.
@@ -257,7 +257,7 @@ The network's Lucknow flagship, established **2003**.
 
 ---
 CHUNK_ID: RH-FACILITY-GORAKHPUR
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: gorakhpur, Saral hospital gorakhpur, medical college road, jhungia bazar, pin code, pincode, 273013, 08090578811, 080905 78811, eastern up, address gorakhpur, 250 beds, pet ct, operation theaters, modular ot, polytrauma
 TRIGGERS: "Saral gorakhpur", "address gorakhpur hospital", "gorakhpur address", "phone gorakhpur", "where is Saral in gorakhpur", "gorakhpur hospital", "pin code gorakhpur", "gorakhpur pin code", "gorakhpur pincode", "gorakhpur pin", "273013", "how many beds gorakhpur", "jhungia bazar", "pet ct gorakhpur", "gorakhpur ka pata", "gorakhpur ka address", "gorakhpur kahan", "gorakhpur mein hospital", "gorakhpur hospital kahan", "hospital in gorakhpur", "गोरखपुर हॉस्पिटल", "गोरखपुर एड्रेस", "गोरखपुर का पता", "गोरखपुर कहाँ"
 LANG_ALIASES: गोरखपुर अस्पताल, मेडिकल कॉलेज रोड, झुंगिया बाज़ार, गोरखपुर का पता
@@ -268,7 +268,7 @@ LANG_ALIASES: गोरखपुर अस्पताल, मेडिकल �
 The network's eastern UP flagship, established **2010**.
 
 - **Address:** Medical College Road, Jhungia Bazar, Gorakhpur, Uttar Pradesh — **273013**.
-- **Phone:** **9228052805** · **08090578811** (Gorakhpur reception).
+- **Phone:** **8127248127** · **08090578811** (Gorakhpur reception).
 - **Email:** info.gkp@saralhealthcare.in
 - **Capacity:** **250+ beds**, multiple specialized ICU beds, **8 modular Operation Theaters**, 24×7 emergency.
 - **Focus:** advanced Medical & Surgical Oncology (integrated **PET-CT** scan systems), Minimally Invasive Urology, Complex Polytrauma Management.
@@ -278,7 +278,7 @@ Serves Gorakhpur city + the surrounding eastern Uttar Pradesh region.
 
 ---
 CHUNK_ID: RH-FACILITY-KANNAUJ
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: kannauj, Saral clinic kannauj, kazi tola, satellite, pin code, pincode, 209725, 08381833324, 083818 33324
 TRIGGERS: "Saral kannauj", "address kannauj", "kannauj address", "phone kannauj", "pin code kannauj", "kannauj pin code", "kannauj pincode", "kannauj pin", "209725", "kazi tola", "kannauj ka pata", "kannauj ka address", "kannauj kahan", "kannauj mein hospital", "kannauj hospital kahan", "kannauj hospital", "kannauj address", "hospital in kannauj", "कन्नौज हॉस्पिटल", "कन्नौज एड्रेस", "कन्नौज का पता", "कन्नौज कहाँ"
 LANG_ALIASES: कन्नौज क्लिनिक, काज़ी टोला, कन्नौज का पता, कन्नौज क्लिनिक का पता, कन्नौज पिन कोड
@@ -289,13 +289,13 @@ LANG_ALIASES: कन्नौज क्लिनिक, काज़ी टो�
 A satellite OPD clinic that extends Saral's reach to the Kannauj region for routine consultations and specialist follow-ups.
 
 - **Address:** Kazi Tola, Kannauj, Uttar Pradesh — **209725**.
-- **Phone:** **9228052805** · **08381833324**.
+- **Phone:** **8127248127** · **08381833324**.
 - **Email:** info.rck@saralhealthcare.in
 - **Best for:** OPD consultations, prescription refills, lab sample collection, follow-ups for patients treated at the main Kanpur facilities.
 
 ---
 CHUNK_ID: RH-SPECIALTIES-001
-INTENT: regency_info, appointment
+INTENT: saral_info, appointment
 KEYWORDS: specialties, departments, cardiology, oncology, neurology, orthopaedics, paediatrics, gynaecology, nephrology, services, urology, ent, dental, dermatology, list of specialties
 TRIGGERS: "what specialties", "departments", "what do you treat", "list of specialties", "which doctors", "services offered", "what specialties do you have"
 LANG_ALIASES: विभाग, स्पेशलिटी, क्या इलाज, सेवाएँ
@@ -351,7 +351,7 @@ To find a doctor in any specialty at any city ask me "find a cardiologist in Luc
 
 ---
 CHUNK_ID: RH-PATIENT-REGISTRATION
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: register, registration, sign up, signup, create account, new patient, otp, mobile, password
 TRIGGERS: "how do i register", "how do i sign up", "create an account", "new account", "how to register", "sign up", "register as patient"
 LANG_ALIASES: रजिस्टर, खाता बनाएँ, साइन अप, नया खाता
@@ -372,7 +372,7 @@ That's it. After registration you land on the patient dashboard with a health-sc
 
 ---
 CHUNK_ID: RH-PATIENT-LOGIN
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: login, sign in, otp, mobile login, password, forgot password, access account
 TRIGGERS: "how do i log in", "login", "sign in", "otp login", "how to login", "patient login"
 LANG_ALIASES: लॉगिन, साइन इन, ओटीपी, पासवर्ड भूल गए
@@ -391,7 +391,7 @@ If you forget your password, the **Forgot password** link sends a one-time reset
 
 ---
 CHUNK_ID: RH-PATIENT-DASHBOARD
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: dashboard, patient dashboard, health score, ai score, vitals snapshot, quick access, home page, my portal
 TRIGGERS: "what's on my dashboard", "patient dashboard", "what does the dashboard show", "what can i see"
 LANG_ALIASES: डैशबोर्ड, स्कोर, स्वास्थ्य स्कोर, मेरा पन्ना
@@ -454,7 +454,7 @@ If you booked as a guest via Aria, the same actions are available — give me th
 
 ---
 CHUNK_ID: RH-VITALS
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: vitals, blood pressure, bp, sugar, heart rate, spo2, oxygen, weight, history, sparkline
 TRIGGERS: "see my vitals", "blood pressure", "vitals history", "log vitals", "where are my vitals"
 LANG_ALIASES: वाइटल्स, ब्लड प्रेशर, शुगर, धड़कन, ऑक्सीजन, वज़न
@@ -492,7 +492,7 @@ Lifecycle: `processing → results_entered → released → viewed`. The "viewed
 
 ---
 CHUNK_ID: RH-PRESCRIPTIONS-REFILLS
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: prescription, medication, refill, dispense, pharmacy, drug, medicine, dosage, frequency
 TRIGGERS: "my prescriptions", "refill", "request refill", "medications list", "pharmacy", "where do i pick up", "prescription"
 LANG_ALIASES: नुस्खा, दवा, रिफिल, फार्मेसी, दवाई
@@ -532,7 +532,7 @@ For demo purposes the payment step is stubbed (no real money moves). In producti
 
 ---
 CHUNK_ID: RH-NOTIFICATIONS
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: notifications, alerts, bell, badge, unread, events, mark read
 TRIGGERS: "notifications", "alerts", "bell icon", "unread messages", "what notifications"
 LANG_ALIASES: सूचनाएँ, अलर्ट, घंटी, अनरीड
@@ -546,7 +546,7 @@ In the **Notifications** page you can mark individual items read or mark all rea
 
 ---
 CHUNK_ID: RH-AI-INSIGHTS
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: ai health score, insights, summary, score breakdown, factors, langgraph, explain my score, ai
 TRIGGERS: "what is my health score", "ai health score", "explain my score", "regenerate insights", "what does my score mean"
 LANG_ALIASES: स्वास्थ्य स्कोर, एआई स्कोर, मेरा स्कोर
@@ -564,7 +564,7 @@ Tap **Regenerate** on the score ring to force a fresh run after you log new vita
 
 ---
 CHUNK_ID: RH-CAREGIVER-SUBSYSTEM
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: caregiver, dependent, family, child, parent, manage on behalf, acting for, otp consent, permissions
 TRIGGERS: "caregiver", "dependent", "add my child", "manage my parent", "family account", "manage someone else", "act on behalf"
 LANG_ALIASES: देखभाल, आश्रित, बच्चा, माता-पिता, की ओर से
@@ -585,7 +585,7 @@ Permissions are granular — 9 flags covering booking, vitals view/edit, records
 
 ---
 CHUNK_ID: RH-DOCTOR-PORTAL-INTRO
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: doctor portal, clinical canvas, opd queue, soap note, prescription, ai copilot, hitl, encounter, ipd, schedule
 TRIGGERS: "doctor portal", "doctor app", "what does the doctor see", "doctor side", "clinical canvas", "opd queue"
 LANG_ALIASES: डॉक्टर पोर्टल, डॉक्टर पन्ना, क्लिनिकल
@@ -607,7 +607,7 @@ Patients don't see this portal. It's mentioned here so I can answer "what does m
 
 ---
 CHUNK_ID: RH-OPERATIONS-PHARMACY-NURSE
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: operations, dashboard, pharmacy, nurse, admin, hospital ops, kpi, alerts, department load
 TRIGGERS: "operations dashboard", "pharmacy portal", "nurse portal", "admin", "hospital operations", "ops dashboard"
 LANG_ALIASES: संचालन, फार्मेसी, नर्स, प्रशासन
@@ -624,7 +624,7 @@ Patients don't see these directly. Aria can describe them but won't show their d
 
 ---
 CHUNK_ID: RH-GRIEVANCE
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: grievance, complaint, feedback, issue, problem, report a problem, file complaint
 TRIGGERS: "file a complaint", "grievance", "complaint", "raise an issue", "feedback", "i have a problem"
 LANG_ALIASES: शिकायत, समस्या, फीडबैक, मुद्दा
@@ -638,7 +638,7 @@ If you're signed in, your ticket is linked to your patient record automatically 
 
 ---
 CHUNK_ID: RH-LANGUAGES-VOICE
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: language, hindi, english, multilingual, voice, mic, dictation, tts, speak, listen, marathi, tamil, telugu, bengali
 TRIGGERS: "which languages", "do you speak hindi", "voice input", "mic", "can you speak", "languages supported", "talk to me in hindi"
 LANG_ALIASES: भाषा, हिंदी, अंग्रेज़ी, बोलें, सुनें, माइक
@@ -654,7 +654,7 @@ LANG_ALIASES: भाषा, हिंदी, अंग्रेज़ी, बो
 
 ---
 CHUNK_ID: RH-PRIVACY-DPDP
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: privacy, dpdp, consent, data protection, india, security, audit, withdraw, rights, abdm, abha
 TRIGGERS: "privacy", "is my data safe", "dpdp", "data protection", "consent", "withdraw consent", "where is my data stored"
 LANG_ALIASES: गोपनीयता, डेटा सुरक्षा, सहमति, अधिकार
@@ -669,7 +669,7 @@ We follow India's **DPDP Act 2023** and the **IT Act 2000** by design:
 - **Aria session-only memory** — my chat history is held in your browser's *sessionStorage*, not on a server. Close the tab and it's gone. Inside Aria I also ask a one-time consent before touching your phone number or name for booking.
 - **Append-only audit log** — every mutating action on patient data writes an audit row (who · what · when · IP · request id). Nothing is deleted, only superseded.
 - **In-India storage** — patient data sits on infrastructure inside India.
-- **Your rights** — access, correction, erasure, grievance redress. Email `privacy@saralhealthcare.in` or call 92 2805 2805.
+- **Your rights** — access, correction, erasure, grievance redress. Email `privacy@saralhealthcare.in` or call 8127 24 8127.
 
 You can revoke any optional consent (and your caregiver permissions) from the portal at any time.
 
@@ -691,7 +691,7 @@ Tap **I consent** to continue. The consent latch is held only for this chat sess
 
 ---
 CHUNK_ID: RH-INTERACTION-RULES
-INTENT: regency_info
+INTENT: saral_info
 KEYWORDS: how to ask, interact, conversational, examples, prompts, tips, ask aria
 TRIGGERS: "how do i ask", "give me examples", "what should i ask", "how to talk to you", "sample questions", "examples"
 LANG_ALIASES: कैसे पूछूं, उदाहरण, सवाल, नमूना
@@ -724,4 +724,4 @@ LANG_ALIASES: मज़ाक, मौसम, खबर, क्रिकेट, �
 
 I'm specialised for the Saral Healthcare platform — appointments, doctors, your medical record, prescriptions, lab reports, billing, caregivers. I won't try to be a general-purpose assistant; you'll get better answers from a model built for that.
 
-If you have a Saral-related question I haven't answered well, ask me again with one more detail, or **Call 92 2805 2805** to speak to a human.
+If you have a Saral-related question I haven't answered well, ask me again with one more detail, or **Call 8127 24 8127** to speak to a human.

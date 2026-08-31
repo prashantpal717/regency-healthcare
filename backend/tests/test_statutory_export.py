@@ -23,7 +23,7 @@ async def _seed_finalised(db: AsyncSession, *, month: int, year: int):
         slug=f"x-{uuid.uuid4().hex[:8]}",
         city="Kanpur",
         phone="1",
-        emergency_phone="9228052805",
+        emergency_phone="8127248127",
         total_beds=1,
         icu_beds=1,
         established_year=2001,

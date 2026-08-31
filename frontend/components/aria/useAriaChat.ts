@@ -177,8 +177,8 @@ export function useAriaChat(): UseAriaChatReturn {
           role: "system",
           content:
             language === "hi"
-              ? "क्षमा करें, मुझे कनेक्ट करने में समस्या आ रही है। कृपया 92 2805 2805 पर कॉल करें।"
-              : "Sorry, I'm having trouble connecting. Please call 92 2805 2805.",
+              ? "क्षमा करें, मुझे कनेक्ट करने में समस्या आ रही है। कृपया 8127 24 8127 पर कॉल करें।"
+              : "Sorry, I'm having trouble connecting. Please call 8127 24 8127.",
           requiresHandoff: true,
           timestamp: Date.now(),
         };

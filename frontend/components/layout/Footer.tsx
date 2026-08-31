@@ -52,13 +52,13 @@ interface HospitalEntry {
 
 // Verified addresses + numbers per institutional registry REG-RAW-DATA-2026-V1.
 // All three cities now route their emergency callout to the single central
-// trauma hotline 0512-308111; appointments share the central OPD line.
+// trauma hotline 8127-248127; appointments share the central OPD line.
 const HOSPITALS: HospitalEntry[] = [
   {
     city: "Kanpur",
     address: "Ashok Nagar, Kanpur — 208005 (Towers 1 & 2 · Renal Sciences)",
-    phone: "92-2805-2805",
-    emergency: "0512-308111",
+    phone: "8127-24-8127",
+    emergency: "8127-248127",
     email: "info.kanpur@saralhealthcare.in",
     theme: {
       banner: "from-blue-500 via-blue-600 to-indigo-600",
@@ -70,8 +70,8 @@ const HOSPITALS: HospitalEntry[] = [
   {
     city: "Lucknow",
     address: "Saral Super Speciality Hospital, Lucknow",
-    phone: "92-2805-2805",
-    emergency: "0512-308111",
+    phone: "8127-24-8127",
+    emergency: "8127-248127",
     email: "info.lucknow@saralhealthcare.in",
     theme: {
       banner: "from-purple-500 via-fuchsia-500 to-pink-500",
@@ -83,8 +83,8 @@ const HOSPITALS: HospitalEntry[] = [
   {
     city: "Gorakhpur",
     address: "Saral Multi-Super Speciality Hospital, Gorakhpur",
-    phone: "92-2805-2805",
-    emergency: "0512-308111",
+    phone: "8127-24-8127",
+    emergency: "8127-248127",
     email: "info.gorakhpur@saralhealthcare.in",
     theme: {
       banner: "from-emerald-500 via-teal-500 to-cyan-500",

@@ -265,12 +265,12 @@ export const en = {
     clearChat: "Clear chat",
     quickBook: "Book Appointment",
     greetingTagText: "Hi! Ask me anything",
-    errorFallback: "Sorry, I'm having trouble. Please call 92 2805 2805.",
+    errorFallback: "Sorry, I'm having trouble. Please call 8127 24 8127.",
     offScope: "I'm specialized for Saral Healthcare queries.",
     consent: {
       title: "Your privacy matters",
       body:
-        "Before I help with your booking, I need consent to use your name and phone number to create and manage your appointment — per India's DPDP Act 2023. Retained per Saral's data policy; never shared for any other purpose. Withdraw anytime by calling 92 2805 2805.",
+        "Before I help with your booking, I need consent to use your name and phone number to create and manage your appointment — per India's DPDP Act 2023. Retained per Saral's data policy; never shared for any other purpose. Withdraw anytime by calling 8127 24 8127.",
       accept: "I consent",
       decline: "No thanks",
     },
@@ -362,7 +362,7 @@ export const en = {
         findBookings: "Find my bookings",
         searching: "Searching…",
         noBookings: "No active bookings found for this number.",
-        lookupFailed: "Couldn't look that up. Please call 92 2805 2805.",
+        lookupFailed: "Couldn't look that up. Please call 8127 24 8127.",
         reschedule: "Reschedule",
         cancel: "Cancel",
         reasonPlaceholder: "Reason (optional)",
@@ -773,7 +773,7 @@ export const en = {
       },
       mustAgree: "You must agree to the data-processing consent to create an account.",
       yourRights:
-        "Your rights: access, correction, erasure, grievance redress. Email privacy@saralhealthcare.in or call 92 2805 2805 for any request.",
+        "Your rights: access, correction, erasure, grievance redress. Email privacy@saralhealthcare.in or call 8127 24 8127 for any request.",
       policyVersion: "Policy version",
       consentedOn: "Consented on",
     },
@@ -5838,15 +5838,19 @@ export const en = {
     },
     health: {
       title: "Agent Health",
-      subtitle: "Sarvam, Exotel and local-process telemetry.",
+      subtitle: "Speech, brain, Exotel and local-process telemetry.",
       overall: "Overall status",
-      llmTtft: "Sarvam LLM first-token",
+      // Speech stays Sarvam; the brain has been OpenAI (gpt-4o-mini) since
+      // 2026-07-05 with Sarvam only as fallback, so this label is deliberately
+      // provider-neutral rather than naming the wrong vendor.
+      llmTtft: "LLM first-token",
       sttLatency: "Sarvam STT latency",
       ttsTtfb: "Sarvam TTS first-byte",
-      errorRate: "Sarvam error rate",
-      exotel: "Exotel webhooks",
-      exotelOk: "Delivering",
-      exotelFail: "Failing",
+      // Counts errors from every pipeline stage, not just Sarvam's.
+      errorRate: "Pipeline error rate",
+      exotel: "Exotel reachability",
+      exotelOk: "Reachable",
+      exotelFail: "Unreachable",
       uptime: "Server uptime",
       activeCalls: "Active calls",
       memory: "Memory (RSS)",

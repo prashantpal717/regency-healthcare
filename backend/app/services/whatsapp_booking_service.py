@@ -142,7 +142,7 @@ _MAX_STRAYS = 2  # after this many non-tap replies, hand back to Aria
 _COPY: dict[str, dict[str, str]] = {
     "en": {
         # Shared repeatable fragments — reuse these, never re-type them.
-        "support_footer": "📞 Need help? Call *92 2805 2805*",
+        "support_footer": "📞 Need help? Call *8127 24 8127*",
         "manage_hint": "✍️ Message *reschedule* or *cancel appointment* anytime to make changes.",
         "book_hint": "✍️ Message *book appointment* anytime to start again.",
         # Identity gate: whom is this appointment for?
@@ -192,7 +192,7 @@ _COPY: dict[str, dict[str, str]] = {
         "reg_done": "✅ *You're registered, {name}!*\n\nLet's continue with your booking…",
         "reg_failed": (
             "⚠️ *Couldn't complete your registration* just now.\n\n"
-            "📞 Need help? Call *92 2805 2805*"
+            "📞 Need help? Call *8127 24 8127*"
         ),
         # Booking steps
         "specialty_prompt": "🩺 *Let's book your appointment!*\n\nWhich department do you need?",
@@ -222,7 +222,7 @@ _COPY: dict[str, dict[str, str]] = {
         "no_opd_sessions": (
             "⚠️ *No open OPD sessions* for that doctor in the next 2 weeks.\n\n"
             "You could try a *video consult* instead.\n\n"
-            "📞 Need help? Call *92 2805 2805*"
+            "📞 Need help? Call *8127 24 8127*"
         ),
         "date_prompt": "📅 *Great choice!*\n\nWhich day works for you?",
         "date_button": "Choose date",
@@ -240,12 +240,12 @@ _COPY: dict[str, dict[str, str]] = {
         "no_doctors": (
             "⚠️ *No doctors found* for that just now.\n\n"
             "Please try another department or city.\n\n"
-            "📞 Need help? Call *92 2805 2805*"
+            "📞 Need help? Call *8127 24 8127*"
         ),
         "no_dates": (
             "⚠️ *No open days* for that doctor in the next two weeks.\n\n"
             "Please pick another doctor.\n\n"
-            "📞 Need help? Call *92 2805 2805*"
+            "📞 Need help? Call *8127 24 8127*"
         ),
         "no_slots": "⚠️ *No free times left* on that day.\n\nPlease pick another day.",
         "stray": "👆 Please tap one of the options above to continue, or tap *Cancel* to stop.",
@@ -260,7 +260,7 @@ _COPY: dict[str, dict[str, str]] = {
         "no_active_appts": (
             "🔍 *No upcoming appointments* found on this number.\n\n"
             "If you booked with a different number, we can help on the phone.\n\n"
-            "📞 Need help? Call *92 2805 2805*"
+            "📞 Need help? Call *8127 24 8127*"
         ),
         "cancel_yes_btn": "Yes, cancel it",
         "cancel_keep_btn": "Keep it",
@@ -288,12 +288,12 @@ _COPY: dict[str, dict[str, str]] = {
             "I can't book or manage appointments at other hospitals — "
             "but I'd be happy to help you see a Saral doctor.\n\n"
             "✍️ Message *book appointment* to see our doctors.\n"
-            "📞 Need help? Call *92 2805 2805*"
+            "📞 Need help? Call *8127 24 8127*"
         ),
     },
     "hi": {
         # Shared repeatable fragments — reuse these, never re-type them.
-        "support_footer": "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें",
+        "support_footer": "📞 मदद चाहिए? *8127 24 8127* पर कॉल करें",
         "manage_hint": "✍️ बदलाव के लिए कभी भी *reschedule* या *cancel appointment* लिखें।",
         "book_hint": "✍️ दोबारा शुरू करने के लिए कभी भी *book appointment* लिखें।",
         # Identity gate: whom is this appointment for?
@@ -343,7 +343,7 @@ _COPY: dict[str, dict[str, str]] = {
         "reg_done": "✅ *आपका पंजीकरण हो गया, {name}!*\n\nचलिए आपकी बुकिंग आगे बढ़ाते हैं…",
         "reg_failed": (
             "⚠️ *अभी आपका पंजीकरण पूरा नहीं हो सका।*\n\n"
-            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+            "📞 मदद चाहिए? *8127 24 8127* पर कॉल करें"
         ),
         # Booking steps
         "specialty_prompt": "🩺 *चलिए आपका अपॉइंटमेंट बुक करते हैं!*\n\nआपको कौन-सा विभाग चाहिए?",
@@ -373,7 +373,7 @@ _COPY: dict[str, dict[str, str]] = {
         "no_opd_sessions": (
             "⚠️ *अगले 2 हफ़्तों में* उस डॉक्टर का कोई खुला OPD सत्र नहीं है।\n\n"
             "आप *वीडियो परामर्श* आज़मा सकते हैं।\n\n"
-            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+            "📞 मदद चाहिए? *8127 24 8127* पर कॉल करें"
         ),
         "date_prompt": "📅 *बढ़िया चुनाव!*\n\nआपके लिए कौन-सा दिन ठीक रहेगा?",
         "date_button": "दिन चुनें",
@@ -391,12 +391,12 @@ _COPY: dict[str, dict[str, str]] = {
         "no_doctors": (
             "⚠️ *अभी कोई डॉक्टर नहीं मिला।*\n\n"
             "कृपया दूसरा विभाग या शहर आज़माएँ।\n\n"
-            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+            "📞 मदद चाहिए? *8127 24 8127* पर कॉल करें"
         ),
         "no_dates": (
             "⚠️ *अगले दो हफ़्तों में* उस डॉक्टर का कोई खाली दिन नहीं है।\n\n"
             "कृपया दूसरा डॉक्टर चुनें।\n\n"
-            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+            "📞 मदद चाहिए? *8127 24 8127* पर कॉल करें"
         ),
         "no_slots": "⚠️ *उस दिन कोई खाली समय नहीं बचा।*\n\nकृपया दूसरा दिन चुनें।",
         "stray": "👆 जारी रखने के लिए कृपया ऊपर दिए विकल्पों में से एक चुनें, या रोकने के लिए *Cancel* दबाएँ।",
@@ -411,7 +411,7 @@ _COPY: dict[str, dict[str, str]] = {
         "no_active_appts": (
             "🔍 *इस नंबर पर कोई आगामी अपॉइंटमेंट नहीं मिली।*\n\n"
             "अगर आपने किसी और नंबर से बुक किया है, तो हम फ़ोन पर मदद कर सकते हैं।\n\n"
-            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+            "📞 मदद चाहिए? *8127 24 8127* पर कॉल करें"
         ),
         "cancel_yes_btn": "हाँ, रद्द करें",
         "cancel_keep_btn": "रहने दें",
@@ -439,7 +439,7 @@ _COPY: dict[str, dict[str, str]] = {
             "मैं दूसरे अस्पतालों की अपॉइंटमेंट बुक या मैनेज नहीं कर सकती — "
             "लेकिन Saral के डॉक्टर से मिलवाने में ख़ुशी होगी।\n\n"
             "✍️ हमारे डॉक्टर देखने के लिए *book appointment* लिखें।\n"
-            "📞 मदद चाहिए? *92 2805 2805* पर कॉल करें"
+            "📞 मदद चाहिए? *8127 24 8127* पर कॉल करें"
         ),
     },
 }

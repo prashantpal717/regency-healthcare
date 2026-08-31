@@ -69,7 +69,7 @@ def _route_after_intent(state: AriaConversationState) -> str:
     if intent == "consent_response":
         return "parse_consent"
     # PII gate — only block appointment/billing flows. Other intents
-    # (regency_info, lab_report, greeting) never need PII.
+    # (saral_info, lab_report, greeting) never need PII.
     if intent in ("appointment", "billing") and not consent_given and pii:
         return "consent"
     return "retrieve"

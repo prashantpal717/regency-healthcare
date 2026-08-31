@@ -29,7 +29,7 @@ from typing import Optional
 from uuid import UUID
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.aria import doctor_lookup, prompts, retriever
@@ -221,6 +221,16 @@ def health_payload() -> dict:
 # ── In-chat booking facade ────────────────────────────────────────────────
 
 
+def _normalise_specialty(specialty: str) -> str:
+    """Canonical slug form of a caller-supplied specialty.
+
+    Accepts the slug itself ("general-medicine"), the display name
+    ("General Medicine") and the common Greek-prefix shorthands the keyword
+    tables emit ("cardio", "neuro").
+    """
+    return specialty.strip().lower().replace(" ", "-")
+
+
 async def search_doctors_for_aria(
     db: AsyncSession,
     specialty: Optional[str],
@@ -243,12 +253,33 @@ async def search_doctors_for_aria(
         .join(Specialty, Specialty.id == Doctor.specialty_id)
         .join(Hospital, Hospital.id == Doctor.hospital_id)
         .where(Doctor.is_active.is_(True))
-        .order_by(Doctor.full_name.asc())
         .limit(limit)
     )
 
     if specialty:
-        stmt = stmt.where(Specialty.slug.ilike(f"%{specialty.lower()}%"))
+        term = _normalise_specialty(specialty)
+        # PREFIX, never substring. This was ``slug ILIKE '%term%'``, and
+        # "neurology" CONTAINS "urology" — so a caller asking for a urologist
+        # was offered Dr. Abhijeet Gupta (Neurology) first, purely because he
+        # sorts earlier alphabetically. It happened on a live voice call: the
+        # caller asked three times what the doctor actually treats and gave up
+        # on the booking. Anchoring at the start keeps the Greek-prefix
+        # shorthands working ("cardio" → cardiology, "neuro" → neurology)
+        # while making that class of collision impossible.
+        stmt = stmt.where(
+            or_(
+                Specialty.slug == term,
+                Specialty.slug.ilike(f"{term}%"),
+                Specialty.name_en.ilike(term),
+            )
+        )
+        # An exact slug hit outranks a prefix one, so asking for "neuro"
+        # cannot bury Neurology under Neurosurgery.
+        stmt = stmt.order_by(
+            case((Specialty.slug == term, 0), else_=1), Doctor.full_name.asc()
+        )
+    else:
+        stmt = stmt.order_by(Doctor.full_name.asc())
     if city:
         stmt = stmt.where(Hospital.city.ilike(f"%{city}%"))
     if query:
@@ -479,9 +510,9 @@ async def book_via_aria(
         log.warning("aria_booking_identity_failed", error=str(exc), phone=phone[-4:])
         await db.rollback()
         msg = (
-            "अपॉइंटमेंट दर्ज करने में दिक़्क़त है। कृपया 92 2805 2805 पर कॉल करें।"
+            "अपॉइंटमेंट दर्ज करने में दिक़्क़त है। कृपया 8127 24 8127 पर कॉल करें।"
             if (body.language or "en") == "hi"
-            else "I couldn't save your details. Please call 92 2805 2805 for assistance."
+            else "I couldn't save your details. Please call 8127 24 8127 for assistance."
         )
         return AriaBookingResponse(success=False, message=msg)
 
@@ -538,9 +569,9 @@ async def book_via_aria(
         if isinstance(exc, (LookupError, ValueError)):
             return AriaBookingResponse(success=False, message=str(exc))
         msg = (
-            "मुझे यह अपॉइंटमेंट बुक करने में समस्या आ रही है। कृपया 92 2805 2805 पर कॉल करें।"
+            "मुझे यह अपॉइंटमेंट बुक करने में समस्या आ रही है। कृपया 8127 24 8127 पर कॉल करें।"
             if (body.language or "en") == "hi"
-            else "I'm unable to book this appointment right now. Please call 92 2805 2805 for assistance."
+            else "I'm unable to book this appointment right now. Please call 8127 24 8127 for assistance."
         )
         return AriaBookingResponse(success=False, message=msg)
 
@@ -588,19 +619,19 @@ async def book_via_aria(
         confirmation = (
             f"✅ अपॉइंटमेंट कन्फर्म! आपका टोकन नंबर {token_number} है, "
             f"अनुमानित समय लगभग {estimated_visit_time}. बुकिंग आईडी: {reference}. "
-            "अधिक विवरण के लिए 92 2805 2805 पर कॉल करें।"
+            "अधिक विवरण के लिए 8127 24 8127 पर कॉल करें।"
             if (body.language or "en") == "hi"
             else f"✅ Appointment confirmed! Your token number is {token_number}, "
                  f"estimated visit time around {estimated_visit_time}. Booking reference: {reference}. "
-                 "For any changes call 92 2805 2805."
+                 "For any changes call 8127 24 8127."
         )
     else:
         confirmation = (
             f"✅ अपॉइंटमेंट कन्फर्म! बुकिंग आईडी: {reference}. "
-            "अधिक विवरण के लिए 92 2805 2805 पर कॉल करें।"
+            "अधिक विवरण के लिए 8127 24 8127 पर कॉल करें।"
             if (body.language or "en") == "hi"
             else f"✅ Appointment confirmed! Booking reference: {reference}. "
-                 "For any changes call 92 2805 2805."
+                 "For any changes call 8127 24 8127."
         )
 
     return AriaBookingResponse(
@@ -714,9 +745,9 @@ async def cancel_via_aria(
         if isinstance(exc, _HTTPException):
             return AriaBookingResponse(success=False, message=str(exc.detail))
         msg = (
-            "अपॉइंटमेंट रद्द करने में समस्या आई। कृपया 92 2805 2805 पर कॉल करें।"
+            "अपॉइंटमेंट रद्द करने में समस्या आई। कृपया 8127 24 8127 पर कॉल करें।"
             if language == "hi"
-            else "I couldn't cancel that appointment. Please call 92 2805 2805 for assistance."
+            else "I couldn't cancel that appointment. Please call 8127 24 8127 for assistance."
         )
         return AriaBookingResponse(success=False, message=msg)
 
@@ -761,9 +792,9 @@ async def reschedule_via_aria(
         await cancel_appointment(old.id, "Rescheduled via Aria", db)
     except Exception:
         msg = (
-            "पुनर्निर्धारण में समस्या आई। कृपया 92 2805 2805 पर कॉल करें।"
+            "पुनर्निर्धारण में समस्या आई। कृपया 8127 24 8127 पर कॉल करें।"
             if body.language == "hi"
-            else "I couldn't reschedule that appointment. Please call 92 2805 2805 for assistance."
+            else "I couldn't reschedule that appointment. Please call 8127 24 8127 for assistance."
         )
         return AriaBookingResponse(success=False, message=msg)
 
@@ -797,9 +828,9 @@ async def reschedule_via_aria(
             detail = exc.detail if isinstance(exc, _HTTPException) else str(exc)
             return AriaBookingResponse(success=False, message=str(detail))
         msg = (
-            "पुनर्निर्धारण में समस्या आई। कृपया 92 2805 2805 पर कॉल करें।"
+            "पुनर्निर्धारण में समस्या आई। कृपया 8127 24 8127 पर कॉल करें।"
             if body.language == "hi"
-            else "I couldn't reschedule that appointment. Please call 92 2805 2805 for assistance."
+            else "I couldn't reschedule that appointment. Please call 8127 24 8127 for assistance."
         )
         return AriaBookingResponse(success=False, message=msg)
 

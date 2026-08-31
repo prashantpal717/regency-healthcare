@@ -36,7 +36,7 @@ async def hr_hospital(db: AsyncSession):
         slug=f"hr-test-{uuid.uuid4().hex[:8]}",
         city="Lucknow",
         phone="0522-0000000",
-        emergency_phone="9228052805",
+        emergency_phone="8127248127",
         total_beds=50,
         icu_beds=5,
         nabh_accredited=True,

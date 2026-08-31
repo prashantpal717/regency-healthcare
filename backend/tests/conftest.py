@@ -21,7 +21,7 @@ os.environ.setdefault("REDIS_URL", "redis://localhost:6379/1")
 os.environ.setdefault("JWT_SECRET", "test-secret-key-must-be-at-least-32-chars!")
 os.environ.setdefault("MEILISEARCH_URL", "http://localhost:7700")
 os.environ.setdefault("MEILISEARCH_KEY", "regency_meili_dev")
-os.environ.setdefault("EMERGENCY_PHONE", "9228052805")
+os.environ.setdefault("EMERGENCY_PHONE", "8127248127")
 os.environ.setdefault("APP_ENV", "development")
 # Force NullPool on the app engine so its connections (used by middleware /
 # AsyncSessionLocal) are never reused across pytest-asyncio's per-test event
@@ -177,7 +177,7 @@ async def hospital(db: AsyncSession):
         slug="test-hospital",
         city="Kanpur",
         phone="0512-0000000",
-        emergency_phone="9228052805",
+        emergency_phone="8127248127",
         total_beds=100,
         icu_beds=10,
         nabh_accredited=True,

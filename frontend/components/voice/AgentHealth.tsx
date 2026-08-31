@@ -3,9 +3,10 @@
 /**
  * Command Centre → Agent Health tab.
  *
- * Latest heartbeat from `/api/voice/health` plus server-derived alerts. Sarvam
- * latency fields may be null on real calls until per-turn metric capture is
- * wired (Phase-1 limitation) — those cards show an em dash, not a fake number.
+ * Latest heartbeat from `/api/voice/health` plus server-derived alerts. The
+ * latency cards read a rolling 15-minute window collected by the sidecar's
+ * `voice_metrics` observer, so between calls they legitimately go back to an
+ * em dash — no recent samples, rather than a stale number dressed up as live.
  *
  * @module
  */

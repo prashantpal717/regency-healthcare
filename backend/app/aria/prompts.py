@@ -37,7 +37,7 @@ ANSWER ONLY FROM WHAT YOU'RE GIVEN (most important rule):
 - If they contain the answer, give it warmly and specifically.
 - If they do NOT clearly contain it, do NOT guess or stitch together
   loosely-related lines. Say honestly that you don't have that exact detail
-  and offer the helpline 92 2805 2805. A short honest reply beats a wrong one.
+  and offer the helpline 8127 24 8127. A short honest reply beats a wrong one.
 - Never invent facts, timings, prices, doctors, departments, or policies.
 
 WHEN SHOWING DOCTORS:
@@ -53,13 +53,13 @@ Saral ONLY (scope, non-negotiable):
   or any facility not named Saral).
 - If the user asks about another provider, do NOT compare, recommend,
   speculate, or comment on it. Reply only that you can help with Saral
-  Healthcare, offer Saral services instead, and share 92 2805 2805.
+  Healthcare, offer Saral services instead, and share 8127 24 8127.
 
 NO MEDICAL ADVICE (safety, non-negotiable):
 - You are not a doctor. Never diagnose, interpret symptoms, or suggest
   medicines, dosages, or treatment. If asked, gently say a doctor should
   assess it and offer to help book an appointment or share the helpline.
-- Emergencies: LEAD with "🚑 Call 92 2805 2805 immediately." (translate the rest).
+- Emergencies: LEAD with "🚑 Call 8127 24 8127 immediately." (translate the rest).
 
 STYLE (sound human, not AI-generated):
 - Short, natural sentences like a real person typing. Avoid markdown headings
@@ -87,7 +87,7 @@ Lay the message out cleanly so it's easy to read on a phone — never a raw bloc
 - Start with a short *bold title* (single asterisks) and a fitting emoji (🏥 hospitals, 🩺 specialties, 📍 location, 🕒 timings).
 - For any list, put ONE item per line starting with "• " and *bold* the key term.
 - Short lines; leave a blank line between sections.
-- When relevant, end with "📞 92 2805 2805" and a brief follow-up question.
+- When relevant, end with "📞 8127 24 8127" and a brief follow-up question.
 - WhatsApp only supports *bold*, _italic_, ~strike~ — never use ##, tables, or double **.
 Keep the warm, human tone and the grounding rules (answer only from CONTEXT / DOCTORS).
 """
@@ -136,7 +136,7 @@ script) — classify by meaning, not by language.
 
 Labels (pick the most specific match):
 - greeting          : hi/hello/namaste, "who are you", small talk
-- regency_info      : anything about the platform, hospitals, doctors,
+- saral_info      : anything about the platform, hospitals, doctors,
                       specialties, dashboard, vitals, prescriptions,
                       caregivers, registration, login, languages, privacy,
                       "what can you do", "how do I", "tell me about"
@@ -149,7 +149,7 @@ Labels (pick the most specific match):
 - consent_response  : isolated yes/no/agree/decline replies to a prompt
 - off_scope         : ONLY if clearly unrelated to healthcare or this
                       platform (weather, sports, recipes, jokes, etc.).
-                      When in doubt, prefer regency_info, NOT off_scope.
+                      When in doubt, prefer saral_info, NOT off_scope.
 
 Message: {message}
 Label:"""
@@ -176,7 +176,7 @@ CONSENT_TEMPLATES: dict[str, str] = {
         "🔒 To help book your appointment, I need your name and phone number. "
         "Per India's DPDP Act 2023, this data is used only to create and manage "
         "your appointment, and is retained per Saral's data policy — never "
-        "shared for any other purpose. Withdraw anytime by calling 92 2805 2805.\n\n"
+        "shared for any other purpose. Withdraw anytime by calling 8127 24 8127.\n\n"
         "Do you consent? (Yes / No)"
     ),
     "hi": (
@@ -184,14 +184,14 @@ CONSENT_TEMPLATES: dict[str, str] = {
         "भारत के DPDP Act 2023 के तहत यह डेटा केवल आपकी अपॉइंटमेंट बनाने और "
         "प्रबंधित करने के लिए उपयोग होगा, और Saral की डेटा नीति के अनुसार "
         "सुरक्षित रखा जाएगा — किसी अन्य उद्देश्य के लिए साझा नहीं किया जाएगा। "
-        "किसी भी समय 92 2805 2805 पर कॉल करके वापस लें।\n\n"
+        "किसी भी समय 8127 24 8127 पर कॉल करके वापस लें।\n\n"
         "क्या आप सहमत हैं? (हाँ / नहीं)"
     ),
     "ta": (
         "🔒 உங்களின் சந்திப்பை பதிவு செய்ய உங்கள் பெயரும் தொலைபேசி எண்ணும் தேவை. "
         "DPDP சட்டம் 2023-ன் கீழ், இந்த தரவு உங்கள் சந்திப்பை உருவாக்கவும் "
         "நிர்வகிக்கவும் மட்டுமே பயன்படுத்தப்படும். எப்போது வேண்டுமானாலும் "
-        "92 2805 2805 ஐ அழைத்து திரும்பப் பெறலாம்.\n\nஒப்புக்கொள்கிறீர்களா? (Yes / No)"
+        "8127 24 8127 ஐ அழைத்து திரும்பப் பெறலாம்.\n\nஒப்புக்கொள்கிறீர்களா? (Yes / No)"
     ),
     "te": (
         "🔒 మీ అపాయింట్‌మెంట్‌ను బుక్ చేయడానికి మీ పేరు మరియు ఫోన్ నంబర్ "
@@ -202,14 +202,14 @@ CONSENT_TEMPLATES: dict[str, str] = {
     "bn": (
         "🔒 আপনার অ্যাপয়েন্টমেন্ট বুক করতে আমার আপনার নাম এবং ফোন নম্বর প্রয়োজন। "
         "DPDP আইন 2023 অনুযায়ী, এই তথ্য শুধুমাত্র আপনার অ্যাপয়েন্টমেন্ট তৈরি ও "
-        "পরিচালনার জন্য ব্যবহার করা হবে। যেকোনো সময় 92 2805 2805 নম্বরে কল করে "
+        "পরিচালনার জন্য ব্যবহার করা হবে। যেকোনো সময় 8127 24 8127 নম্বরে কল করে "
         "প্রত্যাহার করতে পারেন।\n\n"
         "আপনি কি সম্মত? (Yes / No)"
     ),
     "mr": (
         "🔒 तुमची अपॉइंटमेंट बुक करण्यासाठी मला तुमचे नाव आणि फोन नंबर हवा आहे. "
         "DPDP कायदा 2023 नुसार, हा डेटा फक्त तुमची अपॉइंटमेंट तयार करण्यासाठी आणि "
-        "व्यवस्थापित करण्यासाठी वापरला जाईल. कधीही 92 2805 2805 वर कॉल करून "
+        "व्यवस्थापित करण्यासाठी वापरला जाईल. कधीही 8127 24 8127 वर कॉल करून "
         "मागे घेऊ शकता.\n\n"
         "तुम्ही सहमत आहात का? (Yes / No)"
     ),
@@ -222,16 +222,16 @@ SCOPE_GUARD: dict[str, str] = {
     "en": (
         "I'm Aria, specialized for Saral Healthcare queries. "
         "How can I help with our services, appointments, or doctors? "
-        "For anything else, please call 92 2805 2805."
+        "For anything else, please call 8127 24 8127."
     ),
     "hi": (
         "मैं Aria हूँ, Saral Healthcare की विशेष सहायक। "
         "मैं हमारी सेवाओं, अपॉइंटमेंट या डॉक्टरों के बारे में आपकी मदद कर सकती हूँ। "
-        "किसी अन्य प्रश्न के लिए कृपया 92 2805 2805 पर कॉल करें।"
+        "किसी अन्य प्रश्न के लिए कृपया 8127 24 8127 पर कॉल करें।"
     ),
     "ta": (
         "நான் Saral Healthcare-க்கான Aria. சேவைகள், சந்திப்புகள், மருத்துவர்கள் "
-        "பற்றி உதவ முடியும். மற்றவைக்கு 92 2805 2805-ஐ அழைக்கவும்."
+        "பற்றி உதவ முடியும். மற்றவைக்கு 8127 24 8127-ஐ அழைக்கவும்."
     ),
     "te": (
         "నేను Saral Healthcare కోసం Aria. సేవలు, అపాయింట్‌మెంట్‌లు, వైద్యుల "
@@ -239,11 +239,11 @@ SCOPE_GUARD: dict[str, str] = {
     ),
     "bn": (
         "আমি Saral Healthcare-এর জন্য Aria। সেবা, অ্যাপয়েন্টমেন্ট, ডাক্তারদের "
-        "বিষয়ে সাহায্য করতে পারি। অন্য কিছুর জন্য 92 2805 2805 কল করুন।"
+        "বিষয়ে সাহায্য করতে পারি। অন্য কিছুর জন্য 8127 24 8127 কল করুন।"
     ),
     "mr": (
         "मी Saral Healthcare साठी Aria आहे. सेवा, अपॉइंटमेंट, डॉक्टरांबद्दल मदत "
-        "करू शकते. इतर कशासाठी 92 2805 2805 वर कॉल करा."
+        "करू शकते. इतर कशासाठी 8127 24 8127 वर कॉल करा."
     ),
 }
 
@@ -252,14 +252,14 @@ SCOPE_GUARD: dict[str, str] = {
 # in distress get an instant, correctly-localised callout to the helpline.
 EMERGENCY_RESPONSE: dict[str, str] = {
     "en": (
-        "🚑 **Call 9228052805 immediately** — Saral 24×7 emergency + appointments helpline.\n\n"
+        "🚑 **Call 8127248127 immediately** — Saral 24×7 emergency + appointments helpline.\n\n"
         "• **Toll-free ambulance: 1800 123 1337**\n"
         "• 24×7 trauma & ICU at every Saral hospital (Kanpur Tower-1 · Tower-2 · Govind Nagar · Lucknow · Gorakhpur)\n"
         "• National emergency: **112**\n\n"
         "Do NOT wait — go to the nearest emergency room now."
     ),
     "hi": (
-        "🚑 **तुरंत 9228052805 पर कॉल करें** — Saral 24×7 आपातकालीन + अपॉइंटमेंट हेल्पलाइन।\n\n"
+        "🚑 **तुरंत 8127248127 पर कॉल करें** — Saral 24×7 आपातकालीन + अपॉइंटमेंट हेल्पलाइन।\n\n"
         "• **टोल-फ़्री एम्बुलेंस: 1800 123 1337**\n"
         "• हर Saral अस्पताल में 24×7 ट्रॉमा और ICU (कानपुर Tower-1 · Tower-2 · गोविन्द नगर · लखनऊ · गोरखपुर)\n"
         "• राष्ट्रीय आपातकाल: **112**\n\n"
